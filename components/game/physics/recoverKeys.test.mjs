@@ -39,3 +39,42 @@ test('Back on the gamepad does the same, once per press', () => {
   assert.deepEqual([store().resetId, store().softResetId, store().score], [resetId, softResetId + 1, 900]);
   stop();
 });
+
+const typeKey = (type, code) => {
+  const field = Object.assign(new HTMLElement(), { tagName: 'INPUT' });
+  const event = Object.assign(new Event(type, { cancelable: true }), { code, repeat: false });
+  Object.defineProperty(event, 'target', { value: field });
+  win.dispatchEvent(event);
+};
+
+test('typing a name neither drives nor recovers the car', () => {
+  const stop = listenToKeys();
+  const { softResetId } = store();
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'Space']) typeKey('keydown', code);
+  assert.deepEqual([drivingInput.throttle, drivingInput.brake, drivingInput.left, drivingInput.right, drivingInput.handbrake], Array(5).fill(false));
+  assert.equal(store().softResetId, softResetId);
+  stop();
+});
+
+test('a key held while a field takes focus is released', () => {
+  const stop = listenToKeys();
+  key('keydown', 'KeyW');
+  assert.equal(drivingInput.throttle, true);
+  typeKey('keyup', 'KeyW');
+  assert.equal(drivingInput.throttle, false);
+  stop();
+});
+
+test('losing the window pauses, except while measuring', () => {
+  for (const [search, paused] of [['', true], ['?perf&room=x', false]]) {
+    win.location = { search };
+    useGameStore.setState({ paused: false });
+    const stop = listenToKeys();
+    key('keydown', 'KeyW');
+    win.dispatchEvent(new Event('blur'));
+    assert.equal(store().paused, paused, search);
+    assert.equal(drivingInput.throttle, false);
+    stop();
+  }
+  useGameStore.setState({ paused: false });
+});

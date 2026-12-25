@@ -3,11 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useBeforePhysicsStep } from "@react-three/rapier";
-import { Quaternion, Vector3 } from "three";
-import { routeFrame } from "../environment/route";
-import { carBody, movedCar } from "../physics/carBody";
+import { carBody } from "../physics/carBody";
 import { PHYSICS_DT } from "../physics/driftMath";
-import { S15 } from "../physics/s15Physics";
+import { placeCar } from "../physics/placeCar";
 import { useGameStore } from "../stores/useGameStore";
 
 type FrameSample = { triangles: number; drawCalls: number };
@@ -36,7 +34,6 @@ type PerfApi = {
 };
 type PerfWindow = Window & { __GAME_PERF__?: PerfApi };
 
-const UP = new Vector3(0, 1, 0);
 const LONGEST_COUNT = 10;
 
 function summarize(frames: LongFrame[]): RecordResult {
@@ -94,30 +91,6 @@ function recordFrames(seconds: number, signal: AbortSignal) {
   });
 }
 
-function placeCar(distance: number, speed: number, direction: 1 | -1 = speed < 0 ? -1 : 1) {
-  const rb = carBody.current;
-  if (!rb) throw new Error("The car is not loaded yet.");
-  if (!Number.isFinite(distance) || !Number.isFinite(speed))
-    throw new Error("Distance and speed must be finite numbers.");
-  const along = Math.max(0, distance);
-  const { point, tangent } = routeFrame(along);
-  tangent.multiplyScalar(direction);
-  const pace = along === distance ? Math.abs(speed) : 0;
-  const height = point.y + S15.cgHeight + 0.25;
-  const yaw = new Quaternion().setFromAxisAngle(
-    UP,
-    Math.atan2(tangent.x, tangent.z),
-  );
-  rb.setTranslation({ x: point.x, y: height, z: point.z }, true);
-  rb.setRotation(yaw, true);
-  rb.setLinvel(
-    { x: tangent.x * pace, y: tangent.y * pace, z: tangent.z * pace },
-    true,
-  );
-  rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
-  movedCar.place = { distance: along, direction };
-}
-
 const recenterCamera = () =>
   window.dispatchEvent(new Event("genting-reset-camera"));
 
@@ -159,14 +132,14 @@ function ActiveProbe() {
       record: (seconds) => recordFrames(seconds, unmounted.signal),
       teleport: (distance) => {
         if (gliding.current) throw new Error("A glide is still running.");
-        placeCar(distance, 0);
+        placeCar(distance, 0, 1, true);
         recenterCamera();
       },
       glide: async (from, speed, seconds) => {
         if (gliding.current) throw new Error("A glide is still running.");
         if (useGameStore.getState().paused)
           throw new Error("The game is paused; resume it before gliding.");
-        placeCar(from, speed);
+        placeCar(from, speed, undefined, true);
         recenterCamera();
         const glide = { distance: from, speed, cancel: new AbortController() };
         gliding.current = glide;

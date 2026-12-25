@@ -192,7 +192,7 @@ function sunDistance(shadow: SunShadow) {
   return shadow.radius + 150;
 }
 
-function blobTexture() {
+export function blobTexture() {
   const size = 64, pixels = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const edge = Math.min(1, Math.hypot((x + 0.5) / size * 2 - 1, (y + 0.5) / size * 2 - 1));
@@ -304,7 +304,7 @@ class LiveReflection {
   }
 }
 
-function filteredSky(generator: PMREMGenerator) {
+export function filteredSky(generator: PMREMGenerator) {
   const sky = new DataTexture(skyPixels(256, 128), 256, 128);
   sky.mapping = EquirectangularReflectionMapping;
   sky.colorSpace = SRGBColorSpace;

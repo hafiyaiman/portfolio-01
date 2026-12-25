@@ -13,6 +13,7 @@
 .pause:hover { background: #0b1418e0; }
 .corner { position: absolute; top: 77px; right: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .fps { margin: 0; padding: 4px 7px; border-radius: 4px; background: #172830b0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.room { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: 4px; background: #0b1418a8; font-size: 12px; font-variant-numeric: tabular-nums; }
 .enableSound { display: flex; align-items: center; gap: 5px; color: white; font-size: 10px; background: #0b1418a8; border: 0; border-radius: 4px; padding: 7px; pointer-events: auto; cursor: pointer; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
 /* The whole route, above the map of the next bends. */

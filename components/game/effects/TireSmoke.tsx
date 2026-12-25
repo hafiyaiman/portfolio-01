@@ -12,6 +12,8 @@ import {
 } from "three";
 import { EFFECTS } from "../graphics/lightingSettings";
 import { useQuality } from "../graphics/useGraphicsStore";
+import { useGameStore } from "../stores/useGameStore";
+import { localCar } from "../multiplayer/localCar";
 import type { S15Vehicle } from "../physics/s15Physics";
 
 // Buffers hold the largest option, so changing the setting only changes the count.
@@ -120,7 +122,9 @@ export function TireSmoke({
     if (canEmit) emitTimer.current = 0;
 
     // 1. Emit from slipping wheels
-    if (canEmit && v.grounded >= 2) {
+    // In a room frames go on behind the menu, while the car keeps its last slip.
+    const moving = !useGameStore.getState().paused && !localCar.held;
+    if (canEmit && moving && v.grounded >= 2) {
       v.wheels.forEach((wheel, index) => {
         const isRear = index >= 2;
         const slipVal = Math.abs(wheel.slip);

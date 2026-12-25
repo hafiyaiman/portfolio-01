@@ -1,0 +1,339 @@
+import { Quaternion, Vector3 } from "three";
+import { decodeBuild, encodeBuild } from "../garage/buildCode.ts";
+import { useGarageStore } from "../garage/useGarageStore.ts";
+import { useGameStore } from "../stores/useGameStore.ts";
+import { localCar, stopLocalCar } from "./localCar.ts";
+import {
+  cleanName, CLOSE, decodeState, encodeState, isRoomCode, newRoomCode, parseServerMessage, PROTOCOL,
+  type CarState, type ClientMessage, type Player, type ServerMessage, type Status,
+} from "./protocol.ts";
+import { newPose, RemoteTrack, type Pose } from "./remoteTrack.ts";
+import { ServerClock } from "./serverClock.ts";
+import { useRoomStore, type RoomStatus } from "./useRoomStore.ts";
+
+export type Remote = { player: Player; track: RemoteTrack; pose: Pose; drawn: boolean };
+
+/** The other cars, by slot. Changes many times a second, so it is never React state. */
+export const remotes = new Map<number, Remote>();
+/** Where the camera is, for sound. Written by RemoteCars. */
+export const listener = { position: new Vector3(), rotation: new Quaternion() };
+export const serverClock = new ServerClock();
+
+/** Replaced in tests. */
+export const net = {
+  open: (url: string): WebSocket => new WebSocket(url),
+  now: () => performance.now(),
+};
+
+const NAME_KEY = "genting_drift_name", TOKEN_KEY = "genting_drift_token";
+const RETRY_MS = [1000, 2000, 4000, 8000];
+const FIRST_TRIES = 3;
+const PING_EVERY_MS = 10_000, PONG_WITHIN_MS = 5000, WELCOME_WITHIN_MS = 8000;
+/** Bytes that may wait in the socket. More means the network has stalled. */
+const MOST_WAITING = 256;
+
+let socket: WebSocket | null = null;
+let failures = 0;
+let wasJoined = false;
+/** Name and build as the server last heard them. */
+let told = "";
+let shown = false;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let welcomeTimer: ReturnType<typeof setTimeout> | undefined;
+let pongTimer: ReturnType<typeof setTimeout> | undefined;
+let pingTimer: ReturnType<typeof setInterval> | undefined;
+let burst: ReturnType<typeof setTimeout>[] = [];
+let stopWatching: (() => void) | null = null;
+const packet = encodeState(localCar.state);
+
+const set = useRoomStore.setState, get = useRoomStore.getState;
+
+/** Runs realtime/worker.ts, which lists the sites that may connect. */
+const LIVE_SERVER = "wss://genting-rooms.hafiyai00.workers.dev";
+
+function serverUrl(): string {
+  const url = process.env.NEXT_PUBLIC_GENTING_ROOMS_URL;
+  if (url) return url.replace(/\/+$/, "");
+  return process.env.NODE_ENV === "development" ? `ws://${window.location.hostname}:8787` : LIVE_SERVER;
+}
+
+function read(storage: () => Storage, key: string) {
+  try { return storage().getItem(key); } catch { return null; }
+}
+function write(storage: () => Storage, key: string, value: string) {
+  try { storage().setItem(key, value); } catch { /* Kept for this visit only. */ }
+}
+
+let token: string | null = null;
+/** Lets a reload take its own seat back. Never shown to other players. */
+function ownToken() {
+  token ??= read(() => sessionStorage, TOKEN_KEY);
+  if (!token) {
+    token = newRoomCode() + newRoomCode();
+    write(() => sessionStorage, TOKEN_KEY, token);
+  }
+  return token;
+}
+
+export function loadName() {
+  const name = cleanName(read(() => localStorage, NAME_KEY) ?? "") || `Driver ${1000 + Math.floor(Math.random() * 9000)}`;
+  write(() => localStorage, NAME_KEY, name);
+  set({ name });
+}
+
+/** An empty name keeps the old one. Returns the name in use. */
+export function setName(value: string): string {
+  const name = cleanName(value);
+  if (!name || name === get().name) return get().name;
+  write(() => localStorage, NAME_KEY, name);
+  set({ name });
+  sendProfile();
+  return name;
+}
+
+const ownBuild = () => encodeBuild(useGarageStore.getState().build);
+
+function say(message: ClientMessage) {
+  if (socket?.readyState === 1) socket.send(JSON.stringify(message));
+}
+const profile = () => ({ name: get().name, build: ownBuild() });
+
+function sendProfile() {
+  if (get().status !== "joined" || told === JSON.stringify(profile())) return;
+  told = JSON.stringify(profile());
+  say({ t: "profile", ...profile() });
+}
+
+export function localStatus(): Status {
+  if (useGarageStore.getState().open) return "workshop";
+  if (document.hidden) return "away";
+  return useGameStore.getState().paused ? "paused" : "driving";
+}
+
+export function sendState(state: CarState) {
+  if (!socket || socket.readyState !== 1 || get().status !== "joined" || !serverClock.ready) return;
+  // Any other status is sent only once, so it always goes.
+  if (state.status === "driving" && socket.bufferedAmount > MOST_WAITING) return;
+  socket.send(encodeState(state, packet));
+}
+
+/** Sends a car that stands still, since no frame will. A driving one is sent by StateSender. */
+function showCar() {
+  if (!localCar.ready || !serverClock.ready || get().status !== "joined" || localStatus() === "driving") return;
+  const { state } = localCar;
+  state.status = localStatus();
+  stopLocalCar();
+  state.time = serverClock.now(net.now());
+  shown = true;
+  sendState(state);
+}
+
+/** The car may be ready only after the room is, while the menu is open. */
+export function showIfNew() {
+  if (!shown) showCar();
+}
+
+function ping() {
+  if (socket?.readyState !== 1) return;
+  say({ t: "ping", at: net.now() });
+  // Browsers can keep a dead socket open for minutes.
+  pongTimer ??= setTimeout(lost, PONG_WITHIN_MS);
+}
+function pingBurst() {
+  burst.forEach(clearTimeout);
+  burst = [0, 200, 400, 600, 800].map(ms => setTimeout(ping, ms));
+}
+
+function addPlayer(player: Player) {
+  const known = remotes.get(player.slot);
+  if (known) known.player = player;
+  else remotes.set(player.slot, { player, track: new RemoteTrack(), pose: newPose(), drawn: false });
+}
+
+function receive(message: ServerMessage) {
+  if (message.t === "pong") {
+    clearTimeout(pongTimer);
+    pongTimer = undefined;
+    serverClock.addSample(message.at, net.now(), message.server);
+    showIfNew();
+  } else if (message.t === "welcome") {
+    clearTimeout(welcomeTimer);
+    failures = 0;
+    wasJoined = true;
+    remotes.clear();
+    message.players.forEach(addPlayer);
+    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room." });
+    sendProfile();
+    showIfNew();
+  } else if (message.t === "leave") {
+    const gone = remotes.get(message.slot);
+    remotes.delete(message.slot);
+    set(({ players }) => ({ players: players.filter(({ slot }) => slot !== message.slot), ...(gone && { news: `${gone.player.name} left.` }) }));
+  } else {
+    const { player } = message;
+    if (message.t === "join") remotes.delete(player.slot);
+    addPlayer(player);
+    set(({ players }) => ({
+      players: [...players.filter(({ slot }) => slot !== player.slot), player].sort((a, b) => a.slot - b.slot),
+      ...(message.t === "join" && { news: `${player.name} joined.` }),
+    }));
+    // The server keeps no positions, so everyone shows a newcomer their own.
+    if (message.t === "join") showCar();
+  }
+}
+
+function dropSocket(code?: number) {
+  const old = socket;
+  socket = null;
+  clearTimeout(welcomeTimer);
+  clearTimeout(pongTimer);
+  pongTimer = undefined;
+  burst.forEach(clearTimeout);
+  burst = [];
+  remotes.clear();
+  shown = false;
+  if (!old) return;
+  old.onopen = old.onmessage = old.onclose = old.onerror = null;
+  try { old.close(code); } catch { /* It never opened. */ }
+}
+
+const REFUSED: Record<number, RoomStatus> = {
+  [CLOSE.full]: "full", [CLOSE.version]: "outdated", [CLOSE.invalid]: "outdated", [CLOSE.replaced]: "replaced",
+};
+
+function end(status: RoomStatus) {
+  dropSocket(1000);
+  clearTimeout(retryTimer);
+  clearInterval(pingTimer);
+  stopWatching?.();
+  stopWatching = null;
+  failures = 0;
+  wasJoined = false;
+  set({ status, slot: null, players: [] });
+}
+
+function lost() {
+  dropSocket();
+  failures++;
+  if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
+  set({ status: wasJoined ? "reconnecting" : "connecting", players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
+}
+
+function connect() {
+  clearTimeout(retryTimer);
+  const { code } = get();
+  if (!code) return end("unavailable");
+  let opened: WebSocket;
+  try { opened = net.open(`${serverUrl()}/room/${code}`); } catch { return end("unavailable"); }
+  socket = opened;
+  opened.binaryType = "arraybuffer";
+  welcomeTimer = setTimeout(lost, WELCOME_WITHIN_MS);
+  opened.onopen = () => {
+    serverClock.reset();
+    told = JSON.stringify(profile());
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile() });
+    ping();
+    pingBurst();
+  };
+  opened.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+    if (typeof data === "string") {
+      const message = parseServerMessage(data);
+      if (message) receive(message);
+      return;
+    }
+    const state = decodeState(data);
+    if (state) remotes.get(state.slot)?.track.push(state);
+  };
+  opened.onclose = ({ code: reason }) => {
+    if (REFUSED[reason]) end(REFUSED[reason]);
+    else lost();
+  };
+}
+
+/** Pausing, hiding the tab and the workshop stop the frames, so they are reported from here. */
+function watch() {
+  let status = localStatus();
+  let build = useGarageStore.getState().build;
+  const check = () => {
+    const now = localStatus();
+    if (now === status) return;
+    status = now;
+    if (now !== "driving") showCar();
+    // The clock may have stood still meanwhile.
+    else pingBurst();
+  };
+  const garage = () => {
+    const next = useGarageStore.getState().build;
+    if (next !== build) {
+      build = next;
+      sendProfile();
+    }
+    check();
+  };
+  const offline = () => { if (socket) lost(); };
+  const online = () => { if (!socket && get().status === "reconnecting") connect(); };
+  const visible = () => {
+    check();
+    if (!document.hidden) pingBurst();
+  };
+  const unsubscribe = [useGameStore.subscribe(check), useGarageStore.subscribe(garage)];
+  document.addEventListener("visibilitychange", visible);
+  window.addEventListener("offline", offline);
+  window.addEventListener("online", online);
+  return () => {
+    unsubscribe.forEach(stop => stop());
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("offline", offline);
+    window.removeEventListener("online", online);
+  };
+}
+
+function writeAddress(code: string | null) {
+  const url = new URL(window.location.href);
+  if (code) url.searchParams.set("room", code);
+  else url.searchParams.delete("room");
+  history.replaceState(history.state, "", url);
+}
+
+export function joinRoom(code: string) {
+  end("connecting");
+  set({ code, news: "" });
+  writeAddress(code);
+  stopWatching = watch();
+  pingTimer = setInterval(() => { if (localStatus() === "driving") ping(); }, PING_EVERY_MS);
+  connect();
+}
+
+export const createRoom = () => joinRoom(newRoomCode());
+
+/** Also ends an invitation. */
+export function leaveRoom() {
+  end("solo");
+  set({ code: null, news: "" });
+  writeAddress(null);
+}
+
+/** For leaving the page. The address keeps the room, so Back finds it again. */
+export function disconnect() {
+  end("solo");
+  set({ code: null, news: "" });
+}
+
+/** True when the address asks for a room. Joining waits for the player. */
+export function openInvite(): boolean {
+  const code = new URL(window.location.href).searchParams.get("room");
+  if (code === null) return false;
+  set(isRoomCode(code) ? { status: "invited", code } : { status: "badlink", code: null });
+  return true;
+}
+
+export function inviteLink(code: string): string {
+  const url = new URL(window.location.href);
+  url.search = `?room=${code}`;
+  url.hash = "";
+  return url.href;
+}
+
+export const buildOf = (player: Player) => decodeBuild(player.build);

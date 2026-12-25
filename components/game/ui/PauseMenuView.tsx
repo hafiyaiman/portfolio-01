@@ -1,17 +1,30 @@
 ﻿"use client";
 
-import type { KeyboardEventHandler, ReactNode, RefObject } from "react";
+import { useState, type KeyboardEvent, type KeyboardEventHandler, type ReactNode, type RefObject } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { inputHints } from "./inputHints";
 import { MapCredits } from "./MapCredits";
+import { rowId } from "./friendsRows";
 import { useTouch } from "./useTouch";
 import styles from "./RacingPauseMenu.module.css";
 
-export const PAUSE_TABS = ["Race", "Controls", "Audio", "Graphics"] as const;
+export const PAUSE_TABS = ["Race", "Controls", "Audio", "Graphics", "Friends"] as const;
 export type PauseTab = (typeof PAUSE_TABS)[number];
+export type PauseField = {
+  value: string;
+  /** Without these the text can only be read and selected. */
+  readOnly?: boolean; maxLength?: number;
+  /** Returns the text that is kept. */
+  onCommit?: (value: string) => string;
+};
 export type PauseRow = {
+  /** Tells rows with the same label apart. */
+  id?: string;
+  input?: PauseField;
+  /** Can be selected and read about, but not chosen. */
+  unavailable?: boolean;
   label: string; value?: string; subtitle?: string; isCycler?: boolean;
   actionLabel?: string; icon?: ReactNode; help: string;
   run: () => void; prev?: () => void; next?: () => void;
@@ -28,7 +41,34 @@ type Props = {
   notice: string; score: number; multiplier: number; assist: string;
   controllerConnected: boolean; controllerName: string;
   resume: () => void; question: PauseQuestion | null; children?: ReactNode;
+  message?: string; news: string;
 };
+
+/** Safari ends a composition with an ordinary Enter that only the old key code gives away. */
+export const isComposing = (event: KeyboardEvent) => event.nativeEvent.isComposing || event.keyCode === 229;
+
+const leaveField = (field: HTMLElement) =>
+  field.closest("[data-row]")?.querySelector<HTMLElement>("[data-pause-row]")?.focus();
+
+function Field({ label, field, onFocus }: { label: string; field: PauseField; onFocus: () => void }) {
+  const [text, setText] = useState(field.value);
+  const [saved, setSaved] = useState(field.value);
+  if (saved !== field.value) {
+    setSaved(field.value);
+    setText(field.value);
+  }
+  return <input className={styles.field} aria-label={label} aria-describedby="pause-help" data-pause-input
+    value={text} readOnly={field.readOnly} maxLength={field.maxLength} autoComplete="off" spellCheck={false} enterKeyHint="done"
+    onFocus={event => { event.currentTarget.select(); onFocus(); }}
+    onChange={event => setText(event.target.value)}
+    onBlur={() => { if (field.onCommit) setText(field.onCommit(text)); }}
+    onKeyDown={event => {
+      if (event.key !== "Enter" || isComposing(event)) return;
+      // Otherwise the same press would also click the button that takes focus.
+      event.preventDefault();
+      leaveField(event.currentTarget);
+    }} />;
+}
 
 export function PauseMenuView({ containerRef, ...props }: Props) {
   const reduced = useReducedMotion();
@@ -43,20 +83,22 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
         <span>GENTING HIGHLANDS</span>
       </header>
 
-      <section className={`${styles.menu} ${tab === "Graphics" && !confirming ? styles.dense : ""}`} aria-label="Pause actions">
+      <section className={`${styles.menu} ${(tab === "Graphics" || rows.length > 7) && !confirming ? styles.dense : ""}`} aria-label="Pause actions">
         {!confirming && <nav className={styles.sections} aria-label="Pause menu sections">
           {PAUSE_TABS.map(t => <button key={t} type="button"
             aria-pressed={tab === t} onClick={() => props.setTab(t)}>{t === "Race" ? "Drive" : t}</button>)}
         </nav>}
         {question && <p className={styles.confirmation}>{question.text}</p>}
+        {!confirming && props.message && <p className={styles.confirmation}>{props.message}</p>}
         <div className={styles.rows} aria-label={confirming ? "Confirm" : `${tab} options`}>
-          {rows.map((row, i) => <div key={row.label} className={`${styles.row} ${active === i ? styles.selected : ""}`}
+          {rows.map((row, i) => <div key={rowId(row)} data-row={rowId(row)} className={`${styles.row} ${active === i ? styles.selected : ""} ${row.input ? styles.withField : ""}`}
             // Not mouseenter: rows scrolling under a still pointer would steal the keyboard selection.
             onMouseMove={() => { if (active !== i) props.setActive(i); }}>
-            <button type="button" data-pause-row={i} className={styles.action}
+            <button type="button" data-pause-row={i} className={styles.action} aria-disabled={row.unavailable || undefined}
               onFocus={() => props.setActive(i)} onClick={row.run} aria-describedby={row.isCycler ? `pause-value-${i} pause-help` : "pause-help"}>
               {row.label}
             </button>
+            {row.input && <Field label={row.label} field={row.input} onFocus={() => props.setActive(i)} />}
             {row.isCycler && <div className={styles.value}>
               <button type="button" onFocus={() => props.setActive(i)} onClick={row.prev ?? row.run} aria-label={`Previous ${row.label}`}><ChevronLeft size={16} /></button>
               {/* One preset change updates several rows; announce only the selected one. */}
@@ -86,6 +128,7 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
         <span><kbd>{keys.back}</kbd> {confirming ? "Cancel" : "Resume"}</span>
       </footer>}
     </motion.div>
+    <p className="sr-only" role="status">{props.news}</p>
     {props.children}
   </div>;
 }

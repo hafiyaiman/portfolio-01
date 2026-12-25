@@ -52,12 +52,16 @@ export function useDrivingInput() {
 
 export function listenToKeys() {
   const held = new Set<string>();
+  // While measuring, two windows on one computer both keep driving.
+  const measuring = new URLSearchParams(window.location?.search).has("perf");
   const clear = () => {
     held.clear();
     clearDrivingInput();
   };
   const key = (event: KeyboardEvent) => {
+    // A key held while a field takes focus still has to be released.
     if (
+      event.type === "keydown" &&
       event.target instanceof HTMLElement &&
       /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)
     )
@@ -87,12 +91,16 @@ export function listenToKeys() {
       useGameStore.getState().resetInPlace();
     }
   };
-  const blur = () => {
+  const pause = () => {
     clear();
     useGameStore.getState().setPaused(true);
   };
+  const blur = () => {
+    if (measuring) clear();
+    else pause();
+  };
   const visibility = () => {
-    if (document.hidden) blur();
+    if (document.hidden) pause();
   };
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", key);

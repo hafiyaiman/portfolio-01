@@ -6,6 +6,7 @@ import {
   CuboidCollider,
   RoundCuboidCollider,
   RigidBody,
+  useAfterPhysicsStep,
   useBeforePhysicsStep,
   useRapier,
   type RapierRigidBody,
@@ -15,6 +16,7 @@ import type { DrivingRoute } from "../environment/importedWorld";
 import { areaAt, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
+import { countJump, localCar, stopLocalCar } from "../multiplayer/localCar";
 import { carBody, carPlace, movedCar } from "./carBody";
 import { GroundHold } from "./groundHold";
 import { ParkingBrake } from "./parkingBrake";
@@ -94,12 +96,24 @@ export function CarController({ route }: Props) {
     digitalThrottle: 0,
     digitalBrake: 0,
   });
+  // What the driver did in the last step, for other players.
+  const controls = useRef({ throttle: 0, braking: false, handbrake: false });
+  // The drawn car slides between its last two places, which is wrong in the step of a jump.
+  const jumped = useRef<"no" | "stepping" | "drawn">("no");
   const { world, rapier } = useRapier();
 
   useEffect(() => {
     const rb = body.current;
     carBody.current = rb;
     movedCar.place = null;
+    if (rb) {
+      const at = rb.translation(), turn = rb.rotation();
+      localCar.state.position = [at.x, at.y, at.z];
+      localCar.state.rotation = [turn.x, turn.y, turn.z, turn.w];
+      stopLocalCar();
+      countJump();
+      localCar.ready = true;
+    }
     return () => {
       if (carBody.current === rb) carBody.current = null;
     };
@@ -131,7 +145,6 @@ export function CarController({ route }: Props) {
     telemetry.current?.clear();
     const rb = body.current;
     if (!rb) return;
-    const v = vehicle.current;
     const from = standingAt(rb);
     const frame = tracker?.recover(from) ?? nearestRoadFrame(from);
     const yaw = Math.atan2(frame.tangent.x, frame.tangent.z);
@@ -149,6 +162,13 @@ export function CarController({ route }: Props) {
     parking.set(true);
     stray.clear();
     lastStood.current.copy(rb.translation());
+    countJump();
+    jumped.current = "stepping";
+    restCar(useGameStore.getState().score);
+  };
+
+  const restCar = (score: number) => {
+    const v = vehicle.current;
     if (!v) return;
     v.wheels.forEach((wheel) => {
       wheel.length = S15_STATIC_LENGTH;
@@ -175,7 +195,7 @@ export function CarController({ route }: Props) {
     direction.current = { direction: 1, stoppedFor: 0 };
     sim.current = {
       duration: 0,
-      score: useGameStore.getState().score,
+      score,
       gear: 1,
       shiftCooldown: 0,
       routeStep: 0,
@@ -196,8 +216,14 @@ export function CarController({ route }: Props) {
     }
     const position = rb.translation();
     if (movedCar.place) {
-      tracker?.place(movedCar.place.distance, movedCar.place.direction);
+      const { distance, direction, jump } = movedCar.place;
+      tracker?.place(distance, direction);
       movedCar.place = null;
+      if (jump) {
+        restCar(sim.current.score);
+        countJump();
+        jumped.current = "stepping";
+      }
       lastStood.current.copy(position);
       sim.current.routeStep = 0;
       hold.current?.moved(rb);
@@ -225,7 +251,8 @@ export function CarController({ route }: Props) {
         return;
       }
     }
-    if (hold.current?.step(rb, worldGround.ready(position.x, position.z))) return;
+    localCar.held = hold.current?.step(rb, worldGround.ready(position.x, position.z)) ?? false;
+    if (localCar.held) return;
     if (v.grounded >= 2) lastStood.current.copy(position);
     if (position.y < lastStood.current.y - 25) {
       // Off the mountain or beyond the built ground.
@@ -301,6 +328,10 @@ export function CarController({ route }: Props) {
     const isHandbrake =
       drivingInput.handbrake || drivingInput.controllerHandbrake;
 
+    controls.current.throttle = drive.throttle;
+    controls.current.braking = drive.braking || isHandbrake;
+    controls.current.handbrake = isHandbrake;
+
     const touched = rawThrottle > 0 || rawBrake > 0 || steer !== 0 || isHandbrake;
     v.step(
       rb,
@@ -353,6 +384,36 @@ export function CarController({ route }: Props) {
     });
   });
 
+  useAfterPhysicsStep(() => {
+    jumped.current = jumped.current === "stepping" ? "drawn" : "no";
+  });
+
+  const shareCar = (v: S15Vehicle) => {
+    const rb = body.current, drawn = visual.current?.parent;
+    if (!rb || !drawn) return;
+    const { state } = localCar;
+    const at = jumped.current === "no" ? drawn.position : rb.translation();
+    const turn = jumped.current === "no" ? drawn.quaternion : rb.rotation();
+    state.position[0] = at.x; state.position[1] = at.y; state.position[2] = at.z;
+    state.rotation[0] = turn.x; state.rotation[1] = turn.y; state.rotation[2] = turn.z; state.rotation[3] = turn.w;
+    state.steer = v.steer;
+    state.rpm = v.rpm;
+    state.braking = controls.current.braking;
+    state.handbrake = controls.current.handbrake;
+    state.reversing = sim.current.gear === -1;
+    state.routeDistance = tracker ? tracker.distance : null;
+    if (localCar.held || useGameStore.getState().paused) {
+      stopLocalCar();
+      return;
+    }
+    const speed = rb.linvel(), spin = rb.angvel();
+    state.velocity[0] = speed.x; state.velocity[1] = speed.y; state.velocity[2] = speed.z;
+    state.spin[0] = spin.x; state.spin[1] = spin.y; state.spin[2] = spin.z;
+    state.throttle = controls.current.throttle;
+    state.rearOmega = v.wheels[2].omega;
+    state.contacts = v.wheels.reduce((bits, wheel, i) => (wheel.contact ? bits | (1 << i) : bits), 0);
+  };
+
   useFrame((_, delta) => {
     telemetry.current?.flush(useGameStore.setState);
     const v = vehicle.current;
@@ -364,6 +425,7 @@ export function CarController({ route }: Props) {
       if (!useGameStore.getState().paused && wheel.children[0])
         wheel.children[0].rotation.x += v.wheels[index].omega * delta;
     });
+    shareCar(v);
     // After physics (-3) and before the follow camera (-2), which reads speed.
   }, -2.5);
 

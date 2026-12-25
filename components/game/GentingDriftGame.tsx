@@ -13,6 +13,7 @@ import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
 import { carPlace } from "./physics/carBody";
 import { initialTelemetry, useGameStore } from "./stores/useGameStore";
+import { disconnect, loadName, openInvite } from "./multiplayer/connection";
 import { GameAudio } from "./audio/GameAudio";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
@@ -88,6 +89,10 @@ export function GentingDriftGame() {
       resetId: 0,
       softResetId: 0,
     }));
+    loadName();
+    // The menu asks before joining. This has to follow the reset above.
+    if (openInvite()) useGameStore.setState({ paused: true });
+    return disconnect;
   }, []);
   return (
     <main

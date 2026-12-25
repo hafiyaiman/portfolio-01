@@ -21,6 +21,7 @@ import { CUSTOM_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { useQuality } from "../graphics/useGraphicsStore";
+import { BODY_SCALE, LOW_CAR_FILE, PAINT, WHEEL_SCALE } from "./carFit";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
 
 // Medium and low files already contain the alternate garage panels.
@@ -30,9 +31,8 @@ const CAR_FILES: Record<CarDetail, string[]> = {
     "/models/silvia-customization.glb?v=3-fenders-widebody",
   ],
   medium: ["/models/silvia-drive-medium.glb?v=1"],
-  low: ["/models/silvia-drive-low.glb?v=1"],
+  low: [LOW_CAR_FILE],
 };
-const PAINT = "Silvia pearl silver";
 
 type Wheels = MutableRefObject<(Group | null)[]>;
 type Lamp = { material: MeshStandardMaterial; role: string };
@@ -78,7 +78,7 @@ function CarAssembly({
         key={body.uuid}
         object={body}
         position={[0, -S15.cgHeight, 0]}
-        scale={[1.695 / 1.8295, 1.285 / 1.3026, 4.445 / 4.425326]}
+        scale={BODY_SCALE}
       />
       <group position={[0, 0.943 - S15.cgHeight, 0]}>
         <VehicleLights />
@@ -99,11 +99,7 @@ function CarAssembly({
             <primitive
               key={wheel.uuid}
               object={wheel}
-              scale={[
-                0.205 / 0.24615,
-                S15.radius / 0.323445,
-                S15.radius / 0.323445,
-              ]}
+              scale={WHEEL_SCALE}
               rotation={[0, index % 2 ? 0 : Math.PI, 0]}
             />
           </group>

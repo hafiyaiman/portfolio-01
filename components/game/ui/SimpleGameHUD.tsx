@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { Pause, ArrowLeft, ArrowRight, MapPin, Volume2 } from "lucide-react";
+import { Pause, ArrowLeft, ArrowRight, MapPin, Users, Volume2 } from "lucide-react";
 import { useGameStore, initAssistFromStorage, type Telemetry } from "../stores/useGameStore";
 import { clearDrivingInput, drivingInput, type DrivingAction } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
@@ -9,6 +9,8 @@ import { MapCredits } from "./MapCredits";
 import { RacingPauseMenu } from "./RacingPauseMenu";
 import { useAudioStore } from "../audio/useAudioStore";
 import { useGraphicsStore } from "../graphics/useGraphicsStore";
+import { useRoomStore } from "../multiplayer/useRoomStore";
+import { roomBadge, roomNews } from "./friendsRows";
 import { nearbyPath, OVERVIEW, overviewPath, overviewPoint } from "./routeMap";
 import styles from "./SimpleGameHUD.module.css";
 
@@ -194,6 +196,8 @@ function TouchControl({ action, children }: { action: DrivingAction; children: R
 export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
   const paused = useGameStore(state => state.paused);
   const audioStatus = useAudioStore(state => state.status);
+  const badge = useRoomStore(roomBadge);
+  const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
   useEffect(() => { initAssistFromStorage(); }, []);
   useEffect(() => {
@@ -204,6 +208,7 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
       <RacingTelemetry />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause and settings" title="Pause / Esc"><Pause size={20} /></button>
       <div className={styles.corner}>
+        {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>
@@ -213,6 +218,8 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
       </div>
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
+    {/* The menu hides this one from screen readers and has its own. */}
+    <p className="sr-only" role="status">{news}</p>
     {paused && <RacingPauseMenu onGarage={onGarage} />}
   </div>;
 }

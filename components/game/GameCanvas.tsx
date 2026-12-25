@@ -5,6 +5,9 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
+import { RemoteCars } from "./multiplayer/RemoteCars";
+import { StateSender } from "./multiplayer/StateSender";
+import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
@@ -25,6 +28,7 @@ function LoadingWorld() {
 
 export default function GameCanvas() {
   const paused = useGameStore((state) => state.paused);
+  const together = useRoomStore((state) => inRoom(state.status));
   const resetId = useGameStore((state) => state.resetId);
   const start = useGameStore((state) => state.runStart);
   const resumeAt = useGameStore((state) => state.resumeAt);
@@ -37,10 +41,12 @@ export default function GameCanvas() {
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
+  // Friends keep driving behind the menu, only this car stands still.
+  const live = !hidden && (!paused || together);
   // FrameDriver draws every driving frame and sets the resolution. Zero keeps
   // React Three Fiber from resetting that resolution on each render.
-  return <><Canvas dpr={0} shadows="percentage" frameloop={paused && !hidden ? "demand" : "never"} camera={{ fov: 58, near: 0.1, far: 750 }} gl={{ antialias: false, powerPreference: "high-performance" }} fallback={<div className="p-12 text-white">WebGL is unavailable. Enable hardware acceleration and reload.</div>}>
-    <FrameDriver driving={!paused && !hidden} />
+  return <><Canvas dpr={0} shadows="percentage" frameloop={live || hidden ? "never" : "demand"} camera={{ fov: 58, near: 0.1, far: 750 }} gl={{ antialias: false, powerPreference: "high-performance" }} fallback={<div className="p-12 text-white">WebGL is unavailable. Enable hardware acceleration and reload.</div>}>
+    <FrameDriver driving={live} />
     <Suspense fallback={null}>
       {/* Physics/interpolation must finish before the follow camera (-2) and controls (-1). */}
       <Physics updatePriority={-3} timeStep={PHYSICS_DT} paused={paused || hidden} gravity={[0, -9.81, 0]}>
@@ -50,6 +56,8 @@ export default function GameCanvas() {
           <Forest />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
+        <StateSender />
+        <RemoteCars />
       </Physics>
     </Suspense>
   </Canvas>

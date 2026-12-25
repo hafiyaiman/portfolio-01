@@ -71,6 +71,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
       if (!limiter.current?.shouldRender(now)) return;
       // Resizing clears the canvas, so only do it when a frame follows at once.
       applyDpr();
+      frameStats.now = now;
       state.advance(clock.next(now, state.clock.elapsedTime));
       frameStats.rendered++;
       judge(gaps.take());
