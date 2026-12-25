@@ -23,6 +23,7 @@ import { ControllerDiagnosticsModal } from "./GameHUD";
 import { useGraphicsStore } from "../graphics/useGraphicsStore";
 import { buildGraphicsRows } from "./graphicsRows";
 import { inputHints } from "./inputHints";
+import { useStage } from "./stage";
 import { useTouch } from "./useTouch";
 import { newStartQuestion, startPointRow } from "./startPointRow";
 import { isComposing, PAUSE_TABS, PauseMenuView, type PauseQuestion, type PauseRow, type PauseTab } from "./PauseMenuView";
@@ -48,7 +49,8 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
   const setActive = useCallback((index: number) => setSelection({ id: null, index }), []);
   const [copying, setCopying] = useState<Copying | null>(null);
   const [places, setPlaces] = useState<Places>({});
-  const driveOnceJoined = useRef(false);
+  const driveOnceJoined = useRef(useStage.getState().joining);
+  useEffect(() => useStage.setState({ joining: false }), []);
   const statusChangedAt = useRef(-Infinity);
   const [diagnostics, setDiagnostics] = useState(false);
   const [notice, setNotice] = useState("");
