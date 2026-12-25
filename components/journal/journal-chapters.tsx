@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useLayoutEffect, useRef } from "react";
 
+import { DriveCar } from "@/components/drive-car";
 import { SplitChars } from "@/components/split-chars";
 import type { JournalChapter } from "@/data/project-journals";
 import { fitWord } from "@/lib/fit-word";
@@ -34,7 +34,7 @@ export function JournalChapters({ chapters }: { chapters: JournalChapter[] }) {
         });
       });
 
-      // The figure sprints along the bottom edge as the story is read.
+      // The car drives along the bottom edge as the story is read.
       const runner = section.querySelector<HTMLElement>("[data-runner]");
       const progress = {
         trigger: section,
@@ -46,7 +46,7 @@ export function JournalChapters({ chapters }: { chapters: JournalChapter[] }) {
 
       gsap
         .timeline({ defaults: { ease: "none", duration: 1 }, scrollTrigger: progress })
-        .fromTo("[data-ground]", { scaleX: 0 }, { scaleX: 1 }, 0)
+        .fromTo("[data-ground]", { scaleX: () => (runner?.offsetWidth ?? 0) / section.clientWidth }, { scaleX: 1 }, 0)
         .fromTo(
           runner,
           { x: 0 },
@@ -54,9 +54,15 @@ export function JournalChapters({ chapters }: { chapters: JournalChapter[] }) {
           0,
         )
         .fromTo(
-          "[data-stride]",
-          { rotation: -8, y: 0 },
-          { rotation: 9, y: -9, duration: 1 / 20, repeat: 19, yoyo: true, ease: "sine.inOut" },
+          "[data-wheel]",
+          { rotation: 0 },
+          { rotation: 360 * 9 },
+          0,
+        )
+        .fromTo(
+          "[data-car-body]",
+          { rotation: 0.6, y: 0 },
+          { rotation: -1, y: -2, duration: 1 / 20, repeat: 19, yoyo: true, ease: "sine.inOut" },
           0,
         );
     });
@@ -102,10 +108,8 @@ export function JournalChapters({ chapters }: { chapters: JournalChapter[] }) {
         className="pointer-events-none sticky bottom-0 hidden h-20 motion-safe:block"
       >
         <div data-ground className="bg-brand absolute inset-x-0 bottom-0 h-1.5 origin-left" />
-        <div data-runner className="absolute bottom-1.5 left-0 w-12 sm:w-20">
-          <div data-stride className="origin-bottom">
-            <Image src="/img/hero/human.svg" alt="" width={701} height={558} className="h-auto w-full" />
-          </div>
+        <div data-runner className="absolute bottom-1.5 left-0 w-20 sm:w-48">
+          <DriveCar />
         </div>
       </div>
     </div>
