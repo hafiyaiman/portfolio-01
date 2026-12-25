@@ -14,7 +14,7 @@ import { S15 } from "../physics/s15Physics";
 import { Bots, botPlayers } from "./bots";
 import { buildOf, listener, remotes, serverClock, type Remote } from "./connection";
 import { localCar } from "./localCar";
-import { MAX_PLAYERS } from "./protocol";
+import { MAX_PLAYERS, numberedName } from "./protocol";
 import { newPose, RemoteTrack } from "./remoteTrack";
 import { buildRemoteBody, createRemoteParts, wheelMatrix, type RemoteBody } from "./remoteModel";
 import { WarmCars } from "./WarmCars";
@@ -234,7 +234,7 @@ function Cars({ bots: botCount }: { bots: number }) {
   return <>
     <group ref={root} dispose={null} />
     {meshes.all.map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}
-    {players.map(({ slot, name }) => <group key={slot} ref={place => {
+    {players.map(({ slot, ...player }) => <group key={slot} ref={place => {
       const tag = tags.current.get(slot) ?? { place: null, label: null };
       tags.current.set(slot, { ...tag, place });
     }}>
@@ -243,7 +243,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         <div ref={label => {
           const tag = tags.current.get(slot) ?? { place: null, label: null };
           tags.current.set(slot, { ...tag, label });
-        }} className={styles.tag} style={{ display: "none" }} aria-hidden="true">{name}<span> paused</span></div>
+        }} className={styles.tag} style={{ display: "none" }} aria-hidden="true">{numberedName({ slot, ...player })}<span> paused</span></div>
       </Html>
     </group>)}
   </>;

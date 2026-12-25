@@ -17,7 +17,7 @@
 .enableSound { display: flex; align-items: center; gap: 5px; color: white; font-size: 10px; background: #0b1418a8; border: 0; border-radius: 4px; padding: 7px; pointer-events: auto; cursor: pointer; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
 /* The whole route, above the map of the next bends. */
-.minimap .overview { width: 36%; margin: 0 0 6px 5%; }
+.minimap .overview { width: 36%; margin: 0 0 6px 5%; overflow: visible; }
 .minimap svg { display: block; width: 100%; filter: drop-shadow(0 2px 7px #0003); }
 .minimap p { margin: -4px 0 0; text-align: center; font-size: 8px; letter-spacing: 2px; opacity: .8; }
 .gauge { position: absolute; right: 27px; bottom: 24px; width: clamp(170px, 20vw, 258px); filter: drop-shadow(0 2px 5px #0006); font-variant-numeric: tabular-nums; }

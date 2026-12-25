@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, type Ref } from "react";
 import { Pause, ArrowLeft, ArrowRight, MapPin, Users, Volume2 } from "lucide-react";
 import { useGameStore, initAssistFromStorage, type Telemetry } from "../stores/useGameStore";
 import { clearDrivingInput, drivingInput, type DrivingAction } from "../physics/useDrivingInput";
@@ -8,13 +8,16 @@ import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
 import { RacingPauseMenu } from "./RacingPauseMenu";
 import { useAudioStore } from "../audio/useAudioStore";
-import { useGraphicsStore } from "../graphics/useGraphicsStore";
+import { useGraphicsStore, useQuality } from "../graphics/useGraphicsStore";
+import { net, remotes, serverClock } from "../multiplayer/connection";
+import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { roomBadge, roomNews } from "./friendsRows";
-import { nearbyPath, OVERVIEW, overviewPath, overviewPoint } from "./routeMap";
+import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
+import { hudInterval, writeAttribute, writeText } from "./hudWrite";
 import styles from "./SimpleGameHUD.module.css";
 
-// The round map shows 318 m each way; its line is redrawn before the car reaches the end of it.
+// The round map's line is redrawn before the car reaches the end of it.
 const MAP_REACH = 450, MAP_REDRAW = 100;
 const dialStart = 135;
 const dialSweep = 225;
@@ -53,7 +56,30 @@ const boostTicks = Array.from({ length: 13 }, (_, i) => ({
   label: boostPoint(22, boostAngle(-1 + i / 4)),
 }));
 
+/** One hidden dot per seat in the room. The map update moves them. */
+const FriendDots = ({ ref, radius }: { ref: Ref<SVGGElement>; radius: number }) => <g ref={ref} aria-hidden="true">
+  {Array.from({ length: MAX_PLAYERS }, (_, slot) => <g key={slot} style={{ display: "none" }}>
+    <circle r={radius} fill="#ffb13f" stroke="#11262c" strokeWidth={radius / 7} />
+    <text y={radius * 0.5} textAnchor="middle" fill="#11262c" fontSize={radius * 1.45} fontWeight="700" style={{ textShadow: "none" }}>{playerNumber(slot)}</text>
+  </g>)}
+</g>;
+
+function placeDots(dots: SVGGElement | null, point: (x: number, z: number) => readonly [number, number]) {
+  const now = serverClock.now(net.now());
+  for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+    const dot = dots?.children[slot] as SVGGElement | undefined, track = remotes.get(slot)?.track;
+    if (!dot) continue;
+    const seen = track?.latest && track.onRoad(now);
+    if ((dot.style.display === "") !== !!seen) dot.style.display = seen ? "" : "none";
+    if (!seen) continue;
+    const [x, y] = point(track.latest!.position[0], track.latest!.position[2]);
+    writeAttribute(dot, "transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+  }
+}
+
 function RacingTelemetry() {
+  const accompanied = useRoomStore(state => state.players.length > 0);
+  const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
   const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null);
   const road = useRef<SVGPathElement>(null), roadShade = useRef<SVGPathElement>(null), overviewCar = useRef<SVGCircleElement>(null);
   const mapId = useId().replace(/:/g, "");
@@ -63,12 +89,15 @@ function RacingTelemetry() {
   const score = useRef<HTMLSpanElement>(null), multiplier = useRef<HTMLSpanElement>(null);
   const ring = useRef<SVGCircleElement>(null);
   const boostNeedle = useRef<SVGGElement>(null);
+  const interval = useRef(0);
+  const { effects } = useQuality();
+  useEffect(() => { interval.current = hudInterval(effects); }, [effects]);
   useEffect(() => {
     let describedAt = 0;
     let drawn: { x: number; z: number } | null = null;
     const updateRoute = ({ positionX: x, positionZ: z, heading, routeDistance, area: name }: Telemetry) => {
-      map.current?.setAttribute("transform", `translate(100 100) scale(0.28 -0.28) translate(${-x} ${-z})`);
-      car.current?.setAttribute("transform", `rotate(${heading * 180 / Math.PI} 100 100)`);
+      writeAttribute(map.current, "transform", `translate(100 100) scale(${ROUND_SCALE} ${-ROUND_SCALE}) translate(${(-x).toFixed(1)} ${(-z).toFixed(1)})`);
+      writeAttribute(car.current, "transform", `rotate(${(heading * 180 / Math.PI).toFixed(1)} 100 100)`);
       if (!drawn || Math.hypot(x - drawn.x, z - drawn.z) > MAP_REDRAW) {
         drawn = { x, z };
         const path = nearbyPath(x, z, MAP_REACH);
@@ -76,11 +105,12 @@ function RacingTelemetry() {
         roadShade.current?.setAttribute("d", path);
       }
       const [cx, cy] = overviewPoint(x, z);
-      overviewCar.current?.setAttribute("cx", cx.toFixed(1));
-      overviewCar.current?.setAttribute("cy", cy.toFixed(1));
-      if (area.current && area.current.textContent !== name) area.current.textContent = name;
-      const reading = `KM ${(routeDistance / 1000).toFixed(1)}`;
-      if (kilometre.current && kilometre.current.textContent !== reading) kilometre.current.textContent = reading;
+      writeAttribute(overviewCar.current, "cx", cx.toFixed(1));
+      writeAttribute(overviewCar.current, "cy", cy.toFixed(1));
+      placeDots(overviewFriends.current, overviewPoint);
+      placeDots(mapFriends.current, (friendX, friendZ) => roundMapPoint(friendX - x, friendZ - z));
+      writeText(area.current, name);
+      writeText(kilometre.current, `KM ${(routeDistance / 1000).toFixed(1)}`);
     };
     const update = () => {
       const state = useGameStore.getState();
@@ -88,17 +118,15 @@ function RacingTelemetry() {
       const gearValue = state.gear === -1 ? "R" : state.gear === 0 ? "N" : String(state.gear);
       const idling = state.rpm <= 1200 && state.throttle < 0.02;
       const boost = !idling && Number.isFinite(state.boost) ? Math.max(-1, Math.min(2, state.boost)) : 0;
-      boostNeedle.current?.setAttribute("transform", `rotate(${boostAngle(boost)} 50 47)`);
-      if (speed.current) speed.current.textContent = String(speedValue).padStart(3, "0");
-      if (gear.current) gear.current.textContent = gearValue;
-      needle.current?.setAttribute("transform", `rotate(${rpmAngle(state.rpm)} 110 110)`);
+      writeAttribute(boostNeedle.current, "transform", `rotate(${boostAngle(boost).toFixed(1)} 50 47)`);
+      writeText(speed.current, String(speedValue).padStart(3, "0"));
+      writeText(gear.current, gearValue);
+      writeAttribute(needle.current, "transform", `rotate(${rpmAngle(state.rpm).toFixed(1)} 110 110)`);
       // Right after a reset the car's place on the route is not known yet.
       if (state.area) updateRoute(state);
-      if (score.current) score.current.textContent = Math.floor(state.score).toLocaleString();
-      if (multiplier.current) {
-        multiplier.current.textContent = state.drifting ? `DRIFT x${state.multiplier.toFixed(1)}` : "DRIFT SCORE";
-      }
-      ring.current?.setAttribute("stroke-dasharray", `${Math.min(100, state.multiplier / 5 * 100)} 100`);
+      writeText(score.current, Math.floor(state.score).toLocaleString());
+      writeText(multiplier.current, state.drifting ? `DRIFT x${state.multiplier.toFixed(1)}` : "DRIFT SCORE");
+      writeAttribute(ring.current, "stroke-dasharray", `${Math.min(100, state.multiplier / 5 * 100).toFixed(1)} 100`);
       if (description.current && performance.now() - describedAt > 1000) {
         description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM, turbo boost ${boost.toFixed(2)} bar.`;
         describedAt = performance.now();
@@ -106,11 +134,14 @@ function RacingTelemetry() {
     };
     // Physics can publish several times before a single browser paint.
     // Read the latest telemetry once, rather than rewriting SVG on every substep.
-    let frame: number | null = null;
+    let frame: number | null = null, updatedAt = -Infinity;
     const unsubscribe = useGameStore.subscribe(() => {
       if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(now => {
         frame = null;
+        // Driving publishes every frame, so the next one catches up.
+        if (now - updatedAt < interval.current - 4) return;
+        updatedAt = now;
         update();
       });
     });
@@ -133,13 +164,14 @@ function RacingTelemetry() {
       <span ref={multiplier} className={styles.scoreLabel}>DRIFT SCORE</span>
     </div>
     <div className={styles.minimap}>
-      <svg className={styles.overview} viewBox={`0 0 ${OVERVIEW.width} ${OVERVIEW.height}`} role="img" aria-label="Whole route from Genting Sempah at the bottom to the resort loop at the top. Your car is the cyan dot.">
+      <svg className={styles.overview} viewBox={`0 0 ${OVERVIEW.width} ${OVERVIEW.height}`} role="img" aria-label={`Whole route from Genting Sempah at the bottom to the resort loop at the top. Your car is the cyan dot.${accompanied ? " Friends are the numbered dots." : ""}`}>
         <rect x=".5" y=".5" width={OVERVIEW.width - 1} height={OVERVIEW.height - 1} rx="7" fill="#16272a" fillOpacity=".2" stroke="white" strokeOpacity=".3" strokeWidth=".7" />
         <path d={overviewPath} fill="none" stroke="#1c282a" strokeOpacity=".5" strokeWidth="3.2" strokeLinejoin="round" />
         <path d={overviewPath} fill="none" stroke="white" strokeWidth="1.4" strokeLinejoin="round" />
+        <FriendDots ref={overviewFriends} radius={8} />
         <circle ref={overviewCar} cx="-10" cy="-10" r="3.6" fill="#37e5e7" stroke="#11262c" strokeWidth="1.2" />
       </svg>
-      <svg viewBox="0 0 200 200" role="img" aria-label="Map of the road nearby, north up. Your car is the cyan arrow.">
+      <svg viewBox="0 0 200 200" role="img" aria-label={`Map of the road nearby, north up. Your car is the cyan arrow.${accompanied ? " Friends are the numbered dots, on the rim when they are farther away." : ""}`}>
         <defs><clipPath id={mapId}><circle cx="100" cy="100" r="89" /></clipPath></defs>
         <circle cx="100" cy="100" r="90" fill="#16272a" fillOpacity=".2" stroke="white" strokeOpacity=".3" />
         <g clipPath={`url(#${mapId})`}>
@@ -150,6 +182,7 @@ function RacingTelemetry() {
           </g>
         </g>
         <text x="100" y="25" textAnchor="middle" fill="white" fontSize="11">N</text>
+        <FriendDots ref={mapFriends} radius={FRIEND_DOT} />
         <circle cx="100" cy="100" r="12" fill="#11262c" fillOpacity=".45" />
         <g ref={car}><path d="m100 88 8 19-8-4-8 4Z" fill="#37e5e7" stroke="white" strokeWidth="2" /></g>
       </svg>

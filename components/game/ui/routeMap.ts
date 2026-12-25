@@ -28,6 +28,17 @@ export const overviewPath = LINES.map((line) => {
   return `M${kept.map((p) => p.map((v) => v.toFixed(1)).join(",")).join("L")}`;
 }).join("");
 
+/** Units per metre on the round map, which is 200 units wide and shows 318 m each way. */
+export const ROUND_SCALE = 0.28;
+export const FRIEND_DOT = 12;
+const RIM = 89 - FRIEND_DOT;
+
+/** Position on the round map of something `dx` metres east and `dz` north of the car. Farther out it stays on the rim. */
+export function roundMapPoint(dx: number, dz: number): Point {
+  const scale = Math.min(ROUND_SCALE, RIM / Math.hypot(dx, dz));
+  return [100 + dx * scale, 100 - dz * scale];
+}
+
 /** The route's pieces within `reach` metres, in world metres. */
 export function nearbyPath(x: number, z: number, reach: number) {
   let path = "";

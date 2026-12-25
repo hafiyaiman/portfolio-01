@@ -131,7 +131,12 @@ export class RemoteTrack {
     }
     out.position.add(this.offset);
     out.rotation.premultiply(this.turned).normalize();
-    if (latest.status === "driving") return since(serverNow, latest.time) <= SILENT_AFTER;
-    return latest.status === "paused";
+    return this.onRoad(serverNow);
+  }
+
+  /** False in the workshop, with the window hidden, or after a lost connection. */
+  onRoad(serverNow: number): boolean {
+    if (this.latest?.status === "driving") return since(serverNow, this.latest.time) <= SILENT_AFTER;
+    return this.latest?.status === "paused";
   }
 }

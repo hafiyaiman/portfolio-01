@@ -30,6 +30,8 @@ type Options = {
 
 const MAX_DOWNLOADS = 6;
 const GROUND_DISTANCE = 40;
+/** Metres the car may move before the cells around it are looked up again. */
+const NEARBY_REACH = 64;
 
 /** Decides which cells to download, activate and release. Knows nothing about rendering or physics. */
 export class CellStreamer {
@@ -39,6 +41,7 @@ export class CellStreamer {
   private entries: Map<string, CellEntry>;
   private downloads = 0;
   private pending = false;
+  private nearby: { x: number; z: number; cells: CellEntry[] } | null = null;
 
   constructor(options: Options) {
     this.options = options;
@@ -83,7 +86,10 @@ export class CellStreamer {
 
   /** True when every existing cell near a position has its collision. */
   groundReady(x: number, z: number) {
-    return this.options.manifest.cells.every(cell =>
+    // Physics asks on every step, and the mountain has hundreds of cells.
+    if (!this.nearby || Math.hypot(x - this.nearby.x, z - this.nearby.z) > NEARBY_REACH)
+      this.nearby = { x, z, cells: this.options.manifest.cells.filter(cell => cellDistance(cell, x, z) <= GROUND_DISTANCE + NEARBY_REACH) };
+    return this.nearby.cells.every(cell =>
       cellDistance(cell, x, z) > GROUND_DISTANCE || this.slots.get(cell.key)?.state.collide === true);
   }
 

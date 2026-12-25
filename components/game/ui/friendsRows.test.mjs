@@ -16,7 +16,7 @@ test('every status offers its own choices', () => {
   assert.deepEqual(labels('solo'), ['Create room', 'Name']);
   for (const status of ['invited', 'replaced']) assert.deepEqual(labels(status), ['Join room', 'Name', 'Drive alone']);
   assert.deepEqual(labels('connecting'), ['Cancel', 'Name']);
-  for (const status of ['joined', 'reconnecting']) assert.deepEqual(labels(status, [player(1)]), ['Copy invite link', 'Name', 'Ali', 'Leave room']);
+  for (const status of ['joined', 'reconnecting']) assert.deepEqual(labels(status, [player(1)]), ['Copy invite link', 'Name', '2. Ali', 'Leave room']);
   assert.deepEqual(labels('full'), ['Try again', 'Create room', 'Name', 'Drive alone']);
   assert.deepEqual(labels('badlink'), ['Create room', 'Name', 'Drive alone']);
   assert.deepEqual(labels('outdated'), ['Reload', 'Name', 'Drive alone']);

@@ -122,3 +122,12 @@ test('old packets are ignored', () => {
   track.push(packet({ time: 990, rpm: 1000 }));
   assert.equal(track.latest.rpm, 5000);
 });
+
+test('the map shows whoever is on the road, without a model', () => {
+  const at = (change, now = 0) => { const track = new RemoteTrack(); track.push(packet(change)); return track.onRoad(now); };
+  assert.equal(new RemoteTrack().onRoad(0), false);
+  assert.equal(at({}, 2900), true);
+  assert.equal(at({}, 3100), false);
+  assert.equal(at({ status: 'paused' }, 60_000), true, 'a paused car is sent only once');
+  for (const status of ['workshop', 'away']) assert.equal(at({ status }), false);
+});

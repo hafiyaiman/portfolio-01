@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
-import { nearbyPath, OVERVIEW, overviewPath, overviewPoint } from './routeMap.ts';
+import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, roundMapPoint } from './routeMap.ts';
 
 const lines = path => path.split('M').slice(1).map(line => line.split('L').map(p => p.split(',').map(Number)));
 const away = (path, x, y) => Math.min(...lines(path).flatMap(line => line.slice(1).map(([bx, by], i) => {
@@ -32,5 +32,20 @@ test('the close map has every road around the car, across the join too', () => {
       if (Math.hypot(point.x - x, point.z - z) < 420) assert.ok(away(path, point.x, point.z) < 2, `${at} m is missing at ${d} m`);
     }
     assert.ok(path.length < overviewPath.length * 8);
+  }
+});
+
+test('a friend nearby is where the road under them is drawn, north up and east right', () => {
+  assert.deepEqual(roundMapPoint(0, 0), [100, 100]);
+  assert.deepEqual(roundMapPoint(100, 0), [128, 100]);
+  assert.deepEqual(roundMapPoint(0, 100), [100, 72]);
+});
+
+test('a friend far away stays on the rim, in their direction', () => {
+  for (const [dx, dz] of [[5000, 0], [-3000, 4000], [0, -400], [300, 300]]) {
+    const [x, y] = roundMapPoint(dx, dz), far = Math.hypot(x - 100, y - 100);
+    assert.ok(far + FRIEND_DOT <= 89.001, `${far} is cut off`);
+    assert.ok(far > 70);
+    assert.ok(Math.abs(Math.atan2(100 - y, x - 100) - Math.atan2(dz, dx)) < 1e-9);
   }
 });

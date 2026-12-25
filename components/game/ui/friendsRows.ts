@@ -1,4 +1,4 @@
-import { MAX_NAME, type Player } from "../multiplayer/protocol.ts";
+import { MAX_NAME, numberedName, type Player } from "../multiplayer/protocol.ts";
 import type { Unreachable, Whereabouts } from "../multiplayer/teleport.ts";
 import type { RoomState, RoomStatus } from "../multiplayer/useRoomStore.ts";
 import type { PauseRow } from "./PauseMenuView";
@@ -60,8 +60,8 @@ const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => s
 
 const inWords = (metres: number) => (metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`);
 
-function friendRow({ slot, name }: Player, place: Whereabouts, teleport: FriendsActions["teleport"]): PauseRow {
-  const row = { id: `player-${slot}`, label: name };
+function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions["teleport"]): PauseRow {
+  const { slot, name } = player, row = { id: `player-${slot}`, label: numberedName(player) };
   if ("reason" in place) {
     const { note, help } = UNREACHABLE[place.reason];
     return { ...row, note, help: help(name), unavailable: true, run: () => {} };
