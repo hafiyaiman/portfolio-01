@@ -4,11 +4,11 @@ import type { Level } from "../graphics/quality.ts";
 
 export type CarDetail = "full" | "medium" | "low";
 
-export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "head_small", "signal", "tail", "reverse"]);
+export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail", "reverse"]);
 
-// Engine block, head, intake and cam cover. Under either bonnet only slivers
-// show through panel gaps, yet they are about 59,000 of the body's triangles.
-const ENGINE_BAY: ReadonlySet<number> = new Set([206, 229, 230, 287]);
+// Strut brace, turbo, engine, intake, and the fittings around them. Under either
+// bonnet only slivers show through panel gaps, yet they are many triangles.
+const ENGINE_BAY: ReadonlySet<number> = new Set([38, 205, 229, 286, 2820]);
 const BONNETS = CATALOG.bonnet.options.flatMap(option => option.parts);
 
 export function carDetail(vegetation: Level): CarDetail {

@@ -4,10 +4,11 @@
   "compatibility_date": "2026-12-23",
   // Pages that may connect, separated by commas.
   // For local work, .dev.vars replaces this list.
-  "vars": { "ALLOWED_ORIGINS": "https://www.hafiyai.link" },
+  // MOST_ONLINE is how many people may drive in all rooms together. It protects the free daily allowance.
+  "vars": { "ALLOWED_ORIGINS": "https://www.hafiyai.link", "MOST_ONLINE": "40" },
   // New connections from one address in a minute. Friends behind one router share it.
   // Only a loose brake: each of Cloudflare's machines counts for itself.
   "ratelimits": [{ "name": "VISITORS", "namespace_id": "8787", "simple": { "limit": 60, "period": 60 } }],
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "LOBBY", "class_name": "Lobby" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Lobby"] }]
 }

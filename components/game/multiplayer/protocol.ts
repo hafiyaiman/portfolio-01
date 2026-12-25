@@ -1,5 +1,5 @@
 export const PROTOCOL = 1, MAX_PLAYERS = 8, STATE_BYTES = 48;
-export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, tooFast: 4008 } as const;
+export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
 
 const STATUSES = ["driving", "paused", "workshop", "away"] as const;
 export type Status = (typeof STATUSES)[number];

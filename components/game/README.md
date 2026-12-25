@@ -117,9 +117,11 @@ Use **Garage / customize** in `/game` to enter the body shop. The garage has an 
 
 Selections preview immediately. **Fit & drive** saves a validated build in browser local storage; **Cancel / back** discards the preview. Both put the car back where it was on the route, standing still, with the score kept. Driving controls/audio are unmounted inside the garage. Saved selections survive resets and reloads; storage-blocked browsers retain the selection only for the session. These changes are cosmetic and do not alter collision geometry, aero or performance.
 
-`garage/catalog.ts` maps categories to source IDs; `garage/useGarageStore.ts` owns saved builds; `garage/Garage.tsx` is the lazily loaded workshop. `SilviaModel.tsx` shares the same part-selection logic between the preview and driving scene and clones paint materials to avoid altering the loader cache. `public/models/silvia-customization.glb` adds approximately 0.76 MB of alternate parts without replacing the base GLB. Regenerate with `node --experimental-strip-types components/game/models/prepare-customization.mjs C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb`.
+Options may bring small parts that fit nothing else, such as fog lamps, badges or a wing's brake light. Saved builds and friends' rooms store option positions, so new options go at the end of a list.
 
-The visible car is the user-supplied Nissan Silvia 200SX S15 by ZapupaNekra (CC BY 4.0). Its source was an exploded parts/variant kit with a single generic material. `prepare-silvia.mjs` selects one coherent set, removes display offsets, assigns silver paint and glass/light/trim materials, and welds duplicate vertices within each part. The resulting `public/models/silvia-s15.glb` is approximately 3.6 MB versus the 31.3 MB original. No external model service is contacted at runtime.
+`garage/catalog.ts` maps categories to source IDs; `garage/useGarageStore.ts` owns saved builds; `garage/Garage.tsx` is the lazily loaded workshop. `SilviaModel.tsx` shares the same part-selection logic between the preview and driving scene and clones paint materials to avoid altering the loader cache. `public/models/silvia-customization.glb` adds approximately 1.6 MB of alternate parts without replacing the base GLB. Regenerate with `node --experimental-strip-types components/game/models/prepare-customization.mjs C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb`.
+
+The visible car is the user-supplied Nissan Silvia 200SX S15 by ZapupaNekra (CC BY 4.0). Its source was an exploded parts/variant kit with a single generic material. `models/silviaParts.mjs` is the part map: what each kit part is, its material, how it is split and how far lighter cars may simplify it. The kit holds several versions of most parts in one place, for a coupe and a convertible, so a part that is not in the map is not exported, and `silviaParts.test.mjs` checks that no build draws one surface twice. `prepare-silvia.mjs` exports the default car and `prepare-customization.mjs` the other workshop parts. The resulting `public/models/silvia-s15.glb` is approximately 4.8 MB versus the 31.3 MB original. No external model service is contacted at runtime.
 
 Parts remain separately named under `Body/Panels`, `Body/Chassis`, `Body/Headlights`, `Body/Taillights` and `Body/ReverseLights`, with original source part IDs in userData. This preserves the structure needed for a future customization UI; the game does not yet include that editor. Chassis/frame and wheel-well parts are restored. Light covers are transparent with separate bulbs/LEDs behind them. Headlights cast real forward spotlights; tail lamps glow continuously and brighten on braking; reverse LEDs and a rear spotlight activate when gear is -1 (displayed as R). Mutable light materials are cloned so resetting one car does not mutate the GLTF cache.
 
@@ -128,8 +130,14 @@ The body uses +Z forward and is scaled to the supplied stock exterior dimensions
 To regenerate from the original supplied file:
 
 ```sh
-node components/game/models/prepare-silvia.mjs "C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb"
+node --experimental-strip-types components/game/models/prepare-silvia.mjs "C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb"
 ```
+
+Then run `prepare-customization.mjs` the same way, `node scripts/build-car-lods.mjs`, and raise the `?v=` numbers in `SilviaModel.tsx` and `carFit.ts`.
+
+## Online rooms
+
+`realtime/` is a Cloudflare Worker, deployed on its own with `npx wrangler deploy`. A room holds eight people. `MOST_ONLINE` in `realtime/wrangler.jsonc` limits everyone in all rooms together, to protect the free daily allowance; further players are told the servers are busy and can drive alone. `realtime/smoke.mjs` and `realtime/smoke-cap.mjs` check a running server.
 
 Four suspension rays originate at chassis-local wheel mounts and exclude the chassis collider. The wheel visuals follow suspension travel and have no rigid colliders. The 1,240 kg chassis remains fully dynamic, with explicit mass properties and chassis/roof impact colliders. No roll or pitch locks are used.
 

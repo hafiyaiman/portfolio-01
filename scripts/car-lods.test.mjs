@@ -43,7 +43,10 @@ for (const level of Object.keys(LIMITS)) {
     const { body } = await car(level);
     const merged = mergeCar(body, withParts({ bonnet: 2 }));
     assert.ok(meshesOf(merged.group).some(mesh => mesh.material.name === 'SR20 Red Cam Cover'));
-    assert.ok(merged.triangles > mergeCar(body, withParts({})).triangles + 3000);
+    const bay = meshesOf(body).filter(mesh => mesh.userData.kind === 'bay').reduce((sum, mesh) => sum + mesh.geometry.index.count / 3, 0);
+    const bonnet = meshesOf(body).filter(mesh => CATALOG.bonnet.options[0].parts.includes(mesh.userData.sourcePart)).reduce((sum, mesh) => sum + mesh.geometry.index.count / 3, 0);
+    assert.ok(bay > 2500, `${bay} triangles`);
+    assert.equal(merged.triangles, mergeCar(body, withParts({})).triangles - bonnet + bay);
   });
 
   test(`${level}: the default build merges to at most 30 body meshes`, async () => {

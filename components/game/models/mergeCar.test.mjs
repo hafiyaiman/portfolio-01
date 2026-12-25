@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CUSTOM_PARTS, DEFAULT_BUILD, selectedParts } from '../garage/catalog.ts';
 import { carDetail, isPartShown, mergeCar } from './mergeCar.ts';
 
-const LAMPS = ['head', 'head_small', 'signal', 'tail', 'reverse'];
+const LAMPS = ['head', 'signal', 'tail', 'reverse'];
 const load = async name => {
   const bytes = await fs.readFile(new URL(`../../../public/models/${name}`, import.meta.url));
   return (await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
@@ -53,13 +53,13 @@ test('unselected garage parts are absent', () => {
 });
 
 test('the engine bay is drawn only without a bonnet', () => {
-  for (const id of [206, 229, 230, 287]) {
+  for (const id of [38, 205, 229, 286, 2820]) {
     assert.equal(isPartShown(id, withParts({ bonnet: 0 })), false);
     assert.equal(isPartShown(id, withParts({ bonnet: 1 })), false);
     assert.equal(isPartShown(id, withParts({ bonnet: 2 })), true);
   }
   // Intercooler and piping show through the bumper opening.
-  for (const id of [100, 150, 155, 158]) assert.equal(isPartShown(id, withParts({})), true);
+  for (const id of [102, 151, 154, 157]) assert.equal(isPartShown(id, withParts({})), true);
   const cover = car => meshesOf(car.group).some(mesh => mesh.material.name === 'SR20 Red Cam Cover');
   assert.equal(cover(mergeCar(root, withParts({ bonnet: 2 }))), true);
   assert.equal(cover(mergeCar(root, withParts({}))), false);
@@ -72,7 +72,7 @@ test('paint, glass and each lamp role stay separate, in at most 30 body meshes',
     const lamps = meshes.filter(mesh => mesh.userData.role === role);
     assert.ok(lamps.length >= 1, `missing ${role}`);
     const materials = new Set(lamps.map(mesh => mesh.material));
-    const source = meshesOf(root).filter(mesh => mesh.userData.role === role);
+    const source = meshesOf(root).filter(mesh => mesh.userData.role === role && isPartShown(mesh.userData.sourcePart, withParts({})));
     assert.deepEqual(materials, new Set(source.map(mesh => mesh.material)));
     assert.equal(total(lamps), total(source));
   }

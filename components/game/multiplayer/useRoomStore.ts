@@ -11,6 +11,10 @@ export type RoomStatus =
   | "badlink"
   | "connecting" | "joined" | "reconnecting"
   | "full"
+  /** Too many people are online in all rooms together. */
+  | "busy"
+  /** The server's free allowance for today is used up. */
+  | "daily"
   /** The same player joined from another tab. */
   | "replaced"
   | "outdated" | "unavailable";

@@ -225,7 +225,7 @@ test('an unreachable server is given up after three tries', t => {
 
 test('refusals are final and named', t => {
   const pass = setup(t);
-  for (const [code, name] of [[CLOSE.full, 'full'], [CLOSE.version, 'outdated'], [CLOSE.invalid, 'outdated'], [CLOSE.replaced, 'replaced']]) {
+  for (const [code, name] of [[CLOSE.full, 'full'], [CLOSE.version, 'outdated'], [CLOSE.invalid, 'outdated'], [CLOSE.replaced, 'replaced'], [CLOSE.busy, 'busy'], [CLOSE.daily, 'daily']]) {
     room.joinRoom(CODE);
     latest().accept();
     const count = sockets.length;

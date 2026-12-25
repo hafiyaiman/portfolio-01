@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { closeReply, originAllowed, RateLimit, takeSeat } from './roomRules.ts';
+import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit, takeSeat } from './roomRules.ts';
 
 const seats = count => Array.from({ length: count }, (_, slot) => ({ slot, token: `token-${slot}`, name: 'Ali', build: '1' }));
 
@@ -37,6 +37,37 @@ test('only listed pages may connect; programs send no origin', () => {
   assert.ok(originAllowed('http://localhost:3000', list));
   assert.ok(originAllowed(null, list));
   for (const bad of ['https://example.com.evil.net', 'http://example.com', 'null', '', 'http://localhost']) assert.equal(originAllowed(bad, list), false, bad);
+});
+
+test('the server is full once every place is taken, across all rooms', () => {
+  const people = new Headcount(10);
+  assert.ok(people.enter('a', 8));
+  assert.ok(people.enter('b', 2));
+  assert.equal(people.enter('b', 3), false);
+  assert.equal(people.enter('c', 1), false);
+  assert.deepEqual(people.rooms, { a: 8, b: 2 }, 'a refusal changes nothing');
+  people.report('a', 7);
+  assert.ok(people.enter('c', 1));
+  people.report('c', 0);
+  assert.deepEqual(people.rooms, { a: 7, b: 2 });
+});
+
+test('a recount frees places of rooms that ended unseen, but keeps newer news', () => {
+  const people = new Headcount(10, { a: 8, b: 2 });
+  assert.deepEqual(people.others('b'), { a: 8 });
+  const asked = people.now;
+  people.correct('a', asked, 0);
+  assert.ok(people.enter('b', 3));
+  people.report('d', 4);
+  people.correct('d', asked, 0);
+  assert.equal(people.rooms.d, 4, 'the room reported since it was asked');
+});
+
+test('the free daily limit is told apart from other failures', () => {
+  assert.ok(isDailyLimit(new Error('Exceeded allowed volume of requests in Durable Objects free tier.')));
+  assert.ok(isDailyLimit(new Error('Exceeded allowed duration in Durable Objects free tier.')));
+  assert.equal(isDailyLimit(new Error('Network connection lost.')), false);
+  assert.equal(isDailyLimit(undefined), false);
 });
 
 test('closing is answered with a code that may be sent', () => {
