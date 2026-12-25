@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { Vector3 } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
-import { ROAD_WIDTH, ROAD_SEGMENTS, roadFrame, createBarrier, createWBeamGuardrail, createShoulderLine, guardRailPostPositions } from '../environment/track.ts';
+import { EDGE_LINE, ROAD_WIDTH, SOURCE_ROAD_WIDTH, ROAD_SEGMENTS, roadFrame, createBarrier, createWBeamGuardrail, createShoulderLine, guardRailPostPositions } from '../environment/track.ts';
 
 // Independent geometric check: a roadside object must not lie inside any
 // traversable strip, including a different GPX traversal of the same junction.
@@ -53,7 +53,7 @@ test('shoulder paint does not fold into the driving lane',()=>{
     const g=createShoulderLine(side),p=g.attributes.position;
     for(const i of g.index.array) {
       const point=new Vector3().fromBufferAttribute(p,i);
-      assert.ok(clearance(point)>ROAD_WIDTH/2-0.4,`Folded shoulder paint at ${point.toArray()}`);
+      assert.ok(clearance(point)>EDGE_LINE-0.25,`Folded shoulder paint at ${point.toArray()}`);
     }
     g.dispose();
   }
@@ -62,7 +62,7 @@ test('shoulder paint does not fold into the driving lane',()=>{
 test('exported roadside sign and lamp placements avoid overlapping pavement',async()=>{
   const data=JSON.parse(await fs.readFile('tmp/genting-blender/course.json','utf8'));
   for(const item of [...data.signs,...data.lamps,...data.chevrons])
-    assert.ok(clearance(new Vector3(...item.p))>ROAD_WIDTH/2+0.4,`Roadside decoration obstructs pavement at ${item.p}`);
+    assert.ok(clearance(new Vector3(...item.p))>SOURCE_ROAD_WIDTH/2+0.4,`Roadside decoration obstructs pavement at ${item.p}`);
 });
 
 test('shipped Blender rails, collision walls and shoulder paint leave lanes clear',async()=>{
@@ -75,7 +75,7 @@ test('shipped Blender rails, collision walls and shoulder paint leave lanes clea
     for(let i=0;i<(index?.count??p.count);i+=3) {
       const points=[0,1,2].map(j=>new Vector3().fromBufferAttribute(p,index?index.getX(i+j):i+j).applyMatrix4(mesh.matrixWorld));
       points.push(points[0].clone().add(points[1]).add(points[2]).divideScalar(3));
-      const minimum=ROAD_WIDTH/2-(name.startsWith('Edge_')?0.4:0.05);
+      const minimum=SOURCE_ROAD_WIDTH/2-(name.startsWith('Edge_')?0.4:0.05);
       for(const point of points)assert.ok(clearance(point)>=minimum,`${name} blocks pavement at ${point.toArray()}`);
     }
   }

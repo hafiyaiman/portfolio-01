@@ -1,0 +1,283 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { readAccessor, readGlb } from './lib/glb.mjs';
+import { loadGeometryGLB } from './load-gltf-geometry.mjs';
+import { CELL_SIZE, cellKey } from '../components/game/world/cells.ts';
+import { readGround } from './climb/ground.mjs';
+import { buildRoads } from './climb/road.mjs';
+import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
+
+const root = process.env.WORLD_CELLS ?? 'public/maps/genting/world/';
+const manifest = JSON.parse(fs.readFileSync(root + 'manifest.json', 'utf8'));
+const RAPIER = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
+
+/** Every primitive in world space: { node, material, positions, indices, colors }. */
+async function readMeshes(file) {
+  const { gltf, views } = await readGlb(file);
+  const list = [];
+  for (const node of gltf.nodes) {
+    const matrix = new Matrix4().compose(new Vector3(...(node.translation ?? [0, 0, 0])),
+      new Quaternion(...(node.rotation ?? [0, 0, 0, 1])), new Vector3(...(node.scale ?? [1, 1, 1])));
+    for (const p of gltf.meshes[node.mesh].primitives) {
+      const positions = readAccessor(gltf, views, p.attributes.POSITION), point = new Vector3();
+      for (let i = 0; i < positions.length; i += 3) point.fromArray(positions, i).applyMatrix4(matrix).toArray(positions, i);
+      list.push({ node: node.name, material: gltf.materials?.[p.material], positions, indices: readAccessor(gltf, views, p.indices),
+        colors: p.attributes.COLOR_0 !== undefined ? readAccessor(gltf, views, p.attributes.COLOR_0) : null });
+    }
+  }
+  return { list, gltf };
+}
+const source = (await readMeshes('public/maps/genting/blender/course.glb')).list;
+const cells = [];
+for (const entry of manifest.cells) cells.push({ entry, meshes: (await readMeshes(root + entry.file)).list });
+const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
+
+const ground = await readGround(), roads = buildRoads(ground);
+/** Material of each road part in the cells. */
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbDark: 'dark' };
+const KERBS = { light: [0.62, 0.62, 0.57], dark: [0.03, 0.032, 0.034] };
+const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
+const drawn = cell => cell.meshes.filter(m => !m.node.startsWith('Col_'));
+const all = name => cells.flatMap(c => c.meshes.filter(m => m.node === name));
+
+/** Counts triangles by corner positions, ignoring which corner comes first. */
+function countTriangles(counts, mesh, label, accepts = () => true) {
+  const corner = i => `${mesh.positions[i * 3]},${mesh.positions[i * 3 + 1]},${mesh.positions[i * 3 + 2]}`;
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    if (!accepts(mesh, i)) continue;
+    const c = [0, 1, 2].map(k => corner(mesh.indices[i + k]));
+    const first = c.indexOf([...c].sort()[0]);
+    const key = `${label(mesh.indices[i])}|${c[first]}|${c[(first + 1) % 3]}|${c[(first + 2) % 3]}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+}
+
+test('manifest describes every cell file on disk', () => {
+  assert.equal(manifest.version, 1);
+  assert.equal(manifest.cellSize, CELL_SIZE);
+  assert.ok(manifest.revision);
+  assert.equal(new Set(manifest.cells.map(c => c.key)).size, manifest.cells.length);
+  assert.deepEqual(fs.readdirSync(root).filter(f => f.startsWith('cell_')).sort(), manifest.cells.map(c => c.file).sort());
+  for (const { entry, meshes } of cells) {
+    assert.equal(cellKey((entry.x + 0.5) * CELL_SIZE, (entry.z + 0.5) * CELL_SIZE), entry.key);
+    assert.equal(fs.statSync(root + entry.file).size, entry.bytes);
+    for (const m of meshes.filter(m => !m.node.startsWith('Col_') || m.node === 'Col_Rail')) {
+      for (let i = 0; i < m.positions.length; i++) {
+        assert.ok(m.positions[i] >= entry.bounds.min[i % 3] && m.positions[i] <= entry.bounds.max[i % 3]);
+      }
+    }
+    // Underground closing faces must not stretch a cell across the map.
+    for (const axis of [0, 2]) assert.ok(entry.bounds.max[axis] - entry.bounds.min[axis] < CELL_SIZE * 2);
+  }
+});
+
+test('collision holds every triangle of both roads and their ground', () => {
+  const count = (...names) => names.reduce((sum, name) => sum + roads[name].indices.length / 3, 0), terrain = source.find(m => m.node === 'Terrain');
+  const bottom = terrain.positions.reduce((low, y, i) => i % 3 === 1 ? Math.min(low, y) : low, Infinity);
+  let closing = 0;
+  for (let i = 0; i < terrain.indices.length; i += 3) if ([0, 1, 2].some(k => terrain.positions[terrain.indices[i + k] * 3 + 1] === bottom)) closing++;
+  assert.equal(triangles(all('Col_Pavement')), count('Pavement'));
+  assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall'));
+  assert.equal(triangles(all('Col_Terrain')), closing + ground.cells.reduce((sum, c) => sum + c.mesh.indices.length / 3, 0));
+  assert.equal(triangles(all('Col_Rail')), count('CollisionRail'));
+  assert.equal(triangles(all('Pavement')), triangles(all('Col_Pavement')));
+});
+
+test('the loop keeps its old terrain except beside its road and near the climb', () => {
+  const before = source.find(m => m.node === 'Terrain').positions, heights = new Map();
+  const bottom = before.reduce((low, y, i) => i % 3 === 1 ? Math.min(low, y) : low, Infinity);
+  for (let i = 0; i < before.length; i += 3) if (before[i + 1] > bottom) heights.set(`${before[i]},${before[i + 2]}`, before[i + 1]);
+  let same = 0, moved = 0;
+  const found = new Set();
+  for (const m of all('Terrain_0')) for (let i = 0; i < m.positions.length; i += 3) {
+    const [x, y, z] = m.positions.subarray(i, i + 3), was = heights.get(`${x},${z}`);
+    if (was === undefined) continue;
+    found.add(`${x},${z}`);
+    if (Math.abs(was - y) < 1e-3) { same++; continue; }
+    moved++;
+    assert.ok(x < 1000 && z < 520 || nearestLoopPoint(x, z).away < 22, `Terrain moved at ${x}, ${z}`);
+  }
+  console.log(`${same} loop terrain vertices unchanged, ${moved} moved`);
+  assert.equal(found.size, heights.size, 'no hole in the ground');
+  assert.ok(same > moved * 3);
+});
+
+test('the ground has no crack: every edge inside a cell belongs to two triangles', () => {
+  for (const { meshes } of cells) for (const detail of [0, 1]) {
+    const m = meshes.find(m => m.node === `Terrain_${detail}`), edges = new Map(), at = i => `${m.positions[i * 3]},${m.positions[i * 3 + 2]}`;
+    for (let i = 0; i < m.indices.length; i++) {
+      const key = [at(m.indices[i]), at(m.indices[i % 3 === 2 ? i - 2 : i + 1])].sort().join('|');
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+    for (const [key, count] of edges) if (count !== 2) {
+      const [[ax, az], [bx, bz]] = key.split('|').map(p => p.split(',').map(Number));
+      const onCell = (a, b) => a === b && a % CELL_SIZE === 0, outer = (a, b, sides) => a === b && sides.includes(a);
+      assert.ok(count === 1 && (onCell(ax, bx) || onCell(az, bz) || outer(ax, bx, [-948, 2250]) || outer(az, bz, [-690, 2430])), `${key} in ${count}`);
+    }
+  }
+});
+
+const replaced = node => /^(Detail_|building_|Landmark_|Pavement|Shoulder|Verge|Rail|CollisionRail|Curb|Edge|Center|Rumble)/.test(node);
+
+test('every triangle of the roads and of what is kept of the course appears once with its material', () => {
+  const expected = new Map(), actual = new Map();
+  for (const m of source) if (m.node !== 'Terrain' && !replaced(m.node)) countTriangles(expected, m, () => m.material.name);
+  for (const [name, label] of Object.entries(PARTS)) countTriangles(expected, roads[name], () => label);
+  const flat = source.map(m => m.material).filter(m => m.pbrMetallicRoughness.baseColorFactor), key = color => color.map(c => Math.round(c * 65535)).join();
+  const byColor = new Map([...flat.map(m => [key(m.pbrMetallicRoughness.baseColorFactor.slice(0, 3)), m.name]), ...Object.entries(KERBS).map(([name, color]) => [key(color), name])]);
+  for (const cell of cells) for (const m of drawn(cell)) {
+    if (/^(Terrain_|Mat_Roadside|Mat_Resort)/.test(m.node)) continue;
+    countTriangles(actual, m, i => m.node === 'Flat' ? byColor.get([...m.colors.subarray(i * 4, i * 4 + 3)].join()) : m.node.replace('Mat_', ''));
+  }
+  // Rumble strips are rebuilt, so they are not in the source.
+  for (const key of actual.keys()) if (key.startsWith('Hazard yellow|')) actual.delete(key);
+  const extra = [...actual.keys()].filter(key => !expected.has(key));
+  assert.equal(extra.length, 0, `${extra.length} unknown triangles, first ${extra.slice(0, 3).join(' ; ')}`);
+  assert.equal(actual.size, expected.size);
+  for (const [key, count] of expected) if (actual.get(key) !== count) assert.fail(`${key}: ${actual.get(key)} instead of ${count}`);
+});
+
+test('kerbs alternate black and white in even shares', () => {
+  const [a, b] = [roads.KerbLight, roads.KerbDark].map(m => m.indices.length);
+  assert.ok(a / b > 0.9 && a / b < 1.1, `${a} and ${b}`);
+});
+
+test('authored roadside and resort replace the old details', () => {
+  for (const name of ['Mat_Roadside', 'Mat_Resort']) {
+    assert.ok(triangles(all(name)) > 1000, name);
+    for (const m of all(name)) assert.ok(m.colors);
+  }
+});
+
+test('geometry is finite and in range, and loads in Three.js under its node names', async () => {
+  for (const { meshes } of cells) for (const m of meshes) {
+    const vertices = m.positions.length / 3;
+    assert.ok(m.positions.every(Number.isFinite));
+    assert.ok(m.indices.every(i => i < vertices));
+  }
+  const { scene } = await loadGeometryGLB(fs.readFileSync(root + manifest.cells.find(c => c.key === cellKey(SPAWN.x, SPAWN.z)).file));
+  const names = scene.children.map(o => o.userData.name);
+  for (const name of ['Terrain_0', 'Terrain_1', 'Pavement', 'Flat', 'Col_Pavement', 'Col_Shoulder', 'Col_Terrain', 'Col_Rail']) assert.ok(names.includes(name), name);
+});
+
+test('both terrain details share border vertices, and far terrain is lighter', () => {
+  const border = m => {
+    const point = i => `${m.positions[i * 3]},${m.positions[i * 3 + 1]},${m.positions[i * 3 + 2]}`;
+    const edges = new Set();
+    for (let i = 0; i < m.indices.length; i++) edges.add(`${point(m.indices[i])}>${point(m.indices[i % 3 === 2 ? i - 2 : i + 1])}`);
+    return [...edges].filter(e => !edges.has(e.split('>').reverse().join('>'))).sort();
+  };
+  for (const { meshes } of cells) {
+    const [near, far] = [0, 1].map(d => meshes.find(m => m.node === `Terrain_${d}`));
+    assert.ok(near && far);
+    assert.deepEqual(border(far), border(near));
+  }
+  const ratio = triangles(all('Terrain_1')) / triangles(all('Terrain_0'));
+  assert.ok(ratio < 0.35, `Far terrain keeps ${(ratio * 100).toFixed(1)}%`);
+});
+
+test('cells draw at most 8 meshes with shared materials', () => {
+  const names = materials.map(m => m.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const cell of cells) {
+    assert.ok(drawn(cell).length <= 8, `${cell.entry.key} draws ${drawn(cell).length}`);
+    for (const m of drawn(cell)) {
+      const name = m.node.replace(/^Mat_/, '').replace(/^Terrain_\d$/, 'Terrain');
+      assert.ok(names.includes(name), `Missing material ${name}`);
+    }
+  }
+  for (const cell of cells) assert.ok(!fs.readFileSync(root + cell.entry.file).includes('image/png'));
+});
+
+test('the area around spawn is a small download', () => {
+  const distance = ({ bounds: { min, max } }) => Math.hypot(
+    Math.max(min[0] - SPAWN.x, 0, SPAWN.x - max[0]), Math.max(min[2] - SPAWN.z, 0, SPAWN.z - max[2]));
+  const nearest = [...manifest.cells].sort((a, b) => distance(a) - distance(b)).slice(0, 16);
+  const bytes = nearest.reduce((sum, c) => sum + c.bytes, 0) + ['manifest.json', 'materials.glb'].reduce((sum, f) => sum + fs.statSync(root + f).size, 0);
+  console.log(`Spawn download: ${(bytes / 1e6).toFixed(2)} MB`);
+  assert.ok(bytes < 12e6, `${bytes} bytes`);
+});
+
+test('the loop\'s surface lies where its road says, without a gap, and its colliders build quickly', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  try {
+    let slowest = { ms: 0 }, slowestCell = { ms: 0 };
+    for (const { entry, meshes } of cells) {
+      let total = 0;
+      for (const m of meshes.filter(m => m.node.startsWith('Col_'))) {
+        const start = performance.now(), collider = world.createCollider(RAPIER.ColliderDesc.trimesh(m.positions, Uint32Array.from(m.indices))), ms = performance.now() - start;
+        total += ms;
+        if (ms > slowest.ms) slowest = { ms, name: m.node, key: entry.key, triangles: m.indices.length / 3 };
+        if (m.node === 'Col_Rail') world.removeCollider(collider, false);
+      }
+      if (total > slowestCell.ms) slowestCell = { ms: total, key: entry.key };
+    }
+    world.step();
+    let worst = 0, at, checks = 0;
+    for (let d = 0; d < ROAD_LENGTH; d += 4) for (const offset of [-5.8, -3, 0, 3, 5.8, 6.2, -6.2, 7, -7]) {
+      // At the join the climb's own pavement lies beside the loop's edge; climbPhysics drives over it.
+      if (Math.abs(offset) > 6 && Math.min(d, ROAD_LENGTH - d) < 40) continue;
+      const { point, right } = roadFrame(d / ROAD_LENGTH), x = point.x + right.x * offset, z = point.z + right.z * offset;
+      // The ledge is level, at the height of the pavement's edge, also where the road is banked.
+      const edge = Math.sign(offset) * Math.min(ROAD_WIDTH / 2, Math.abs(offset)), wanted = roadSurfaceHeightAt(point.x + right.x * edge, point.z + right.z * edge);
+      const hit = world.castRay(new RAPIER.Ray({ x, y: wanted + 3, z }, { x: 0, y: -1, z: 0 }), 6, true);
+      assert.ok(hit, `No ground at ${d} m, offset ${offset}`);
+      const off = Math.abs(3 - hit.timeOfImpact);
+      assert.ok(Math.abs(offset) > 6 || off < 0.09, `Pavement ${off.toFixed(3)} m off at ${d} m, ${offset}`);
+      if (off > worst) { worst = off; at = `${d} m, ${offset}`; }
+      checks++;
+    }
+    console.log(`${checks} rays, worst ${worst.toFixed(3)} m at ${at}. Slowest collider:`, slowest, 'slowest cell:', slowestCell);
+    assert.ok(worst < 0.15, at);
+  } finally { world.free(); }
+});
+
+test('far terrain stays below the road', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  try {
+    for (const m of all('Terrain_1')) world.createCollider(RAPIER.ColliderDesc.trimesh(m.positions, Uint32Array.from(m.indices)));
+    world.step();
+    let worst = -Infinity;
+    for (let d = 0; d < ROAD_LENGTH; d += 2) {
+      const { point, right } = roadFrame(d / ROAD_LENGTH);
+      for (let offset = -ROAD_WIDTH / 2; offset <= ROAD_WIDTH / 2; offset += 2) {
+        const x = point.x + right.x * offset, z = point.z + right.z * offset, y = point.y + 5;
+        const hit = world.castRay(new RAPIER.Ray({ x, y, z }, { x: 0, y: -1, z: 0 }), 100, true);
+        if (hit) worst = Math.max(worst, y - hit.timeOfImpact - roadSurfaceHeightAt(x, z));
+      }
+    }
+    assert.ok(worst < 0, `Far terrain rises ${worst.toFixed(2)} m above the road`);
+  } finally { world.free(); }
+});
+
+test('rumble strips lie on the pavement', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: 0, z: 0 });
+  try {
+    for (const m of all('Pavement')) world.createCollider(RAPIER.ColliderDesc.trimesh(m.positions, Uint32Array.from(m.indices)));
+    world.step();
+    const yellow = source.find(m => m.node === 'Rumble').material.pbrMetallicRoughness.baseColorFactor.slice(0, 3).map(c => Math.round(c * 65535)).join();
+    let checked = 0;
+    for (const m of all('Flat')) for (let i = 0; i < m.indices.length; i += 3) {
+      const corners = [...m.indices.subarray(i, i + 3)];
+      if ([...m.colors.subarray(corners[0] * 4, corners[0] * 4 + 3)].join() !== yellow) continue;
+      const [x, y, z] = [0, 1, 2].map(axis => corners.reduce((sum, c) => sum + m.positions[c * 3 + axis], 0) / 3);
+      const hit = world.castRay(new RAPIER.Ray({ x, y: y + 5, z }, { x: 0, y: -1, z: 0 }), 100, true);
+      assert.ok(hit, `no pavement at ${x}, ${z}`);
+      const above = hit.timeOfImpact - 5;
+      assert.ok(above > 0.002 && above < 0.07, `${above} m above the road at ${x}, ${z}`);
+      checked++;
+    }
+    assert.ok(checked > 500, `${checked} checked`);
+  } finally { world.free(); }
+});
+
+test('the unused asphalt picture is not shipped', async () => {
+  const { gltf } = await readGlb(root + 'materials.glb');
+  assert.ok(!gltf.materials.find(m => m.name === 'Pavement').pbrMetallicRoughness.baseColorTexture);
+});

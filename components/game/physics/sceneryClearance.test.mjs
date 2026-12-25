@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { Box3, Mesh, Raycaster, Vector3, DoubleSide } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
-import { roadFrame, ROAD_LENGTH, ROAD_WIDTH } from '../environment/track.ts';
+import { roadFrame, ROAD_LENGTH, SOURCE_ROAD_WIDTH } from '../environment/track.ts';
 
 const {scene}=await loadGeometryGLB(await fs.readFile('public/maps/genting/blender/course.glb'));
 scene.updateMatrixWorld(true);
@@ -20,7 +20,7 @@ test('buildings leave the entire GPX driving corridor clear', async()=>{
   const ray=new Raycaster(), violations=new Map();
   for(let d=0;d<ROAD_LENGTH;d+=3){
     const {point,right}=roadFrame(d/ROAD_LENGTH);
-    for(const offset of [-ROAD_WIDTH/2,-6,-3,0,3,6,ROAD_WIDTH/2]){
+    for(const offset of [-SOURCE_ROAD_WIDTH/2,-6,-3,0,3,6,SOURCE_ROAD_WIDTH/2]){
       const p=point.clone().addScaledVector(right,offset);
       ray.set(new Vector3(p.x,5000,p.z),new Vector3(0,-1,0));
       for(const b of buildings){

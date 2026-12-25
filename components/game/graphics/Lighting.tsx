@@ -1,0 +1,363 @@
+"use client";
+
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
+import {
+  Color,
+  CubeCamera,
+  DataTexture,
+  DirectionalLight,
+  EquirectangularReflectionMapping,
+  FogExp2,
+  HalfFloatType,
+  HemisphereLight,
+  LinearFilter,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  PerspectiveCamera,
+  PMREMGenerator,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Vector3,
+  WebGLCubeRenderTarget,
+  type Camera,
+  type Scene,
+  type Texture,
+  type WebGLRenderer,
+  type WebGLRenderTarget,
+} from "three";
+import { startFrame } from "../environment/route";
+import { carBody } from "../physics/carBody";
+import { S15 } from "../physics/s15Physics";
+import { useGameStore } from "../stores/useGameStore";
+import { carEnvironment } from "./carEnvironment";
+import {
+  airAt,
+  cameraFar,
+  createAir,
+  createFaceSchedule,
+  GROUND_LIGHT,
+  pavementHeightAt,
+  placeBlob,
+  REFLECTIONS,
+  SHADOWS,
+  SKY,
+  skyPixels,
+  SKY_LIGHT,
+  snapToTexel,
+  SUN_DIRECTION,
+  type Air as AirState,
+  type SunShadow,
+} from "./lightingSettings";
+import { Mist } from "./Mist";
+import { createSkyUniforms, REFLECTION_LAYER, Ridges, Sky, type SkyUniforms } from "./Sky";
+import { useQuality } from "./useGraphicsStore";
+
+// The haze fills what lies beyond; on curved paint the difference does not show.
+const REFLECTION_FAR = 300;
+// Lights are layer-tested too, so the reflection camera needs them on its layer.
+const LIT_LAYERS = 1 | (1 << REFLECTION_LAYER);
+// After physics (-3), the follow camera (-2) and its controls (-1).
+const PRIORITY = -0.5;
+
+/** Must be mounted inside Physics. */
+export function Lighting() {
+  const { viewDistance, shadows, reflections, effects } = useQuality();
+  const shadow = SHADOWS[shadows];
+  const sun = useRef<DirectionalLight>(null);
+  const [uniforms] = useState(createSkyUniforms);
+  useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
+  return <>
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} />
+    <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} />
+    {shadow.method === "blob" && <BlobShadow />}
+    <ViewDistance far={cameraFar(viewDistance)} />
+    <Reflections sun={sun} option={reflections} />
+    <Sky uniforms={uniforms} />
+    <Suspense fallback={null}>
+      <Ridges uniforms={uniforms} viewDistance={viewDistance} />
+      <Mist uniforms={uniforms} effects={effects} />
+    </Suspense>
+  </>;
+}
+
+type AirParts = { background: Color | null; fog: FogExp2 | null; fill: HemisphereLight | null; sun: DirectionalLight | null; uniforms: SkyUniforms };
+
+function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirState, viewDistance: number) {
+  background?.copy(air.haze);
+  if (fog) {
+    fog.color.copy(air.haze);
+    fog.density = air.density;
+  }
+  if (fill) fill.intensity = air.fill;
+  if (sun) {
+    sun.color.copy(air.sunColor);
+    sun.intensity = air.sun;
+  }
+  uniforms.uHaze.value.copy(air.haze);
+  uniforms.uDensity.value = air.density;
+  uniforms.uClarity.value = air.clarity;
+  uniforms.uZenith.value.copy(air.zenith);
+  uniforms.uSea.value = air.sea;
+  uniforms.uView.value = viewDistance;
+}
+
+/** Fog, sky and light follow the car's altitude. */
+function Air({ sun, uniforms, viewDistance }: {
+  sun: RefObject<DirectionalLight | null>;
+  uniforms: SkyUniforms;
+  viewDistance: number;
+}) {
+  const air = useRef(createAir());
+  const background = useRef<Color>(null);
+  const fog = useRef<FogExp2>(null);
+  const fill = useRef<HemisphereLight>(null);
+
+  useFrame(() => {
+    airAt(carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y, viewDistance, air.current);
+    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance);
+  }, PRIORITY);
+
+  return <>
+    <color ref={background} attach="background" args={[SKY.hazeLow]} />
+    <fogExp2 ref={fog} attach="fog" args={[SKY.hazeLow]} />
+    <hemisphereLight ref={fill} args={[SKY_LIGHT, GROUND_LIGHT]} layers-mask={LIT_LAYERS} />
+  </>;
+}
+
+function setCameraFar(camera: Camera, far: number) {
+  if (!(camera instanceof PerspectiveCamera)) return;
+  camera.far = far;
+  camera.updateProjectionMatrix();
+}
+
+function ViewDistance({ far }: { far: number }) {
+  const camera = useThree(state => state.camera);
+  const invalidate = useThree(state => state.invalidate);
+  useLayoutEffect(() => {
+    setCameraFar(camera, far);
+    invalidate();
+  }, [camera, far, invalidate]);
+  return null;
+}
+
+// Three.js keeps the old map when only mapSize changes.
+function releaseShadowMap(light: DirectionalLight) {
+  light.shadow.dispose();
+  light.shadow.map = null;
+  light.shadow.mapPass = null;
+}
+
+function Sun({ light: ref, shadow }: { light: RefObject<DirectionalLight | null>; shadow: SunShadow | null }) {
+  const [target] = useState(() => new Object3D());
+  const scratch = useRef(new Vector3());
+  const invalidate = useThree(state => state.invalidate);
+
+  useLayoutEffect(() => {
+    const light = ref.current;
+    if (!light) return;
+    if (shadow) {
+      const { radius, mapSize } = shadow, camera = light.shadow.camera;
+      light.shadow.mapSize.set(mapSize, mapSize);
+      camera.left = camera.bottom = -radius;
+      camera.right = camera.top = radius;
+      camera.near = 1;
+      camera.far = 2 * sunDistance(shadow);
+      camera.updateProjectionMatrix();
+    }
+    invalidate();
+    return () => releaseShadowMap(light);
+  }, [ref, shadow, invalidate]);
+
+  useFrame(() => {
+    const light = ref.current, car = carBody.current;
+    if (!light || !shadow || !car) return;
+    const { x, y, z } = car.translation();
+    snapToTexel(scratch.current.set(x, y, z), 2 * shadow.radius / shadow.mapSize, target.position);
+    light.position.copy(target.position).addScaledVector(SUN_DIRECTION, sunDistance(shadow));
+  }, PRIORITY);
+
+  return <>
+    <primitive object={target} />
+    <directionalLight ref={ref} position={SUN_DIRECTION} target={target} layers-mask={LIT_LAYERS}
+      castShadow={shadow !== null} shadow-bias={-0.0004} shadow-normalBias={0.05} />
+  </>;
+}
+
+// Room for trees and slopes that stand between the car and the sun.
+function sunDistance(shadow: SunShadow) {
+  return shadow.radius + 150;
+}
+
+function blobTexture() {
+  const size = 64, pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const edge = Math.min(1, Math.hypot((x + 0.5) / size * 2 - 1, (y + 0.5) / size * 2 - 1));
+    const inside = Math.min(1, (1 - edge) * 1.8);
+    pixels[(y * size + x) * 4 + 3] = 255 * inside * inside * (3 - 2 * inside);
+  }
+  const texture = new DataTexture(pixels, size, size);
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function BlobShadow() {
+  const ref = useRef<Mesh>(null);
+  const { rigidBodyStates } = useRapier();
+  const [texture] = useState(blobTexture);
+  const scratch = useRef({
+    ground: { point: new Vector3(), normal: new Vector3() },
+    up: new Vector3(), back: new Vector3(), right: new Vector3(), basis: new Matrix4(),
+  });
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  useFrame(() => {
+    const mesh = ref.current, body = carBody.current;
+    if (!mesh) return;
+    // The drawn car is interpolated between physics steps; the raw body is not.
+    const car = body && rigidBodyStates.get(body.handle)?.object;
+    mesh.visible = false;
+    if (!car) return;
+    const { ground, up, back, right, basis } = scratch.current;
+    up.set(0, 1, 0).applyQuaternion(car.quaternion);
+    const opacity = placeBlob(ground, car.position, up, useGameStore.getState().grounded, pavementHeightAt, S15.cgHeight);
+    right.crossVectors(ground.normal, back.set(0, 0, 1).applyQuaternion(car.quaternion));
+    if (opacity === 0 || right.lengthSq() < 0.01) return;
+    right.normalize();
+    back.crossVectors(ground.normal, right);
+    mesh.quaternion.setFromRotationMatrix(basis.makeBasis(right, back, ground.normal));
+    mesh.position.copy(ground.point).addScaledVector(ground.normal, 0.05);
+    (mesh.material as MeshBasicMaterial).opacity = opacity * 0.6;
+    mesh.visible = true;
+  }, PRIORITY);
+
+  return <mesh ref={ref} visible={false} renderOrder={2}>
+    <planeGeometry args={[2.5, 5.2]} />
+    <meshBasicMaterial map={texture} transparent depthWrite={false}
+      polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
+  </mesh>;
+}
+
+function publish(texture: Texture | null) {
+  if (carEnvironment.texture === texture) return;
+  carEnvironment.texture = texture;
+  carEnvironment.listeners.forEach(listener => listener());
+}
+
+/** A standard material can only use a prefiltered (PMREM) environment, and
+ * handing it the raw cube would refilter inside the main render. So the cube is
+ * drawn face by face from one frozen position and filtered here into a second
+ * target, only once all six faces are done. The car keeps the last complete
+ * result meanwhile, so it never shows a half-updated cube. The filter costs two
+ * small passes per roughness level, once every 6, 12 or 24 frames. */
+class LiveReflection {
+  private readonly cube: WebGLCubeRenderTarget;
+  private readonly camera: CubeCamera;
+  private readonly next: ReturnType<typeof createFaceSchedule>;
+  private filtered: WebGLRenderTarget | null = null;
+
+  constructor(size: number, everyFrames: number) {
+    this.cube = new WebGLCubeRenderTarget(size, { type: HalfFloatType });
+    this.camera = new CubeCamera(0.1, REFLECTION_FAR, this.cube);
+    this.camera.layers.set(REFLECTION_LAYER);
+    this.next = createFaceSchedule(everyFrames);
+  }
+
+  /** Returns the filtered texture once the first full cube is ready. */
+  update(gl: WebGLRenderer, scene: Scene, generator: PMREMGenerator, x: number, y: number, z: number) {
+    const { filter, face } = this.next();
+    if (filter) this.filtered = generator.fromCubemap(this.cube.texture, this.filtered);
+    if (face === 0) this.moveTo(gl, x, y, z);
+    if (face !== null) this.drawFace(gl, scene, face);
+    return this.filtered?.texture ?? null;
+  }
+
+  private moveTo(gl: WebGLRenderer, x: number, y: number, z: number) {
+    const { camera } = this;
+    if (camera.coordinateSystem !== gl.coordinateSystem) {
+      camera.coordinateSystem = gl.coordinateSystem;
+      camera.updateCoordinateSystem();
+    }
+    camera.position.set(x, y, z);
+    camera.updateMatrixWorld();
+  }
+
+  private drawFace(gl: WebGLRenderer, scene: Scene, face: number) {
+    const target = gl.getRenderTarget(), shadowMap = gl.shadowMap;
+    const { autoUpdate, needsUpdate } = shadowMap;
+    // The shadow map from the previous frame is good enough here.
+    shadowMap.autoUpdate = shadowMap.needsUpdate = false;
+    gl.setRenderTarget(this.cube, face);
+    gl.render(scene, this.camera.children[face] as PerspectiveCamera);
+    gl.setRenderTarget(target);
+    shadowMap.autoUpdate = autoUpdate;
+    shadowMap.needsUpdate = needsUpdate;
+  }
+
+  dispose() {
+    this.cube.dispose();
+    this.filtered?.dispose();
+  }
+}
+
+function filteredSky(generator: PMREMGenerator) {
+  const sky = new DataTexture(skyPixels(256, 128), 256, 128);
+  sky.mapping = EquirectangularReflectionMapping;
+  sky.colorSpace = SRGBColorSpace;
+  sky.wrapS = RepeatWrapping;
+  sky.minFilter = sky.magFilter = LinearFilter;
+  sky.needsUpdate = true;
+  const target = generator.fromEquirectangular(sky);
+  sky.dispose();
+  return target;
+}
+
+function Reflections({ sun, option }: {
+  sun: RefObject<DirectionalLight | null>;
+  option: keyof typeof REFLECTIONS;
+}) {
+  const gl = useThree(state => state.gl);
+  const invalidate = useThree(state => state.invalidate);
+  const live = useRef<{ reflection: LiveReflection; generator: PMREMGenerator } | null>(null);
+
+  useEffect(() => {
+    const generator = new PMREMGenerator(gl);
+    // Also stands in until the first live cube is complete.
+    const sky = filteredSky(generator);
+    publish(sky.texture);
+    const settings = REFLECTIONS[option];
+    const reflection = settings && new LiveReflection(settings.size, settings.everyFrames);
+    live.current = reflection && { reflection, generator };
+    invalidate();
+    return () => {
+      live.current = null;
+      publish(null);
+      reflection?.dispose();
+      sky.dispose();
+      generator.dispose();
+    };
+  }, [gl, option, invalidate]);
+
+  useFrame(({ scene }) => {
+    const car = carBody.current;
+    if (!live.current || !car) return;
+    // The main render makes the shadow map. Drawing lit materials without it is
+    // a WebGL error, at startup and right after the shadow setting changes.
+    if (sun.current?.castShadow && !sun.current.shadow.map) {
+      invalidate();
+      return;
+    }
+    const { reflection, generator } = live.current;
+    const { x, y, z } = car.translation();
+    const texture = reflection.update(gl, scene, generator, x, y + 0.4, z);
+    if (texture) publish(texture);
+    // While paused, keep drawing until the new setting is visible.
+    else invalidate();
+  }, PRIORITY);
+
+  return null;
+}

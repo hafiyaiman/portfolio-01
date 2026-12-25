@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   CuboidCollider,
@@ -12,7 +12,15 @@ import {
 } from "@react-three/rapier";
 import { Group, Quaternion, Vector3 } from "three";
 import type { DrivingRoute } from "../environment/importedWorld";
+import { areaAt, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
+import { worldGround } from "../world/ground";
+import { carBody, carPlace, movedCar } from "./carBody";
+import { GroundHold } from "./groundHold";
+import { ParkingBrake } from "./parkingBrake";
+import { RouteTracker } from "./routeTracker";
+import { StrayWatch } from "./strayWatch";
+import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
 import { SilviaModel } from "../models/SilviaModel";
@@ -28,7 +36,15 @@ import {
 import { TireSmoke } from "../effects/TireSmoke";
 import { SkidMarks } from "../effects/SkidMarks";
 
-export function CarController({ route }: { route: DrivingRoute }) {
+type Props = {
+  /** `distance` is where the car appears on the route from Sempah. Leave it out for other maps. */
+  route: DrivingRoute & { distance?: number; direction?: 1 | -1 };
+};
+
+// The route position is refreshed ten times per second.
+const ROUTE_STEPS = 12;
+
+export function CarController({ route }: Props) {
   const {
     spawn: SPAWN,
     spawnYaw: SPAWN_YAW,
@@ -41,28 +57,83 @@ export function CarController({ route }: { route: DrivingRoute }) {
   if (vehicle.current == null) {
     vehicle.current = new S15Vehicle();
   }
+  const telemetry = useRef<TelemetryBuffer | null>(null);
+  if (telemetry.current == null) {
+    telemetry.current = new TelemetryBuffer();
+  }
+  const hold = useRef<GroundHold | null>(null);
+  if (hold.current == null) {
+    hold.current = new GroundHold();
+  }
+  const [tracker] = useState(() => {
+    if (route.distance === undefined) return null;
+    const placed = new RouteTracker(route.distance);
+    placed.place(route.distance, route.direction);
+    return placed;
+  });
+  const [parking] = useState(() => new ParkingBrake());
+  const [stray] = useState(() => new StrayWatch());
+  const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
+  // The last place where the car stood on something, for when it has fallen.
+  const lastStood = useRef(SPAWN.clone());
   const direction = useRef<{ direction: 1 | -1; stoppedFor: number }>({
     direction: 1,
     stoppedFor: 0,
   });
-  const lastSoftResetId = useRef(0);
+  const [resumed] = useState(() => {
+    const { softResetId, resumeAt } = useGameStore.getState();
+    return { softResetId, score: resumeAt?.score ?? 0 };
+  });
+  const lastSoftResetId = useRef(resumed.softResetId);
   const sim = useRef({
     duration: 0,
-    score: 0,
+    score: resumed.score,
     gear: 1,
     shiftCooldown: 0,
-    lastRoadHeight: SPAWN.y,
+    routeStep: 0,
     digitalThrottle: 0,
     digitalBrake: 0,
   });
   const { world, rapier } = useRapier();
 
+  useEffect(() => {
+    const rb = body.current;
+    carBody.current = rb;
+    movedCar.place = null;
+    return () => {
+      if (carBody.current === rb) carBody.current = null;
+    };
+  }, []);
+
+  // While falling, the car's own height would pick a leg further down.
+  const standingAt = useCallback(
+    (rb: RapierRigidBody) =>
+      vehicle.current && vehicle.current.grounded >= 2
+        ? new Vector3().copy(rb.translation())
+        : lastStood.current,
+    [],
+  );
+
+  useEffect(() => {
+    const read = () => {
+      const rb = body.current;
+      if (!rb || !tracker) return null;
+      const forward = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation()));
+      return tracker.placeOf(standingAt(rb), forward);
+    };
+    carPlace.read = read;
+    return () => {
+      if (carPlace.read === read) carPlace.read = () => null;
+    };
+  }, [tracker, standingAt]);
+
   const resetCarInPlace = () => {
+    telemetry.current?.clear();
     const rb = body.current;
     if (!rb) return;
-    const frame = nearestRoadFrame(
-      new Vector3(rb.translation().x, rb.translation().y, rb.translation().z),
-    );
+    const v = vehicle.current;
+    const from = standingAt(rb);
+    const frame = tracker?.recover(from) ?? nearestRoadFrame(from);
     const yaw = Math.atan2(frame.tangent.x, frame.tangent.z);
     const upright = new Quaternion().setFromAxisAngle(
       new Vector3(0, 1, 0),
@@ -74,7 +145,10 @@ export function CarController({ route }: { route: DrivingRoute }) {
     rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
     rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
     rb.wakeUp();
-    const v = vehicle.current;
+    hold.current?.moved(rb);
+    parking.set(true);
+    stray.clear();
+    lastStood.current.copy(rb.translation());
     if (!v) return;
     v.wheels.forEach((wheel) => {
       wheel.length = S15_STATIC_LENGTH;
@@ -104,7 +178,7 @@ export function CarController({ route }: { route: DrivingRoute }) {
       score: useGameStore.getState().score,
       gear: 1,
       shiftCooldown: 0,
-      lastRoadHeight: spawnY,
+      routeStep: 0,
       digitalThrottle: 0,
       digitalBrake: 0,
     };
@@ -120,9 +194,42 @@ export function CarController({ route }: { route: DrivingRoute }) {
       resetCarInPlace();
       return;
     }
-    if (v.grounded >= 2) sim.current.lastRoadHeight = rb.translation().y;
-    if (rb.translation().y < sim.current.lastRoadHeight - 25) {
-      useGameStore.getState().reset();
+    const position = rb.translation();
+    if (movedCar.place) {
+      tracker?.place(movedCar.place.distance, movedCar.place.direction);
+      movedCar.place = null;
+      lastStood.current.copy(position);
+      sim.current.routeStep = 0;
+      hold.current?.moved(rb);
+      const { x, z } = rb.linvel();
+      parking.set(Math.hypot(x, z) < 0.5);
+      stray.clear();
+    }
+    if (tracker && sim.current.routeStep++ % ROUTE_STEPS === 0) {
+      const at = new Vector3().copy(position);
+      tracker.follow(
+        at,
+        rb.linvel(),
+        v.forwardSpeed,
+        ROUTE_STEPS * PHYSICS_DT,
+      );
+      const { distance } = tracker;
+      telemetry.current?.write({
+        routeDistance: distance,
+        area: areaAt(distance),
+        fromStart: Math.hypot(position.x - runStart.x, position.z - runStart.z),
+      });
+      const loaded = worldGround.ready(position.x, position.z);
+      if (stray.step(tracker.off, ROUTE_STEPS * PHYSICS_DT, loaded ? at : undefined)) {
+        store.resetInPlace();
+        return;
+      }
+    }
+    if (hold.current?.step(rb, worldGround.ready(position.x, position.z))) return;
+    if (v.grounded >= 2) lastStood.current.copy(position);
+    if (position.y < lastStood.current.y - 25) {
+      // Off the mountain or beyond the built ground.
+      store.resetInPlace();
       return;
     }
     const dt = PHYSICS_DT;
@@ -194,6 +301,7 @@ export function CarController({ route }: { route: DrivingRoute }) {
     const isHandbrake =
       drivingInput.handbrake || drivingInput.controllerHandbrake;
 
+    const touched = rawThrottle > 0 || rawBrake > 0 || steer !== 0 || isHandbrake;
     v.step(
       rb,
       world,
@@ -202,7 +310,7 @@ export function CarController({ route }: { route: DrivingRoute }) {
         steer,
         throttle: drive.throttle,
         direction: drive.direction,
-        braking: drive.braking ? drive.brakeAmount || 1 : 0,
+        braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0),
         handbrake: isHandbrake,
         gear: state.gear,
         shifting: state.shiftCooldown > 0.25,
@@ -222,7 +330,7 @@ export function CarController({ route }: { route: DrivingRoute }) {
     state.score += score.points;
     const mapPosition = rb.translation();
     const mapRotation = rb.rotation();
-    useGameStore.setState({
+    telemetry.current?.write({
       positionX: mapPosition.x,
       positionZ: mapPosition.z,
       heading: Math.atan2(
@@ -246,6 +354,7 @@ export function CarController({ route }: { route: DrivingRoute }) {
   });
 
   useFrame((_, delta) => {
+    telemetry.current?.flush(useGameStore.setState);
     const v = vehicle.current;
     if (!v) return;
     wheels.current.forEach((wheel, index) => {
@@ -255,7 +364,8 @@ export function CarController({ route }: { route: DrivingRoute }) {
       if (!useGameStore.getState().paused && wheel.children[0])
         wheel.children[0].rotation.x += v.wheels[index].omega * delta;
     });
-  });
+    // After physics (-3) and before the follow camera (-2), which reads speed.
+  }, -2.5);
 
   return (
     <>

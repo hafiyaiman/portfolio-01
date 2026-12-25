@@ -14,33 +14,52 @@ import {
   Camera,
   RefreshCw,
 } from "lucide-react";
-import { useGameStore, type AssistLevel } from "../stores/useGameStore";
+import { losesRun, useGameStore, type AssistLevel } from "../stores/useGameStore";
 import { useCameraStore } from "../camera/useCameraStore";
 import { useControllerSettings } from "../stores/useControllerSettings";
 import { connectDualSenseHID, getActiveGamepad } from "../physics/useGamepad";
 import { useAudioStore } from "../audio/useAudioStore";
 import { ControllerDiagnosticsModal } from "./GameHUD";
-import { PauseMenuView } from "./PauseMenuView";
+import { useGraphicsStore } from "../graphics/useGraphicsStore";
+import { buildGraphicsRows } from "./graphicsRows";
+import { inputHints } from "./inputHints";
+import { useTouch } from "./useTouch";
+import { newStartQuestion, startPointRow } from "./startPointRow";
+import { PAUSE_TABS, PauseMenuView, type PauseQuestion, type PauseTab } from "./PauseMenuView";
 
-const resume = () => useGameStore.getState().setPaused(false);
-const tabs = ["Race", "Controls", "Audio"] as const;
-type Tab = (typeof tabs)[number];
+const drive = () => useGameStore.getState().setPaused(false);
+const RESTART: PauseQuestion = {
+  title: "RESTART RUN?",
+  text: "Your drift score will be cleared. Return to the start point?",
+  cancel: "Cancel restart",
+};
 
 export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState<Tab>("Race");
+  const [tab, setTab] = useState<PauseTab>("Race");
   const [active, setActive] = useState(0);
   const [diagnostics, setDiagnostics] = useState(false);
   const [notice, setNotice] = useState("");
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"restart" | "start" | null>(null);
+  // A newly chosen start begins another run, so ask when this one is worth keeping.
+  const resume = useCallback(() => {
+    if (!losesRun(useGameStore.getState())) return drive();
+    setConfirming("start");
+    setActive(0);
+    setNotice("");
+  }, []);
   const back = useCallback(() => {
-    if (confirming) { setConfirming(false); setActive(0); }
-    else resume();
-  }, [confirming]);
+    if (!confirming) return resume();
+    if (confirming === "start") useGameStore.getState().keepRun();
+    setConfirming(null);
+    setActive(0);
+  }, [confirming, resume]);
   const selectRow = useCallback((index: number) => { setActive(index); setNotice(""); }, []);
 
   // Stores
   const assist = useGameStore((s) => s.assistLevel);
+  const startPoint = useGameStore((s) => s.startPoint);
+  const runStart = useGameStore((s) => s.runStart);
   const controllerName = useGameStore((s) => s.controllerName);
   const controllerConnected = useGameStore((s) => s.controllerConnected);
   const score = useGameStore((s) => s.score);
@@ -53,6 +72,12 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
   const audioMuted = useAudioStore((s) => s.muted);
   const audioVolume = useAudioStore((s) => s.volume);
   const audioStatus = useAudioStore((s) => s.status);
+
+  const graphicsSettings = useGraphicsStore((s) => s.settings);
+  const autoLevel = useGraphicsStore((s) => s.autoLevel);
+
+  const touch = useTouch();
+  const hints = useMemo(() => inputHints(controllerConnected, touch), [controllerConnected, touch]);
 
   // Focus container on mount for keyboard listening
   useEffect(() => {
@@ -153,27 +178,27 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
         label: "Restart run",
         actionLabel: "RESTART >",
         icon: <RefreshCw size={15} />,
-        help: "Return to the start and clear your score.",
+        help: "Return to the chosen start point and clear your score.",
         run: () => {
-          setConfirming(true);
+          setConfirming("restart");
           setActive(0);
           setNotice("");
         },
       },
     ],
-    [assist, camera, cycleAssist, onGarage],
+    [assist, camera, cycleAssist, onGarage, resume],
   );
 
   const controlsRows: MenuRowItem[] = useMemo(
     () => [
       {
         label: "CONTROLLER PROFILE",
-        value: controllerConnected ? "CONNECTED" : "KEYBOARD / AUTO",
+        value: hints.status,
         actionLabel: "VIEW >",
         icon: <Gamepad2 size={15} />,
         help: controllerName
           ? `Active device: ${controllerName}. Full analog trigger and thumbstick support enabled.`
-          : "Connect any Xbox, PlayStation, or generic gamepad and press any button, or drive using WASD/arrows.",
+          : hints.help,
         run: () => setDiagnostics(true),
       },
       {
@@ -230,9 +255,9 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
     ],
     [
       adaptiveTriggerActive,
-      controllerConnected,
       controllerName,
       dpad,
+      hints,
       vibration,
     ],
   );
@@ -251,7 +276,7 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
         icon: audioMuted ? <VolumeX size={15} /> : <Volume2 size={15} />,
         help:
           audioStatus === "locked"
-            ? "Browser audio policy requires user interaction. Click to start the audio synthesizer."
+            ? hints.audio
             : "Procedural SR20DET engine sound, turbo spool whistle, blow-off valve, and tire screech audio.",
         run: () => {
           if (audioStatus === "ready") {
@@ -273,15 +298,24 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
         next: () => adjustVolume(0.05),
       },
     ],
-    [adjustVolume, audioMuted, audioStatus, audioVolume],
+    [adjustVolume, audioMuted, audioStatus, audioVolume, hints],
   );
 
-  const driveRows = useMemo(() => [raceRows[0], raceRows[1], raceRows[4], raceRows[5], raceRows[2], raceRows[3]], [raceRows]);
-  const confirmationRows: MenuRowItem[] = useMemo(() => [
-    { label: "Keep current run", icon: <X size={18} />, help: "Cancel and keep your current run and score.", run: () => { setConfirming(false); setActive(0); } },
+  const graphicsRows = useMemo(
+    () => buildGraphicsRows({ settings: graphicsSettings, autoLevel }, useGraphicsStore.getState()),
+    [graphicsSettings, autoLevel],
+  );
+
+  const driveRows = useMemo(() => [raceRows[0], raceRows[1], raceRows[4], raceRows[5], startPointRow(startPoint, runStart, useGameStore.getState().setStartPoint), raceRows[2], raceRows[3]], [raceRows, startPoint, runStart]);
+  const question = useMemo(() => newStartQuestion(startPoint, runStart), [startPoint, runStart]);
+  const confirmationRows: MenuRowItem[] = useMemo(() => confirming === "start" ? [
+    { label: "Keep current run", icon: <X size={18} />, help: question.keepHelp, run: () => { useGameStore.getState().keepRun(); drive(); } },
+    { label: question.start, icon: <RefreshCw size={18} />, help: question.startHelp, run: drive },
+  ] : [
+    { label: "Keep current run", icon: <X size={18} />, help: "Cancel and keep your current run and score.", run: () => { setConfirming(null); setActive(0); } },
     { label: "Restart from the beginning", icon: <RefreshCw size={18} />, help: "Clear this run’s score and return to the start.", run: () => useGameStore.getState().reset() },
-  ], []);
-  const currentRows = confirming ? confirmationRows : tab === "Race" ? driveRows : tab === "Controls" ? controlsRows : audioRows;
+  ], [confirming, question]);
+  const currentRows = confirming ? confirmationRows : tab === "Race" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : graphicsRows;
 
   const navigateRow = useCallback((direction: number) => {
     const next = (active + direction + currentRows.length) % currentRows.length;
@@ -304,7 +338,7 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
     containerRef.current?.querySelector<HTMLElement>('[data-pause-row="0"]')?.focus({ preventScroll: true });
   }, [confirming, tab]);
 
-  const handleTabChange = useCallback((newTab: Tab) => {
+  const handleTabChange = useCallback((newTab: PauseTab) => {
     setTab(newTab);
     setActive(0);
     setNotice("");
@@ -351,8 +385,8 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
         if (row?.prev) {
           row.prev();
         } else if (tab !== "Race") {
-          const tabIndex = tabs.indexOf(tab);
-          handleTabChange(tabs[(tabIndex - 1 + tabs.length) % tabs.length]);
+          const tabIndex = PAUSE_TABS.indexOf(tab);
+          handleTabChange(PAUSE_TABS[(tabIndex - 1 + PAUSE_TABS.length) % PAUSE_TABS.length]);
         }
         return;
       }
@@ -364,9 +398,9 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
           row.next();
         } else if (row?.isCycler) {
           row.run();
-        } else if (tab !== "Audio") {
-          const tabIndex = tabs.indexOf(tab);
-          handleTabChange(tabs[(tabIndex + 1) % tabs.length]);
+        } else if (tab !== PAUSE_TABS[PAUSE_TABS.length - 1]) {
+          const tabIndex = PAUSE_TABS.indexOf(tab);
+          handleTabChange(PAUSE_TABS[(tabIndex + 1) % PAUSE_TABS.length]);
         }
         return;
       }
@@ -379,15 +413,15 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
 
       if (!confirming && (e.key === "q" || e.key === "Q" || e.key === "PageUp")) {
         e.preventDefault();
-        const tabIndex = tabs.indexOf(tab);
-        handleTabChange(tabs[(tabIndex - 1 + tabs.length) % tabs.length]);
+        const tabIndex = PAUSE_TABS.indexOf(tab);
+        handleTabChange(PAUSE_TABS[(tabIndex - 1 + PAUSE_TABS.length) % PAUSE_TABS.length]);
         return;
       }
 
       if (!confirming && (e.key === "e" || e.key === "E" || e.key === "PageDown")) {
         e.preventDefault();
-        const tabIndex = tabs.indexOf(tab);
-        handleTabChange(tabs[(tabIndex + 1) % tabs.length]);
+        const tabIndex = PAUSE_TABS.indexOf(tab);
+        handleTabChange(PAUSE_TABS[(tabIndex + 1) % PAUSE_TABS.length]);
         return;
       }
 
@@ -445,13 +479,13 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
         const rb = !!gp.buttons[5]?.pressed;
         if (!confirming && lb && !wasLeftBumper) {
           setTab(
-            (t) => tabs[(tabs.indexOf(t) - 1 + tabs.length) % tabs.length],
+            (t) => PAUSE_TABS[(PAUSE_TABS.indexOf(t) - 1 + PAUSE_TABS.length) % PAUSE_TABS.length],
           );
           setActive(0);
           setNotice("");
         }
         if (!confirming && rb && !wasRightBumper) {
-          setTab((t) => tabs[(tabs.indexOf(t) + 1) % tabs.length]);
+          setTab((t) => PAUSE_TABS[(PAUSE_TABS.indexOf(t) + 1) % PAUSE_TABS.length]);
           setActive(0);
           setNotice("");
         }
@@ -486,7 +520,7 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
     tab={tab} setTab={handleTabChange} active={active} setActive={selectRow}
     rows={currentRows} notice={notice} score={score} multiplier={multiplier}
     assist={assist} controllerConnected={controllerConnected} controllerName={controllerName}
-    resume={back} confirming={confirming}>
+    resume={back} question={confirming === "start" ? { ...question, cancel: "Cancel new run" } : confirming ? RESTART : null}>
     {diagnostics && <ControllerDiagnosticsModal onClose={() => setDiagnostics(false)} />}
   </PauseMenuView>;
 }

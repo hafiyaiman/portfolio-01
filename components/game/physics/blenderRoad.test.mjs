@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { Mesh, Raycaster, Vector3, DoubleSide } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
-import { ROAD_WIDTH, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt, createRoadStrip } from '../environment/track.ts';
+import { SOURCE_ROAD_WIDTH, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt, createRoadStrip } from '../environment/track.ts';
 
-test('Blender pavement preserves the widened driving surface and clears terrain', async () => {
+test('Blender pavement preserves its 18 m source surface and clears terrain', async () => {
   const { scene } = await loadGeometryGLB(await fs.readFile('public/maps/genting/blender/course.glb'));
   scene.updateMatrixWorld(true);
   const road=scene.getObjectByName('Pavement'), terrain=scene.getObjectByName('Terrain');
   assert.ok(road instanceof Mesh); assert.ok(terrain instanceof Mesh);
-  const source=createRoadStrip(ROAD_WIDTH);
+  const source=createRoadStrip(SOURCE_ROAD_WIDTH);
   // Compare world-space exported vertices, allowing Blender/glTF to reorder them.
   const expected=new Set();
   const key=p=>p.toArray().map(n=>n.toFixed(2)).join(':');

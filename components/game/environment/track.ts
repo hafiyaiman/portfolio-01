@@ -5,8 +5,16 @@ export { ROUTE_INFO };
 export const roadCurve = new CatmullRomCurve3(ROUTE_POINTS.map(p => new Vector3(...p)), ROUTE_INFO.closed, "centripetal");
 roadCurve.arcLengthDivisions = ROUTE_POINTS.length * 8;
 export const ROAD_LENGTH = roadCurve.getLength();
-// A deliberately widened drift course; all roadside offsets derive from this width.
-export const ROAD_WIDTH = 18;
+/** Two lanes with paved shoulders; everything beside the road derives from this width. */
+export const ROAD_WIDTH = 12;
+/** Width of the road in the source models: course.glb and what was exported with it. */
+export const SOURCE_ROAD_WIDTH = 18;
+export const LANE_WIDTH = 3.5;
+/** Middle of the solid edge line, from the centreline. */
+export const EDGE_LINE = LANE_WIDTH + 0.05;
+export const RAIL_OFFSET = ROAD_WIDTH / 2 + 0.65;
+/** Metres of a lane mark, and from one mark to the next. */
+export const LANE_MARK = { length: 4.5, period: 12 };
 export const ROAD_SEGMENTS = Math.ceil(ROAD_LENGTH / 1.5);
 const ROUTE_SAMPLE_COUNT = ROUTE_POINTS.length - 1;
 
@@ -81,6 +89,67 @@ export function nearestRoadFrame(position: Vector3) {
   return roadFrame(closestIndex / ROUTE_SAMPLE_COUNT);
 }
 
+type LoopPlace = { distance: number; away: number };
+
+type Line = { x: Float64Array; z: Float64Array };
+const flatLine = (points: Vector3[]): Line => ({ x: Float64Array.from(points, p => p.x), z: Float64Array.from(points, p => p.z) });
+const sourceLine = flatLine(sourceSamples);
+
+function nearestOn({ x: xs, z: zs }: Line, from: number, to: number, x: number, z: number): LoopPlace {
+  let at = 0, best = Infinity;
+  for (let i = Math.max(0, from), last = Math.min(xs.length - 1, to); i < last; i++) {
+    const dx = xs[i + 1] - xs[i], dz = zs[i + 1] - zs[i], px = x - xs[i], pz = z - zs[i];
+    const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz || 1)));
+    const found = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
+    if (found < best) { best = found; at = i + t; }
+  }
+  return { distance: at / (xs.length - 1) * ROAD_LENGTH, away: Math.sqrt(best) };
+}
+
+/** Segments of the source line that can lie within 26 m of a position. */
+function* segmentsNear(x: number, z: number) {
+  const bx = Math.floor(x / 32), bz = Math.floor(z / 32);
+  for (let i = bx - 1; i <= bx + 1; i++) for (let j = bz - 1; j <= bz + 1; j++) yield* sourceBins.get(`${i}:${j}`) ?? [];
+}
+
+/** Near the road the chords between the source samples cut its bends short, so the finer frames decide. */
+function onFrames(place: LoopPlace, x: number, z: number) {
+  const at = Math.floor(place.distance / ROAD_LENGTH * ROAD_SEGMENTS);
+  const fine = nearestOn(centreLine, at - 6, at + 7, x, z);
+  // The lap ends where it starts.
+  for (const [from, to] of [[at - 6 + ROAD_SEGMENTS, ROAD_SEGMENTS], [0, at + 7 - ROAD_SEGMENTS]]) {
+    const other = nearestOn(centreLine, from, to, x, z);
+    if (other.away < fine.away) Object.assign(fine, other);
+  }
+  return fine;
+}
+
+/** Nearest place on the loop, by horizontal distance. */
+export function nearestLoopPoint(x: number, z: number): LoopPlace {
+  let place: LoopPlace = { distance: 0, away: Infinity };
+  for (const at of segmentsNear(x, z)) {
+    const found = nearestOn(sourceLine, at - 1, at + 1, x, z);
+    if (found.away < place.away) place = found;
+  }
+  if (place.away > 26) place = nearestOn(sourceLine, 0, sourceSamples.length, x, z);
+  return place.away < 40 ? onFrames(place, x, z) : place;
+}
+
+/** Every pass of the loop within `reach` (at most 26 m) of a position: one entry per leg, nearest first. */
+export function loopLegs(x: number, z: number, reach: number): LoopPlace[] {
+  const found: LoopPlace[] = [];
+  const between = (a: number, b: number) => Math.min(Math.abs(a - b), ROAD_LENGTH - Math.abs(a - b));
+  for (const at of segmentsNear(x, z)) {
+    const place = nearestOn(sourceLine, at - 1, at + 1, x, z);
+    if (place.away > reach) continue;
+    const same = found.find(leg => between(leg.distance, place.distance) < 40);
+    if (!same) found.push(place);
+    else if (place.away < same.away) Object.assign(same, place);
+  }
+  return found.map(place => onFrames(place, x, z)).sort((a, b) => a.away - b.away)
+    .filter((leg, i, legs) => legs.findIndex(other => between(other.distance, leg.distance) < 20) === i);
+}
+
 type JunctionPad = {
   index: number;
   point: Vector3;
@@ -114,6 +183,9 @@ function buildJunctionPads() {
 
 export const JUNCTION_PADS = buildJunctionPads();
 const frames = Array.from({ length: ROAD_SEGMENTS + 1 }, (_, i) => roadFrame(i / ROAD_SEGMENTS));
+const centreLine = flatLine(frames.map(frame => frame.point));
+/** The loop as its pavement is built: one frame every 1.5 m, the last one closing the lap. */
+export const loopFrames: readonly { point: Vector3; tangent: Vector3; right: Vector3 }[] = frames;
 
 // Offsetting a GPX curve does not produce the boundary of its overlapping
 // pavement. Clip roadside infrastructure against the complete road corridor.
@@ -149,7 +221,7 @@ export function isRoadsidePosition(p: Vector3, clearance = ROAD_WIDTH / 2 + 0.45
 const roadsideSegments = new Map<number, boolean[]>();
 for (const side of [-1, 1]) {
   roadsideSegments.set(side, frames.slice(0, -1).map((frame, i) => {
-    for (const offset of [ROAD_WIDTH / 2 - 0.225, ROAD_WIDTH / 2, ROAD_WIDTH / 2 + 0.65]) {
+    for (const offset of [ROAD_WIDTH / 2 - 0.225, ROAD_WIDTH / 2, RAIL_OFFSET]) {
       const a = frame.point.clone().addScaledVector(frame.right, side * offset);
       const b = frames[i + 1].point.clone().addScaledVector(frames[i + 1].right, side * offset);
       const steps = Math.max(2, Math.ceil(a.distanceTo(b) / 0.25));
@@ -203,7 +275,7 @@ export function createRoadStrip(width: number, offset = 0, height = 0, clipRoads
 export function createBarrier(side: number) {
   const positions: number[] = [], indices: number[] = [];
   frames.forEach(({ point, right }, i) => {
-    const p = point.clone().addScaledVector(right, side * (ROAD_WIDTH / 2 + 0.65));
+    const p = point.clone().addScaledVector(right, side * (RAIL_OFFSET));
     p.y = roadSurfaceHeightAt(p.x, p.z);
     positions.push(p.x, p.y, p.z, p.x, p.y + 0.8, p.z);
     if (i < ROAD_SEGMENTS && roadsideSegments.get(side)![i] && !JUNCTION_PADS.some(junction =>
@@ -220,7 +292,7 @@ export function createWBeamGuardrail(side: number) {
   const positions: number[] = [], indices: number[] = [];
   // 5-point cross-section per frame: bottom-lip, lower-ridge, valley, upper-ridge, top-lip
   frames.forEach(({ point, right }, i) => {
-    const base = point.clone().addScaledVector(right, side * (ROAD_WIDTH / 2 + 0.65));
+    const base = point.clone().addScaledVector(right, side * (RAIL_OFFSET));
     const outward = side * 0.05;
     const y = roadSurfaceHeightAt(base.x, base.z);
     const pts = [
@@ -248,7 +320,7 @@ export const guardRailPostPositions = Array.from({ length: Math.ceil(ROAD_LENGTH
   const t = (i * 4.5) / ROAD_LENGTH;
   const { point, right } = roadFrame(t);
   const side = i % 2 === 0 ? 1 : -1;
-  const p = point.clone().addScaledVector(right, side * (ROAD_WIDTH / 2 + 0.65));
+  const p = point.clone().addScaledVector(right, side * (RAIL_OFFSET));
   const segment = Math.min(ROAD_SEGMENTS - 1, Math.floor(t * ROAD_SEGMENTS));
   if (!roadsideSegments.get(side)![segment] || insideRoadCorridor(p, ROAD_WIDTH / 2 + 0.45)) return null;
   if (JUNCTION_PADS.some(junction =>
@@ -270,21 +342,17 @@ export const catEyePositions = Array.from({ length: Math.ceil(ROAD_LENGTH / 18) 
   return { position: p };
 });
 
-/** White shoulder edge line, 0.15m wide, slightly above road surface. */
+/** Solid white line at the outer edge of a lane, 0.15 m wide. */
 export function createShoulderLine(side: number) {
-  return createRoadStrip(0.15, side * (ROAD_WIDTH / 2 - 0.15), 0.014, true);
+  return createRoadStrip(0.15, side * EDGE_LINE, 0.014, true);
 }
 
-/** Malaysian-style double yellow center line and white shoulder markings.
- *  Returns a 'dashed' strip (center single for straights) and 'solid' strip (parallel double for full use). */
-export function createCenterMarkings() {
-  // Two parallel solid yellow lines flanking the center — standard Malaysian mountain road
-  return {
-    dashed: createRoadStrip(0.12, -0.18, 0.020),   // left of center
-    solid:  createRoadStrip(0.12,  0.18, 0.020),   // right of center
-  };
+/** The single dashed white line between the two lanes. */
+export function createLaneLine() {
+  const line = createRoadStrip(0.15, 0, 0.02), index = line.index!.array, step = ROAD_LENGTH / ROAD_SEGMENTS;
+  line.setIndex(Array.from(index).filter((_, i) => (Math.floor(i / 6) + 0.5) * step % LANE_MARK.period < LANE_MARK.length));
+  return line;
 }
-
 
 /** Yellow transverse rumble strips at the approach to the sharpest hairpin bends. */
 export function createYellowRumbleStrips() {
@@ -310,7 +378,7 @@ export function createYellowRumbleStrips() {
       const { point, right, tangent } = roadFrame(barT);
       // Use tangent directly — avoids zero-length vector near route end
       const fwd = tangent.clone();
-      const halfW = ROAD_WIDTH / 2 - 0.2;
+      const halfW = EDGE_LINE - 0.15;
       const base = positions.length / 3;
       for (const s of [-halfW, halfW]) {
         const near = point.clone().addScaledVector(right, s);

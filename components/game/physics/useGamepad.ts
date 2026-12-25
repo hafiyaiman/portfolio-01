@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useGameStore, type Telemetry } from "../stores/useGameStore";
-import { drivingInput } from "./useDrivingInput";
-import { useCameraStore } from "../camera/useCameraStore";
-import { useControllerSettings } from "../stores/useControllerSettings";
+import { useEffect } from "react";
+import { useGameStore, type Telemetry } from "../stores/useGameStore.ts";
+import { drivingInput } from "./useDrivingInput.ts";
+import { useCameraStore } from "../camera/useCameraStore.ts";
+import { useControllerSettings } from "../stores/useControllerSettings.ts";
 
 const STICK_DEADZONE = 0.08;
 const TRIGGER_DEADZONE = 0.04;
@@ -156,204 +156,197 @@ export function getActiveGamepad(): Gamepad | null {
  * merges analog stick/trigger inputs into `drivingInput`, and provides adaptive trigger + rumble feedback.
  */
 export function useGamepad() {
-  const lastHapticTime = useRef(0);
-  const prevButtons = useRef<{
-    pause: boolean;
-    reset: boolean;
-    camera: boolean;
-  }>({
-    pause: false,
-    reset: false,
-    camera: false,
-  });
+  useEffect(pollGamepad, []);
+}
 
-  useEffect(() => {
-    let animId: number;
+export function pollGamepad() {
+  let lastHapticTime = 0;
+  const previous = { pause: false, reset: false, camera: false };
+  let animId: number;
 
-    const onConnect = (e: GamepadEvent) => {
-      const gp = e.gamepad;
-      if (!gp) return;
-      const isDualSense = /dualsense|054c|ps5/i.test(gp.id);
+  const onConnect = (e: GamepadEvent) => {
+    const gp = e.gamepad;
+    if (!gp) return;
+    const isDualSense = /dualsense|054c|ps5/i.test(gp.id);
+    useGameStore.setState({
+      controllerConnected: true,
+      controllerName: gp.id.replace(/\s*\(.*?\)/g, "").trim() || "Controller",
+      adaptiveTriggerActive: isDualSense || !!dualSenseDevice,
+    });
+  };
+
+  const onDisconnect = () => {
+    const gp = getActiveGamepad();
+    if (!gp) {
       useGameStore.setState({
-        controllerConnected: true,
-        controllerName: gp.id.replace(/\s*\(.*?\)/g, "").trim() || "Controller",
-        adaptiveTriggerActive: isDualSense || !!dualSenseDevice,
+        controllerConnected: false,
+        controllerName: "",
+        adaptiveTriggerActive: false,
       });
-    };
+      drivingInput.steerAxis = 0;
+      drivingInput.throttleAxis = 0;
+      drivingInput.brakeAxis = 0;
+      drivingInput.controllerHandbrake = false;
+    }
+  };
 
-    const onDisconnect = () => {
-      const gp = getActiveGamepad();
-      if (!gp) {
+  window.addEventListener("gamepadconnected", onConnect);
+  window.addEventListener("gamepaddisconnected", onDisconnect);
+
+  const poll = (time: number) => {
+    const gp = getActiveGamepad();
+
+    if (!gp) {
+      if (useGameStore.getState().controllerConnected) {
         useGameStore.setState({
           controllerConnected: false,
           controllerName: "",
           adaptiveTriggerActive: false,
         });
-        drivingInput.steerAxis = 0;
-        drivingInput.throttleAxis = 0;
-        drivingInput.brakeAxis = 0;
-        drivingInput.controllerHandbrake = false;
       }
-    };
-
-    window.addEventListener("gamepadconnected", onConnect);
-    window.addEventListener("gamepaddisconnected", onDisconnect);
-
-    const poll = (time: number) => {
-      const gp = getActiveGamepad();
-
-      if (!gp) {
-        if (useGameStore.getState().controllerConnected) {
-          useGameStore.setState({
-            controllerConnected: false,
-            controllerName: "",
-            adaptiveTriggerActive: false,
-          });
-        }
-        drivingInput.steerAxis = 0;
-        drivingInput.throttleAxis = 0;
-        drivingInput.brakeAxis = 0;
-        drivingInput.controllerHandbrake = false;
-        animId = requestAnimationFrame(poll);
-        return;
-      }
-
-      // Ensure store reflects connection and current controller name
-      const currentName = useGameStore.getState().controllerName;
-      const targetName =
-        gp.id.replace(/\s*\(.*?\)/g, "").trim() || "Controller";
-      if (
-        !useGameStore.getState().controllerConnected ||
-        currentName !== targetName
-      ) {
-        const isDualSense = /dualsense|054c|ps5/i.test(gp.id);
-        useGameStore.setState({
-          controllerConnected: true,
-          controllerName: targetName,
-          adaptiveTriggerActive: isDualSense || !!dualSenseDevice,
-        });
-      }
-
-      const pausePressed = !!gp.buttons[9]?.pressed;
-      if (pausePressed && !prevButtons.current.pause && !useGameStore.getState().paused) {
-        useGameStore.getState().setPaused(true);
-      }
-      prevButtons.current.pause = pausePressed;
-      if (useGameStore.getState().paused) {
-        drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
-        drivingInput.controllerHandbrake = false;
-        prevButtons.current.reset = !!gp.buttons[8]?.pressed;
-        prevButtons.current.camera = !!gp.buttons[3]?.pressed;
-        animId = requestAnimationFrame(poll);
-        return;
-      }
-      const settings = useControllerSettings.getState();
-      // --- 1. Steering: Left Stick X (axes[0]) + D-Pad fallback ---
-      const rawStick = gp.axes[0] ?? 0;
-      if (Math.abs(rawStick) > STICK_DEADZONE) {
-        const norm =
-          (Math.abs(rawStick) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
-        // Stick left (-1) -> steer +1 (left); stick right (+1) -> steer -1 (right)
-        drivingInput.steerAxis = -Math.sign(rawStick) * Math.min(1, norm);
-      } else if (settings.dpadSteering && gp.buttons[14]?.pressed) {
-        // D-pad Left
-        drivingInput.steerAxis = 1;
-      } else if (settings.dpadSteering && gp.buttons[15]?.pressed) {
-        // D-pad Right
-        drivingInput.steerAxis = -1;
-      } else {
-        drivingInput.steerAxis = 0;
-      }
-
-      // --- 2. Throttle: Right Trigger (buttons[7]) + D-pad Up fallback ---
-      // Respect analog trigger values: do NOT force 100% just because button.pressed is true!
-      const rtRaw =
-        typeof gp.buttons[7]?.value === "number" && gp.buttons[7].value > 0
-          ? gp.buttons[7].value
-          : gp.buttons[7]?.pressed
-            ? 1
-            : 0;
-
-      if (rtRaw > TRIGGER_DEADZONE) {
-        const normT = (rtRaw - TRIGGER_DEADZONE) / (1 - TRIGGER_DEADZONE);
-        // Adaptive progressive sports-car throttle curve:
-        // Gentle initial travel (0-30%) for surgical drift feathering & low-speed modulation,
-        // progressively opening up to full power as the trigger is pulled deep.
-        const clampedT = Math.min(1, Math.max(0, normT));
-        drivingInput.throttleAxis = Math.pow(clampedT, 1.45);
-      } else if (gp.buttons[12]?.pressed) {
-        // D-pad Up
-        drivingInput.throttleAxis = 1;
-      } else {
-        drivingInput.throttleAxis = 0;
-      }
-
-      // --- 3. Brake: Left Trigger (buttons[6]) + D-pad Down fallback ---
-      const ltRaw =
-        typeof gp.buttons[6]?.value === "number" && gp.buttons[6].value > 0
-          ? gp.buttons[6].value
-          : gp.buttons[6]?.pressed
-            ? 1
-            : 0;
-
-      if (ltRaw > TRIGGER_DEADZONE) {
-        const normB = (ltRaw - TRIGGER_DEADZONE) / (1 - TRIGGER_DEADZONE);
-        // Progressive hydraulic brake curve
-        const clampedB = Math.min(1, Math.max(0, normB));
-        drivingInput.brakeAxis = Math.pow(clampedB, 1.3);
-      } else if (gp.buttons[13]?.pressed) {
-        // D-pad Down
-        drivingInput.brakeAxis = 1;
-      } else {
-        drivingInput.brakeAxis = 0;
-      }
-
-      // --- 4. Handbrake: A (0), B (1), X (2), or RB (5) ---
-      const handbrakePressed =
-        !!gp.buttons[0]?.pressed ||
-        !!gp.buttons[1]?.pressed ||
-        !!gp.buttons[2]?.pressed ||
-        !!gp.buttons[5]?.pressed;
-      drivingInput.controllerHandbrake = handbrakePressed;
-
-      // --- 5. Buttons: Start (Pause), Back/Select (Reset), Y (Camera) ---
-      const resetPressed = !!gp.buttons[8]?.pressed;
-      if (resetPressed && !prevButtons.current.reset) {
-        useGameStore.getState().reset();
-      }
-      prevButtons.current.reset = resetPressed;
-
-      const cameraPressed = !!gp.buttons[3]?.pressed;
-      if (cameraPressed && !prevButtons.current.camera) {
-        useCameraStore.getState().toggleMode();
-      }
-      prevButtons.current.camera = cameraPressed;
-
-      // --- 6. Adaptive Trigger & Haptic Feedback ---
-      if (
-        time - lastHapticTime.current > HAPTIC_INTERVAL_MS &&
-        !useGameStore.getState().paused
-      ) {
-        lastHapticTime.current = time;
-        const telemetry = useGameStore.getState();
-        if (settings.vibration) dispatchHaptics(gp, telemetry);
-        else if (dualSenseDevice) void sendDualSenseReport(0, [], 0, []);
-      }
-
-      animId = requestAnimationFrame(poll);
-    };
-
-    animId = requestAnimationFrame(poll);
-
-    return () => {
-      window.removeEventListener("gamepadconnected", onConnect);
-      window.removeEventListener("gamepaddisconnected", onDisconnect);
-      cancelAnimationFrame(animId);
       drivingInput.steerAxis = 0;
       drivingInput.throttleAxis = 0;
       drivingInput.brakeAxis = 0;
-    };
-  }, []);
+      drivingInput.controllerHandbrake = false;
+      animId = requestAnimationFrame(poll);
+      return;
+    }
+
+    // Ensure store reflects connection and current controller name
+    const currentName = useGameStore.getState().controllerName;
+    const targetName =
+      gp.id.replace(/\s*\(.*?\)/g, "").trim() || "Controller";
+    if (
+      !useGameStore.getState().controllerConnected ||
+      currentName !== targetName
+    ) {
+      const isDualSense = /dualsense|054c|ps5/i.test(gp.id);
+      useGameStore.setState({
+        controllerConnected: true,
+        controllerName: targetName,
+        adaptiveTriggerActive: isDualSense || !!dualSenseDevice,
+      });
+    }
+
+    const pausePressed = !!gp.buttons[9]?.pressed;
+    if (pausePressed && !previous.pause && !useGameStore.getState().paused) {
+      useGameStore.getState().setPaused(true);
+    }
+    previous.pause = pausePressed;
+    if (useGameStore.getState().paused) {
+      drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
+      drivingInput.controllerHandbrake = false;
+      previous.reset = !!gp.buttons[8]?.pressed;
+      previous.camera = !!gp.buttons[3]?.pressed;
+      animId = requestAnimationFrame(poll);
+      return;
+    }
+    const settings = useControllerSettings.getState();
+    // --- 1. Steering: Left Stick X (axes[0]) + D-Pad fallback ---
+    const rawStick = gp.axes[0] ?? 0;
+    if (Math.abs(rawStick) > STICK_DEADZONE) {
+      const norm =
+        (Math.abs(rawStick) - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+      // Stick left (-1) -> steer +1 (left); stick right (+1) -> steer -1 (right)
+      drivingInput.steerAxis = -Math.sign(rawStick) * Math.min(1, norm);
+    } else if (settings.dpadSteering && gp.buttons[14]?.pressed) {
+      // D-pad Left
+      drivingInput.steerAxis = 1;
+    } else if (settings.dpadSteering && gp.buttons[15]?.pressed) {
+      // D-pad Right
+      drivingInput.steerAxis = -1;
+    } else {
+      drivingInput.steerAxis = 0;
+    }
+
+    // --- 2. Throttle: Right Trigger (buttons[7]) + D-pad Up fallback ---
+    // Respect analog trigger values: do NOT force 100% just because button.pressed is true!
+    const rtRaw =
+      typeof gp.buttons[7]?.value === "number" && gp.buttons[7].value > 0
+        ? gp.buttons[7].value
+        : gp.buttons[7]?.pressed
+          ? 1
+          : 0;
+
+    if (rtRaw > TRIGGER_DEADZONE) {
+      const normT = (rtRaw - TRIGGER_DEADZONE) / (1 - TRIGGER_DEADZONE);
+      // Adaptive progressive sports-car throttle curve:
+      // Gentle initial travel (0-30%) for surgical drift feathering & low-speed modulation,
+      // progressively opening up to full power as the trigger is pulled deep.
+      const clampedT = Math.min(1, Math.max(0, normT));
+      drivingInput.throttleAxis = Math.pow(clampedT, 1.45);
+    } else if (gp.buttons[12]?.pressed) {
+      // D-pad Up
+      drivingInput.throttleAxis = 1;
+    } else {
+      drivingInput.throttleAxis = 0;
+    }
+
+    // --- 3. Brake: Left Trigger (buttons[6]) + D-pad Down fallback ---
+    const ltRaw =
+      typeof gp.buttons[6]?.value === "number" && gp.buttons[6].value > 0
+        ? gp.buttons[6].value
+        : gp.buttons[6]?.pressed
+          ? 1
+          : 0;
+
+    if (ltRaw > TRIGGER_DEADZONE) {
+      const normB = (ltRaw - TRIGGER_DEADZONE) / (1 - TRIGGER_DEADZONE);
+      // Progressive hydraulic brake curve
+      const clampedB = Math.min(1, Math.max(0, normB));
+      drivingInput.brakeAxis = Math.pow(clampedB, 1.3);
+    } else if (gp.buttons[13]?.pressed) {
+      // D-pad Down
+      drivingInput.brakeAxis = 1;
+    } else {
+      drivingInput.brakeAxis = 0;
+    }
+
+    // --- 4. Handbrake: A (0), B (1), X (2), or RB (5) ---
+    const handbrakePressed =
+      !!gp.buttons[0]?.pressed ||
+      !!gp.buttons[1]?.pressed ||
+      !!gp.buttons[2]?.pressed ||
+      !!gp.buttons[5]?.pressed;
+    drivingInput.controllerHandbrake = handbrakePressed;
+
+    // --- 5. Buttons: Start (Pause), Back/Select (Recover), Y (Camera) ---
+    const resetPressed = !!gp.buttons[8]?.pressed;
+    if (resetPressed && !previous.reset) {
+      useGameStore.getState().resetInPlace();
+    }
+    previous.reset = resetPressed;
+
+    const cameraPressed = !!gp.buttons[3]?.pressed;
+    if (cameraPressed && !previous.camera) {
+      useCameraStore.getState().toggleMode();
+    }
+    previous.camera = cameraPressed;
+
+    // --- 6. Adaptive Trigger & Haptic Feedback ---
+    if (
+      time - lastHapticTime > HAPTIC_INTERVAL_MS &&
+      !useGameStore.getState().paused
+    ) {
+      lastHapticTime = time;
+      const telemetry = useGameStore.getState();
+      if (settings.vibration) dispatchHaptics(gp, telemetry);
+      else if (dualSenseDevice) void sendDualSenseReport(0, [], 0, []);
+    }
+
+    animId = requestAnimationFrame(poll);
+  };
+
+  animId = requestAnimationFrame(poll);
+
+  return () => {
+    window.removeEventListener("gamepadconnected", onConnect);
+    window.removeEventListener("gamepaddisconnected", onDisconnect);
+    cancelAnimationFrame(animId);
+    drivingInput.steerAxis = 0;
+    drivingInput.throttleAxis = 0;
+    drivingInput.brakeAxis = 0;
+  };
 }
 
 /**

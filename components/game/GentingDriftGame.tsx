@@ -11,9 +11,11 @@ import {
 import { SimpleGameHUD } from "./ui/SimpleGameHUD";
 import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
+import { carPlace } from "./physics/carBody";
 import { initialTelemetry, useGameStore } from "./stores/useGameStore";
 import { GameAudio } from "./audio/GameAudio";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
+import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
 
 const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: () => <p className="p-10 text-white">Opening workshop...</p> });
 
@@ -63,16 +65,17 @@ export function GentingDriftGame() {
   const garageOpen = useGarageStore(state => state.open);
   const openGarage = () => {
     clearDrivingInput();
-    useGameStore.getState().setPaused(true);
+    useGameStore.getState().park(carPlace.read());
     useGarageStore.getState().setOpen(true);
   };
   const closeGarage = () => {
     clearDrivingInput();
-    useGameStore.getState().reset();
+    useGameStore.getState().leaveWorkshop();
     useGarageStore.getState().setOpen(false);
   };
   useEffect(() => {
     loadGarageBuild();
+    loadGraphicsSettings();
     useGarageStore.getState().setOpen(false);
     useGameStore.setState((state) => ({
       ...initialTelemetry,
@@ -80,6 +83,8 @@ export function GentingDriftGame() {
       controllerName: state.controllerName,
       adaptiveTriggerActive: state.adaptiveTriggerActive,
       paused: false,
+      runStart: state.startPoint,
+      resumeAt: null,
       resetId: 0,
       softResetId: 0,
     }));
@@ -105,7 +110,6 @@ export function GentingDriftGame() {
           <GameCanvas />
           <GameAudio />
           <SimpleGameHUD onGarage={openGarage} />
-          <div className="absolute bottom-1 left-2 z-30 text-[8px] text-white/80">Maps3D / <a href="https://satlas.allen.ai/" className="underline">Satlas, Allen Institute for AI</a> / <a href="https://www.openstreetmap.org/copyright" className="underline">OpenStreetMap contributors</a></div>
         </>}
       </GameBoundary>
     </main>
