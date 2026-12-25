@@ -5,6 +5,7 @@ import { RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useGameStore } from "../stores/useGameStore";
 import { canFillScreen, fillScreen, leaveScreen, mayFill } from "./fillScreen";
+import { HomeScreenTip } from "./HomeScreenTip";
 
 /** Shortest side of the largest phones, in CSS pixels. Tablets have room for the game upright. */
 const PHONE = 600;
@@ -52,12 +53,13 @@ export function PhoneScreen({ children }: { children: ReactNode }) {
   return <>
     <div className="contents" inert={upright}>{children}</div>
     {upright && <div ref={cover} role="dialog" aria-modal="true" aria-labelledby="turn-title" aria-describedby="turn-help" tabIndex={-1}
-      className="fixed inset-0 z-[1000] flex flex-col items-start justify-center gap-6 bg-[var(--panel)] p-8 text-[var(--ink)] outline-none">
+      className="fixed inset-0 z-[1000] flex flex-col items-start justify-[safe_center] gap-6 overflow-y-auto bg-[var(--panel)] p-8 text-[var(--ink)] outline-none">
       <RotateCw size={48} aria-hidden="true" className="text-[var(--accent)]" />
       <h1 id="turn-title" className="text-4xl font-semibold leading-tight">Turn your phone sideways</h1>
       <p id="turn-help" className="text-base leading-normal text-[var(--muted)]">
         {canFillScreen() ? "Genting Drift is played in landscape and fills the screen." : "Genting Drift is played in landscape. If the screen does not turn, switch off the rotation lock of your phone."}
       </p>
+      <HomeScreenTip className="max-w-prose text-base leading-normal text-[var(--muted)]" />
       {canFillScreen() && <button type="button" className="min-h-12 rounded-sm bg-[var(--accent)] px-6 text-base font-medium text-[var(--panel)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--ink)] active:opacity-80">
         Play fullscreen
       </button>}

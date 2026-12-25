@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canFillScreen, fillScreen, leaveScreen, mayFill } from './fillScreen.ts';
+import fs from 'node:fs/promises';
+import { canFillScreen, fillScreen, leaveScreen, mayFill, needsHomeScreen } from './fillScreen.ts';
 
 function phone({ fullscreen = true, lock = true, refuse = false } = {}) {
   const calls = [];
@@ -48,4 +49,34 @@ test('typing and links are not interrupted', () => {
   assert.equal(mayFill(target(true)), false);
   assert.equal(mayFill(target(false)), true);
   assert.equal(mayFill(null), true);
+});
+
+test('only an iPhone in a browser is told about the home screen', () => {
+  const ask = ({ agent = 'iPhone', fullscreen = false, app = false }) => {
+    phone({ fullscreen });
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: `Mozilla/5.0 (${agent})` } });
+    globalThis.window = { matchMedia: () => ({ matches: app }) };
+    return needsHomeScreen();
+  };
+  assert.equal(ask({}), true);
+  assert.equal(ask({ app: true }), false, 'opened from the home screen');
+  assert.equal(ask({ fullscreen: true }), false, 'an iPhone that can fill the screen after all');
+  assert.equal(ask({ agent: 'Windows NT 10.0' }), false);
+});
+
+test('the home screen app opens the game, and its icons exist', async () => {
+  const file = name => new URL(`../../../public${name}`, import.meta.url);
+  const app = JSON.parse(await fs.readFile(file('/genting-drift.webmanifest'), 'utf8'));
+  assert.deepEqual([app.start_url, app.scope, app.display, app.orientation], ['/game', '/game', 'standalone', 'landscape']);
+  const { default: sharp } = await import('sharp');
+  for (const { src, sizes } of [...app.icons, { src: '/img/game/icon-180.png', sizes: '180x180' }]) {
+    const { width, height, hasAlpha } = await sharp(await fs.readFile(file(src))).metadata();
+    assert.equal(`${width}x${height}`, sizes);
+    assert.equal(hasAlpha, false, 'iPhones draw black behind see-through icons');
+  }
+  assert.ok(app.icons.some(({ purpose }) => purpose === 'maskable'));
+  const page = await fs.readFile(new URL('../../../app/game/page.tsx', import.meta.url), 'utf8');
+  for (const part of ['/genting-drift.webmanifest', '/img/game/icon-180.png', 'apple-mobile-web-app-capable', 'viewportFit: "cover"']) assert.ok(page.includes(part), part);
+  // Without it the controls would lose their edges.
+  assert.match(await fs.readFile(new URL('../GentingDriftGame.tsx', import.meta.url), 'utf8'), /"--safe": "env\(safe-area-inset-top/);
 });

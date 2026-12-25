@@ -1,0 +1,40 @@
+{
+  "id": "/game",
+  "name": "Genting Drift",
+  "short_name": "Genting Drift",
+  "description": "Drift a Nissan Silvia S15 up the mountain, alone or with friends.",
+  "lang": "en",
+  "start_url": "/game",
+  "scope": "/game",
+  "display": "standalone",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "landscape",
+  "background_color": "#0b0f11",
+  "theme_color": "#0b0f11",
+  "categories": [
+    "games"
+  ],
+  "icons": [
+    {
+      "src": "/img/game/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/game/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/game/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -12,7 +12,7 @@ const papers = [
   { src: "/img/hero/paper02.svg", className: "left-[24%] top-[13%] w-[15%] sm:w-[9%]", x: -40, y: -90, r: 140 },
   { src: "/img/hero/paper03.svg", className: "left-[36%] top-[31%] w-[13%] sm:w-[8%]", x: -80, y: 40, r: -220 },
   { src: "/img/hero/paper04.svg", className: "right-[4%] top-[52%] w-[14%] sm:w-[8%]", x: 80, y: 50, r: 200 },
-  { src: "/img/hero/paper05.svg", className: "right-[24%] top-[11%] w-[13%] sm:w-[8%]", x: 50, y: -100, r: -140 },
+  { src: "/img/hero/paper05.svg", className: "right-[24%] top-[11%] w-[13%] sm:right-[46%] sm:w-[8%] lg:right-[38%]", x: -10, y: -100, r: -140 },
 ];
 
 export function AboutHero() {

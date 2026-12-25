@@ -3,8 +3,11 @@
 import Image from "next/image";
 import { useLayoutEffect, useRef } from "react";
 
+import { DriveCar } from "@/components/drive-car";
 import { journeyData } from "@/data/journey-data";
 import { gsap, MOTION_OK, STAGE } from "@/lib/motion";
+
+const smokePuffs = [1, 2, 1, 2, 1, 2];
 
 export function AboutJourney() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -20,9 +23,31 @@ export function AboutJourney() {
 
     const media = gsap.matchMedia(section);
 
-    // Wide screens: the timeline runs sideways and the figure sprints along it.
+    // Wide screens: the timeline runs sideways and the car drives along it.
     media.add(STAGE, () => {
       const travel = () => track.scrollWidth - section.clientWidth;
+
+      const car = section.querySelector<HTMLElement>("[data-driver]");
+      const carWidth = () => car?.offsetWidth ?? 0;
+
+      // Tyre smoke: each puff leaves the rear wheel, swells, drifts back and
+      // shrinks away. It follows the scroll, so it also plays in reverse.
+      const smoke = { clock: 0 };
+      const puffs = gsap.utils.toArray<HTMLElement>("[data-puff]", section);
+      const blowSmoke = (clock: number) => {
+        puffs.forEach((puff, index) => {
+          const age = clock - index / puffs.length;
+          const life = age < 0 ? 0 : age % 1;
+          const size = Math.sin(Math.PI * life ** 0.7);
+
+          gsap.set(puff, {
+            xPercent: -330 * life,
+            yPercent: -70 * life ** 1.6,
+            rotation: -50 * life,
+            scale: size < 0.15 ? 0 : size,
+          });
+        });
+      };
 
       gsap.set(section, { overflow: "hidden" });
 
@@ -41,35 +66,35 @@ export function AboutJourney() {
 
       run
         .to(track, { x: () => -travel() }, 0)
-        .fromTo("[data-ground]", { scaleX: 0.04 }, { scaleX: 1 }, 0)
+        .fromTo("[data-ground]", { scaleX: () => carWidth() / section.clientWidth }, { scaleX: 1 }, 0)
         .fromTo(
-          "[data-sprinter]",
+          "[data-driver]",
           { x: 0 },
           {
-            x: () =>
-              section.clientWidth -
-              (section.querySelector<HTMLElement>("[data-sprinter]")?.offsetWidth ?? 0),
+            x: () => section.clientWidth - carWidth(),
           },
           0,
         )
         .fromTo(
-          "[data-stride]",
-          { rotation: -7, y: 0 },
-          { rotation: 8, y: -34, duration: 1 / 24, repeat: 23, yoyo: true, ease: "sine.inOut" },
+          "[data-wheel]",
+          { rotation: 0 },
+          { rotation: 360 * 9 },
           0,
         )
+        // Suspension: a small rock and bounce over the wheels.
         .fromTo(
-          "[data-trail]",
-          { rotation: 0, y: 0 },
-          {
-            rotation: (index: number) => (index % 2 ? -720 : 900),
-            // Shorter screens get lower papers, clear of the text above.
-            y: (index: number) =>
-              (-60 - index * 45) *
-              gsap.utils.clamp(0, 1, (window.innerHeight - 600) / 300),
-          },
+          "[data-car-body]",
+          { rotation: 0.6, y: 0 },
+          { rotation: -1, y: -4, duration: 1 / 24, repeat: 23, yoyo: true, ease: "sine.inOut" },
+          0,
+        )
+        .to(
+          smoke,
+          { clock: 14, onUpdate: () => blowSmoke(smoke.clock) },
           0,
         );
+
+      blowSmoke(0);
 
       gsap.utils.toArray<HTMLElement>("[data-year]", track).forEach((year) => {
         gsap.fromTo(
@@ -155,20 +180,23 @@ export function AboutJourney() {
         className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-[34svh] stage:block"
       >
         <div data-ground className="bg-brand absolute inset-x-0 bottom-[7svh] h-1.5 origin-left" />
-        <div data-sprinter className="absolute bottom-[7svh] left-0 w-[min(28vw,calc(62svh-12.5rem))]">
-          {["paper03", "paper02", "paper04"].map((paper, index) => (
+        <div data-driver className="absolute bottom-[7svh] left-0 w-[min(38vw,calc(97svh-12.5rem))]">
+          {smokePuffs.map((puff, index) => (
             <div
-              key={paper}
-              data-trail
-              className="absolute top-1/4 w-1/4"
-              style={{ right: `${95 + index * 26}%` }}
+              key={index}
+              data-puff
+              className="absolute bottom-0 left-[4%] w-[20%]"
             >
-              <Image src={`/img/hero/${paper}.svg`} alt="" width={120} height={120} className="h-auto w-full" />
+              <Image
+                src={`/img/hero/smoke-${puff}.svg`}
+                alt=""
+                width={220}
+                height={200}
+                className="h-auto w-full"
+              />
             </div>
           ))}
-          <div data-stride className="origin-bottom">
-            <Image src="/img/hero/human.svg" alt="" width={701} height={558} className="h-auto w-full" />
-          </div>
+          <DriveCar />
         </div>
       </div>
     </section>

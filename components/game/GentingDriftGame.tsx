@@ -116,6 +116,8 @@ export function GentingDriftGame() {
           "--muted": "oklch(0.72 0.014 286)",
           "--line": "oklch(0.82 0.008 286)",
           "--accent": "oklch(0.9 0.17 112)",
+          // Keeps controls clear of a phone's notch and home bar, as an inset or a padding.
+          "--safe": "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
         } as CSSProperties
       }
     >

@@ -135,6 +135,10 @@ node --experimental-strip-types components/game/models/prepare-silvia.mjs "C:/Us
 
 Then run `prepare-customization.mjs` the same way, `node scripts/build-car-lods.mjs`, and raise the `?v=` numbers in `SilviaModel.tsx` and `carFit.ts`.
 
+## Home screen app
+
+`public/genting-drift.webmanifest` makes `/game` an app of its own on a phone's home screen. It is the only way to hide Safari's bars on an iPhone, which has no fullscreen for pages; `HomeScreenTip.tsx` says so there. The game reaches under the notch, so anything pinned to an edge must sit inside a container that uses `--safe` from `GentingDriftGame.tsx`. There is no service worker: the game needs a connection.
+
 ## Online rooms
 
 `realtime/` is a Cloudflare Worker, deployed on its own with `npx wrangler deploy`. A room holds eight people. `MOST_ONLINE` in `realtime/wrangler.jsonc` limits everyone in all rooms together, to protect the free daily allowance; further players are told the servers are busy and can drive alone. `realtime/smoke.mjs` and `realtime/smoke-cap.mjs` check a running server.
