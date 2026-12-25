@@ -60,7 +60,7 @@ export const initialTelemetry: Telemetry = {
 export type AssistLevel = "arcade" | "sport" | "pro";
 export type ResetKind = "in-place" | "new-game";
 
-function notifyCameraReset() {
+export function notifyCameraReset() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event("genting-reset-camera"));
 }

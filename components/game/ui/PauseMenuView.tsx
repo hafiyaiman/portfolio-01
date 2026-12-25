@@ -25,6 +25,8 @@ export type PauseRow = {
   input?: PauseField;
   /** Can be selected and read about, but not chosen. */
   unavailable?: boolean;
+  /** Short text at the end of the row. */
+  note?: string;
   label: string; value?: string; subtitle?: string; isCycler?: boolean;
   actionLabel?: string; icon?: ReactNode; help: string;
   run: () => void; prev?: () => void; next?: () => void;
@@ -97,6 +99,8 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
             <button type="button" data-pause-row={i} className={styles.action} aria-disabled={row.unavailable || undefined}
               onFocus={() => props.setActive(i)} onClick={row.run} aria-describedby={row.isCycler ? `pause-value-${i} pause-help` : "pause-help"}>
               {row.label}
+              {/* The space keeps the words apart in the name of the button. */}
+              {row.note && <> <span className={styles.note}>{row.note}</span></>}
             </button>
             {row.input && <Field label={row.label} field={row.input} onFocus={() => props.setActive(i)} />}
             {row.isCycler && <div className={styles.value}>

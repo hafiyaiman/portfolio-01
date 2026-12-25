@@ -10,7 +10,8 @@ const KEPT = 12;
 const LONGEST_GUESS = 0.4;
 /** m/s² and rad/s². */
 const STRONGEST_PULL = 15, STRONGEST_TWIST = 12;
-const SILENT_AFTER = 3000;
+/** Milliseconds. */
+export const SILENT_AFTER = 3000;
 /** A car this close is drawn where it is now, a far one FAR_DELAY ms late, which is smoother. */
 const NEAR = 20, FAR = 60, FAR_DELAY = 150;
 const CORRECTION_TIME = 0.12;

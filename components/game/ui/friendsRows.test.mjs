@@ -5,10 +5,12 @@ import { friendsRows, keepSelection, roomBadge, roomMessage, roomNews, rowId } f
 const calls = [];
 const actions = Object.fromEntries(['create', 'join', 'retry', 'leave', 'cancel', 'driveAlone', 'copy', 'reload', 'edit'].map(name => [name, () => calls.push(name)]));
 actions.rename = value => value;
+actions.teleport = slot => calls.push(`teleport ${slot}`);
+const places = {};
 const room = (status, players = []) => ({ status, code: 'abcdefghjkmn', slot: 0, name: 'Siti', players, news: 'Ali joined.' });
 const player = (slot, name = 'Ali') => ({ slot, name, build: '1000000000' });
-const labels = (...args) => friendsRows(room(...args), null, actions).map(row => row.label);
-const ids = (...args) => friendsRows(room(...args), null, actions).map(rowId);
+const labels = (...args) => friendsRows(room(...args), null, actions, places).map(row => row.label);
+const ids = (...args) => friendsRows(room(...args), null, actions, places).map(rowId);
 
 test('every status offers its own choices', () => {
   assert.deepEqual(labels('solo'), ['Create room', 'Name']);
@@ -22,7 +24,7 @@ test('every status offers its own choices', () => {
 });
 
 test('rows do what they say', () => {
-  for (const row of friendsRows(room('full'), null, actions)) row.run();
+  for (const row of friendsRows(room('full'), null, actions, places)) row.run();
   assert.deepEqual(calls, ['retry', 'create', 'edit', 'driveAlone']);
 });
 
@@ -45,7 +47,7 @@ test('friends coming and going leave the selection alone', () => {
 test('a friend who leaves does not put Leave room under the thumb', () => {
   const before = ids('joined', [player(1), player(2)]), after = ids('joined', [player(1)]);
   const at = keepSelection(keepSelection({ id: null, index: 3 }, before), after);
-  assert.equal(after[at.index], rowId(friendsRows(room('joined', [player(1)]), null, actions)[2]));
+  assert.equal(after[at.index], rowId(friendsRows(room('joined', [player(1)]), null, actions, places)[2]));
 });
 
 test('a new status always has a selected row', () => {
@@ -57,14 +59,14 @@ test('a new status always has a selected row', () => {
 });
 
 test('the link is shown when it cannot be copied', () => {
-  const [copy] = friendsRows(room('joined'), { link: 'https://example.com/game?room=abcdefghjkmn', copied: false }, actions);
+  const [copy] = friendsRows(room('joined'), { link: 'https://example.com/game?room=abcdefghjkmn', copied: false }, actions, places);
   assert.equal(copy.input.value, 'https://example.com/game?room=abcdefghjkmn');
   assert.ok(copy.input.readOnly);
-  assert.equal(friendsRows(room('joined'), null, actions)[0].input, undefined);
+  assert.equal(friendsRows(room('joined'), null, actions, places)[0].input, undefined);
 });
 
 test('a copied link is confirmed on the row, which stays selected', () => {
-  const [before] = friendsRows(room('joined'), null, actions), [after] = friendsRows(room('joined'), { link: null, copied: true }, actions);
+  const [before] = friendsRows(room('joined'), null, actions, places), [after] = friendsRows(room('joined'), { link: null, copied: true }, actions, places);
   assert.equal(after.label, 'Link copied');
   assert.equal(rowId(after), rowId(before));
 });
@@ -84,4 +86,28 @@ test('every problem is explained and announced', () => {
   assert.equal(roomBadge(room('joined')), '1 driver');
   assert.equal(roomBadge(room('joined', [player(1)])), '2 drivers');
   assert.equal(roomBadge(room('reconnecting')), 'Reconnecting');
+});
+
+test('a friend is chosen to go there', () => {
+  calls.length = 0;
+  const near = friendsRows(room('joined', [player(4)]), null, actions, { 4: { metres: 340 } })[2];
+  const far = friendsRows(room('joined', [player(4)]), null, actions, { 4: { metres: 12_340 } })[2];
+  assert.deepEqual([near.note, far.note], ['340 m', '12.3 km']);
+  assert.ok(!near.unavailable);
+  near.run();
+  assert.deepEqual(calls, ['teleport 4']);
+  assert.equal(near.help, far.help, 'the help is read aloud, so it must not count metres');
+});
+
+test('a friend who cannot be reached says why', () => {
+  calls.length = 0;
+  const helps = ['unknown', 'workshop', 'away', 'silent', 'loading'].map(reason => {
+    const row = friendsRows(room('joined', [player(4)]), null, actions, { 4: { reason } })[2];
+    assert.ok(row.unavailable && row.note && row.help);
+    row.run();
+    return row.help;
+  });
+  assert.equal(new Set(helps).size, 5);
+  assert.deepEqual(calls, []);
+  assert.ok(friendsRows(room('joined', [player(4)]), null, actions, {})[2].unavailable, 'not looked up yet');
 });
