@@ -1,34 +1,36 @@
+// Saved builds and rooms store positions in these lists, so new options go at the end.
+// Some options bring small parts that fit nothing else, such as fog lamps and badges.
 export const CATALOG = {
   front: { label: "Front bumper", options: [
-    { name: "Original", parts: [272] }, { name: "Street 01", parts: [263] }, { name: "Street 02", parts: [270] }, { name: "Track 01", parts: [278] },
+    { name: "Original", parts: [272, 56, 57, 58] }, { name: "Street 01", parts: [263] }, { name: "Street 02", parts: [270, 267] }, { name: "Track 01", parts: [278] },
   ] },
   rear: { label: "Rear bumper", options: [
     { name: "Original", parts: [256] }, { name: "Street 01", parts: [259] }, { name: "Track 01", parts: [260] },
   ] },
   bonnet: { label: "Bonnet", options: [
-    { name: "Original", parts: [165] }, { name: "Alternative", parts: [164] }, { name: "Exposed engine", parts: [] },
+    { name: "Original", parts: [165, 147] }, { name: "Alternative", parts: [164, 147] }, { name: "Exposed engine", parts: [] },
   ] },
   skirts: { label: "Side skirts", options: [
-    { name: "Original", parts: [63, 69] }, { name: "Extended", parts: [67, 73] }, { name: "Street", parts: [68, 74] },
+    { name: "Original", parts: [63, 69] }, { name: "Extended", parts: [67, 73] }, { name: "Street", parts: [68, 74] }, { name: "Wide", parts: [65, 71] },
   ] },
   spoiler: { label: "Rear wing", options: [
-    { name: "None", parts: [] }, { name: "Low lip", parts: [48] }, { name: "Raised wing", parts: [51] },
+    { name: "None", parts: [] }, { name: "Low lip", parts: [48] }, { name: "Raised wing", parts: [51, 49, 50] },
     { name: "GT wing 01", parts: [47] }, { name: "GT wing 02", parts: [53] }, { name: "GT wing 03", parts: [54] },
   ] },
   trunk: { label: "Trunk", options: [
-    { name: "Original lid", parts: [11] }, { name: "Smooth lid", parts: [10] }, { name: "Stripped frame", parts: [9] },
+    { name: "Original lid", parts: [10, 145] }, { name: "Smooth lid", parts: [10] }, { name: "Stripped frame", parts: [9, 8] },
   ] },
   fenders: { label: "Front fenders", options: [
     { name: "Original flared", parts: [214, 219] },
-    { name: "Slim 01", parts: [215, 220] },
-    { name: "Slim 02", parts: [216, 221] },
-    { name: "Dark wide", parts: [217, 222] },
-    { name: "Dark flared", parts: [218, 223] },
+    { name: "Slim", parts: [215, 220] },
+    { name: "Slim black", parts: [216, 221] },
+    { name: "Wide", parts: [217, 222] },
+    { name: "Vented", parts: [218, 223] },
   ] },
   widebody: { label: "Widebody", options: [
     { name: "Original shell", parts: [103] },
     { name: "Wide rear arches", parts: [104] },
-    { name: "Slim rear arches", parts: [105] },
+    { name: "Slim rear arches", parts: [105, 80, 82] },
   ] },
 };
 export type Category = keyof typeof CATALOG;

@@ -4,14 +4,12 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { selectedParts, type Build } from "../garage/catalog.ts";
-import { BODY_SCALE, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
+import { BODY_SCALE, LAMP_LIGHT, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
 import { mergeCar } from "../models/mergeCar.ts";
 import { S15, S15_STATIC_LENGTH, S15_WHEELS } from "../physics/s15Physics.ts";
 
 const GHOST_OPACITY = 0.35;
-// The same strengths as the local car's lamps.
-const LAMP_LIGHT: Record<string, number> = { head: 4.8, head_small: 4.2, signal: 3.2, tail: 0.9, reverse: 0 };
-const BRAKE_LIGHT = 4, REVERSE_LIGHT = 3.5;
+const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0 };
 
 /** What all remote cars share. Four meshes per car instead of eighteen, because
  * draw calls are what the game has least of. */
@@ -101,7 +99,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
     const { geometry, material } = mesh, role = mesh.userData.role as string | undefined;
     if (role || material.emissive.getHex() !== 0) {
       const base = material.color.clone().multiplyScalar(0.25), { count } = geometry.attributes.position;
-      const strength = LAMP_LIGHT[role ?? "head_small"];
+      const strength = AT_REST[role ?? "head"];
       paintVertices(geometry, base.clone().add(material.emissive.clone().multiplyScalar(strength)));
       if (role === "tail" || role === "reverse") switched.push({ role, from: lampVertices, count, base, light: material.emissive });
       lampVertices += count;
@@ -144,8 +142,8 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   return {
     group, paint, lamps,
     setLamps(brake, reverse) {
-      if (brake !== braking) light("tail", (braking = brake) ? BRAKE_LIGHT : LAMP_LIGHT.tail);
-      if (reverse !== reversing) light("reverse", (reversing = reverse) ? REVERSE_LIGHT : LAMP_LIGHT.reverse);
+      if (brake !== braking) light("tail", (braking = brake) ? LAMP_LIGHT.braking : LAMP_LIGHT.tail);
+      if (reverse !== reversing) light("reverse", (reversing = reverse) ? LAMP_LIGHT.reversing : 0);
     },
     setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[names[i]]; }); },
     dispose() {

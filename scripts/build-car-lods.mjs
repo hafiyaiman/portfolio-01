@@ -11,24 +11,14 @@ const sources = [base, await readGlb(`${root}silvia-customization.glb`)];
 // Largest allowed surface error in metres. The rim's fine edges and the seats
 // hold most of the triangles, while body panels are what the player looks at.
 const ERRORS = {
-  medium: { panels: 0.0004, lamps: 0.001, cabin: 0.0015, structure: 0.004, bay: 0.004, rim: 0.0006, tire: 0.001 },
-  low: { panels: 0.0025, lamps: 0.003, cabin: 0.006, structure: 0.01, bay: 0.01, rim: 0.003, tire: 0.003 },
+  medium: { panels: 0.0004, badge: 0.0006, lamps: 0.001, cabin: 0.0015, structure: 0.004, bay: 0.004, rim: 0.0006, tire: 0.001, disc: 0.0005 },
+  low: { panels: 0.0025, badge: 0.004, lamps: 0.003, cabin: 0.006, structure: 0.01, bay: 0.01, rim: 0.003, tire: 0.003, disc: 0.002 },
 };
 // Lets hard edges collapse, which bodywork should not, but small dark parts can on Low.
-const PERMISSIVE = { medium: [], low: ['lamps', 'cabin', 'structure', 'bay', 'rim', 'tire'] };
+const PERMISSIVE = { medium: [], low: ['badge', 'lamps', 'cabin', 'structure', 'bay', 'rim', 'tire'] };
 // How many metres of surface error a unit change of normal counts as. Reflections
 // on paint show a bent normal long before the outline changes.
 const normalWeight = kind => kind === 'panels' ? 0.05 : 0.01;
-
-const CABIN = [88, 90, 97, 250], ENGINE_BAY = [206, 229, 230, 287];
-function kindOf({ sourcePart, role }) {
-  if (sourcePart === 44) return 'rim';
-  if (sourcePart === 289) return 'tire';
-  if (ENGINE_BAY.includes(sourcePart)) return 'bay';
-  if (CABIN.includes(sourcePart)) return 'cabin';
-  if (['Chassis', 'Engine', 'Suspension'].includes(role)) return 'structure';
-  return role === undefined || role === 'Panels' ? 'panels' : 'lamps';
-}
 
 function simplify(positions, normals, indices, error, creaseCost, permissive) {
   const weight = creaseCost / MeshoptSimplifier.getScale(positions, 3);
@@ -62,11 +52,13 @@ for (const [level, errors] of Object.entries(ERRORS)) {
     const [{ attributes, indices, material }] = primitives;
     const definition = JSON.stringify(gltf.materials[material]);
     if (!materials.has(definition)) materials.set(definition, glb.addMaterial(gltf.materials[material]));
-    const kind = kindOf(node.extras);
+    // Set for every part in components/game/models/silviaParts.mjs.
+    const { kind } = node.extras;
+    if (!(kind in errors)) throw new Error(`${node.name}: unknown kind ${kind}`);
     const mesh = simplify(readAccessor(gltf, views, attributes.POSITION), readAccessor(gltf, views, attributes.NORMAL),
       readAccessor(gltf, views, indices), errors[kind], normalWeight(kind), PERMISSIVE[level].includes(kind));
     glb.addNode({
-      name: node.name, extras: node.extras, parent: kind === 'rim' || kind === 'tire' ? parents.Wheel : parents.Body,
+      name: node.name, extras: node.extras, parent: ['rim', 'tire', 'disc'].includes(kind) ? parents.Wheel : parents.Body,
       mesh: glb.addMesh({ ...mesh, name: node.name, material: materials.get(definition) }),
     });
     totals[kind] = (totals[kind] ?? 0) + mesh.indices.length / 3;

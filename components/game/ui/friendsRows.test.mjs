@@ -20,7 +20,7 @@ test('every status offers its own choices', () => {
   assert.deepEqual(labels('full'), ['Try again', 'Create room', 'Name', 'Drive alone']);
   assert.deepEqual(labels('badlink'), ['Create room', 'Name', 'Drive alone']);
   assert.deepEqual(labels('outdated'), ['Reload', 'Name', 'Drive alone']);
-  assert.deepEqual(labels('unavailable'), ['Try again', 'Name', 'Drive alone']);
+  for (const status of ['unavailable', 'busy', 'daily']) assert.deepEqual(labels(status), ['Try again', 'Name', 'Drive alone']);
 });
 
 test('rows do what they say', () => {
@@ -74,7 +74,7 @@ test('a copied link is confirmed on the row, which stays selected', () => {
 test('every problem is explained and announced', () => {
   assert.equal(roomNews(room('badlink')), roomMessage(room('badlink')));
   assert.equal(roomBadge(room('badlink')), null);
-  for (const status of ['full', 'outdated', 'unavailable', 'replaced']) {
+  for (const status of ['full', 'busy', 'daily', 'outdated', 'unavailable', 'replaced']) {
     assert.ok(roomMessage(room(status)).length > 20);
     assert.equal(roomNews(room(status)), roomMessage(room(status)));
     assert.equal(roomBadge(room(status)), 'Not connected');

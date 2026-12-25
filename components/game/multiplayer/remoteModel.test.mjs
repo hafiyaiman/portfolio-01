@@ -59,16 +59,20 @@ test('braking lights only the tail lamps, reversing only the white ones', () => 
     const before = colors.array.slice();
     change();
     let up = 0, down = 0;
-    for (let i = 0; i < before.length; i++) { if (colors.array[i] > before[i]) up++; else if (colors.array[i] < before[i]) down++; }
-    return { up, down };
+    const raised = new Set();
+    for (let i = 0; i < before.length; i++) { if (colors.array[i] > before[i]) { up++; raised.add(Math.floor(i / 3)); } else if (colors.array[i] < before[i]) down++; }
+    return { up, down, raised };
   };
   const on = changed(() => car.setLamps(true, false));
-  assert.ok(on.up > 0 && on.up < colors.array.length / 2 && on.down === 0, JSON.stringify(on));
+  assert.ok(on.up > 0 && on.down === 0, JSON.stringify(on));
+  assert.ok(on.raised.size < colors.count, 'other lamps stay as they are');
   const version = colors.version;
   car.setLamps(true, false);
   assert.equal(colors.version, version, 'nothing is uploaded without a change');
   assert.equal(changed(() => car.setLamps(false, false)).down, on.up);
-  assert.ok(changed(() => car.setLamps(false, true)).up > 0);
+  const back = changed(() => car.setLamps(false, true)).raised;
+  assert.ok(back.size > 0);
+  assert.equal([...back].filter(vertex => on.raised.has(vertex)).length, 0, 'no vertex belongs to both');
 });
 
 test('a see-through car swaps materials without changing them', () => {

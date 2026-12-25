@@ -21,16 +21,16 @@ import { CUSTOM_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { useQuality } from "../graphics/useGraphicsStore";
-import { BODY_SCALE, LOW_CAR_FILE, PAINT, WHEEL_SCALE } from "./carFit";
+import { BODY_SCALE, LAMP_LIGHT, LOW_CAR_FILE, PAINT, WHEEL_SCALE } from "./carFit";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
 
 // Medium and low files already contain the alternate garage panels.
 const CAR_FILES: Record<CarDetail, string[]> = {
   full: [
-    "/models/silvia-s15.glb?v=headlights-cover-v3",
-    "/models/silvia-customization.glb?v=3-fenders-widebody",
+    "/models/silvia-s15.glb?v=4",
+    "/models/silvia-customization.glb?v=4",
   ],
-  medium: ["/models/silvia-drive-medium.glb?v=1"],
+  medium: ["/models/silvia-drive-medium.glb?v=2"],
   low: [LOW_CAR_FILE],
 };
 
@@ -44,12 +44,11 @@ function updateLampMaterials(
   gear: number,
 ) {
   for (const { material, role } of lights) {
-    if (role === "head") material.emissiveIntensity = 4.8;
-    else if (role === "head_small") material.emissiveIntensity = 4.2;
-    else if (role === "signal") material.emissiveIntensity = 3.2;
-    else if (role === "tail") material.emissiveIntensity = braking ? 4 : 0.9;
+    if (role === "head") material.emissiveIntensity = LAMP_LIGHT.head;
+    else if (role === "signal") material.emissiveIntensity = LAMP_LIGHT.signal;
+    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail;
     else if (role === "reverse")
-      material.emissiveIntensity = gear === -1 ? 3.5 : 0;
+      material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
   }
 }
 

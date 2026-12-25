@@ -25,8 +25,8 @@ test('all offered parts exist in shipped assets and categories are exclusive', (
 
 test('five wing designs replace the original GT wing; None hides all wings', () => {
   const wings = CATALOG.spoiler.options.flatMap(option => option.parts);
-  assert.equal(wings.length, 5);
-  assert.equal(new Set(wings).size, 5);
+  assert.equal(CATALOG.spoiler.options.length, 6);
+  assert.equal(new Set(wings).size, wings.length);
   assert.ok(CUSTOM_PARTS.has(47));
   for (let i = 0; i < CATALOG.spoiler.options.length; i++) {
     const selected = selectedParts({ ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, spoiler: i } });
@@ -37,10 +37,10 @@ test('five wing designs replace the original GT wing; None hides all wings', () 
 test('trunk selections are exclusive and old saved builds receive an original trunk', () => {
   const old = { parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 2 }, paint: DEFAULT_BUILD.paint };
   assert.equal(validateBuild(old).parts.trunk, 0);
-  assert.ok(selectedParts(old).has(11));
+  assert.ok(selectedParts(old).has(10));
   for (let i = 0; i < CATALOG.trunk.options.length; i++) {
     const selected = selectedParts({ ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, trunk: i } });
-    assert.deepEqual([11, 10, 9].filter(id => selected.has(id)), CATALOG.trunk.options[i].parts);
+    assert.deepEqual([10, 145, 9, 8].filter(id => selected.has(id)), CATALOG.trunk.options[i].parts);
   }
 });
 
@@ -58,13 +58,13 @@ test('customizable source meshes have only one owner across base and alternate a
 
 test('fenders always select a matched pair and widebody selects only one shell', () => {
   const fenderIds = CATALOG.fenders.options.flatMap(option => option.parts);
-  const shellIds = CATALOG.widebody.options.flatMap(option => option.parts);
+  const shellIds = CATALOG.widebody.options.map(option => option.parts[0]);
   assert.equal(CATALOG.fenders.options.length, 5);
   assert.equal(CATALOG.widebody.options.length, 3);
   for (let fenders = 0; fenders < 5; fenders++) for (let widebody = 0; widebody < 3; widebody++) {
     const selected = selectedParts({ ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, fenders, widebody } });
     assert.deepEqual(fenderIds.filter(id => selected.has(id)), CATALOG.fenders.options[fenders].parts);
-    assert.deepEqual(shellIds.filter(id => selected.has(id)), CATALOG.widebody.options[widebody].parts);
+    assert.deepEqual(shellIds.filter(id => selected.has(id)), [CATALOG.widebody.options[widebody].parts[0]]);
     assert.equal(CATALOG.fenders.options[fenders].parts[1] - CATALOG.fenders.options[fenders].parts[0], 5);
   }
 });

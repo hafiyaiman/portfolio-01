@@ -12,6 +12,50 @@ export function takeSeat(seats: Seat[], token: string): { slot: number; replaces
   return null;
 }
 
+/** How many people are online in every room together. */
+export class Headcount {
+  readonly rooms: Record<string, number>;
+  private readonly most: number;
+  /** When each room last spoke for itself. */
+  private readonly heard = new Map<string, number>();
+  private news = 0;
+
+  constructor(most: number, rooms: Record<string, number> = {}) {
+    this.most = most;
+    this.rooms = rooms;
+  }
+
+  /** A room asks to have this many people. A refusal changes nothing. */
+  enter(room: string, people: number): boolean {
+    let total = people;
+    for (const other of Object.values(this.others(room))) total += other;
+    if (total > this.most) return false;
+    this.report(room, people);
+    return true;
+  }
+
+  report(room: string, people: number) {
+    this.heard.set(room, ++this.news);
+    if (people > 0) this.rooms[room] = people;
+    else delete this.rooms[room];
+  }
+
+  others(room: string): Record<string, number> {
+    return Object.fromEntries(Object.entries(this.rooms).filter(([id]) => id !== room));
+  }
+
+  /** Marks the moment before rooms are asked how many people they have. */
+  get now() { return this.news; }
+
+  /** What a room answered, unless it has reported since it was asked. */
+  correct(room: string, asked: number, people: number) {
+    if ((this.heard.get(room) ?? 0) <= asked) this.report(room, people);
+  }
+}
+
+/** Cloudflare refuses all work once the free allowance of the day is used up. */
+export const isDailyLimit = (error: unknown) => /free tier/i.test(error instanceof Error ? error.message : "");
+
 /** Allows bursts, because packets held back by a network stall arrive together. */
 export class RateLimit {
   private readonly perSecond: number;

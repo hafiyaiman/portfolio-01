@@ -199,6 +199,7 @@ function dropSocket(code?: number) {
 
 const REFUSED: Record<number, RoomStatus> = {
   [CLOSE.full]: "full", [CLOSE.version]: "outdated", [CLOSE.invalid]: "outdated", [CLOSE.replaced]: "replaced",
+  [CLOSE.busy]: "busy", [CLOSE.daily]: "daily",
 };
 
 function end(status: RoomStatus) {

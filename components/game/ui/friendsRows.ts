@@ -22,12 +22,15 @@ const MESSAGES: Record<RoomStatus, string> = {
   joined: "",
   reconnecting: "Connection lost. Trying to reconnect.",
   full: "Room is full. Eight people are already driving. Ask a friend to leave, or create your own room.",
+  busy: "The servers are busy. Too many people are driving online right now. Try again later, or keep driving alone.",
+  daily: "Online rooms have reached today's limit. They open again at 8:00 am Malaysia time. You can keep driving alone.",
   replaced: "This room is open in another tab. Join here instead?",
   outdated: "This link needs a newer version of the game. Reload the page.",
   unavailable: "Rooms are not available right now. You can keep driving alone, or try again later.",
 };
 
-const refused = (status: RoomStatus) => status === "badlink" || status === "full" || status === "replaced" || status === "outdated" || status === "unavailable";
+const REFUSED: ReadonlySet<RoomStatus> = new Set(["badlink", "full", "busy", "daily", "replaced", "outdated", "unavailable"]);
+const refused = (status: RoomStatus) => REFUSED.has(status);
 
 export function roomMessage({ status, players }: RoomState): string {
   if (status !== "joined") return MESSAGES[status];
@@ -89,7 +92,7 @@ export function friendsRows(room: RoomState, copying: Copying | null, actions: F
     case "connecting": return [{ id: "cancel", label: "Cancel", help: "Stop connecting and stay alone.", run: actions.cancel }, name];
     case "full": return [retry, create, name, alone];
     case "outdated": return [{ id: "reload", label: "Reload", help: "Load the newest version of the game.", run: actions.reload }, name, alone];
-    case "unavailable": return [retry, name, alone];
+    case "busy": case "daily": case "unavailable": return [retry, name, alone];
     default: return [
       {
         id: "copy", label: copying?.copied ? "Link copied" : "Copy invite link", help: "Send the link to your friends. It opens this room.",
