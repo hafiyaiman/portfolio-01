@@ -17,7 +17,7 @@ export const whatIDoData: WhatIDoContent = {
   description:
     "I build across the stack, but frontend is where I create smooth, thoughtful, and addictive experiences.",
   ctaLabel: "More About Me",
-  ctaHref: "#what-i-do",
+  ctaHref: "/about",
   items: [
     {
       id: "mobile",

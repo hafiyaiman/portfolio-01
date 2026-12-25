@@ -89,7 +89,7 @@ export function WhatIDoMaskSequenceClient({
               height="120%"
               mask="url(#whatido-works-mask)"
             >
-              <div className="bg-brand h-full w-full overflow-hidden">
+              <div className="bg-brand h-full w-full overflow-clip">
                 <div className="h-full px-4 py-14 sm:px-5 lg:py-18">
                   <WorksShowcase
                     projectsRef={projectsRef}

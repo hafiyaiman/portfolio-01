@@ -6,7 +6,7 @@ export interface NavbarMenuLink {
 
 export const primaryMenuLinks: NavbarMenuLink[] = [
   { href: "/", label: "HOME" },
-  { href: "/work", label: "WORK", comingSoon: true },
-  { href: "/about", label: "ABOUT", comingSoon: true },
+  { href: "/projects", label: "WORK" },
+  { href: "/about", label: "ABOUT" },
   { href: "/contact", label: "CONTACT", comingSoon: true },
 ];

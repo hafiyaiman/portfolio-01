@@ -1,15 +1,18 @@
+import { ArrowLink } from "@/components/arrow-link";
 import type { WorkItem } from "@/data/works-data";
 
 interface WorksIndicatorProps {
   items: WorkItem[];
   activeIndex: number;
   ctaLabel: string;
+  ctaHref: string;
 }
 
 export function WorksIndicator({
   items,
   activeIndex,
   ctaLabel,
+  ctaHref,
 }: WorksIndicatorProps) {
   return (
     <div className="mt-10 flex flex-col gap-3">
@@ -34,10 +37,7 @@ export function WorksIndicator({
         </div>
       ))}
 
-      <button className="mt-3 inline-flex w-fit items-center gap-2 bg-[#d4521f] px-4 py-3 text-sm font-semibold text-white transition-colors duration-200 hover:bg-[#be4516]">
-        <span>{ctaLabel}</span>
-        <span className="text-base leading-none">↗</span>
-      </button>
+      <ArrowLink href={ctaHref} label={ctaLabel} className="mt-3" />
     </div>
   );
 }

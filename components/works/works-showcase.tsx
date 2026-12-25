@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLink } from "@/components/arrow-link";
 import { worksData } from "@/data/works-data";
 import { gsap } from "gsap";
 import { useEffect, useRef, type RefObject } from "react";
@@ -79,6 +80,12 @@ export function WorksShowcase({
             <p className="max-w-[18rem] text-base leading-[1.3] text-white sm:max-w-[14rem] sm:text-lg sm:leading-[1.15]">
               {worksData.description}
             </p>
+            {/* Above the thumbnails so laptop-height screens still show it. */}
+            <ArrowLink
+              href={worksData.ctaHref}
+              label={worksData.ctaLabel}
+              className="mt-6 hidden lg:inline-flex"
+            />
           </div>
 
           <div className="minimal-scrollbar relative hidden max-w-full flex-row gap-3 self-start overflow-x-auto pb-2 lg:mt-10 lg:flex lg:flex-col lg:overflow-visible lg:pb-0">
@@ -166,24 +173,6 @@ export function WorksShowcase({
                 </div> */}
               </button>
             ))}
-
-            <div className="mt-4 inline-flex w-fit shrink-0 items-center">
-              <button
-                disabled
-                aria-disabled="true"
-                className="cursor-not-allowed bg-[#d4521f] px-4 py-3 text-sm font-semibold text-white opacity-55"
-              >
-                {worksData.ctaLabel}
-              </button>
-              <button
-                disabled
-                aria-label="View all works"
-                aria-disabled="true"
-                className="cursor-not-allowed border-l border-white/20 bg-[#d4521f] px-3 py-3 text-sm font-semibold text-white opacity-55"
-              >
-                ↗
-              </button>
-            </div>
           </div>
         </div>
 
@@ -245,23 +234,7 @@ export function WorksShowcase({
           ))}
 
           <div className="flex justify-start lg:hidden">
-            <div className="inline-flex w-fit items-center">
-              <button
-                disabled
-                aria-disabled="true"
-                className="bg-brand-accent text-brand-foreground cursor-not-allowed px-4 py-3 text-sm font-semibold opacity-55"
-              >
-                {worksData.ctaLabel}
-              </button>
-              <button
-                disabled
-                aria-label="View all works"
-                aria-disabled="true"
-                className="bg-brand-accent text-brand-foreground cursor-not-allowed border-l border-white/20 px-3 py-3 text-sm font-semibold opacity-55"
-              >
-                {"\u2197"}
-              </button>
-            </div>
+            <ArrowLink href={worksData.ctaHref} label={worksData.ctaLabel} />
           </div>
         </div>
       </div>

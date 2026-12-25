@@ -55,7 +55,7 @@ export const journeyData: JourneyContent = {
       title: "Bachelor of Computer Science in Software Engineering.",
       description:
         "Three more years meant deeper concepts, bigger projects, and a stronger understanding of how real systems work beyond the surface.",
-      meta: "Graduated in 2025 with a CGPA of 3.58",
+      meta: "Graduated in 2025 with a CGPA of 3.61",
     },
     {
       id: "frontend-love",

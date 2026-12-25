@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import { ArrowLink } from "@/components/arrow-link";
 import { worksData } from "@/data/works-data";
 import { useWorksActiveIndex } from "@/hooks/use-works-active-index";
 import { WorkCard } from "./work-card";
@@ -41,6 +42,7 @@ export function WorksSection() {
                 items={continuedItems}
                 activeIndex={activeIndex}
                 ctaLabel={worksData.ctaLabel}
+                ctaHref={worksData.ctaHref}
               />
             </div>
           </div>
@@ -53,21 +55,7 @@ export function WorksSection() {
             ))}
 
             <div className="flex justify-start lg:hidden">
-              <div className="inline-flex w-fit items-center">
-                <button
-                  disabled
-                  className="bg-brand-accent text-brand-foreground px-4 py-3 text-sm font-semibold"
-                >
-                  {worksData.ctaLabel}
-                </button>
-                <button
-                  disabled
-                  aria-label="View all works"
-                  className="bg-brand-accent text-brand-foreground border-l border-white/20 px-3 py-3 text-sm font-semibold"
-                >
-                  {"\u2197"}
-                </button>
-              </div>
+              <ArrowLink href={worksData.ctaHref} label={worksData.ctaLabel} />
             </div>
           </div>
         </div>
