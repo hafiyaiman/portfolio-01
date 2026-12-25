@@ -1,10 +1,13 @@
-import { MAX_NAME } from "../multiplayer/protocol.ts";
+import { MAX_NAME, type Player } from "../multiplayer/protocol.ts";
+import type { Unreachable, Whereabouts } from "../multiplayer/teleport.ts";
 import type { RoomState, RoomStatus } from "../multiplayer/useRoomStore.ts";
 import type { PauseRow } from "./PauseMenuView";
 
 export type FriendsActions = {
   create(): void; join(): void; retry(): void; cancel(): void; leave(): void;
   driveAlone(): void; copy(): void; reload(): void;
+  /** Goes to the friend in a slot. */
+  teleport(slot: number): void;
   /** Puts the cursor in the field of a row. */
   edit(id: string): void;
   /** Returns the name that is kept. */
@@ -47,7 +50,30 @@ export function roomBadge({ status, players }: RoomState): string | null {
 /** How copying went. The link is shown when the browser refused. */
 export type Copying = { link: string | null; copied: boolean };
 
-export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions): PauseRow[] {
+const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => string }> = {
+  unknown: { note: "No position", help: name => `The game does not know yet where ${name} is.` },
+  workshop: { note: "Workshop", help: name => `${name} is in the workshop. You can go there once they drive again.` },
+  away: { note: "Away", help: name => `${name} has left the game window. You can go there once they are back.` },
+  silent: { note: "No signal", help: name => `${name} has lost the connection. Try again in a moment.` },
+  loading: { note: "Loading", help: name => `Your car is still loading. Then you can go to ${name}.` },
+};
+
+const inWords = (metres: number) => (metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`);
+
+function friendRow({ slot, name }: Player, place: Whereabouts, teleport: FriendsActions["teleport"]): PauseRow {
+  const row = { id: `player-${slot}`, label: name };
+  if ("reason" in place) {
+    const { note, help } = UNREACHABLE[place.reason];
+    return { ...row, note, help: help(name), unavailable: true, run: () => {} };
+  }
+  // The help is read aloud whenever it changes, so the distance stays out of it.
+  return { ...row, note: inWords(place.metres), help: `Go to ${name}. You start just behind them and keep your score.`, run: () => teleport(slot) };
+}
+
+/** Where each friend is, by slot. */
+export type Places = Partial<Record<number, Whereabouts>>;
+
+export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places): PauseRow[] {
   const name: PauseRow = {
     id: "name", label: "Name", help: "Friends see this name above your car.", run: () => actions.edit("name"),
     input: { value: room.name, maxLength: MAX_NAME, onCommit: actions.rename },
@@ -71,9 +97,7 @@ export function friendsRows(room: RoomState, copying: Copying | null, actions: F
         ...(copying?.link && { input: { value: copying.link, readOnly: true } }),
       },
       name,
-      ...room.players.map(player => ({
-        id: `player-${player.slot}`, label: player.name, unavailable: true, help: `${player.name} is in this room.`, run: () => {},
-      })),
+      ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport)),
       { id: "leave", label: "Leave room", help: "Your friends stay. You drive on alone.", run: actions.leave },
     ];
   }

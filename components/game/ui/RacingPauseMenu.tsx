@@ -26,8 +26,9 @@ import { inputHints } from "./inputHints";
 import { useTouch } from "./useTouch";
 import { newStartQuestion, startPointRow } from "./startPointRow";
 import { isComposing, PAUSE_TABS, PauseMenuView, type PauseQuestion, type PauseRow, type PauseTab } from "./PauseMenuView";
-import { friendsRows, keepSelection, roomMessage, roomNews, rowId, type Copying, type Selection } from "./friendsRows";
+import { friendsRows, keepSelection, roomMessage, roomNews, rowId, type Copying, type Places, type Selection } from "./friendsRows";
 import { createRoom, inviteLink, joinRoom, leaveRoom, setName } from "../multiplayer/connection";
+import { teleportTo, whereabouts } from "../multiplayer/teleport";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 
 const drive = () => useGameStore.getState().setPaused(false);
@@ -46,6 +47,7 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
   const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
   const setActive = useCallback((index: number) => setSelection({ id: null, index }), []);
   const [copying, setCopying] = useState<Copying | null>(null);
+  const [places, setPlaces] = useState<Places>({});
   const driveOnceJoined = useRef(false);
   const statusChangedAt = useRef(-Infinity);
   const [diagnostics, setDiagnostics] = useState(false);
@@ -77,6 +79,17 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
     // Someone typing a name would drive with the rest of it.
     if (!(document.activeElement instanceof HTMLInputElement)) resume();
   }), [resume]);
+
+  const { players } = room;
+  useEffect(() => {
+    if (tab !== "Friends" || !players.length) return;
+    const look = () => {
+      const now: Places = Object.fromEntries(players.map(({ slot }) => [slot, whereabouts(slot)]));
+      setPlaces(before => (JSON.stringify(now) === JSON.stringify(before) ? before : now));
+    };
+    const first = setTimeout(look), every = setInterval(look, 500);
+    return () => { clearTimeout(first); clearInterval(every); };
+  }, [tab, players]);
 
   // Stores
   const assist = useGameStore((s) => s.assistLevel);
@@ -350,6 +363,7 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
       cancel: once(quit),
       leave: once(quit),
       driveAlone: once(() => { quit(); resume(); }),
+      teleport: slot => once(() => { if (!teleportTo(slot)) setNotice("Your friend cannot be reached right now."); })(),
       reload: () => window.location.reload(),
       edit: id => containerRef.current?.querySelector<HTMLElement>(`[data-row="${id}"] [data-pause-input]`)?.focus(),
       rename: setName,
@@ -366,8 +380,8 @@ export function RacingPauseMenu({ onGarage }: { onGarage: () => void }) {
           setNotice("The browser did not allow copying. Select the link and copy it yourself.");
         }
       },
-    });
-  }, [room, copying, resume]);
+    }, places);
+  }, [room, copying, places, resume]);
   const currentRows: PauseRow[] = confirming ? confirmationRows : tab === "Race" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : tab === "Friends" ? roomRows : graphicsRows;
   const kept = keepSelection(selection, currentRows.map(rowId));
   if (kept.id !== selection.id || kept.index !== selection.index) setSelection(kept);
