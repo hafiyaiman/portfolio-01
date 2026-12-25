@@ -99,6 +99,9 @@ export function decodeState(data: ArrayBuffer): CarState | null {
 }
 
 export type Player = { slot: number; name: string; build: string };
+/** A player's number on the maps, the same for everyone in the room. */
+export const playerNumber = (slot: number) => slot + 1;
+export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
   | { t: "hello"; v: number; token: string; name: string; build: string }
   | { t: "profile"; name: string; build: string }

@@ -44,7 +44,7 @@ function car(world, distance, along = 1, speed = 0) {
   tangent.multiplyScalar(along);
   const yaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(tangent.x, tangent.z));
   const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(point.x, point.y + S15.cgHeight + 0.25, point.z)
-    .setRotation(yaw).setLinvel(tangent.x * speed, tangent.y * speed, tangent.z * speed).setAngularDamping(0.15).setCanSleep(false).setCcdEnabled(true));
+    .setRotation(yaw).setLinvel(tangent.x * speed, tangent.y * speed, tangent.z * speed).setAngularDamping(0.15).setCanSleep(false));
   world.createCollider(R.ColliderDesc.roundCuboid(0.78, 0.12, 2.05, 0.05).setTranslation(0, -0.07, 0).setFriction(0.2).setRestitution(0.02)
     .setMassProperties(S15.mass, { x: 0, y: 0.1, z: 0 }, S15.inertia, { x: 0, y: 0, z: 0, w: 1 }), body);
   world.createCollider(R.ColliderDesc.cuboid(0.63, 0.2, 1).setTranslation(0, 0.42, -0.1).setMass(0).setFriction(0.25), body);
@@ -371,4 +371,21 @@ test('it turns round at the lower end without reversing', () => {
   assert.ok(driver.forward.dot(tangent) > 0.9 && farthest < TURNAROUND - 2);
   assert.equal(driver.tracker.direction, 1);
   driver.remove();
+});
+
+test('the rails hold a car thrown at them at up to 250 km/h, without continuous collision', async () => {
+  for (const at of [3000, 9000]) {
+    const world = await course(at - 60, at + 60);
+    for (const kmh of [80, 140, 200, 250]) for (const angle of [0.3, 0.8, Math.PI / 2]) for (const way of [1, -1]) {
+      const it = car(world, at), { point, tangent, right } = routeFrame(at), v = kmh / 3.6;
+      it.body.setLinvel(new Vector3().addScaledVector(tangent, Math.cos(angle) * v).addScaledVector(right, way * Math.sin(angle) * v), true);
+      let far = 0;
+      for (let i = 0; i < 60; i++) {
+        it.step({});
+        far = Math.max(far, Math.abs(it.position.sub(point).dot(right)));
+      }
+      it.remove();
+      assert.ok(far < 9, `${kmh} km/h at ${angle.toFixed(1)}: ${far.toFixed(1)} m from the middle`);
+    }
+  }
 });

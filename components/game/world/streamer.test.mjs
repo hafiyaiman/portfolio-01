@@ -155,3 +155,21 @@ test('cells left behind stop downloading, so the ground at the new place loads a
   streamer.dispose();
   assert.equal(waiting.size, 0);
 });
+
+test('asking for the ground looks at the cells around, not at the whole mountain', () => {
+  let looked = 0;
+  const manifest = { ...course, cells: course.cells.map(cell => ({ ...cell, get bounds() { looked++; return cell.bounds; } })) };
+  const { streamer } = setup({ manifest }), { point } = roadFrame(0);
+  streamer.groundReady(point.x, point.z);
+  looked = 0;
+  for (let i = 0; i < 100; i++) assert.equal(streamer.groundReady(point.x + i * 0.2, point.z), false);
+  assert.ok(looked < 100 * 12, `${looked} cells for 100 questions`);
+});
+
+test('the ground is known right after a jump', async () => {
+  const { streamer, advance } = setup(), near = roadFrame(0).point, far = roadFrame(0.5).point;
+  assert.equal(streamer.groundReady(near.x, near.z), false);
+  for (let i = 0; i < 200 && !streamer.groundReady(far.x, far.z); i++) { streamer.update(far.x, far.z, 0, 0, 250); await advance(16); }
+  assert.ok(streamer.groundReady(far.x, far.z));
+  assert.equal(streamer.groundReady(near.x, near.z), false);
+});

@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { PhoneScreen } from "./ui/PhoneScreen";
+import { StartScreen } from "./ui/StartScreen";
+import { openStage, useStage } from "./ui/stage";
 import { SimpleGameHUD } from "./ui/SimpleGameHUD";
 import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
@@ -27,7 +29,8 @@ function DrivingControls() {
   return null;
 }
 
-const GameCanvas = dynamic(() => import("./GameCanvas"), {
+const loadCanvas = () => import("./GameCanvas");
+const GameCanvas = dynamic(loadCanvas, {
   ssr: false,
   loading: () => (
     <p
@@ -64,6 +67,7 @@ class GameBoundary extends Component<
 }
 
 export function GentingDriftGame() {
+  const stage = useStage(state => state.stage);
   const garageOpen = useGarageStore(state => state.open);
   const openGarage = () => {
     clearDrivingInput();
@@ -92,9 +96,14 @@ export function GentingDriftGame() {
     }));
     loadName();
     // The menu asks before joining. This has to follow the reset above.
-    if (openInvite()) useGameStore.setState({ paused: true });
+    const invited = openInvite();
+    if (invited) useGameStore.setState({ paused: true });
+    // Measurements start on the road.
+    openStage(invited || new URLSearchParams(window.location.search).has("perf"));
     return disconnect;
   }, []);
+  // The mountain downloads while the player chooses.
+  useEffect(() => { if (stage === "start") loadCanvas().catch(() => {}); }, [stage]);
   return (
     <main
       data-driving-game
@@ -112,12 +121,12 @@ export function GentingDriftGame() {
     >
       <GameBoundary>
         <PhoneScreen>
-          {garageOpen ? <Garage onClose={closeGarage} /> : <>
+          {stage === "start" ? <StartScreen /> : stage === "drive" && (garageOpen ? <Garage onClose={closeGarage} /> : <>
             <DrivingControls />
             <GameCanvas />
             <GameAudio />
             <SimpleGameHUD onGarage={openGarage} />
-          </>}
+          </>)}
         </PhoneScreen>
       </GameBoundary>
     </main>

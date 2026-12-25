@@ -438,7 +438,6 @@ export function CarController({ route }: Props) {
         colliders={false}
         angularDamping={0.15}
         canSleep={false}
-        ccd
       >
         {/* Collider-local COM offsets put the actual mass center at the body origin. */}
         <RoundCuboidCollider
