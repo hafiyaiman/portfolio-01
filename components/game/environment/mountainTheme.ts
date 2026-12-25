@@ -18,7 +18,6 @@ export interface MountainTheme {
 
   // Malaysian JKR road infrastructure & safety markings
   markings: {
-    centerDoubleYellow: string;   // Continuous double yellow line (no overtaking)
     shoulderWhite: string;        // White shoulder boundary line
     rumbleStrips: string;         // Yellow ribbed rumble strips at hairpin approaches
     catEyes: {
@@ -109,7 +108,6 @@ export const DEFAULT_MOUNTAIN_THEME: MountainTheme = {
   },
 
   markings: {
-    centerDoubleYellow: "#f5b722", // JKR specification bright yellow
     shoulderWhite: "#ededed",      // JKR specification crisp white
     rumbleStrips: "#eab308",       // High-visibility hazard yellow
     catEyes: {

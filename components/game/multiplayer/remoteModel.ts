@@ -1,0 +1,166 @@
+import {
+  BufferAttribute, Color, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  Quaternion, Vector3, type BufferGeometry, type Material, type Object3D, type Texture,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { selectedParts, type Build } from "../garage/catalog.ts";
+import { BODY_SCALE, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
+import { mergeCar } from "../models/mergeCar.ts";
+import { S15, S15_STATIC_LENGTH, S15_WHEELS } from "../physics/s15Physics.ts";
+
+const GHOST_OPACITY = 0.35;
+// The same strengths as the local car's lamps.
+const LAMP_LIGHT: Record<string, number> = { head: 4.8, head_small: 4.2, signal: 3.2, tail: 0.9, reverse: 0 };
+const BRAKE_LIGHT = 4, REVERSE_LIGHT = 3.5;
+
+/** What all remote cars share. Four meshes per car instead of eighteen, because
+ * draw calls are what the game has least of. */
+export type RemoteParts = {
+  scene: Object3D;
+  paint: MeshStandardMaterial;
+  trim: MeshStandardMaterial; trimGhost: MeshStandardMaterial;
+  glass: MeshStandardMaterial; glassGhost: MeshStandardMaterial;
+  lamps: MeshBasicMaterial; lampsGhost: MeshBasicMaterial;
+  wheels: { geometry: BufferGeometry; material: MeshStandardMaterial; ghost: MeshStandardMaterial }[];
+  /** For cars built from now on too. */
+  setEnvironment(texture: Texture): void;
+  dispose(): void;
+};
+
+function ghostOf<T extends Material>(material: T): T {
+  const ghost = material.clone() as T;
+  ghost.transparent = true;
+  ghost.opacity = material.opacity * GHOST_OPACITY;
+  ghost.forceSinglePass = true;
+  return ghost;
+}
+
+export function createRemoteParts(scene: Object3D): RemoteParts {
+  let paint: MeshStandardMaterial | undefined;
+  scene.traverse(node => {
+    if (node instanceof Mesh && node.material.name === PAINT) paint = node.material.clone();
+  });
+  const wheel = scene.getObjectByName("Wheel");
+  if (!paint || !wheel) throw new Error("The low car model has no paint or wheel.");
+  // Three.js would otherwise draw double-sided glass twice.
+  paint.forceSinglePass = true;
+  const trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.45, side: DoubleSide });
+  const glass = new MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0.25, side: DoubleSide, transparent: true, forceSinglePass: true });
+  const lamps = new MeshBasicMaterial({ vertexColors: true });
+  const wheels = mergeCar(wheel, new Set()).group.children.map(mesh => {
+    const { geometry, material: source } = mesh as Mesh<BufferGeometry, MeshStandardMaterial>;
+    geometry.scale(...WHEEL_SCALE);
+    const material = source.clone();
+    material.forceSinglePass = true;
+    return { geometry, material, ghost: ghostOf(material) };
+  });
+  const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
+  const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
+  return {
+    scene, paint, ...parts, wheels,
+    setEnvironment(texture) { for (const material of lit) material.envMap = texture; },
+    dispose() {
+      for (const material of [...lit, lamps, parts.lampsGhost]) material.dispose();
+      for (const { geometry } of wheels) geometry.dispose();
+    },
+  };
+}
+
+function paintVertices(geometry: BufferGeometry, color: Color, alpha?: number) {
+  const { count } = geometry.attributes.position, size = alpha === undefined ? 3 : 4, colors = new Float32Array(count * size);
+  for (let i = 0; i < count; i++) {
+    color.toArray(colors, i * size);
+    if (alpha !== undefined) colors[i * size + 3] = alpha;
+  }
+  geometry.setAttribute("color", new BufferAttribute(colors, size));
+}
+
+export type RemoteBody = {
+  group: Group;
+  paint: MeshStandardMaterial;
+  lamps: Mesh;
+  setLamps(braking: boolean, reversing: boolean): void;
+  setGhost(on: boolean): void;
+  dispose(): void;
+};
+
+const FIT = new Matrix4().compose(new Vector3(0, -S15.cgHeight, 0), new Quaternion(), new Vector3(...BODY_SCALE));
+
+/** A friend's car body. The group belongs at the sender's rigid body. */
+export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
+  const body = parts.scene.getObjectByName("Body");
+  if (!body) throw new Error("The low car model has no body.");
+  const root = new Group();
+  root.add(body.clone(true));
+  const merged = mergeCar(root, selectedParts(build));
+
+  const sorted: Record<"paint" | "trim" | "glass" | "lamps", BufferGeometry[]> = { paint: [], trim: [], glass: [], lamps: [] };
+  const switched: { role: string; from: number; count: number; base: Color; light: Color }[] = [];
+  let lampVertices = 0;
+  for (const mesh of merged.group.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
+    const { geometry, material } = mesh, role = mesh.userData.role as string | undefined;
+    if (role || material.emissive.getHex() !== 0) {
+      const base = material.color.clone().multiplyScalar(0.25), { count } = geometry.attributes.position;
+      const strength = LAMP_LIGHT[role ?? "head_small"];
+      paintVertices(geometry, base.clone().add(material.emissive.clone().multiplyScalar(strength)));
+      if (role === "tail" || role === "reverse") switched.push({ role, from: lampVertices, count, base, light: material.emissive });
+      lampVertices += count;
+      sorted.lamps.push(geometry);
+    } else if (material.name === PAINT) sorted.paint.push(geometry);
+    else if (material.transparent) {
+      paintVertices(geometry, material.color, material.opacity);
+      sorted.glass.push(geometry);
+    } else {
+      paintVertices(geometry, material.color);
+      sorted.trim.push(geometry);
+    }
+  }
+
+  const paint = parts.paint.clone();
+  paint.color.set(build.paint);
+  const paintGhost = ghostOf(paint);
+  const solid = { paint, trim: parts.trim, glass: parts.glass, lamps: parts.lamps };
+  const ghost = { paint: paintGhost, trim: parts.trimGhost, glass: parts.glassGhost, lamps: parts.lampsGhost };
+  const names = ["paint", "trim", "glass", "lamps"] as const;
+  const group = new Group();
+  const meshes = names.map(name => {
+    const geometry = mergeGeometries(sorted[name]);
+    geometry.applyMatrix4(FIT);
+    const mesh = new Mesh<BufferGeometry, Material>(geometry, solid[name]);
+    group.add(mesh);
+    return mesh;
+  });
+  merged.dispose();
+
+  const lamps = meshes[3], colors = lamps.geometry.attributes.color as BufferAttribute, color = new Color();
+  const light = (role: string, strength: number) => {
+    for (const part of switched) if (part.role === role) {
+      color.copy(part.light).multiplyScalar(strength).add(part.base);
+      for (let i = 0; i < part.count; i++) color.toArray(colors.array, (part.from + i) * 3);
+      colors.needsUpdate = true;
+    }
+  };
+  let braking = false, reversing = false;
+  return {
+    group, paint, lamps,
+    setLamps(brake, reverse) {
+      if (brake !== braking) light("tail", (braking = brake) ? BRAKE_LIGHT : LAMP_LIGHT.tail);
+      if (reverse !== reversing) light("reverse", (reversing = reverse) ? REVERSE_LIGHT : LAMP_LIGHT.reverse);
+    },
+    setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[names[i]]; }); },
+    dispose() {
+      for (const { geometry } of meshes) geometry.dispose();
+      paint.dispose();
+      paintGhost.dispose();
+    },
+  };
+}
+
+const step = new Matrix4();
+
+/** Place of a wheel in the car's space. Indices are front pair, then rear pair. */
+export function wheelMatrix(index: number, steer: number, roll: number, out: Matrix4): Matrix4 {
+  out.makeRotationY(index < 2 ? steer : 0).multiply(step.makeRotationX(roll));
+  if (index % 2 === 0) out.multiply(step.makeRotationY(Math.PI));
+  return out.setPosition(S15_WHEELS[index][0], S15.mountY - S15_STATIC_LENGTH, S15_WHEELS[index][2]);
+}

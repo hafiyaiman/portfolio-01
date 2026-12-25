@@ -2,19 +2,59 @@
 
 A driving game combining the original GPX mountain road and Malaysian-style kilometre posts with the user-supplied Maps3D scenery. Units are metres, kilograms, seconds and radians; car-local +Z is forward, +X is left from the chase camera, +Y is up. Positive yaw steers left; right input produces negative yaw.
 
-## Laptop rendering
+## The route
 
-The active game uses `BlenderMountain.tsx`. `course-laptop.glb` is a losslessly compressed copy of the 43.31 MiB course (20.84 MiB); driving and collision geometry is preserved. The original exports remain available for editing and geometry tests.
+The road is one route of about 23.3 km. An open climb of about 13.2 km follows the uphill carriageway from Genting Sempah through Gohtong Jaya and joins the start of the closed resort loop, which then repeats. Distances along it are metres from Sempah.
 
-The forest uses 192 m cells, detailed trees within 280 m of each cell centre, simplified trees out to 800 m, and fog concealing the cutoff. Tree positions and variants are retained. Textures are capped at 512 px nearby and 256 px at distance; distant leaf cards are thinned and enlarged to retain crown coverage. The canvas uses DPR 1 and two vehicle lighting beams, and stops continuous rendering when paused or hidden. Garage rendering is on demand. Physics timestep and handling are unchanged.
+- `environment/track.ts` is the loop, `environment/climb.ts` the climb, and `environment/route.ts` joins them. Use `nearestRoute` to find the road at a position: it counts height, so legs above each other stay apart.
+- `environment/climbRoute.mjs` is generated. The line comes from OpenStreetMap, the heights from Terrain Tiles; the last kilometre blends into the loop's GPX heights.
+- The Drive menu sets the start point: Genting Sempah, Gohtong Jaya or Resort loop. It is saved in the browser, and Restart returns to it.
+- Kilometre posts count from 0 at Sempah through the join and round the loop.
+- A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
+- Which buildings are mapped, interpreted or invented is listed in `public/models/CREDITS.md`.
 
-Regenerate after a Blender export with `node scripts/optimize-game-assets.mjs` (uses the installed `meshoptimizer` and `sharp` packages). Run `node --test scripts/game-assets.test.mjs` to check lossless compression, asset budgets, and Three.js scene loading. Browser FPS and visual transitions still need validation on the target laptop; smaller downloads do not imply proportionally lower decoded geometry memory.
+## Rendering and the Graphics menu
+
+Pause, then **Graphics**, sets a preset (Auto, Potato, Low, Medium, High, Ultra) or each option by itself. Settings are saved in the browser under `genting_drift_graphics`. Auto starts at Medium and moves with the measured frame time; adaptive resolution lowers the drawing resolution first. The preset table is `PRESETS` in `graphics/quality.ts`.
+
+- `graphics/FrameDriver.tsx` draws every driving frame. The Canvas must stay on `frameloop="never"` while driving and `"demand"` while paused, with `dpr={0}`; anything else overrides the frame limit or the resolution.
+- `graphics/Lighting.tsx` owns fog, lights, shadows and reflections. Objects on layer 1 appear in the car's live reflections.
+- `world/StreamedWorld.tsx` loads the course in 192 m cells around the car, for drawing and collision. The car is held still (`physics/groundHold.ts`) while the ground under it is loading.
+- `scripts/climb/road.mjs` makes the pavement, lines, kerbs and rails of the climb and the loop from one code path. The road is 12 m wide (`ROAD_WIDTH` in `environment/track.ts`): two 3.5 m lanes, one dashed lane line, solid edge lines and paved shoulders. `course.glb` still holds the old 18 m road, which is not used.
+- `world/mergeGround.ts` joins the ground meshes of each drawn cell to save draw calls. Drawing keeps a cell for 40 m past its limit, collision for 100 m.
+- `world/Forest.tsx` draws every tree from a fixed set of instanced meshes. Distances per level are `VEGETATION` in `world/forestCells.ts`.
+- `models/mergeCar.ts` merges the selected parts into few meshes. The workshop still shows the full, unmerged car.
+
+The scenery is generated, and no Blender or paid tool is needed. `Sky.tsx`, `Mist.tsx` and `Lighting.tsx` in `graphics/` draw the sky, the ridges, the cloud sea and the hill mist. `world/worldMaterials.ts` paints the road and the ground. `world/Forest.tsx` draws the rainforest from `forest.json`, `plants.bin` and `climb-forest.bin`. Concrete slopes, Malay signs, lamps and the resort come from `scripts/scenery/`.
+
+Regenerate the derived files after changing their source, in this order:
+
+| Source | Command | Output |
+| --- | --- | --- |
+| `scripts/data/climb-map.json`, `climb-heights.bin.br` | `node --experimental-strip-types scripts/climb/build-route.mjs` | `environment/climbRoute.mjs` |
+| `build-rainforest.mjs` | `node --experimental-strip-types scripts/build-rainforest.mjs` | `scenery/rainforest.glb` |
+| climb route and ground, `scenery/*.mjs`, `rainforest.glb`, `course.glb`, `forest.json` | `node --experimental-strip-types scripts/build-plants.mjs` (twice when it says so) | `scenery/plants.bin`, `world/blockedTrees.ts` |
+| the same | `node --experimental-strip-types scripts/build-climb-forest.mjs` | `scenery/climb-forest.bin` |
+| climb route and ground, `course.glb`, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-world-cells.mjs` | `public/maps/genting/world/` |
+| `build-ground-texture.mjs` | `node scripts/build-ground-texture.mjs` | `scenery/ground.webp` |
+| `scripts/data/genting-heights.bin.br` | `node --experimental-strip-types scripts/build-ridgelines.mjs` | `scenery/ridges.bin`, `scenery/wisps.json` |
+| `scenery/resort.mjs`, `course.glb` | `node --experimental-strip-types scripts/build-skyline.mjs` | `scenery/skyline.bin` |
+| `tropical-trees.glb`, `course.glb` | `node scripts/optimize-game-assets.mjs` | laptop and low models, only for the older `BlenderMountain.tsx` |
+| `silvia-s15.glb`, `silvia-customization.glb` | `node scripts/build-car-lods.mjs` | `silvia-drive-medium.glb`, `silvia-drive-low.glb` |
+
+Raise the `?v=` number where the scenery or car file is loaded after regenerating it. World cells carry their own revision.
+
+Slopes beside the climb are limited to about 60 degrees in `scripts/climb/ground.mjs`; anything steeper gets a wall or concrete grid. `WORLD_CELLS=<folder>/` points `climb-cells.test.mjs` and `climbPhysics.test.mjs` at cells built somewhere else.
+
+Rebuild everything from the plants down after changing the climb's route or ground; the tests compare the files with fresh ones.
+
+`/game?perf` adds `window.__GAME_PERF__` with `sample()`, `record(seconds)`, `teleport(distance)` and `glide(from, speed, seconds)`. Distances are metres from Sempah; a negative speed drives downhill. Keep the page visible while timing: browsers slow hidden pages down. Budgets and results are in the three `genting-stage-*-measurements.md` files in `docs/superpowers/plans/`.
 
 The frame order is physics/interpolation at priority -3, follow camera at -2, then OrbitControls at -1. This keeps the camera attached to the current rendered car position at high speed. HUD writes are coalesced to one browser frame, and skid buffers upload only modified segments (including wrapped ranges), rather than the full trail on every change.
 
 ## Earlier hybrid terrain
 
-The default `HybridMountain.tsx` environment combines `MountainRoad.tsx` pavement, shoulders, lane markings, barriers and Malaysian-style kilometre posts with imported terrain, buildings and trees. `track.ts` retains the original 10.1 km GPX road, spawn and recovery positions with +X east and +Z north. The imported scenery is converted into those coordinates offline. Terrain blends to the old road shelf within 65 m, with full adjustment within 16 m; buildings move vertically as rigid objects and trees follow their ground anchors. Original Maps3D pavement is hidden to avoid overlapping roads. This is a playable hybrid rather than unmodified surveyed scenery.
+The earlier `HybridMountain.tsx` environment combines `MountainRoad.tsx` pavement, shoulders, lane markings, barriers and Malaysian-style kilometre posts with imported terrain, buildings and trees. `track.ts` retains the original 10.1 km GPX road, spawn and recovery positions with +X east and +Z north. The imported scenery is converted into those coordinates offline. Terrain blends to the old road shelf within 65 m, with full adjustment within 16 m; buildings move vertically as rigid objects and trees follow their ground anchors. Original Maps3D pavement is hidden to avoid overlapping roads. This is a playable hybrid rather than unmodified surveyed scenery.
 
 `node --experimental-strip-types --test components/game/physics/roadPhysics.test.mjs components/game/physics/hybridRoad.test.mjs` checks road suspension contacts, imported scenery clearance across the loop and tree placement. `/game/route-preview` inspects the unmodified import, not the blended driving environment. See `scripts/GENTING-ALIGNMENT.md` for asset regeneration and limitations.
 
@@ -30,6 +70,8 @@ components/game/
   camera/
     CarOrbitCamera.tsx            Car-following 360-degree orbit, zoom and recenter
     useCameraStore.ts             Follow / Free View mode (Follow by default)
+  graphics/                       Settings, frame pacing, lighting, performance probe
+  world/                          Streamed course cells and the forest
   models/
     SilviaModel.tsx               Cached editable GLB parts and animated wheels/lights
     VehicleLights.tsx             Headlight beams, brake glow and reversing illumination
@@ -44,7 +86,9 @@ components/game/
     powertrain.ts                 RPM and automatic gear hysteresis
     powertrain.test.mjs            RPM and gear-boundary regression tests
   environment/
-    track.ts                     Inclined closed spline and road-strip geometry
+    track.ts                     The closed resort loop: spline and road-strip geometry
+    climb.ts, climbRoute.mjs     The open climb from Genting Sempah
+    route.ts                     Both as one distance, start points, area names
     MountainRoad.tsx              Trimesh road, barriers, forest, mist, lamps
   physics/
     CarController.tsx            Dynamic chassis, suspension, tire forces, camera
@@ -71,7 +115,7 @@ Rear-wing choices include five source designs (low lip, raised wing and three GT
 
 Use **Garage / customize** in `/game` to enter the body shop. The garage has an orbitable 3D preview, front/rear bumper variants, bonnet variants (including exposed engine), side skirts, rear wings and six paint finishes. Part names such as "Street 01" are neutral UI labels, not verified aftermarket brands. Geometry comes from the user's source kit, not generated substitute bodywork.
 
-Selections preview immediately. **Fit & drive** saves a validated build in browser local storage and respawns the car; **Cancel / back** discards the preview and also respawns. Driving controls/audio are unmounted inside the garage. Saved selections survive resets and reloads; storage-blocked browsers retain the selection only for the session. These changes are cosmetic and do not alter collision geometry, aero or performance.
+Selections preview immediately. **Fit & drive** saves a validated build in browser local storage; **Cancel / back** discards the preview. Both put the car back where it was on the route, standing still, with the score kept. Driving controls/audio are unmounted inside the garage. Saved selections survive resets and reloads; storage-blocked browsers retain the selection only for the session. These changes are cosmetic and do not alter collision geometry, aero or performance.
 
 `garage/catalog.ts` maps categories to source IDs; `garage/useGarageStore.ts` owns saved builds; `garage/Garage.tsx` is the lazily loaded workshop. `SilviaModel.tsx` shares the same part-selection logic between the preview and driving scene and clones paint materials to avoid altering the loader cache. `public/models/silvia-customization.glb` adds approximately 0.76 MB of alternate parts without replacing the base GLB. Regenerate with `node --experimental-strip-types components/game/models/prepare-customization.mjs C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb`.
 
@@ -117,7 +161,7 @@ Exponential distance fog approximates altitude mist; Drei spotlight cones add vi
 
 - W/up: drive forward; hold S/down to brake, then reverse once stopped; A/D or left/right: steer.
 - Opposite-pedal direction changes require speed below 0.65 m/s for 0.3 seconds. W brakes when reversing, then selects forward. Both pedals together brake. Reverse drive tapers to zero at 8 m/s; downhill rolling can exceed this drive limit.
-- Space: rear handbrake; Escape: pause; R: reset car and score.
+- Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first.
 - Pointer controls support simultaneous steering and throttle.
 - Follow mode (default) smoothly turns behind the car with a small speed-dependent distance increase. Free View keeps a user-selected orbit while following the car's position. V or the Follow / Free View HUD button switches modes. In Free View, drag/swipe for 360-degree horizontal rotation and scroll/pinch to zoom (4-18 metres). C recenters behind the car. Vertical orbit stays above the car's ground plane; neither mode provides scenery collision avoidance.
 - Losing focus pauses the simulation and clears input.

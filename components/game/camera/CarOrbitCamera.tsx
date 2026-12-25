@@ -4,6 +4,7 @@ import { useEffect, useRef, type ComponentRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Group, Quaternion, Vector3 } from "three";
+import { liftOverRoad } from "./roadClearance";
 import { useCameraStore } from "./useCameraStore";
 import { useGameStore } from "../stores/useGameStore";
 
@@ -62,6 +63,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       orbit.reset();
       camera.position.copy(s.position).addScaledVector(s.forward, -8.5);
       camera.position.y += 3.4;
+      liftOverRoad(camera.position, useGameStore.getState().routeDistance);
       orbit.target.copy(s.position);
       orbit.update();
       orbit.enableDamping = true;
@@ -74,6 +76,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
         .copy(s.position)
         .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)));
       s.desired.y += 3.4;
+      liftOverRoad(s.desired, useGameStore.getState().routeDistance);
       camera.position.lerp(s.desired, 1 - Math.exp(-4 * Math.min(dt, 0.1)));
       orbit.target.copy(s.position);
       s.look.copy(s.position).addScaledVector(s.forward, 1.6);

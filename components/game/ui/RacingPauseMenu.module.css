@@ -13,10 +13,12 @@
 .header h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: .16em; line-height: 1.2; }
 .header > span { font-size: 10px; letter-spacing: .14em; color: #aeb3b4; }
 .menu { width: min(430px, 100%); }
-.sections { display: flex; gap: 25px; margin: 0 0 18px 16px; }
+.sections { display: flex; flex-wrap: wrap; column-gap: 25px; margin: 0 0 18px 16px; }
 .overlay button { font: inherit; cursor: pointer; color: inherit; border: 0; background: transparent; }
 .overlay button, .overlay a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .overlay button:focus-visible, .overlay a:focus-visible { outline: 2px solid #f4f4f1; outline-offset: 3px; }
+/* The light ring is too faint against the amber row. */
+.overlay .selected button:focus-visible { outline-color: #181a1b; outline-offset: -3px; }
 .sections button { min-height: 44px; padding: 0; font-size: 11px; color: #adb3b4; text-transform: uppercase; letter-spacing: .08em; }
 .sections button[aria-pressed=true] { color: #fff; box-shadow: inset 0 -2px #fff; }
 .sections button:hover { color: #fff; }
@@ -25,14 +27,30 @@
 .selected { background: var(--amber); border-left-color: var(--amber); color: #181a1b; }
 .action { display: flex; align-items: center; flex: 1; min-width: 0; text-align: left; padding: 14px 16px; min-height: 52px; font-size: 18px !important; line-height: 1.3; font-weight: 500 !important; }
 .row:not(.selected):hover { background: #ffffff0a; }
+.withField { flex-wrap: wrap; column-gap: 8px; padding-right: 8px; }
+.withField .action { flex: 0 1 auto; }
+.field { flex: 1 1 170px; min-width: 0; height: 44px; margin: 4px 0; padding: 0 12px; border: 1px solid #ffffff90; border-radius: 2px; background: #101617; color: #f4f4f1; font: inherit; font-size: 16px; }
+.field:focus-visible { outline: 2px solid #f4f4f1; outline-offset: 2px; }
+/* The light ring is too faint against the amber row. */
+.selected .field { border-color: #181a1b; }
+.selected .field:focus-visible { outline-color: #181a1b; }
+.action[aria-disabled=true] { cursor: default; }
 .value { display: flex; flex-shrink: 0; align-items: center; padding-right: 5px; }
 .value button { width: 44px; height: 44px; display: grid; place-items: center; }
 .value button:hover { background: #00000015; }
-.value span { min-width: 64px; font-size: 10px; text-align: center; font-weight: 600; }
+.value span { min-width: 96px; font-size: 10px; text-align: center; font-weight: 600; }
+/* Ten rows and their help text must fit a 720px tall window. */
+.dense .rows { gap: 0; }
+.dense .row, .dense .action { min-height: 44px; }
+.dense .action { padding-block: 8px; font-size: 15px !important; }
+.dense .value span { white-space: nowrap; }
 .help { font-size: 12px; line-height: 1.6; color: #b7bdbe; margin: 20px 16px 0; min-height: 58px; max-width: 365px; }
 .confirmation { font-size: 14px; line-height: 1.6; margin: 0 16px 22px; color: #d3d6d6; }
-.secondary { margin: 16px 16px 0; display: flex; gap: 26px; }
+.secondary { margin: 16px 16px 0; display: flex; flex-wrap: wrap; column-gap: 26px; }
 .secondary a, .secondary button { display: flex; align-items: center; min-height: 44px; padding: 0; font-size: 11px; text-decoration: none; color: #b9bfc0; }
+.mapCredits { display: flex; flex-wrap: wrap; column-gap: 16px; margin: 4px 8px 0; padding: 0 8px; background: #0b1418c7; font-size: 11px; line-height: 24px; color: #d3d6d6; }
+.mapCredits a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.mapCredits a:hover { color: #fff; }
 .secondary a:hover, .secondary button:hover { color: #fff; }
 .session { position: absolute; right: 5vw; bottom: 95px; display: flex; flex-direction: column; text-align: right; gap: 8px; text-shadow: 0 2px 8px #000; }
 .session > span:first-child { font-size: 14px; }
@@ -43,14 +61,17 @@
 .footer > span { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #c4c9ca; }
 .footer kbd { font: inherit; font-size: 10px; color: #fff; min-width: 24px; padding: 5px 6px; border: 1px solid #ffffff60; text-align: center; }
 @media(max-height: 760px) and (min-width: 760px) {
-  .shell { padding-top: 30px; }
   .header { margin-bottom: 22px; }
   .sections { margin-bottom: 12px; }
   .row, .action { min-height: 46px; }
   .action { font-size: 16px !important; padding-top: 10px; padding-bottom: 10px; }
   .help { margin-top: 14px; min-height: 40px; }
   .secondary { margin-top: 8px; }
+  .mapCredits { margin-top: 0; }
 }
+/* One line of map credits, so that the Drive page fits a 720px tall window. */
+@media(min-width: 900px) { .mapCredits { width: max-content; } }
+@media(max-height: 760px) and (min-width: 760px) { .shell { padding-top: 28px; } }
 @media(max-width: 759px) {
   .overlay { background: linear-gradient(90deg, #090d10eb, #090d10b8); }
   .shell { padding: 30px 22px; }
@@ -64,6 +85,11 @@
 @media(max-width: 380px) {
   .shell { padding-inline: 12px; }
   .action { padding-inline: 10px; font-size: 14px !important; }
-  .value span { min-width: 48px; font-size: 9px; }
+  .value span { min-width: 60px; max-width: 72px; font-size: 9px; }
+  .dense .value span { min-width: 96px; max-width: none; }
+  .dense .action { font-size: 14px !important; }
+}
+@media(max-width: 340px) {
+  .dense .value span { width: 64px; min-width: 0; white-space: normal; }
 }
 @media(prefers-reduced-motion: reduce) { .overlay * { animation: none !important; transition: none !important; } }

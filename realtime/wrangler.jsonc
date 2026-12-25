@@ -1,0 +1,13 @@
+{
+  "name": "genting-rooms",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-23",
+  // Pages that may connect, separated by commas.
+  // For local work, .dev.vars replaces this list.
+  "vars": { "ALLOWED_ORIGINS": "https://www.hafiyai.link" },
+  // New connections from one address in a minute. Friends behind one router share it.
+  // Only a loose brake: each of Cloudflare's machines counts for itself.
+  "ratelimits": [{ "name": "VISITORS", "namespace_id": "8787", "simple": { "limit": 60, "period": 60 } }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

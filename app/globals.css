@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Wide screens with motion allowed: where pinned, sideways scenes run. */
+@custom-variant stage (@media (min-width: 1024px) and (min-height: 640px) and (prefers-reduced-motion: no-preference));
 
 @theme inline {
   --color-background: var(--background);

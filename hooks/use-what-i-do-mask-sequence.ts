@@ -93,6 +93,8 @@ export function useWhatIDoMaskSequence({
       return;
     }
 
+    let revealFocused: ((event: FocusEvent) => void) | null = null;
+
     const ctx = gsap.context(() => {
       const getProjectsTravel = () =>
         Math.max(projects.scrollHeight - overlay.clientHeight + 180, 0);
@@ -169,9 +171,17 @@ export function useWhatIDoMaskSequence({
       setGeometry();
       gsap.set(circle, { attr: { r: 0 } });
       gsap.set(projects, { y: 0, force3D: true });
+      // A mask hides the works layer but does not stop it catching clicks.
+      gsap.set(overlay, { pointerEvents: "none" });
       updateActiveIndex();
 
       const timeline = gsap.timeline({
+        onUpdate: () => {
+          overlay.style.pointerEvents =
+            timeline.time() > HOLD_DURATION + REVEAL_DURATION / 2
+              ? "auto"
+              : "none";
+        },
         scrollTrigger: {
           trigger: section,
           start: "top top",
@@ -189,6 +199,25 @@ export function useWhatIDoMaskSequence({
       });
 
       triggerRef.current = timeline.scrollTrigger ?? null;
+
+      // Tabbing into the masked layer opens it, so focus is never out of sight.
+      revealFocused = (event) => {
+        const trigger = timeline.scrollTrigger;
+        const target = event.target as HTMLElement;
+
+        if (!trigger || !target.matches(":focus-visible")) return;
+
+        const opened = (HOLD_DURATION + REVEAL_DURATION) / TOTAL_DURATION;
+        const progress = projects.contains(target) ? 1 : opened;
+
+        if (progress === 1 || trigger.progress < opened) {
+          window.scrollTo(
+            0,
+            trigger.start + (trigger.end - trigger.start) * progress,
+          );
+        }
+      };
+      overlay.addEventListener("focusin", revealFocused);
 
       timeline
       .to({}, { duration: 0.28 })
@@ -208,6 +237,7 @@ export function useWhatIDoMaskSequence({
     }, section);
 
     return () => {
+      if (revealFocused) overlay.removeEventListener("focusin", revealFocused);
       triggerRef.current = null;
       getScrollTargetRef.current = () => null;
       ctx.revert();

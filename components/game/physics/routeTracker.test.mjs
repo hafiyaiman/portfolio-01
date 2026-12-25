@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CLIMB_LENGTH, climbFrame } from '../environment/climb.ts';
+import { ROUTE_LENGTH, routeFrame, START_POINTS } from '../environment/route.ts';
+import { RouteTracker } from './routeTracker.ts';
+
+const STEP = 3, SPEED = 30;
+/** Drives the centreline (or beside it) and returns the largest distance error. */
+function drive(tracker, from, to, offset = 0) {
+  const sign = Math.sign(to - from);
+  let worst = 0;
+  for (let d = from; sign * (to - d) > 0; d += sign * STEP) {
+    const { point, tangent, right } = routeFrame(d);
+    tracker.follow(point.addScaledVector(right, offset), tangent.multiplyScalar(sign * SPEED), SPEED, STEP / SPEED);
+    worst = Math.max(worst, Math.abs(tracker.distance - d));
+  }
+  return worst;
+}
+const facing = (frame, d) => frame.tangent.dot(routeFrame(d).tangent);
+
+test('distance follows the car up the climb, through the join and round the loop', () => {
+  const tracker = new RouteTracker(60);
+  assert.ok(drive(tracker, 60, CLIMB_LENGTH - 40) < 1);
+  assert.ok(drive(tracker, CLIMB_LENGTH - 40, CLIMB_LENGTH + 40) < 14);
+  assert.ok(drive(tracker, CLIMB_LENGTH + 40, ROUTE_LENGTH - 40) < 1);
+  assert.equal(tracker.direction, 1);
+  const { point, tangent } = routeFrame(ROUTE_LENGTH + 60);
+  for (let d = ROUTE_LENGTH - 40; d < ROUTE_LENGTH + 60; d += STEP) {
+    const f = routeFrame(d);
+    tracker.follow(f.point, f.tangent.multiplyScalar(SPEED), SPEED, STEP / SPEED);
+  }
+  assert.ok(Math.abs(tracker.distance - CLIMB_LENGTH - 60) < 6, 'a second lap starts at the join again');
+  assert.ok(tangent && point);
+});
+
+test('driving down from the loop finds the climb', () => {
+  const tracker = new RouteTracker(CLIMB_LENGTH + 250);
+  tracker.direction = -1;
+  drive(tracker, CLIMB_LENGTH + 250, CLIMB_LENGTH - 60);
+  assert.ok(Math.abs(tracker.distance - CLIMB_LENGTH + 60) < 6);
+  assert.ok(drive(tracker, CLIMB_LENGTH - 60, 10) < 1);
+  assert.equal(tracker.direction, -1);
+});
+
+test('positions beside the road keep the distance', () => {
+  for (const offset of [-8, 8]) assert.ok(drive(new RouteTracker(60), 60, CLIMB_LENGTH - 60, offset) < 12);
+});
+
+test('turning round is noticed, reversing is not', () => {
+  const tracker = new RouteTracker(3000), { point, tangent } = routeFrame(3000);
+  for (let i = 0; i < 30; i++) tracker.follow(point, tangent.clone().multiplyScalar(-5), -5, 0.1);
+  assert.equal(tracker.direction, 1);
+  for (let i = 0; i < 30; i++) tracker.follow(point, tangent.clone().multiplyScalar(-5), 5, 0.1);
+  assert.equal(tracker.direction, -1);
+});
+
+test('recovery keeps the direction of travel, uphill and downhill', () => {
+  for (const d of [900, 8400, CLIMB_LENGTH - 6, CLIMB_LENGTH + 30, CLIMB_LENGTH + 5000]) for (const direction of [1, -1]) {
+    const tracker = new RouteTracker(d);
+    tracker.direction = direction;
+    const { point, right } = routeFrame(d), back = tracker.recover(point.clone().addScaledVector(right, 7));
+    assert.ok(Math.hypot(back.point.x - point.x, back.point.z - point.z) < 6, `${d}`);
+    assert.ok(facing(back, d) * direction > 0.8, `${d} faces the wrong way`);
+  }
+  const end = new RouteTracker(5);
+  end.direction = -1;
+  assert.ok(facing(end.recover(climbFrame(5).point), 5) > 0.9, 'faces the road at the closed lower end');
+});
+
+test('recovery takes the leg at the height of the car', () => {
+  let checked = 0;
+  const stops = Array.from({ length: Math.floor(CLIMB_LENGTH / 12) }, (_, i) => climbFrame(i * 12).point);
+  for (let i = 0; i < stops.length; i++) for (let j = i + 15; j < stops.length; j++) {
+    const low = stops[i], high = stops[j];
+    if (Math.hypot(low.x - high.x, low.z - high.z) > 34 || Math.abs(low.y - high.y) < 5) continue;
+    const between = low.clone().lerp(high, 0.6).setY(low.y);
+    // It fell from the upper leg to the lower one.
+    assert.ok(Math.abs(new RouteTracker(j * 12).recover(between).distance - i * 12) < 60);
+    const tracker = new RouteTracker(j * 12);
+    tracker.follow(between.setY(high.y), { x: 0, z: 0 }, 0, 0.1);
+    assert.ok(Math.abs(tracker.distance - j * 12) < 60);
+    checked++;
+  }
+  assert.ok(checked > 10, `${checked} pairs`);
+});
+
+test('a car far from every road still finds one', () => {
+  const tracker = new RouteTracker(START_POINTS.gohtong.distance), lost = routeFrame(3000).point;
+  lost.x += 900; lost.y -= 200;
+  tracker.follow(lost, { x: 0, z: 0 }, 0, 0.1);
+  assert.ok(tracker.recover(lost).point.distanceTo(lost) < 1500);
+  tracker.place(ROUTE_LENGTH + 500);
+  assert.ok(Math.abs(tracker.distance - CLIMB_LENGTH - 500) < 1e-6);
+});

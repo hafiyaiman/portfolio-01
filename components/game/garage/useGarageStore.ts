@@ -1,6 +1,6 @@
 "use client";
 import { create } from "zustand";
-import { DEFAULT_BUILD, validateBuild, type Build } from "./catalog";
+import { DEFAULT_BUILD, validateBuild, type Build } from "./catalog.ts";
 
 export const useGarageStore = create<{ open: boolean; build: Build; setOpen: (open: boolean) => void; save: (build: Build) => void }>((set) => ({
   open: false, build: DEFAULT_BUILD,

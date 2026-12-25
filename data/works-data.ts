@@ -20,6 +20,7 @@ export interface WorksContent {
   title: string[];
   description: string;
   ctaLabel: string;
+  ctaHref: string;
   items: WorkItem[];
 }
 
@@ -29,6 +30,7 @@ export const worksData: WorksContent = {
   description:
     "I design and build products that prioritize clarity, performance, and real-world usability. My work focuses on translating ambiguous user needs into structured, scalable solutions while balancing technical constraints and business goals.",
   ctaLabel: "View All Projects",
+  ctaHref: "/projects",
   items: [
     {
       id: "d-park-village",
@@ -40,7 +42,7 @@ export const worksData: WorksContent = {
       accent: "#d46a1f",
       imageSrc: "/img/works/d-park-village.jpg",
       imageAlt: "D Park Village platform preview",
-      year: "2025",
+      year: "2024",
       previewHref: "",
       previewImages: [
         {

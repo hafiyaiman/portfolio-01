@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ROUTE_LENGTH } from '../environment/route.ts';
+import { cleanName, decodeState, encodeState, isRoomCode, newRoomCode, parseClientMessage, parseServerMessage, STATE_BYTES } from './protocol.ts';
+
+const state = (change = {}) => ({
+  slot: 3, status: 'driving', braking: true, reversing: false, handbrake: true, teleport: 200, time: 4294967000,
+  position: [-6469.25, 446.123, 1806.5], rotation: [0.1, 0.7, -0.1, 0.7], velocity: [12.34, -1.5, -27.89], spin: [0.123, -2.345, 0.01],
+  steer: -0.62, contacts: 0b1011, rpm: 6480, throttle: 0.75, rearOmega: 120.55, routeDistance: 13176.9, ...change,
+});
+const near = (actual, expected, off, name) => assert.ok(Math.abs(actual - expected) <= off, `${name}: ${actual} is not ${expected}`);
+
+test('a state survives the trip', () => {
+  const sent = state(), data = encodeState(sent), got = decodeState(data);
+  assert.equal(data.byteLength, STATE_BYTES);
+  for (const key of ['slot', 'status', 'braking', 'reversing', 'handbrake', 'teleport', 'time', 'contacts']) assert.equal(got[key], sent[key], key);
+  for (let i = 0; i < 3; i++) {
+    near(got.position[i], sent.position[i], 0.001, 'position');
+    near(got.velocity[i], sent.velocity[i], 0.01, 'velocity');
+    near(got.spin[i], sent.spin[i], 0.001, 'spin');
+  }
+  near(got.steer, sent.steer, 0.01, 'steer');
+  near(got.rpm, sent.rpm, 40, 'rpm');
+  near(got.throttle, sent.throttle, 0.005, 'throttle');
+  near(got.rearOmega, sent.rearOmega, 0.01, 'rear omega');
+  near(got.routeDistance, sent.routeDistance, 0.5, 'route distance');
+  near(Math.hypot(...got.rotation), 1, 1e-9, 'rotation length');
+});
+
+test('every status and an unknown distance survive', () => {
+  for (const status of ['driving', 'paused', 'workshop', 'away'])
+    assert.equal(decodeState(encodeState(state({ status }))).status, status);
+  assert.equal(decodeState(encodeState(state({ routeDistance: null }))).routeDistance, null);
+  assert.ok(decodeState(encodeState(state({ routeDistance: ROUTE_LENGTH - 0.01 }))));
+});
+
+test('values are clamped, not wrapped', () => {
+  const got = decodeState(encodeState(state({ velocity: [400, -400, 0], steer: 9, rpm: 99999, throttle: 4, spin: [0, 99, 0], rearOmega: -900 })));
+  near(got.velocity[0], 327.67, 0.001, 'fast');
+  near(got.velocity[1], -327.67, 0.02, 'fast back');
+  near(got.steer, 1.27, 0.001, 'steer');
+  assert.equal(got.rpm, 10200);
+  assert.equal(got.throttle, 1);
+  near(got.rearOmega, -327.67, 0.02, 'rear omega');
+});
+
+test('invalid packets are refused', () => {
+  const broken = change => { const data = encodeState(state()); change(new DataView(data)); return decodeState(data); };
+  assert.equal(decodeState(new ArrayBuffer(47)), null);
+  assert.equal(decodeState(new ArrayBuffer(49)), null);
+  assert.equal(broken(view => view.setUint8(0, 2)), null, 'version');
+  assert.equal(broken(view => view.setUint8(1, 8)), null, 'slot');
+  assert.equal(broken(view => view.setFloat32(8, NaN, true)), null, 'NaN');
+  assert.equal(broken(view => view.setFloat32(12, Infinity, true)), null, 'infinite');
+  assert.equal(broken(view => { for (let i = 20; i < 28; i += 2) view.setInt16(i, 0, true); }), null, 'rotation');
+  assert.equal(broken(view => view.setUint16(46, 46800, true)), null, 'beyond the route');
+});
+
+test('names are plain and short', () => {
+  assert.equal(cleanName('  a\u202Eb\n'), 'ab');
+  assert.equal(cleanName('Aiman   Hafiy'), 'Aiman Hafiy');
+  assert.equal(cleanName(' \u200B\t '), '');
+  assert.equal(cleanName('\u{20BB7}'.repeat(20)), '\u{20BB7}'.repeat(16));
+});
+
+test('room codes', () => {
+  const codes = new Set(Array.from({ length: 200 }, newRoomCode));
+  assert.equal(codes.size, 200);
+  for (const code of codes) { assert.match(code, /^[a-km-np-z2-9]{12}$/); assert.ok(isRoomCode(code)); }
+  for (const bad of ['', 'abc', 'abcdefghijkl', 'ABCDEFGHJKMN', 'abcdefghijk/', null, 12]) assert.ok(!isRoomCode(bad), String(bad));
+});
+
+test('client messages are checked', () => {
+  const hello = { t: 'hello', v: 1, token: 'abcdefgh1234', name: ' Ali ', build: '1000000000' };
+  assert.deepEqual(parseClientMessage(JSON.stringify(hello)), { ...hello, name: 'Ali' });
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'hello', v: 2 })).v, 2, 'an unknown version can still be told so');
+  assert.deepEqual(parseClientMessage('{"t":"ping","at":12.5}'), { t: 'ping', at: 12.5 });
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, token: 'x' })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, build: '<b>' })), null);
+  for (const bad of ['', 'null', '[]', '7', '{', '{"t":"state"}', '{"t":"ping","at":"1"}', JSON.stringify({ ...hello, name: 'x'.repeat(600) })])
+    assert.equal(parseClientMessage(bad), null, bad.slice(0, 20));
+});
+
+test('server messages are checked', () => {
+  const player = { slot: 7, name: 'Ali', build: '1000000000' };
+  const full = { t: 'welcome', slot: 0, players: Array.from({ length: 7 }, (_, i) => ({ slot: i + 1, name: '\u{20BB7}'.repeat(16), build: '1000000000' })) };
+  assert.deepEqual(parseServerMessage(JSON.stringify(full)), full);
+  assert.deepEqual(parseServerMessage(JSON.stringify({ t: 'join', player })), { t: 'join', player });
+  assert.deepEqual(parseServerMessage('{"t":"leave","slot":2}'), { t: 'leave', slot: 2 });
+  assert.deepEqual(parseServerMessage('{"t":"pong","at":1,"server":2}'), { t: 'pong', at: 1, server: 2 });
+  for (const bad of [{ t: 'leave', slot: 8 }, { t: 'leave', slot: 1.5 }, { t: 'join', player: { ...player, slot: -1 } }, { t: 'join' }, { t: 'welcome', slot: 0 }, { t: 'other' }])
+    assert.equal(parseServerMessage(JSON.stringify(bad)), null, JSON.stringify(bad));
+});

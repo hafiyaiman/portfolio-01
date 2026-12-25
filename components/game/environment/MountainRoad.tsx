@@ -14,7 +14,7 @@ import {
   createTerrain,
   createWBeamGuardrail,
   createShoulderLine,
-  createCenterMarkings,
+  createLaneLine,
   createYellowRumbleStrips,
   createRoadCurb,
   guardRailPostPositions,
@@ -321,10 +321,9 @@ function HighlandMist() {
 
 export function MountainRoad({ scenery = true }: { scenery?: boolean }) {
   const [geometry] = useState(() => {
-    const centerMarkings = createCenterMarkings();
     return {
       road: createRoadStrip(ROAD_WIDTH),
-      shoulder: createRoadStrip(14, 0, -0.08),
+      shoulder: createRoadStrip(ROAD_WIDTH + 2, 0, -0.08),
       verge: createRoadVerge(),
       // Physics-only barriers (invisible)
       leftBarrier: createBarrier(-1),
@@ -335,9 +334,7 @@ export function MountainRoad({ scenery = true }: { scenery?: boolean }) {
       // Shoulder white edge lines
       leftShoulder: createShoulderLine(-1),
       rightShoulder: createShoulderLine(1),
-      // Center line markings
-      centerDashed: centerMarkings.dashed,
-      centerSolid: centerMarkings.solid,
+      laneLine: createLaneLine(),
       // Yellow rumble strips at hairpins
       rumbleStrips: createYellowRumbleStrips(),
       // Concrete curbs
@@ -406,12 +403,8 @@ export function MountainRoad({ scenery = true }: { scenery?: boolean }) {
           <meshStandardMaterial color="#e8e6e0" roughness={0.7} />
         </mesh>
       ))}
-      {/* Curvature-adaptive center markings */}
-      <mesh geometry={geometry.centerDashed}>
-        <meshStandardMaterial color="#f0ca56" roughness={0.65} />
-      </mesh>
-      <mesh geometry={geometry.centerSolid}>
-        <meshStandardMaterial color="#f0ca56" roughness={0.65} />
+      <mesh geometry={geometry.laneLine}>
+        <meshStandardMaterial color="#e8e6e0" roughness={0.65} />
       </mesh>
       {/* Yellow rumble strips at hairpin entries */}
       <mesh geometry={geometry.rumbleStrips}>

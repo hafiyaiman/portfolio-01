@@ -1,16 +1,23 @@
 .hud { position: absolute; inset: 0; z-index: 10; pointer-events: none; color: #fff; font-family: Bahnschrift, "DIN Alternate", sans-serif; text-shadow: 0 1px 5px #0008; }
-.routeMessage { position: absolute; top: 30px; left: 30px; display: flex; align-items: center; gap: 10px; }
-.routeMessage > span { display: grid; place-items: center; width: 25px; height: 27px; background: #33dfe3; color: #07565b; }
-.routeMessage p { margin: 0; font-size: 15px; font-weight: 600; }
-.routeMessage p span { display: block; margin-top: 3px; font-size: 10px; font-weight: 400; opacity: .75; }
+.routeMessage { position: absolute; top: 30px; left: 30px; display: flex; align-items: center; gap: 6px; }
+.routeMessage > i { flex-shrink: 0; display: grid; place-items: center; width: 25px; height: 27px; background: #33dfe3; color: #07565b; }
+.routeMessage p { margin: 0; padding: 4px 8px 5px; border-radius: 4px; background: #0b1418a8; font-size: 15px; font-weight: 600; }
+.routeMessage p span { display: block; margin-top: 3px; font-size: 10px; font-weight: 400; }
+.routeMessage p .area { margin-top: 0; font-size: 15px; font-weight: 600; max-width: 24ch; line-height: 1.25; }
+.routeMessage b, .routeMessage small { font: inherit; }
 .score { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; flex-direction: column; }
 .score svg { width: 55px; height: 55px; }
 .scoreNumber { color: #ffb13f; font-size: 27px; line-height: 1.1; font-weight: 700; }
 .scoreLabel { margin-top: 5px; font-size: 8px; letter-spacing: 1.7px; }
-.pause { position: absolute; top: 27px; right: 30px; width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid #ffffff35; border-radius: 50%; background: #15272e28; color: white; pointer-events: auto; cursor: pointer; }
-.pause:hover { background: #ffffff25; }
-.enableSound { position: absolute; top: 77px; right: 30px; display: flex; align-items: center; gap: 5px; color: white; font-size: 10px; background: #17283065; border: 0; border-radius: 4px; padding: 7px; pointer-events: auto; cursor: pointer; }
+.pause { position: absolute; top: 27px; right: 30px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #ffffff60; border-radius: 50%; background: #0b1418a8; color: white; pointer-events: auto; cursor: pointer; }
+.pause:hover { background: #0b1418e0; }
+.corner { position: absolute; top: 77px; right: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.fps { margin: 0; padding: 4px 7px; border-radius: 4px; background: #172830b0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.room { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: 4px; background: #0b1418a8; font-size: 12px; font-variant-numeric: tabular-nums; }
+.enableSound { display: flex; align-items: center; gap: 5px; color: white; font-size: 10px; background: #0b1418a8; border: 0; border-radius: 4px; padding: 7px; pointer-events: auto; cursor: pointer; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
+/* The whole route, above the map of the next bends. */
+.minimap .overview { width: 36%; margin: 0 0 6px 5%; }
 .minimap svg { display: block; width: 100%; filter: drop-shadow(0 2px 7px #0003); }
 .minimap p { margin: -4px 0 0; text-align: center; font-size: 8px; letter-spacing: 2px; opacity: .8; }
 .gauge { position: absolute; right: 27px; bottom: 24px; width: clamp(170px, 20vw, 258px); filter: drop-shadow(0 2px 5px #0006); font-variant-numeric: tabular-nums; }
@@ -19,6 +26,9 @@
 .touchControls > div { display: flex; gap: 6px; }
 .touchButton { width: 48px; height: 48px; border: 1px solid #ffffff70; border-radius: 50%; background: #10262e70; color: white; display: grid; place-items: center; font: inherit; font-size: 10px; pointer-events: auto; touch-action: none; user-select: none; }
 .touchButton:active { background: #34dedf; color: #112d32; }
+.mapCredits { position: absolute; left: 0; bottom: 0; display: flex; column-gap: 12px; margin: 0; padding: 0 8px; background: #0b1418c7; font: 10px/24px Arial, Helvetica, sans-serif; text-shadow: none; white-space: nowrap; }
+.mapCredits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
+.mapCredits a:hover { background: #ffffff25; }
 .dialog { position: fixed; inset: 0; margin: auto; width: min(470px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 30px; overflow: auto; border: 1px solid #ffffff25; border-radius: 10px; background: #122127f5; color: #f5f9fa; pointer-events: auto; text-shadow: none; }
 .dialog::backdrop { background: #061017aa; backdrop-filter: blur(7px); }
 .dialog h2 { margin: 6px 0 23px; font-size: 32px; font-weight: 500; }
@@ -38,25 +48,33 @@
 .hud button:focus-visible, .hud a:focus-visible, .hud select:focus-visible { outline: 2px solid #40dfe5; outline-offset: 4px; }
 @media (max-width: 600px) {
   .routeMessage { top: 20px; left: 16px; max-width: calc(50% - 55px); align-items: start; }
-  .routeMessage p { font-size: 12px; }
-  .routeMessage p span { font-size: 9px; }
+  .routeMessage p .area { font-size: 12px; }
+  .routeMessage p span { font-size: 10px; }
+  .routeMessage small { display: none; }
   .score { top: 18px; }
   .score svg { width: 42px; height: 42px; }
   .scoreNumber { font-size: 22px; }
   .scoreLabel { font-size: 7px; }
   .pause { right: 16px; top: 18px; }
-  .enableSound { right: 12px; top: 67px; font-size: 9px; }
+  .corner { right: 12px; top: 67px; }
+  .enableSound { font-size: 9px; }
   .minimap { left: 8px; width: 130px; }
   .gauge { right: 8px; width: 170px; }
   .dialog { padding: 22px; }
+  .mapCreditsRest { display: none; }
 }
 @media (pointer: coarse) {
-  .touchControls { display: flex; }
-  .minimap, .gauge { bottom: 89px; }
+  .touchControls { display: flex; bottom: 32px; }
+  .minimap, .gauge { bottom: 98px; }
+}
+/* Five round buttons and their gaps on the narrowest phones. */
+@media (max-width: 310px) {
+  .touchControls { left: 10px; right: 10px; }
+  .touchButton { width: 46px; height: 46px; }
 }
 @media (max-height: 480px) and (pointer: coarse) {
-  .minimap { width: 110px; bottom: 77px; }
-  .gauge { width: 140px; bottom: 77px; }
+  .minimap { width: 110px; bottom: 86px; }
+  .gauge { width: 140px; bottom: 86px; }
   .score { top: 12px; }
   .score svg { width: 35px; height: 35px; }
 }

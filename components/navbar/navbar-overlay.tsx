@@ -93,7 +93,8 @@ export function NavbarOverlay({
                 {primaryMenuLinks.map((link, index) => {
                   const isActive =
                     (link.href === "/" && pathname === "/") ||
-                    (link.href === "/work" && pathname.startsWith("/work")) ||
+                    (link.href === "/projects" &&
+                      pathname.startsWith("/projects")) ||
                     (link.href === "/about" && pathname.startsWith("/about"));
 
                   return (

@@ -25,7 +25,7 @@ import {
   createBarrier,
   createWBeamGuardrail,
   createShoulderLine,
-  createCenterMarkings,
+  createLaneLine,
   createYellowRumbleStrips,
   createRoadCurb,
   guardRailPostPositions,
@@ -339,7 +339,6 @@ export function CustomMountain({
 
   // Malaysian Road Infrastructure Geometry (markings, guardrails, rumble strips)
   const [roadMarkings] = useState(() => {
-    const centerMarkings = createCenterMarkings();
     return {
       // Visual W-beam guardrails
       leftGuardrail: createWBeamGuardrail(-1),
@@ -347,9 +346,7 @@ export function CustomMountain({
       // Shoulder white edge lines
       leftShoulder: createShoulderLine(-1),
       rightShoulder: createShoulderLine(1),
-      // Center line markings
-      centerDashed: centerMarkings.dashed,
-      centerSolid: centerMarkings.solid,
+      laneLine: createLaneLine(),
       // Yellow rumble strips at hairpins
       rumbleStrips: createYellowRumbleStrips(),
       // Concrete curbs
@@ -433,16 +430,9 @@ export function CustomMountain({
         </mesh>
       ))}
 
-      {/* Center Line Double Yellow Markings (Malaysian JKR) */}
-      <mesh geometry={roadMarkings.centerDashed}>
+      <mesh geometry={roadMarkings.laneLine}>
         <meshStandardMaterial
-          color={theme.markings.centerDoubleYellow}
-          roughness={0.65}
-        />
-      </mesh>
-      <mesh geometry={roadMarkings.centerSolid}>
-        <meshStandardMaterial
-          color={theme.markings.centerDoubleYellow}
+          color={theme.markings.shoulderWhite}
           roughness={0.65}
         />
       </mesh>

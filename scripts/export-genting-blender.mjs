@@ -1,8 +1,9 @@
+// The shipped course.glb was exported with the 18 m road. This now writes the 12 m road and no longer reproduces it.
 // Shared driving geometry -> Blender. Run with node --experimental-strip-types.
 import fs from 'node:fs/promises';
 import { Vector3 } from 'three';
 import { isRoadsidePosition, roadSurfaceHeightAt, ROUTE_INFO } from '../components/game/environment/track.ts';
-import { ROAD_WIDTH, ROAD_LENGTH, SPAWN_DISTANCE, roadFrame, terrainHeightAt, createTerrain, createRoadStrip, createBarrier, createWBeamGuardrail, createRoadCurb, createShoulderLine, createCenterMarkings, createYellowRumbleStrips, createRoadVerge, guardRailPostPositions } from '../components/game/environment/track.ts';
+import { ROAD_WIDTH, ROAD_LENGTH, SPAWN_DISTANCE, roadFrame, terrainHeightAt, createTerrain, createRoadStrip, createBarrier, createWBeamGuardrail, createRoadCurb, createShoulderLine, createLaneLine, createYellowRumbleStrips, createRoadVerge, guardRailPostPositions } from '../components/game/environment/track.ts';
 const meshes = [];
 function mesh(name, geometry, material) {
   meshes.push({name, material, positions: Array.from(geometry.attributes.position.array), indices: Array.from(geometry.index.array), colors: geometry.attributes.color ? Array.from(geometry.attributes.color.array) : undefined});
@@ -18,9 +19,7 @@ for (const s of [-1, 1]) {
   mesh(`Curb_${s}`, createRoadCurb(s), 'Concrete');
   mesh(`Edge_${s}`, createShoulderLine(s), 'White paint');
 }
-const center = createCenterMarkings();
-mesh('Center_A', center.dashed, 'White paint');
-mesh('Center_B', center.solid, 'White paint');
+mesh('Center', createLaneLine(), 'White paint');
 mesh('Rumble', createYellowRumbleStrips(), 'Hazard yellow');
 // Explicit count keeps placement reproducible across Node versions.
 const count = Math.ceil(ROAD_LENGTH / 5);

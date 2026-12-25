@@ -22,7 +22,9 @@ export function VehicleLights() {
   return <group>
     {[-1, 1].map((side, i) => <group key={side}>
       <primitive object={targets[i]} position={[side * 0.5, -1.4, 24]} />
-      <spotLight ref={node => { beams.current[i] = node; }}
+      {/* Layers 0 and 1: the reflection pass must see the same lights, or every
+        * lit material switches shader variants between passes. */}
+      <spotLight ref={node => { beams.current[i] = node; }} layers-mask={3}
         position={[side * 0.5, -0.337, 2.035]} target={targets[i]}
         color="#fff3df" intensity={140} distance={48}
         angle={0.46} penumbra={0.7} decay={1.5} />

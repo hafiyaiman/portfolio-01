@@ -14,3 +14,16 @@ Changes for this game: assembled selected components from the exploded parts kit
 ## Alternate Body Kit
 
 `silvia-customization.glb` is derived from the same user-supplied Silvia S15 kit by ZapupaNekra (CC BY 4.0). Alternate panels were selected, assembled in Y-up coordinates and assigned replacement materials. It retains source part IDs. See the source attribution above.
+
+## Driving Models
+
+`silvia-drive-medium.glb` and `silvia-drive-low.glb` are simplified copies of the two files above, made by `scripts/build-car-lods.mjs` from the same Silvia S15 kit by ZapupaNekra (CC BY 4.0).
+
+# Buildings Along the Climb
+
+The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/scenery/towns.mjs`. Their walls, signs and textures are drawn in `scripts/scenery/resort.mjs`; no photograph, logo or other model was used.
+
+- **Mapped:** the position and outline of 170 buildings come from OpenStreetMap, (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright). Outlines are slightly simplified, and 15 shop rows on sloping ground are divided into bays whose floors step with the hill. Two are moved straight away from the game road: the auxiliary police post by 7 m and a small building beside the highway by 2 m. Storey counts are mapped for only a few of them, such as Vista Residences (26), the three-storey shop blocks and one hotel (23).
+- **Interpreted:** all other heights, and every facade, roof and colour, are guesses from the use, size and place of the outline. The Tan Sri Lim Goh Tong Memorial Hall, the Arulmigu Sri Maha Kaaliamman temple with its gate tower, the mosque near Awana, the hotel on the Hotel Seri Malaysia site, the police post and the petrol station are original designs on the mapped sites, not replicas. Their signs carry plain Malay words instead of names or brands.
+- **Invented:** 30 shophouse rows beside the road (ten near Genting Sempah, 20 in Gohtong Jaya), the forecourts with marked parking bays in front of them and of 94 mapped buildings and bays, and the planted bed with three stone slabs inside the roundabout's curve.
+- **Left out:** sites mapped as under construction, outlines inside or overlapping a larger one, buildings more than about 700 m from the road, small ones (under 130 square metres) more than 400 m from it, and 12 buildings that the hill hides from the whole climb, including the petrol station at the Genting Sempah rest stop.

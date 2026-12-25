@@ -1,10 +1,18 @@
 "use client";
 
 import { create } from "zustand";
+import type { StartPoint } from "../environment/route.ts";
+import type { RoutePlace } from "../physics/routeTracker.ts";
 
 export type Telemetry = {
   positionX: number;
   positionZ: number;
+  /** Metres from Genting Sempah along the climb and the loop. */
+  routeDistance: number;
+  /** Straight-line metres from the start point of this run. */
+  fromStart: number;
+  /** Name of the area the car is in; empty until it is known. */
+  area: string;
   heading: number;
   speed: number;
   signedSpeed: number;
@@ -27,6 +35,9 @@ export type Telemetry = {
 export const initialTelemetry: Telemetry = {
   positionX: 0,
   positionZ: 0,
+  routeDistance: 0,
+  fromStart: 0,
+  area: "",
   heading: 0,
   speed: 0,
   signedSpeed: 0,
@@ -64,15 +75,49 @@ export function initAssistFromStorage() {
   } catch {}
 }
 
+export const START_ORDER: readonly StartPoint[] = ["sempah", "gohtong", "resort"];
+const START_KEY = "genting_drift_start";
+
+function savedStart(): StartPoint {
+  if (typeof window === "undefined") return START_ORDER[0];
+  try {
+    const saved = localStorage.getItem(START_KEY);
+    return START_ORDER.find((start) => start === saved) ?? START_ORDER[0];
+  } catch {
+    return START_ORDER[0];
+  }
+}
+
+// Closer to its start than this, a car without a score has nothing to lose.
+const NEAR_START = 100;
+
+/** Whether driving on would replace a run worth keeping, because another start was chosen. */
+export function losesRun(state: Pick<GameState, "startPoint" | "runStart" | "score" | "fromStart">) {
+  return state.startPoint !== state.runStart && (state.score > 0 || state.fromStart > NEAR_START);
+}
+
 type GameState = Telemetry & {
   paused: boolean;
   resetId: number;
   softResetId: number;
   assistLevel: AssistLevel;
+  /** Start chosen in the menu. A new run begins there once driving resumes. */
+  startPoint: StartPoint;
+  /** Start of the current run. */
+  runStart: StartPoint;
+  /** Where the car was left for the workshop. Null when the run began at its start point. */
+  resumeAt: (RoutePlace & { score: number }) | null;
   setPaused: (paused: boolean) => void;
   setAssistLevel: (level: AssistLevel) => void;
+  setStartPoint: (start: StartPoint) => void;
   reset: (kind?: ResetKind) => void;
   resetInPlace: () => void;
+  /** Drops a start that was chosen but not driven yet. */
+  keepRun: () => void;
+  /** Pauses and remembers the car's place. Without one, an earlier place is kept. */
+  park: (place: RoutePlace | null) => void;
+  /** Continues the parked run. */
+  leaveWorkshop: () => void;
 };
 
 function makeTelemetryReset(
@@ -84,7 +129,9 @@ function makeTelemetryReset(
 ) {
   return {
     ...initialTelemetry,
-    ...telemetry,
+    controllerConnected: telemetry.controllerConnected,
+    controllerName: telemetry.controllerName,
+    adaptiveTriggerActive: telemetry.adaptiveTriggerActive,
     score,
     gear: 1,
     rpm: 950,
@@ -100,14 +147,30 @@ function makeTelemetryReset(
   };
 }
 
+const firstStart = savedStart();
+
 // Physics writes via setState; the HUD subscribes imperatively, avoiding 60Hz React renders.
-export const useGameStore = create<GameState>((set) => ({
+export const useGameStore = create<GameState>((set, get) => ({
   ...initialTelemetry,
   paused: false,
   resetId: 0,
   softResetId: 0,
   assistLevel: "sport",
-  setPaused: (paused) => set({ paused }),
+  startPoint: firstStart,
+  runStart: firstStart,
+  resumeAt: null,
+  setPaused: (paused) => {
+    if (!paused && get().startPoint !== get().runStart) get().reset();
+    else set({ paused });
+  },
+  setStartPoint: (startPoint) => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(START_KEY, startPoint);
+      } catch {}
+    }
+    set({ startPoint });
+  },
   setAssistLevel: (assistLevel) => {
     if (typeof window !== "undefined") {
       try {
@@ -116,36 +179,36 @@ export const useGameStore = create<GameState>((set) => ({
     }
     set({ assistLevel });
   },
-  resetInPlace: () =>
-    set((state) => {
-      notifyCameraReset();
-      return {
-        ...makeTelemetryReset(
-          {
-            controllerConnected: state.controllerConnected,
-            controllerName: state.controllerName,
-            adaptiveTriggerActive: state.adaptiveTriggerActive,
-          },
-          state.score,
-        ),
-        assistLevel: state.assistLevel,
-        paused: false,
-        softResetId: state.softResetId + 1,
-      };
-    }),
+  // A recovered car stays where it is, so a start that was chosen but not driven yet is dropped.
+  resetInPlace: () => {
+    get().keepRun();
+    get().reset("in-place");
+  },
+  keepRun: () => {
+    if (get().startPoint !== get().runStart) get().setStartPoint(get().runStart);
+  },
+  park: (place) =>
+    set((state) => ({
+      ...makeTelemetryReset(state, state.score),
+      positionX: state.positionX,
+      positionZ: state.positionZ,
+      heading: state.heading,
+      routeDistance: state.routeDistance,
+      area: state.area,
+      fromStart: state.fromStart,
+      paused: true,
+      resumeAt: place ? { ...place, score: state.score } : state.resumeAt,
+    })),
+  leaveWorkshop: () => {
+    if (losesRun(get())) get().keepRun();
+    get().setPaused(false);
+  },
   reset: (kind = "new-game") =>
     set((state) => {
       notifyCameraReset();
       if (kind === "in-place") {
         return {
-          ...makeTelemetryReset(
-            {
-              controllerConnected: state.controllerConnected,
-              controllerName: state.controllerName,
-              adaptiveTriggerActive: state.adaptiveTriggerActive,
-            },
-            state.score,
-          ),
+          ...makeTelemetryReset(state, state.score),
           assistLevel: state.assistLevel,
           paused: false,
           softResetId: state.softResetId + 1,
@@ -158,6 +221,8 @@ export const useGameStore = create<GameState>((set) => ({
         adaptiveTriggerActive: state.adaptiveTriggerActive,
         assistLevel: state.assistLevel,
         paused: false,
+        runStart: state.startPoint,
+        resumeAt: null,
         resetId: state.resetId + 1,
         softResetId: 0,
       };

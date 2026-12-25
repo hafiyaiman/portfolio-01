@@ -3,6 +3,10 @@
 import { gsap } from "gsap";
 import { useEffect, useRef } from "react";
 
+// Survives navigation: each page mounts its own Navbar, and the closing curtain
+// should carry over from an open menu but never play on a plain page load.
+let isMenuCovering = false;
+
 interface UseNavbarMenuAnimationParams {
   isMenuOpen: boolean;
   prefersReducedMotion: boolean;
@@ -54,6 +58,7 @@ export function useNavbarMenuAnimation({
       };
 
       const resetClosedState = () => {
+        isMenuCovering = false;
         gsap.set(overlay, { autoAlpha: 0, pointerEvents: "none" });
         gsap.set(panel, { autoAlpha: 0 });
         gsap.set(swipeLayer, { autoAlpha: 0 });
@@ -71,6 +76,7 @@ export function useNavbarMenuAnimation({
       timelineRef.current?.kill();
 
       if (prefersReducedMotion) {
+        isMenuCovering = false;
         gsap.set(overlay, {
           autoAlpha: isMenuOpen ? 1 : 0,
           pointerEvents: isMenuOpen ? "auto" : "none",
@@ -92,6 +98,7 @@ export function useNavbarMenuAnimation({
       }
 
       if (isMenuOpen) {
+        isMenuCovering = true;
         gsap.set(overlay, { autoAlpha: 0, pointerEvents: "auto" });
         gsap.set(panel, { autoAlpha: 0 });
         gsap.set(swipeLayer, { autoAlpha: 1 });
@@ -149,6 +156,11 @@ export function useNavbarMenuAnimation({
           )
           .to(panel, { autoAlpha: 1, duration: 0.08 }, 0.68);
 
+        return;
+      }
+
+      if (!isMenuCovering) {
+        resetClosedState();
         return;
       }
 

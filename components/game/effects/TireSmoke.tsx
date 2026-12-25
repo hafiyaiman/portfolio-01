@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   CanvasTexture,
@@ -10,9 +10,14 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import { EFFECTS } from "../graphics/lightingSettings";
+import { useQuality } from "../graphics/useGraphicsStore";
+import { useGameStore } from "../stores/useGameStore";
+import { localCar } from "../multiplayer/localCar";
 import type { S15Vehicle } from "../physics/s15Physics";
 
-const MAX_SMOKE = 160;
+// Buffers hold the largest option, so changing the setting only changes the count.
+const MAX_SMOKE = Math.max(...Object.values(EFFECTS).map(effect => effect.smokeParticles));
 
 type Particle = {
   active: boolean;
@@ -77,6 +82,7 @@ export function TireSmoke({
 }: {
   vehicle: S15Vehicle | RefObject<S15Vehicle | null>;
 }) {
+  const limit = EFFECTS[useQuality().effects].smokeParticles;
   const meshRef = useRef<InstancedMesh>(null);
   const texture = useMemo(() => makeSmokeTexture(), []);
   const dummyMatrix = useRef(new Matrix4());
@@ -86,10 +92,24 @@ export function TireSmoke({
   const rotQuat = useRef(new Quaternion());
   const axisZ = useRef(new Vector3(0, 0, 1));
   const baseColor = useRef(new Color("#d4d4d8"));
+  const tint = useRef(new Color());
   const particles = useRef<Particle[]>(createParticles());
 
   const nextIndex = useRef(0);
   const emitTimer = useRef(0);
+
+  // Smoke cut off by a lower limit must not reappear when it is raised again.
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    dummyMatrix.current.makeScale(0, 0, 0);
+    for (let i = limit; i < MAX_SMOKE; i++) {
+      particles.current[i].active = false;
+      mesh.setMatrixAt(i, dummyMatrix.current);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    nextIndex.current %= limit;
+  }, [limit]);
 
   useFrame((state, delta) => {
     if (!meshRef.current) return;
@@ -102,7 +122,9 @@ export function TireSmoke({
     if (canEmit) emitTimer.current = 0;
 
     // 1. Emit from slipping wheels
-    if (canEmit && v.grounded >= 2) {
+    // In a room frames go on behind the menu, while the car keeps its last slip.
+    const moving = !useGameStore.getState().paused && !localCar.held;
+    if (canEmit && moving && v.grounded >= 2) {
       v.wheels.forEach((wheel, index) => {
         const isRear = index >= 2;
         const slipVal = Math.abs(wheel.slip);
@@ -132,7 +154,7 @@ export function TireSmoke({
           p.rotSpeed = (Math.random() - 0.5) * 1.5;
           p.opacity = 0.38 + intensity * 0.22;
 
-          nextIndex.current = (nextIndex.current + 1) % MAX_SMOKE;
+          nextIndex.current = (nextIndex.current + 1) % limit;
         }
       });
     }
@@ -141,7 +163,7 @@ export function TireSmoke({
     const camQuat = state.camera.quaternion;
     let anyActive = false;
 
-    for (let i = 0; i < MAX_SMOKE; i++) {
+    for (let i = 0; i < limit; i++) {
       const p = particles.current[i];
       if (!p.active) {
         dummyMatrix.current.makeScale(0, 0, 0);
@@ -185,8 +207,8 @@ export function TireSmoke({
 
       // Fade out smoothly
       const alpha = Math.sin(Math.PI * (p.life / p.maxLife)) * p.opacity;
-      const col = baseColor.current.clone().multiplyScalar(0.7 + alpha * 0.3);
-      meshRef.current.setColorAt(i, col);
+      tint.current.copy(baseColor.current).multiplyScalar(0.7 + alpha * 0.3);
+      meshRef.current.setColorAt(i, tint.current);
     }
 
     if (anyActive || canEmit) {
@@ -201,6 +223,7 @@ export function TireSmoke({
     <instancedMesh
       ref={meshRef}
       args={[undefined, undefined, MAX_SMOKE]}
+      count={limit}
       frustumCulled={false}
     >
       <planeGeometry args={[1, 1]} />

@@ -1,0 +1,92 @@
+import { MAX_NAME } from "../multiplayer/protocol.ts";
+import type { RoomState, RoomStatus } from "../multiplayer/useRoomStore.ts";
+import type { PauseRow } from "./PauseMenuView";
+
+export type FriendsActions = {
+  create(): void; join(): void; retry(): void; cancel(): void; leave(): void;
+  driveAlone(): void; copy(): void; reload(): void;
+  /** Puts the cursor in the field of a row. */
+  edit(id: string): void;
+  /** Returns the name that is kept. */
+  rename(name: string): string;
+};
+
+const MESSAGES: Record<RoomStatus, string> = {
+  solo: "Create a room and send its link to up to seven friends. You drive the same mountain together.",
+  invited: "You are invited to drive with friends.",
+  badlink: "This invite link is not complete. Ask your friend to send it again.",
+  connecting: "Connecting to the room.",
+  joined: "",
+  reconnecting: "Connection lost. Trying to reconnect.",
+  full: "Room is full. Eight people are already driving. Ask a friend to leave, or create your own room.",
+  replaced: "This room is open in another tab. Join here instead?",
+  outdated: "This link needs a newer version of the game. Reload the page.",
+  unavailable: "Rooms are not available right now. You can keep driving alone, or try again later.",
+};
+
+const refused = (status: RoomStatus) => status === "badlink" || status === "full" || status === "replaced" || status === "outdated" || status === "unavailable";
+
+export function roomMessage({ status, players }: RoomState): string {
+  if (status !== "joined") return MESSAGES[status];
+  return players.length ? "You are driving together." : "Nobody else is here yet. Send the invite link to a friend.";
+}
+
+/** For screen readers. */
+export function roomNews(room: RoomState): string {
+  if (refused(room.status)) return roomMessage(room);
+  return room.status === "solo" || room.status === "invited" ? "" : room.news;
+}
+
+export function roomBadge({ status, players }: RoomState): string | null {
+  if (status === "solo" || status === "invited" || status === "badlink") return null;
+  if (status === "joined") return players.length ? `${players.length + 1} drivers` : "1 driver";
+  if (status === "connecting") return "Connecting";
+  return status === "reconnecting" ? "Reconnecting" : "Not connected";
+}
+
+/** How copying went. The link is shown when the browser refused. */
+export type Copying = { link: string | null; copied: boolean };
+
+export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions): PauseRow[] {
+  const name: PauseRow = {
+    id: "name", label: "Name", help: "Friends see this name above your car.", run: () => actions.edit("name"),
+    input: { value: room.name, maxLength: MAX_NAME, onCommit: actions.rename },
+  };
+  const create: PauseRow = { id: "create", label: "Create room", help: "Start a private room. Only people with the link can join.", run: actions.create };
+  const join: PauseRow = { id: "join", label: "Join room", help: "Drive with everyone in this room.", run: actions.join };
+  const retry: PauseRow = { id: "retry", label: "Try again", help: "Try to join the room again.", run: actions.retry };
+  const alone: PauseRow = { id: "alone", label: "Drive alone", help: "Drive without friends.", run: actions.driveAlone };
+  switch (room.status) {
+    case "solo": return [create, name];
+    case "invited": case "replaced": return [join, name, alone];
+    case "badlink": return [create, name, alone];
+    case "connecting": return [{ id: "cancel", label: "Cancel", help: "Stop connecting and stay alone.", run: actions.cancel }, name];
+    case "full": return [retry, create, name, alone];
+    case "outdated": return [{ id: "reload", label: "Reload", help: "Load the newest version of the game.", run: actions.reload }, name, alone];
+    case "unavailable": return [retry, name, alone];
+    default: return [
+      {
+        id: "copy", label: copying?.copied ? "Link copied" : "Copy invite link", help: "Send the link to your friends. It opens this room.",
+        run: copying?.link ? () => actions.edit("copy") : actions.copy,
+        ...(copying?.link && { input: { value: copying.link, readOnly: true } }),
+      },
+      name,
+      ...room.players.map(player => ({
+        id: `player-${player.slot}`, label: player.name, unavailable: true, help: `${player.name} is in this room.`, run: () => {},
+      })),
+      { id: "leave", label: "Leave room", help: "Your friends stay. You drive on alone.", run: actions.leave },
+    ];
+  }
+}
+
+export const rowId = (row: PauseRow) => row.id ?? row.label;
+
+/** Which row is selected. Without an id, whatever is at the index. */
+export type Selection = { id: string | null; index: number };
+
+/** Follows the selected row while others come and go. */
+export function keepSelection({ id, index }: Selection, ids: string[]): Selection {
+  const found = id === null ? index : ids.indexOf(id);
+  const next = Math.max(0, Math.min(ids.length - 1, found < 0 ? index - 1 : found));
+  return { id: ids[next] ?? null, index: next };
+}

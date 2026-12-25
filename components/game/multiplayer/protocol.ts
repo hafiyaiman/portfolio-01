@@ -1,0 +1,183 @@
+export const PROTOCOL = 1, MAX_PLAYERS = 8, STATE_BYTES = 48;
+export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, tooFast: 4008 } as const;
+
+const STATUSES = ["driving", "paused", "workshop", "away"] as const;
+export type Status = (typeof STATUSES)[number];
+type Triple = [number, number, number];
+
+export type CarState = {
+  slot: number;
+  status: Status;
+  braking: boolean;
+  reversing: boolean;
+  handbrake: boolean;
+  /** 0..255. Changes when the car jumps instead of driving. */
+  teleport: number;
+  /** Server clock in ms, unsigned 32 bit. */
+  time: number;
+  position: Triple;
+  rotation: [number, number, number, number];
+  /** World m/s. */
+  velocity: Triple;
+  /** World rad/s. */
+  spin: Triple;
+  /** Radians, positive to the driver's left. */
+  steer: number;
+  /** One bit per wheel. */
+  contacts: number;
+  rpm: number;
+  throttle: number;
+  rearOmega: number;
+  /** Metres from Sempah, or null while unknown. */
+  routeDistance: number | null;
+};
+
+// Length of the route, repeated here so the room server does not bundle the road.
+const ROUTE_END = 23390.87;
+const UNKNOWN_DISTANCE = 65535;
+const FARTHEST = 100_000;
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const int16 = (value: number) => clamp(Math.round(value), -32767, 32767);
+
+/** Little-endian. The layout is listed in the multiplayer plan; change PROTOCOL with it. */
+export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)): ArrayBuffer {
+  const view = new DataView(into);
+  view.setUint8(0, PROTOCOL);
+  view.setUint8(1, state.slot);
+  view.setUint8(2, Number(state.braking) | (Number(state.reversing) << 1) | (Number(state.handbrake) << 2) | (STATUSES.indexOf(state.status) << 3));
+  view.setUint8(3, state.teleport);
+  view.setUint32(4, Math.round(state.time), true);
+  for (let i = 0; i < 3; i++) {
+    view.setFloat32(8 + i * 4, state.position[i], true);
+    view.setInt16(28 + i * 2, int16(state.velocity[i] * 100), true);
+    view.setInt16(34 + i * 2, int16(state.spin[i] * 1000), true);
+  }
+  for (let i = 0; i < 4; i++) view.setInt16(20 + i * 2, int16(state.rotation[i] * 32767), true);
+  view.setInt8(40, clamp(Math.round(state.steer * 100), -127, 127));
+  view.setUint8(41, state.contacts);
+  view.setUint8(42, clamp(Math.round(state.rpm / 40), 0, 255));
+  view.setUint8(43, clamp(Math.round(state.throttle * 255), 0, 255));
+  view.setInt16(44, int16(state.rearOmega * 100), true);
+  view.setUint16(46, state.routeDistance === null ? UNKNOWN_DISTANCE : clamp(Math.floor(state.routeDistance * 2), 0, UNKNOWN_DISTANCE - 1), true);
+  return into;
+}
+
+export function decodeState(data: ArrayBuffer): CarState | null {
+  if (data.byteLength !== STATE_BYTES) return null;
+  const view = new DataView(data);
+  const slot = view.getUint8(1), flags = view.getUint8(2), half = view.getUint16(46, true);
+  if (view.getUint8(0) !== PROTOCOL || slot >= MAX_PLAYERS) return null;
+  const triple = (read: (i: number) => number): Triple => [read(0), read(1), read(2)];
+  const position = triple(i => view.getFloat32(8 + i * 4, true));
+  // Written so that NaN fails too.
+  if (!position.every(value => Math.abs(value) < FARTHEST)) return null;
+  const turn = [0, 1, 2, 3].map(i => view.getInt16(20 + i * 2, true));
+  const length = Math.hypot(...turn);
+  if (length < 16000) return null;
+  const routeDistance = half === UNKNOWN_DISTANCE ? null : half / 2;
+  if (routeDistance !== null && routeDistance > ROUTE_END) return null;
+  return {
+    slot,
+    status: STATUSES[(flags >> 3) & 3],
+    braking: (flags & 1) !== 0,
+    reversing: (flags & 2) !== 0,
+    handbrake: (flags & 4) !== 0,
+    teleport: view.getUint8(3),
+    time: view.getUint32(4, true),
+    position,
+    rotation: [turn[0] / length, turn[1] / length, turn[2] / length, turn[3] / length],
+    velocity: triple(i => view.getInt16(28 + i * 2, true) / 100),
+    spin: triple(i => view.getInt16(34 + i * 2, true) / 1000),
+    steer: view.getInt8(40) / 100,
+    contacts: view.getUint8(41) & 15,
+    rpm: view.getUint8(42) * 40,
+    throttle: view.getUint8(43) / 255,
+    rearOmega: view.getInt16(44, true) / 100,
+    routeDistance,
+  };
+}
+
+export type Player = { slot: number; name: string; build: string };
+export type ClientMessage =
+  | { t: "hello"; v: number; token: string; name: string; build: string }
+  | { t: "profile"; name: string; build: string }
+  | { t: "ping"; at: number };
+export type ServerMessage =
+  | { t: "welcome"; slot: number; players: Player[] }
+  | { t: "join" | "profile"; player: Player }
+  | { t: "leave"; slot: number }
+  | { t: "pong"; at: number; server: number };
+
+export const MAX_NAME = 16;
+
+/** Plain text of at most MAX_NAME characters, or "" when nothing readable is left. */
+export function cleanName(name: string): string {
+  const plain = name.replace(/\s+/gu, " ").replace(/\p{C}/gu, "").replace(/ +/g, " ").trim();
+  return Array.from(plain).slice(0, MAX_NAME).join("").trim();
+}
+
+type Fields = Record<string, unknown>;
+
+function readObject(text: string, longest: number): Fields | null {
+  if (text.length > longest) return null;
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Fields) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isSlot = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < MAX_PLAYERS;
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function readProfile(value: Fields) {
+  if (typeof value.name !== "string" || typeof value.build !== "string" || !/^\d{1,16}$/.test(value.build)) return null;
+  return { name: cleanName(value.name), build: value.build };
+}
+
+function readPlayer(value: unknown): Player | null {
+  if (!value || typeof value !== "object") return null;
+  const fields = value as Fields, profile = readProfile(fields);
+  return profile && isSlot(fields.slot) ? { slot: fields.slot, ...profile } : null;
+}
+
+export function parseClientMessage(text: string): ClientMessage | null {
+  const value = readObject(text, 512);
+  if (!value) return null;
+  if (value.t === "ping") return isNumber(value.at) ? { t: "ping", at: value.at } : null;
+  if (value.t !== "hello" && value.t !== "profile") return null;
+  // Other versions may send other fields, and still have to be told to update.
+  if (value.t === "hello" && isNumber(value.v) && value.v !== PROTOCOL) return { t: "hello", v: value.v, token: "", name: "", build: "" };
+  const profile = readProfile(value);
+  if (!profile) return null;
+  if (value.t === "profile") return { t: "profile", ...profile };
+  if (value.v !== PROTOCOL || typeof value.token !== "string" || !/^[\w-]{8,64}$/.test(value.token)) return null;
+  return { t: "hello", v: PROTOCOL, token: value.token, ...profile };
+}
+
+export function parseServerMessage(text: string): ServerMessage | null {
+  const value = readObject(text, 4096);
+  if (!value) return null;
+  if (value.t === "pong") return isNumber(value.at) && isNumber(value.server) ? { t: "pong", at: value.at, server: value.server } : null;
+  if (value.t === "leave") return isSlot(value.slot) ? { t: "leave", slot: value.slot } : null;
+  if (value.t === "join" || value.t === "profile") {
+    const player = readPlayer(value.player);
+    return player && { t: value.t, player };
+  }
+  if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
+  const players = value.players.map(readPlayer);
+  return players.every(player => player !== null) ? { t: "welcome", slot: value.slot, players } : null;
+}
+
+const CODE_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
+
+/** 60 random bits. The code is the only key to a room. */
+export function newRoomCode(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => CODE_LETTERS[byte & 31]).join("");
+}
+
+export function isRoomCode(value: unknown): value is string {
+  return typeof value === "string" && /^[a-km-np-z2-9]{12}$/.test(value);
+}

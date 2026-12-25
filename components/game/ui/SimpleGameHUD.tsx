@@ -1,21 +1,29 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { Pause, ArrowLeft, ArrowRight, MapPin, Volume2 } from "lucide-react";
-import { useGameStore, initAssistFromStorage } from "../stores/useGameStore";
+import { Pause, ArrowLeft, ArrowRight, MapPin, Users, Volume2 } from "lucide-react";
+import { useGameStore, initAssistFromStorage, type Telemetry } from "../stores/useGameStore";
 import { clearDrivingInput, drivingInput, type DrivingAction } from "../physics/useDrivingInput";
+import { FpsCounter } from "./FpsCounter";
+import { MapCredits } from "./MapCredits";
 import { RacingPauseMenu } from "./RacingPauseMenu";
 import { useAudioStore } from "../audio/useAudioStore";
-import { ROUTE_POINTS } from "../environment/gentingRoute.mjs";
+import { useGraphicsStore } from "../graphics/useGraphicsStore";
+import { useRoomStore } from "../multiplayer/useRoomStore";
+import { roomBadge, roomNews } from "./friendsRows";
+import { nearbyPath, OVERVIEW, overviewPath, overviewPoint } from "./routeMap";
 import styles from "./SimpleGameHUD.module.css";
 
-const routePath = ROUTE_POINTS.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[2]}`).join(" ") + " Z";
+// The round map shows 318 m each way; its line is redrawn before the car reaches the end of it.
+const MAP_REACH = 450, MAP_REDRAW = 100;
 const dialStart = 135;
 const dialSweep = 225;
+// Server and browser disagree on the last digits of sines, which React reports as a mismatch.
+const fixed = (value: number) => Math.round(value * 1000) / 1000;
 const rpmAngle = (rpm: number) => dialStart + Math.max(0, Math.min(8000, rpm)) / 8000 * dialSweep;
 function dialPoint(radius: number, angle: number) {
   const radians = angle * Math.PI / 180;
-  return [110 + Math.cos(radians) * radius, 110 + Math.sin(radians) * radius];
+  return [fixed(110 + Math.cos(radians) * radius), fixed(110 + Math.sin(radians) * radius)];
 }
 function dialArc(radius: number, from: number, to: number) {
   const a = dialPoint(radius, from), b = dialPoint(radius, to);
@@ -28,11 +36,11 @@ const ticks = Array.from({ length: 41 }, (_, i) => {
 const boostScale = 0.85;
 // Keep the boost rim outside the RPM dial with a consistent gap as the HUD scales.
 const boostCenter = dialPoint(96 + 37 * boostScale + 10, -56);
-const boostTransform = `translate(${boostCenter[0] - 50 * boostScale} ${boostCenter[1] - 47 * boostScale}) scale(${boostScale})`;
+const boostTransform = `translate(${fixed(boostCenter[0] - 50 * boostScale)} ${fixed(boostCenter[1] - 47 * boostScale)}) scale(${boostScale})`;
 const boostAngle = (boost: number) => 190 + (Math.max(-1, Math.min(2, boost)) + 1) / 3 * 240;
 const boostPoint = (radius: number, angle: number) => {
   const radians = angle * Math.PI / 180;
-  return [50 + Math.cos(radians) * radius, 47 + Math.sin(radians) * radius];
+  return [fixed(50 + Math.cos(radians) * radius), fixed(47 + Math.sin(radians) * radius)];
 };
 const boostArc = (from: number, to: number) => {
   const a = boostPoint(37, boostAngle(from)), b = boostPoint(37, boostAngle(to));
@@ -46,6 +54,8 @@ const boostTicks = Array.from({ length: 13 }, (_, i) => ({
 }));
 
 function RacingTelemetry() {
+  const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null);
+  const road = useRef<SVGPathElement>(null), roadShade = useRef<SVGPathElement>(null), overviewCar = useRef<SVGCircleElement>(null);
   const mapId = useId().replace(/:/g, "");
   const map = useRef<SVGGElement>(null), car = useRef<SVGGElement>(null);
   const speed = useRef<SVGTextElement>(null), gear = useRef<SVGTextElement>(null);
@@ -55,6 +65,23 @@ function RacingTelemetry() {
   const boostNeedle = useRef<SVGGElement>(null);
   useEffect(() => {
     let describedAt = 0;
+    let drawn: { x: number; z: number } | null = null;
+    const updateRoute = ({ positionX: x, positionZ: z, heading, routeDistance, area: name }: Telemetry) => {
+      map.current?.setAttribute("transform", `translate(100 100) scale(0.28 -0.28) translate(${-x} ${-z})`);
+      car.current?.setAttribute("transform", `rotate(${heading * 180 / Math.PI} 100 100)`);
+      if (!drawn || Math.hypot(x - drawn.x, z - drawn.z) > MAP_REDRAW) {
+        drawn = { x, z };
+        const path = nearbyPath(x, z, MAP_REACH);
+        road.current?.setAttribute("d", path);
+        roadShade.current?.setAttribute("d", path);
+      }
+      const [cx, cy] = overviewPoint(x, z);
+      overviewCar.current?.setAttribute("cx", cx.toFixed(1));
+      overviewCar.current?.setAttribute("cy", cy.toFixed(1));
+      if (area.current && area.current.textContent !== name) area.current.textContent = name;
+      const reading = `KM ${(routeDistance / 1000).toFixed(1)}`;
+      if (kilometre.current && kilometre.current.textContent !== reading) kilometre.current.textContent = reading;
+    };
     const update = () => {
       const state = useGameStore.getState();
       const speedValue = Math.round(Math.max(0, state.speed));
@@ -65,8 +92,8 @@ function RacingTelemetry() {
       if (speed.current) speed.current.textContent = String(speedValue).padStart(3, "0");
       if (gear.current) gear.current.textContent = gearValue;
       needle.current?.setAttribute("transform", `rotate(${rpmAngle(state.rpm)} 110 110)`);
-      map.current?.setAttribute("transform", `translate(100 100) scale(0.28 -0.28) translate(${-state.positionX} ${-state.positionZ})`);
-      car.current?.setAttribute("transform", `rotate(${state.heading * 180 / Math.PI} 100 100)`);
+      // Right after a reset the car's place on the route is not known yet.
+      if (state.area) updateRoute(state);
       if (score.current) score.current.textContent = Math.floor(state.score).toLocaleString();
       if (multiplier.current) {
         multiplier.current.textContent = state.drifting ? `DRIFT x${state.multiplier.toFixed(1)}` : "DRIFT SCORE";
@@ -94,6 +121,7 @@ function RacingTelemetry() {
     };
   }, []);
   return <>
+    <div className={styles.routeMessage}><i><MapPin size={17} /></i><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small></span></p></div>
     <div className={styles.score} aria-label="Drift score">
       <svg viewBox="0 0 60 60" aria-hidden="true">
         <circle cx="30" cy="30" r="24" fill="none" stroke="white" strokeOpacity=".2" strokeWidth="5" />
@@ -105,14 +133,20 @@ function RacingTelemetry() {
       <span ref={multiplier} className={styles.scoreLabel}>DRIFT SCORE</span>
     </div>
     <div className={styles.minimap}>
-      <svg viewBox="0 0 200 200" role="img" aria-label="GPX route minimap, north up. Your car is the cyan arrow.">
+      <svg className={styles.overview} viewBox={`0 0 ${OVERVIEW.width} ${OVERVIEW.height}`} role="img" aria-label="Whole route from Genting Sempah at the bottom to the resort loop at the top. Your car is the cyan dot.">
+        <rect x=".5" y=".5" width={OVERVIEW.width - 1} height={OVERVIEW.height - 1} rx="7" fill="#16272a" fillOpacity=".2" stroke="white" strokeOpacity=".3" strokeWidth=".7" />
+        <path d={overviewPath} fill="none" stroke="#1c282a" strokeOpacity=".5" strokeWidth="3.2" strokeLinejoin="round" />
+        <path d={overviewPath} fill="none" stroke="white" strokeWidth="1.4" strokeLinejoin="round" />
+        <circle ref={overviewCar} cx="-10" cy="-10" r="3.6" fill="#37e5e7" stroke="#11262c" strokeWidth="1.2" />
+      </svg>
+      <svg viewBox="0 0 200 200" role="img" aria-label="Map of the road nearby, north up. Your car is the cyan arrow.">
         <defs><clipPath id={mapId}><circle cx="100" cy="100" r="89" /></clipPath></defs>
         <circle cx="100" cy="100" r="90" fill="#16272a" fillOpacity=".2" stroke="white" strokeOpacity=".3" />
         <g clipPath={`url(#${mapId})`}>
           <path d="M0 65H200M0 135H200M65 0V200M135 0V200" stroke="white" strokeOpacity=".08" />
           <g ref={map} transform="translate(100 100) scale(.28 -.28)">
-            <path d={routePath} fill="none" stroke="#1c282a" strokeOpacity=".4" strokeWidth="8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-            <path d={routePath} fill="none" stroke="white" strokeOpacity=".88" strokeWidth="4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+            <path ref={roadShade} fill="none" stroke="#1c282a" strokeOpacity=".4" strokeWidth="8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+            <path ref={road} fill="none" stroke="white" strokeOpacity=".88" strokeWidth="4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           </g>
         </g>
         <text x="100" y="25" textAnchor="middle" fill="white" fontSize="11">N</text>
@@ -162,21 +196,30 @@ function TouchControl({ action, children }: { action: DrivingAction; children: R
 export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
   const paused = useGameStore(state => state.paused);
   const audioStatus = useAudioStore(state => state.status);
+  const badge = useRoomStore(roomBadge);
+  const news = useRoomStore(roomNews);
+  const showFps = useGraphicsStore(state => state.settings.showFps);
   useEffect(() => { initAssistFromStorage(); }, []);
   useEffect(() => {
     if (paused) clearDrivingInput();
   }, [paused]);
   return <div className={styles.hud}>
     {!paused && <>
-      <div className={styles.routeMessage}><span><MapPin size={17} /></span><p>Genting Highlands<span>Mountain loop / free run</span></p></div>
       <RacingTelemetry />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause and settings" title="Pause / Esc"><Pause size={20} /></button>
-      {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
+      <div className={styles.corner}>
+        {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
+        {showFps && <FpsCounter />}
+        {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
+      </div>
       <div className={styles.touchControls}>
         <div><TouchControl action="left"><ArrowLeft size={20} /></TouchControl><TouchControl action="right"><ArrowRight size={20} /></TouchControl></div>
         <div><TouchControl action="brake">Brake</TouchControl><TouchControl action="handbrake">Drift</TouchControl><TouchControl action="throttle">Gas</TouchControl></div>
       </div>
+      <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
+    {/* The menu hides this one from screen readers and has its own. */}
+    <p className="sr-only" role="status">{news}</p>
     {paused && <RacingPauseMenu onGarage={onGarage} />}
   </div>;
 }

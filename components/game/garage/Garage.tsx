@@ -66,7 +66,7 @@ export default function Garage({ onClose }: { onClose: () => void }) {
         <div className="flex gap-2"><button className={button} onClick={() => setBuild(DEFAULT_BUILD)}>Original build</button>
           <button className={`${button} bg-lime-300 !text-black`} onClick={() => { useGarageStore.getState().save(build); onClose(); }}>Fit &amp; drive</button></div>
       </div>
-      <p className="mt-3 text-[10px] text-zinc-500">Cosmetic parts only. Fit &amp; drive saves this build on this browser and respawns at the mountain start.</p>
+      <p className="mt-3 text-[10px] text-zinc-500">Cosmetic parts only. Fit &amp; drive saves this build on this browser and puts the car back where you left it. Your run continues.</p>
     </div>
   </section>;
 }

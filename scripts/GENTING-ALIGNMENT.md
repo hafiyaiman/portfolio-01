@@ -1,6 +1,6 @@
 # Genting model alignment
 
-> Current `/game` uses the Blender-built 18 m drift course. See
+> Current `/game` drives on a generated 12 m road (`scripts/climb/road.mjs`) over the Blender-built terrain. See
 > `public/maps/genting/blender/README.md` for its assets, build and validation.
 > The notes below describe the retained earlier import/hybrid workflows.
 
