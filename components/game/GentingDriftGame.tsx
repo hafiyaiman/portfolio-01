@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { PhoneScreen } from "./ui/PhoneScreen";
 import { SimpleGameHUD } from "./ui/SimpleGameHUD";
 import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
@@ -110,12 +111,14 @@ export function GentingDriftGame() {
       }
     >
       <GameBoundary>
-        {garageOpen ? <Garage onClose={closeGarage} /> : <>
-          <DrivingControls />
-          <GameCanvas />
-          <GameAudio />
-          <SimpleGameHUD onGarage={openGarage} />
-        </>}
+        <PhoneScreen>
+          {garageOpen ? <Garage onClose={closeGarage} /> : <>
+            <DrivingControls />
+            <GameCanvas />
+            <GameAudio />
+            <SimpleGameHUD onGarage={openGarage} />
+          </>}
+        </PhoneScreen>
       </GameBoundary>
     </main>
   );
