@@ -1,4 +1,4 @@
-.screen { --amber: #efb34c; --ink: #f4f4f1; --dark: #181a1b; position: absolute; inset: 0; z-index: 20; overflow-y: auto; background: #0b0f11; color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
+.screen { --amber: #efb34c; --ink: #f4f4f1; --dark: #181a1b; position: absolute; inset: 0; z-index: 20; overflow-y: auto; padding: var(--safe); background: #0b0f11; color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
 .screen *, .screen *::before { box-sizing: border-box; }
 .picture { position: fixed !important; object-fit: cover; }
 .shade { position: fixed; inset: 0; background: linear-gradient(90deg, rgba(7,10,12,.94), rgba(7,10,12,.82) 38%, rgba(7,10,12,.2) 78%); }
@@ -16,6 +16,7 @@
 .lead { border-color: var(--amber); background: var(--amber); color: var(--dark); }
 .lead:hover { background: #f8c56b; }
 .lead:active { background: #dfa138; }
+.tip { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: #d3d6d6; }
 .label { display: block; font-size: 14px; line-height: 1.5; color: #d3d6d6; }
 .field { display: block; width: 100%; min-width: 0; height: 48px; margin-top: 4px; padding: 0 14px; border: 1px solid #ffffff90; border-radius: 2px; background: #101617; color: var(--ink); font: 16px Arial, Helvetica, sans-serif; }
 .field::placeholder { color: #a5adae; opacity: 1; }

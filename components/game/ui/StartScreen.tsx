@@ -8,6 +8,7 @@ import { MAX_NAME } from "../multiplayer/protocol";
 import { setName } from "../multiplayer/connection";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { getActiveGamepad } from "../physics/useGamepad";
+import { HomeScreenTip } from "./HomeScreenTip";
 import { MapCredits } from "./MapCredits";
 import { hostOnline, joinOnline, playSolo } from "./stage";
 import styles from "./StartScreen.module.css";
@@ -109,6 +110,7 @@ export function StartScreen() {
         </> : <>
           <Choice lead title="Play solo" text="Just you and the mountain." run={playSolo} />
           <Choice title="Play online" text="Create a room or join a friend." run={() => setOnline(true)} />
+          <HomeScreenTip className={styles.tip} />
         </>}
       </section>
       <footer className={styles.footer}>

@@ -4,6 +4,10 @@ type Lockable = { lock?: (way: "landscape") => Promise<void> };
 /** False on iPhones, where only the player can turn the screen. */
 export const canFillScreen = () => typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled;
 
+/** iPhones hide the browser only for a page opened from the home screen. */
+export const needsHomeScreen = () => /iPhone|iPod/.test(navigator.userAgent) && !canFillScreen()
+  && !window.matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches;
+
 /** Fullscreen and landscape. Browsers allow it only right after a tap. */
 export async function fillScreen() {
   if (!canFillScreen()) return;

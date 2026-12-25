@@ -10,7 +10,6 @@ export function GameAudio() {
     let sound: VehicleSound | undefined;
     let frame = 0;
     let disposed = false;
-    let resuming = false;
     useAudioStore.setState({ status: "locked" });
 
     const update = () => {
@@ -19,7 +18,7 @@ export function GameAudio() {
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
     const unlock = () => {
-      if (disposed || resuming) return;
+      if (disposed) return;
       let context: AudioContext | undefined;
       try {
         if (!sound) {
@@ -30,13 +29,13 @@ export function GameAudio() {
           };
           frame = requestAnimationFrame(tick);
         }
-        // resume must be called synchronously within the user's gesture.
-        resuming = true;
+        // resume must be called synchronously within the user's gesture. It may never answer
+        // on an iPhone, so every gesture asks again.
         void sound.context.resume().then(() => {
           if (!disposed) { useAudioStore.setState({ status: "ready" }); update(); }
         }).catch(() => {
           if (!disposed) useAudioStore.setState({ status: "locked" });
-        }).finally(() => { resuming = false; });
+        });
       } catch {
         if (context) void context.close().catch(() => {});
         useAudioStore.setState({ status: "unavailable" });

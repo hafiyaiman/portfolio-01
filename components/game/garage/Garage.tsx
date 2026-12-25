@@ -20,7 +20,7 @@ const button = "border border-white/25 px-4 py-3 text-xs font-bold uppercase tra
 export default function Garage({ onClose }: { onClose: () => void }) {
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
   const [category, setCategory] = useState<Category>("front");
-  return <section aria-label="Silvia customization garage" className="absolute inset-0 z-40 flex flex-col overflow-auto bg-zinc-950 text-zinc-100"
+  return <section aria-label="Silvia customization garage" className="absolute inset-0 z-40 flex flex-col overflow-auto bg-zinc-950 p-[var(--safe)] text-zinc-100"
     style={{ backgroundImage: "radial-gradient(ellipse at 50% 25%, #283132 0%, #09090b 70%)" }}>
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/15 px-5 py-4 md:px-10">
       <div><p className="font-mono text-[10px] uppercase tracking-[0.3em] text-lime-300">Genting / After hours</p>

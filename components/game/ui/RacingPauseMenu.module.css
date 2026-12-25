@@ -1,6 +1,6 @@
 ﻿.overlay {
   --amber: #efb34c;
-  position: fixed; inset: 0; z-index: 999; overflow-y: auto;
+  position: fixed; inset: 0; z-index: 999; overflow-y: auto; padding: var(--safe);
   /* The HUD parent ignores pointer input; the modal must receive it. */
   pointer-events: auto;
   background: linear-gradient(90deg, rgba(7,10,12,.93), rgba(7,10,12,.79) 32%, rgba(7,10,12,.16) 72%);
@@ -8,7 +8,7 @@
   outline: none; scrollbar-color: #666 #141719;
 }
 .overlay *, .overlay *::before, .overlay *::after { box-sizing: border-box; }
-.shell { position: relative; min-height: 100dvh; padding: 7vh 6vw 100px; }
+.shell { position: relative; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: 7vh 6vw 100px; }
 .header { display: flex; flex-direction: column; gap: 9px; margin-bottom: clamp(28px, 6vh, 68px); }
 .header h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: .16em; line-height: 1.2; }
 .header > span { font-size: 10px; letter-spacing: .14em; color: #aeb3b4; }
