@@ -227,7 +227,7 @@ test('it pulls away from standstill on the steepest stretch', () => {
 test('every car climbs away from a standstill at KM 21.7, up the mountain and down', () => {
   const places = [];
   for (let d = 21400; d <= 21900; d += 10) places.push([Math.abs(routeFrame(d + 15).point.y - routeFrame(d - 15).point.y) / 30, d]);
-  for (const at of [21700, places.sort((a, b) => b[0] - a[0])[0][1]]) for (const [name, make] of Object.entries({ S15: () => new S15Vehicle(), 'S70 turbo': () => new S70Vehicle(0), 'S70 non-turbo': () => new S70Vehicle(1) })) for (const way of [1, -1]) {
+  for (const at of [21700, places.sort((a, b) => b[0] - a[0])[0][1]]) for (const [name, make] of Object.entries({ S15: () => new S15Vehicle(), S70: () => new S70Vehicle() })) for (const way of [1, -1]) {
     const driver = car(loop, at, way, 0, make());
     for (let i = 0; i < 0.5 / dt; i++) driver.step({ brake: 1 });
     const result = follow(driver, way, 12, distance => way * (distance - at) > 100, 30);

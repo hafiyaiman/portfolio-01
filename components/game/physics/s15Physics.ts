@@ -24,15 +24,46 @@ export const S15 = {
   reverseRatio: 3.437,
   wheelInertia: 0.9,
 } satisfies CarSpec & Record<string, unknown>;
+type Setup = {
+  spec: CarSpec;
+  /** Grip of the front and rear tires. */
+  grip: [front: number, rear: number];
+  /** How quickly the tires answer: the higher, the smaller the angle at which they hold best. */
+  stiffness: number;
+  /** Engine torque, as a share of the drift engine's. */
+  power: number;
+  /** How firmly the differential ties the rear wheels together, from 0 to 1. */
+  locking: number;
+  /** Height above the road, in meters, where the suspension passes side forces to the body. */
+  rollCenter: number;
+  /** For driving on grip: the front tires' best slip angle in radians, where the steering stops, and the share of
+   *  the rear tires' grip that the engine may ask for. The easier settings also corner harder than the tires really
+   *  can, as in the S70. Pro leaves all of it off, and a drift car never has it. */
+  hold?: { angle: number; drive: number; cornering: { arcade: number; sport: number } };
+};
+export const S15_SETUPS = {
+  /** The street car: 250 PS, full interior, softer springs, road tires. */
+  stock: {
+    spec: { ...S15, mass: 1315, inertia: { x: 1460, y: 2050, z: 500 }, spring: [38000, 33000], compressionDamping: [2500, 2100], reboundDamping: [3800, 3200], antiRoll: [11000, 4000] },
+    grip: [0.98, 1.04], stiffness: 11, power: 0.74, locking: 0.3, rollCenter: 0.05, hold: { angle: 0.14, drive: 0.95, cornering: { arcade: 1.28, sport: 1.15 } },
+  },
+  /** For grip on Genting: stiff coilovers, soft tires, the big turbo. The rear still pushes, and can still step out. */
+  modded: {
+    spec: { ...S15, mass: 1210, inertia: { x: 1340, y: 1900, z: 465 }, spring: [70000, 58000], compressionDamping: [3500, 3100], reboundDamping: [5200, 4600], antiRoll: [14000, 5000] },
+    grip: [1.25, 1.36], stiffness: 16, power: 1, locking: 0.5, rollCenter: 0.2, hold: { angle: 0.1, drive: 0.9, cornering: { arcade: 1.25, sport: 1.15 } },
+  },
+  drift: { spec: S15, grip: [0.94, 0.94], stiffness: 10, power: 1, locking: 1, rollCenter: 0 },
+} satisfies Record<string, Setup>;
+export type S15Setup = keyof typeof S15_SETUPS;
 export const S15_WHEELS = mountsOf(S15);
 export const S15_STATIC_LENGTH = S15.cgHeight + S15.mountY - S15.radius;
 
-export function lateralGrip(angle: number, load: number, grip = 0.94) {
+export function lateralGrip(angle: number, load: number, grip = 0.94, stiffness = 10) {
   // Pacejka Magic Formula: Fy = D · sin(C · atan(B·α − E·(B·α − atan(B·α))))
-  // B=10 (cornering stiffness), C=1.5 (shape), D=peak, E=0.5 (post-peak curvature).
+  // B=stiffness (cornering), C=1.5 (shape), D=peak, E=0.5 (post-peak curvature).
   // Peak grip at ~8°; smooth post-peak decline to ~85% at 70° covers the full drift band.
   const D = load * grip;
-  const x = 10 * angle;
+  const x = stiffness * angle;
   return -(D * Math.sin(1.5 * Math.atan(x - 0.5 * (x - Math.atan(x)))));
 }
 
@@ -98,8 +129,17 @@ export function rpmForSpeed(
 /** Shared by the game and headless Rapier tests; no React state or visual dependencies. */
 export class S15Vehicle extends Vehicle {
   readonly driven = [2, 3];
-  constructor() {
-    super(S15);
+  private readonly setup: Setup;
+  /** How far full steering has eased the engine off. */
+  private tuck = 0;
+  constructor(setup: S15Setup = "drift") {
+    super(S15_SETUPS[setup].spec);
+    this.setup = S15_SETUPS[setup];
+  }
+
+  rest() {
+    super.rest();
+    this.tuck = 0;
   }
 
   nextGear(speed: number, current: number) {
@@ -114,8 +154,12 @@ export class S15Vehicle extends Vehicle {
     dt: number,
   ) {
     this.read(body);
+    const { setup, spec } = this;
     const level = input.assistLevel ?? "sport";
-    const counter = input.steer * this.beta > 0 && this.forwardSpeed > 5;
+    const hold = level === "pro" ? undefined : setup.hold;
+    const cornering = hold && level !== "pro" ? hold.cornering[level] : 1;
+    // In any tight, slow turn the tail runs inside the nose, which is no slide yet. A drift car may take it for one.
+    const counter = input.steer * this.beta > 0 && this.forwardSpeed > 5 && (!hold || Math.abs(this.beta) > 0.15);
 
     let lock: number;
     let desired: number;
@@ -152,7 +196,7 @@ export class S15Vehicle extends Vehicle {
         body.applyTorqueImpulse(
           this.impulse
             .copy(this.up)
-            .multiplyScalar(-this.angular.y * S15.inertia.y * 0.08),
+            .multiplyScalar(-this.angular.y * spec.inertia.y * 0.08),
           true,
         );
       }
@@ -177,6 +221,16 @@ export class S15Vehicle extends Vehicle {
           : 7.5;
     }
 
+    if (hold && this.forwardSpeed > 2 && this.wheels[0].contact && this.wheels[1].contact) {
+      // The faster the car, the less lock it needs. Turned past the angle where they hold best, the front tires only
+      // push wide. A key is all or nothing, so turning in takes a moment and a short tap is a small correction.
+      const caught = counter ? clamp(Math.abs(this.beta) - 0.1, 0, 0.25) : 0;
+      const useful = Math.min(lock, (spec.wheelbase * 13 * setup.grip[0] * cornering) / this.speed ** 2 + 0.045 + caught);
+      desired = input.steer * useful;
+      const slip = (this.wheels[0].slip + this.wheels[1].slip) / 2, most = hold.angle + 0.5 / this.speed;
+      desired = clamp(desired, Math.min(0, slip + this.steer - most), Math.max(0, slip + this.steer + most));
+      steerSpeed = useful / (Math.abs(desired) > Math.abs(this.steer) && desired * this.steer >= 0 ? 0.5 : 0.15);
+    }
     this.steer += clamp(
       desired - this.steer,
       -steerSpeed * dt,
@@ -205,13 +259,15 @@ export class S15Vehicle extends Vehicle {
       dt,
     );
     this.boost = engine.boost;
-    const engineTorque = engine.torque;
+    const engineTorque = engine.torque * setup.power;
     const reverseLimit =
       input.direction === -1
         ? clamp(1 - Math.max(0, -this.forwardSpeed) / 8, 0, 1)
         : 1;
+    const tight = hold ? clamp((Math.abs(input.steer) - 0.55) / 0.35, 0, 1) * clamp((this.forwardSpeed - 9) / 5, 0, 1) : 0;
+    this.tuck = Math.min(tight, this.tuck + 2.5 * dt);
     const driveTorque =
-      (input.throttle *
+      (input.throttle * (1 - 0.8 * this.tuck) *
         input.direction *
         engineTorque *
         ratio *
@@ -226,16 +282,21 @@ export class S15Vehicle extends Vehicle {
     // together, creating the predictable symmetric rear break-out that defines drift initiation.
     if (!input.handbrake) {
       const avgRearOmega = (this.wheels[2].omega + this.wheels[3].omega) / 2;
-      this.wheels[2].omega = avgRearOmega;
-      this.wheels[3].omega = avgRearOmega;
+      this.wheels[2].omega += (avgRearOmega - this.wheels[2].omega) * setup.locking;
+      this.wheels[3].omega += (avgRearOmega - this.wheels[3].omega) * setup.locking;
     }
 
     this.wheels.forEach((wheel, i) => {
       const rear = i >= 2;
       const handbrake = rear && input.handbrake;
       wheel.grip +=
-        ((handbrake ? 0.42 : 0.94) - wheel.grip) * (1 - Math.exp(-dt / 0.12));
-      const torque = rear ? driveTorque : 0;
+        ((handbrake ? 0.42 : setup.grip[rear ? 1 : 0]) - wheel.grip) * (1 - Math.exp(-dt / 0.12));
+      let torque = rear ? driveTorque : 0;
+      if (hold && rear) {
+        const side = lateralGrip(wheel.slip, 1, 1, setup.stiffness);
+        const most = wheel.load * wheel.grip * spec.radius * hold.drive * Math.sqrt(Math.max(0.2, 1 - side * side));
+        torque = clamp(torque, -most, most);
+      }
       if (!wheel.contact || wheel.load < 1) {
         wheel.omega = clamp(
           wheel.omega + (torque / S15.wheelInertia) * dt,
@@ -260,7 +321,7 @@ export class S15Vehicle extends Vehicle {
       const lateral = wheel.velocity.dot(wheel.right);
       const slip = Math.atan2(lateral, Math.max(Math.abs(longitudinal), 1.5));
       wheel.slip = slip;
-      let fy = lateralGrip(slip, wheel.load, wheel.grip);
+      let fy = lateralGrip(slip, wheel.load, wheel.grip, setup.stiffness);
       const predictedOmega = wheel.omega + (torque * dt) / S15.wheelInertia;
       const stiffness = 10 * wheel.load;
       // Implicit longitudinal-slip step avoids wheel-inertia oscillation near zero speed.
@@ -278,12 +339,19 @@ export class S15Vehicle extends Vehicle {
       if (isBraking) {
         const maxBrake =
           brakeInput > 0 ? (rear ? 3200 : 5000) * brakeInput : 3500;
-        fx = -clamp((longitudinal * S15.mass) / (4 * dt), -maxBrake, maxBrake);
+        let most = maxBrake;
+        if (hold && !handbrake) {
+          // More brake for the axle that carries more, and never what the tire needs to hold the car in the bend.
+          const [a, b, c, d] = this.wheels, side = lateralGrip(slip, 1, 1, setup.stiffness);
+          if (rear) most = 5000 * brakeInput * clamp((c.load + d.load) / Math.max(1, a.load + b.load), 0.1, 1);
+          most = Math.min(most, wheel.load * wheel.grip * Math.sqrt(Math.max(0.1, 1 - side * side)));
+        }
+        fx = -clamp((longitudinal * spec.mass) / (4 * dt), -most, most);
       }
       const limit = wheel.grip * wheel.load;
       const scale = Math.min(1, limit / Math.max(0.001, Math.hypot(fx, fy)));
       fx *= scale;
-      fy *= scale;
+      fy *= scale * (rear ? 1 + (cornering - 1) * 1.25 : isBraking ? 1 : cornering); // Braking lifts the tail, so the nose may not turn in harder then.
       if (isBraking) wheel.omega = handbrake ? 0 : longitudinal / S15.radius;
       else
         wheel.omega = clamp(
@@ -293,13 +361,10 @@ export class S15Vehicle extends Vehicle {
         );
       // Mild rolling resistance is separate from slip force and opposes travel.
       fx -= clamp(longitudinal * 30, -wheel.load * 0.012, wheel.load * 0.012);
+      body.applyImpulseAtPoint(this.impulse.copy(wheel.forward).multiplyScalar(fx * dt), wheel.point, true);
       body.applyImpulseAtPoint(
-        this.impulse
-          .copy(wheel.forward)
-          .multiplyScalar(fx)
-          .addScaledVector(wheel.right, fy)
-          .multiplyScalar(dt),
-        wheel.point,
+        this.impulse.copy(wheel.right).multiplyScalar(fy * dt),
+        this.origin.copy(wheel.point).addScaledVector(this.up, setup.rollCenter),
         true,
       );
       this.tireSlip +=

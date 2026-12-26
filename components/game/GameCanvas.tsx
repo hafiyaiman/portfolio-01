@@ -8,6 +8,7 @@ import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
 import { carOf } from "./garage/cars";
 import { useGarageStore } from "./garage/useGarageStore";
+import { CableCars } from "./environment/CableCars";
 import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
@@ -60,6 +61,7 @@ export default function GameCanvas() {
         <StreamedWorld start={route.spawn} onReadyChange={setGroundReady}>
           <Forest />
           <TollGates />
+          <CableCars />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <StateSender />

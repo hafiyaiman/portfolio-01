@@ -5,7 +5,7 @@ import { Matrix4, Quaternion, Triangle, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { readGround } from '../climb/ground.mjs';
-import { TILES, buildResort } from './resort.mjs';
+import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, HELIPAD, fanColor } from './resort.mjs';
 
 const { gltf, views } = await readGlb('public/maps/genting/blender/course.glb');
 function readPrimitive(node, p) {
@@ -30,6 +30,9 @@ const sources = gltf.nodes.filter(n => /^(building_|Landmark_)/.test(n.name)).ma
     const { positions: v, indices } = readPrimitive(node, p), corner = i => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]];
     return Array.from({ length: indices.length / 3 }, (_, t) => [0, 1, 2].map(c => corner(indices[t * 3 + c])));
   }).filter(([a, b, c]) => (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 1e-3);
+  // Two roofs are lower than the source has them.
+  const lowered = [STATION_ROOF, CARPARK_DECK].find(r => r.name === node.name);
+  if (lowered) { const { max } = boundsOf(points); for (const p of [...points, ...roof.flat()]) if (p[1] > max[1] - 0.01) p[1] = lowered.top; }
   return { name: node.name, points, roof, ...boundsOf(points) };
 });
 /** Walls inside another building are left out on purpose. */
@@ -89,12 +92,13 @@ test('no two buildings draw a wall or roof in the same place', () => {
 });
 
 test('every source building and landmark is rebuilt once', () => {
-  assert.deepEqual([...meshes.keys()].sort(), sources.map(s => s.name).filter(name => name !== TWICE).sort());
+  // The landing pad comes from the map instead of the course file.
+  assert.deepEqual([...meshes.keys()].sort(), [...sources.map(s => s.name).filter(name => name !== TWICE), 'Landmark_Helipad'].sort());
   assert.equal(resort.meshes.length, meshes.size);
 });
 
 test('buildings keep their footprint and height', () => {
-  for (const { name, points, min, max } of sources.filter(s => !s.name.startsWith('Landmark') && s.name !== TWICE)) {
+  for (const { name, points, min, max } of sources.filter(s => !s.name.startsWith('Landmark') && ![TWICE, COVERED_WALK].includes(s.name))) {
     const built = pointsOf(meshes.get(name)), box = boundsOf(built);
     for (const axis of [0, 2]) {
       // Eaves and balconies stick out a little, and buried or enclosed walls are left out.
@@ -110,6 +114,14 @@ test('buildings keep their footprint and height', () => {
   }
 });
 
+test('the covered walk is a roof on posts that follows the slope over its mapped outline', () => {
+  const { min, max } = sources.find(s => s.name === COVERED_WALK), built = pointsOf(meshes.get(COVERED_WALK)), box = boundsOf(built), over = built.map(([x, y, z]) => y - heightAt(x, z));
+  for (const axis of [0, 2]) { near(box.min[axis], min[axis], 0.5, 'low edge'); near(box.max[axis], max[axis], 0.5, 'high edge'); }
+  assert.ok(Math.max(...over) < 8, `${Math.max(...over)} m high`);
+  assert.ok(over.filter(h => h < 0).length > 100, 'posts reach the ground');
+  assert.ok(over.every(h => h < 0.2 || h > 2.2), `head room: ${over.filter(h => h >= 0.2 && h <= 2.2).slice(0, 5)}`);
+});
+
 test('no building floats over the ground', () => {
   const walls = new Map();
   for (const mesh of meshes.values()) for (const [x, y, z] of pointsOf(mesh)) {
@@ -117,7 +129,7 @@ test('no building floats over the ground', () => {
     if (!walls.has(key)) walls.set(key, []);
     walls.get(key).push([x, y, z]);
   }
-  for (const source of sources.filter(s => s.name !== TWICE && (s.name.startsWith('building_') || s.name.includes('FirstWorld')))) for (const [x, y, z] of source.points) {
+  for (const source of sources.filter(s => ![TWICE, COVERED_WALK].includes(s.name) && (s.name.startsWith('building_') || s.name.includes('FirstWorld')))) for (const [x, y, z] of source.points) {
     if (y > source.min[1] + 0.01) continue;
     const ground = heightAt(x, z), { name } = source;
     let lowest = Infinity;
@@ -133,7 +145,9 @@ test('buildings of the loop still sit on the ground that moved for the climb', a
   for (const { points, min } of sources) for (const [x, y, z] of points) {
     if (y > min[1] + 0.01) continue;
     const before = groundNear(x, z);
-    if (before !== null) worst = Math.max(worst, Math.abs(heightAt(Math.round(x / 6) * 6, Math.round(z / 6) * 6) - before));
+    if (before === null) continue;
+    // Beside the straightened junction the road's shelf moved, but the floor there still meets the ground.
+    worst = Math.max(worst, Math.min(Math.abs(heightAt(Math.round(x / 6) * 6, Math.round(z / 6) * 6) - before), Math.abs(heightAt(x, z) - min[1])));
   }
   console.log(`ground under the resort moved at most ${worst.toFixed(2)} m`);
   // The shelf of the 12 m road ends closer to its edge than the old one, so the hill behind it reaches some corners higher up.
@@ -209,4 +223,19 @@ test('one repeatable atlas of at most 2048 px', async () => {
   const again = await buildResort({ gltf, views, readPrimitive });
   assert.ok(again.material.texture.equals(resort.material.texture));
   again.meshes.forEach((m, i) => assert.deepEqual(m.positions, resort.meshes[i].positions));
+});
+
+test("First World's front is the fan of the photo: a green wedge, yellow to red on its left, orange to lilac on its right", () => {
+  const front = { fans: [[0, 1, 0.5, 'gold', 'rose']] }, seen = u => [...new Set(Array.from({ length: 60 }, (_, i) => fanColor(front, u, 1 - (i + 0.5) / 60)))];
+  assert.equal(new Set(Array.from({ length: 20 }, (_, i) => fanColor(front, 0.5, i / 19))).size, 1, 'the middle is one colour');
+  assert.deepEqual([seen(0.01), seen(0.99)], [['#f8e98e', '#1c9be2', '#e9b91c', '#d9242c'], ['#f0833f', '#2b62c8', '#f59a70', '#a98fd0']]);
+  const wide = v => Array.from({ length: 200 }, (_, i) => fanColor(front, i / 199, v)).filter(c => c === fanColor(front, 0.5, v)).length;
+  assert.ok(wide(0.98) > wide(0.5) * 1.8 && wide(0.5) > wide(0.05), 'the wedge narrows downwards');
+});
+
+test('the landing pad lies flat over its ground, clear of every building', () => {
+  const pad = boundsOf(pointsOf(meshes.get('Landmark_Helipad'))), { center: [x, z], radius } = HELIPAD;
+  near(pad.max[0] - pad.min[0], radius * 2 + 1.4, 0.1, 'width');
+  for (let i = 0; i < 24; i++) assert.ok(heightAt(x + Math.cos(i) * radius, z + Math.sin(i) * radius) < pad.max[1] - 0.5, 'ground shows through');
+  for (const { name, roof } of sources) for (const [px, , pz] of roof.flat()) assert.ok(Math.hypot(px - x, pz - z) > radius + 1, `${name} stands on the pad`);
 });

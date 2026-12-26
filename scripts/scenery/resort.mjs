@@ -369,6 +369,23 @@ const TINTS = {
 };
 const ACCENTS = ['#b5533a', '#d09a3c', '#4c8096', '#7f9a58', '#9c4b45', '#e9dcc0'];
 
+// Colours of the blocks around the car park, read by eye from a photo of the resort.
+const LOOKS = {
+  // White hotel with red pillars, green slabs and a green roof.
+  building_136: { kind: 'balcony', tint: '#fbfaf4', accent: '#b23a34', slab: '#2f7f5c', trim: '#25805a', roof: '#4f8a68' },
+  // The low block in front of it: red pillars, ochre slabs, a dark mossy roof.
+  building_246: { kind: 'balcony', tint: '#fbf8ee', accent: '#b04a3c', slab: '#c09a58', trim: '#b89252', roof: '#4d6654' },
+  // Cream hotel with grey-blue slabs and roof edge.
+  building_114: { kind: 'balcony', tint: '#ffedb8', accent: '#f2dca4', slab: '#8fb0cc', trim: '#7f9fc4', roof: '#d3d6d2' },
+  building_148: { kind: 'carpark', tint: '#f6f6ee', roof: '#8b8e8e' },
+  'building_28bb2579-b629-4a9c-b481-9c46b980cc40_part_1': { kind: 'mall', tint: '#f7f5ee', accent: '#e9e3d2', roof: '#eef0ee' },
+  // The bridge to the other hotels.
+  building_51: { kind: 'mall', tint: '#4f9ed8', accent: '#d8343a', roof: '#2f86d8' },
+};
+const PLAZA = 'building_8b12b6d7-fbc4-4187-ac09-a52a1a3c5592_part_', PLAZA_ROOFS = ['#d02c30', '#2f86d8', '#f1dca6', '#12a06a', '#e8862e', '#2a5fc4', '#1fb0c8'];
+/** The hall below First World has a roof in strips of every colour. */
+const lookOf = name => LOOKS[name] ?? (name.startsWith(PLAZA) ? { roof: PLAZA_ROOFS[+name.slice(PLAZA.length) % PLAZA_ROOFS.length] } : {});
+
 function styleOf({ name, height, area, loop, kind }, random) {
   if (kind) return kind;
   if (/^building_(8b12|588314|28bb|290|197|193|14$|70$)/.test(name) || /_part_6$/.test(name) && height < 32) return 'mall';
@@ -463,9 +480,9 @@ export function hippedRoof(out, loop, eaves, ridge, overhang, tile, color) {
 }
 
 /** The visible walls of a building: tiled storeys, a ground floor, a stained foundation and shallow relief. */
-export function walls(out, prism, kind, { ground, covered, flush, random, tint, top = prism.top }) {
-  const style = prism.plain ? { ...STYLES[kind], relief: null, cornice: 0 } : STYLES[kind], { columns = 4, rows = 4 } = style, seed = random() * 9, accent = linear(ACCENTS[Math.floor(random() * ACCENTS.length)]);
-  const longest = Math.max(...edgesOf(prism.loop).map(e => e.length)), painted = random() < 0.45;
+export function walls(out, prism, kind, { ground, covered, flush, random, tint, look = {}, top = prism.top }) {
+  const style = prism.plain ? { ...STYLES[kind], relief: null, cornice: 0 } : STYLES[kind], { columns = 4, rows = 4 } = style, seed = random() * 9, drawn = ACCENTS[Math.floor(random() * ACCENTS.length)], accent = linear(look.accent ?? drawn);
+  const longest = Math.max(...edgesOf(prism.loop).map(e => e.length)), painted = random() < 0.45 || Boolean(look.accent);
   for (const edge of edgesOf(prism.loop)) {
     const { a, b, n, length } = edge, probes = Math.max(2, Math.ceil(length / 5)),
       samples = Array.from({ length: probes + 1 }, (_, i) => ground(push(along(a, b, i / probes), n, 0.4)));
@@ -521,11 +538,11 @@ export function walls(out, prism, kind, { ground, covered, flush, random, tint, 
       for (let done = 0; done < floors; done += rows) {
         const count = Math.min(rows, floors - done), y1 = top - done * step, y0 = y1 - count * step;
         if (gable) { if (!i) wall(a, b, y0, y1, part('gable', 1, 4, 0, 0, 1, count)); continue; }
-        if (isCore(i)) { wall(p, q, y0, y1, part('gable', 1, 4, 0, 0, 1, count), corner => mix(color(corner), accent, 0.35)); continue; }
+        if (isCore(i)) { wall(p, q, y0, y1, part('gable', 1, 4, 0, 0, 1, count), look.accent ? color : corner => mix(color(corner), accent, 0.35)); continue; }
         wall(p, q, y0, y1, part(done ? style.tile : style.top, columns, rows, shift, 0, wide, count, flip));
       }
       if (gable || length < 9 || isCore(i)) continue;
-      const sill = color, end = !i || i + wide >= bays || isCore(i - columns) || isCore(i + columns);
+      const sill = look.slab ? weather(linear(look.slab), Math.max(low, prism.base), top, seed) : color, end = !i || i + wide >= bays || isCore(i - columns) || isCore(i + columns);
       if (style.relief === 'balcony' || style.relief === 'deck' || style.relief === 'shade') {
         const [depth, from, to] = { balcony: [1.15, 0, 0.27], deck: [0.45, 0, 0.42], shade: [0.75, 0.73, 0.79] }[style.relief];
         for (let f = 0; f < floors; f++) {
@@ -541,7 +558,7 @@ export function walls(out, prism, kind, { ground, covered, flush, random, tint, 
           for (let y0 = y; y0 < top - 0.1; y0 += step4) {
             const y1 = Math.min(top, y0 + step4);
             if (hidden(l, r, y0, y1)) continue;
-            const l1 = push(l, n, depth), r1 = push(r, n, depth), paint = kind === 'mall' || painted ? corner => mix(color(corner), accent, 0.6) : color;
+            const l1 = push(l, n, depth), r1 = push(r, n, depth), paint = kind === 'mall' || painted ? corner => mix(color(corner), accent, look.accent ? 0.9 : 0.6) : color;
             out.quad([at(l1, y0), at(r1, y0), at(r1, y1), at(l1, y1)], whole('white'), paint);
             out.quad([at(l, y0), at(l1, y0), at(l1, y1), at(l, y1)], whole('white'), corner => paint(corner).map(v => v * 0.8));
             out.quad([at(r1, y0), at(r, y0), at(r, y1), at(r1, y1)], whole('white'), corner => paint(corner).map(v => v * 0.8));
@@ -585,7 +602,8 @@ function rooftop(out, prism, tint, random) {
 }
 
 export function building(prism, context) {
-  const random = randomFrom(prism.name), out = new Geometry(), kind = prism.name === TEMPLE ? 'temple' : styleOf(prism, random);
+  const random = randomFrom(prism.name), out = new Geometry(), look = lookOf(prism.name), kind = prism.name === TEMPLE ? 'temple' : look.kind ?? styleOf(prism, random);
+  if (prism.name === ARENA) { arena(out, prism, context); return out.data(prism.name); }
   if (kind === 'temple') templeHall(out, prism, context, random);
   else if (prism.top - prism.eaves > 0.5) {
     const tint = linear(TINTS.mall[1]);
@@ -599,15 +617,16 @@ export function building(prism, context) {
     if (four) hippedRoof(out, prism.loop, eaves, prism.top, 0.9, random() < 0.6 ? 'clay' : 'zinc', color);
     else { mappedRoof(out, prism, prism.top, linear('#c9c9bf')); parapet(out, prism.loop, prism.top, 0.3, 0.9, () => tint.map(v => v * 0.8)); }
   } else {
-    const tint = linear(TINTS[kind][Math.floor(random() * TINTS[kind].length)]), four = prism.loop.length === 4, pitched = kind === 'shop' && four && prism.area < 420;
+    const drawn = TINTS[kind][Math.floor(random() * TINTS[kind].length)], tint = linear(look.tint ?? drawn), four = prism.loop.length === 4, pitched = kind === 'shop' && four && prism.area < 420;
     const eaves = pitched ? prism.top - Math.min(2, prism.height * 0.2) : prism.top;
-    walls(out, prism, kind, { ...context, random, tint, top: eaves });
+    walls(out, prism, kind, { ...context, random, tint, look, top: eaves });
     if (pitched) hippedRoof(out, prism.loop, eaves, prism.top, 1, 'clay', linear(['#a5563a', '#8f4a36', '#7b5a48'][Math.floor(random() * 3)]));
     else {
       const color = weather(tint, prism.base, prism.top + 40, 1);
-      mappedRoof(out, prism, prism.top, linear('#c4c6ba'));
-      parapet(out, prism.loop, prism.top, STYLES[kind].cornice ? 1.2 : 0.9, prism.plain ? 0 : STYLES[kind].cornice, color);
-      if (prism.area > 130 && prism.height > 13 && prism.name !== GRAND_DRUM && !prism.plain) rooftop(out, prism, tint, random);
+      mappedRoof(out, prism, prism.top, linear(look.roof ?? '#c4c6ba'));
+      parapet(out, prism.loop, prism.top, STYLES[kind].cornice ? 1.2 : 0.9, prism.plain ? 0 : STYLES[kind].cornice, look.trim ? () => linear(look.trim) : color);
+      if (prism.name === CARPARK_DECK.name) parkedCars(out, prism, random);
+      else if (prism.area > 130 && prism.height > 13 && prism.name !== GRAND_DRUM && !prism.plain) rooftop(out, prism, tint, random);
     }
   }
   return out.data(prism.name);
@@ -618,58 +637,178 @@ export function building(prism, context) {
 const TEMPLE = 'building_07b85bd1-88e5-41d1-aa8c-8fad683b258b_part_1';
 const GRAND_DRUM = 'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_1';
 const GRAND_TWIN = 'building_3be171ad-eda3-477c-8eca-b9b270a80236_footprint_base';
-const RAINBOW = ['#e01b14', '#f56a0c', '#ffc400', '#9ccc12', '#0c9440', '#0a9cc8', '#154cc0', '#7a2ca6'];
 const RED = linear('#c02a1a'), GLAZE = linear('#d9772a'), GOLD = linear('#f0b63a'), CREAM = linear('#fdf0d2');
 
+const LIME = '#8fe36a', FAN_GREEN = '#0b8a5c';
+// Bands of the painted fan from the green middle outwards, one list for each half.
+const FANS = {
+  gold: ['#f8e98e', '#1c9be2', '#e9b91c', '#d9242c'], rose: ['#f0833f', '#2b62c8', '#f59a70', '#a98fd0'],
+  sun: ['#f5df62', '#2f7fd2', '#edc63a', '#dc3340'], amber: ['#f2933a', '#3a62bc', '#e8b84a', '#8467b4'],
+};
+// Per tower: where the lime columns stand, and the fans between them, as parts of the front from left to right.
+const FRONTS = [
+  { columns: [0, 0.2, 0.83, 1], fans: [[0, 1, 0.5, 'gold', 'rose']] },
+  { columns: [0, 0.36, 1], fans: [[0, 0.36, 0.18, 'gold', 'rose'], [0.36, 1, 0.68, 'amber', 'sun']] },
+];
+/** Colour of First World's painted front. u runs from its left to its right, v from the bottom to the top, both 0-1. */
+export function fanColor(front, u, v) {
+  const [from, to, middle, left, right] = front.fans.find(f => u <= f[1]) ?? front.fans.at(-1);
+  const t = u < middle ? (middle - u) / (middle - from) : (u - middle) / (to - middle), wedge = 0.07 + 0.36 * v ** 1.7;
+  if (t < wedge) return FAN_GREEN;
+  // Each band starts high at the outer edge and drops steeply towards the wedge.
+  const reach = (1 - (1 - Math.min(1, (t - wedge) / (1 - wedge))) ** 2) ** 0.7, band = [0.86, 0.56, 0.26].filter(height => v < height * reach).length;
+  return FANS[u < middle ? left : right][band];
+}
+
 function firstWorldTower(prism, { ground }, index) {
-  const out = new Geometry(), edges = edgesOf(prism.loop), lengths = edges.map(e => e.length), ends = edges.map((e, i) => i).filter(i => lengths[i] > 12), height = prism.height, floors = 30, rows = 5;
-  const sides = [edges.slice(ends[0] + 1, ends[1]), [...edges.slice(ends[1] + 1), ...edges.slice(0, ends[0])]];
-  const cream = linear('#fff8e6'), start = prism.base, podium = 8, floor = (height - podium) / floors, widths = [3, 2, 2, 1, 3, 1, 3, 2];
-  const bands = [];
-  for (let i = 0, k = index * 3; bands.length < 80; i++, k++) for (let w = 0; w < widths[i % widths.length]; w++) bands.push(k % RAINBOW.length);
-  for (const [s, side] of sides.entries()) side.forEach((edge, i) => {
-    const { a, b, n, d } = edge, column = s ? side.length - 1 - i : i, low = Math.min(ground(a), ground(b));
-    for (let top = start, row = 0; top > low - 1.5; top -= 12.8, row++) out.quad([at(a, top - 12.8), at(b, top - 12.8), at(b, top), at(a, top)], part('carpark', 4, 4, i % 4, 0, 1, 4), weather(cream, low, prism.top, 1));
-    if (low < start) for (let y = start - 3.2; y > low - 3; y -= 3.2) ledge(out, a, b, n, 0.5, y, y + 1.3, part('band', 4, 1, i % 4, 0, 1, 1), weather(cream, low, prism.top, 1));
-    out.quad([at(a, start), at(b, start), at(b, start + podium), at(a, start + podium)], part('lobby', 4, 1, i % 4, 0, 1, 1), weather(cream, Math.max(low, start), prism.top, 1));
-    for (let row = 0; row < floors / rows; row++) {
-      const y0 = start + podium + row * rows * floor, y1 = y0 + rows * floor, color = linear(RAINBOW[bands[column]]);
-      const paint = corner => mix(color, cream, i % 2 ? 0.1 : 0).map(v => v * (0.93 + 0.07 * Math.sin(corner[1] * 0.13 + i)) * (1 - 0.16 * Math.exp(-(prism.top - corner[1]) / 6)));
-      out.quad([at(a, y0), at(b, y0), at(b, y1), at(a, y1)], part('rainbow', 6, 5, i % 2 * 3, 0, 3, 5), paint);
+  const out = new Geometry(), edges = edgesOf(prism.loop), lengths = edges.map(e => e.length), ends = edges.map((e, i) => i).filter(i => lengths[i] > 12), height = prism.height, floors = 30;
+  const sides = [edges.slice(ends[0] + 1, ends[1]), [...edges.slice(ends[1] + 1), ...edges.slice(0, ends[0])]], front = FRONTS[index];
+  const cream = linear('#fff8e6'), lime = linear(LIME), start = prism.base, podium = 8, base = start + podium, floor = (height - podium) / floors, TILE = 5;
+  const shade = (color, i) => corner => color.map(v => v * (0.95 + 0.05 * Math.sin(corner[1] * 0.13 + i)) * (1 - 0.12 * Math.exp(-(prism.top - corner[1]) / 6)));
+  /** One column of windows. Floors of the same colour join, up to the height of the tile. */
+  const paintColumn = (p, q, colorAt, i) => {
+    for (let low = 0; low < floors;) {
+      const color = colorAt((low + 0.5) / floors);
+      let high = low + 1;
+      while (high < floors && high - low < TILE && colorAt((high + 0.5) / floors) === color) high++;
+      const y0 = base + low * floor, y1 = base + high * floor;
+      out.quad([at(p, y0), at(q, y0), at(q, y1), at(p, y1)], part('rainbow', 6, TILE, i % 6, 0, 1, high - low), shade(linear(color), i));
+      low = high;
     }
-    ledge(out, a, b, n, 2.2, start + podium - 0.8, start + podium, whole('band'), () => cream.map(v => v * 0.85));
-    if (!i || bands[column] !== bands[s ? column + 1 : column - 1]) {
-      const l = push(a, d, -0.35), r = push(a, d, 0.35), l1 = push(l, n, 1), r1 = push(r, n, 1), y0 = start + podium, y1 = prism.top + 1.6;
-      out.quad([at(l1, y0), at(r1, y0), at(r1, y1), at(l1, y1)], whole('white'), cream);
-      out.quad([at(l, y0), at(l1, y0), at(l1, y1), at(l, y1)], whole('white'), cream.map(v => v * 0.75));
-      out.quad([at(r1, y0), at(r, y0), at(r, y1), at(r1, y1)], whole('white'), cream.map(v => v * 0.75));
+  };
+  /** A lime stair tower on the front with a small pointed roof. */
+  const limeColumn = (center, d, n) => {
+    const half = 2.6, depth = 1.6, l = push(center, d, -half), r = push(center, d, half), l1 = push(l, n, depth), r1 = push(r, n, depth), top = prism.top + 5;
+    // The hut covers the last five metres.
+    for (let y = base; y < prism.top - 0.1; y += 13) {
+      const y1 = Math.min(prism.top, y + 13);
+      out.quad([at(l1, y), at(r1, y), at(r1, y1), at(l1, y1)], whole('white'), lime);
+      out.quad([at(l, y), at(l1, y), at(l1, y1), at(l, y1)], whole('white'), lime.map(v => v * 0.75));
+      out.quad([at(r1, y), at(r, y), at(r, y1), at(r1, y1)], whole('white'), lime.map(v => v * 0.75));
     }
-  });
+    for (let f = 1; f < floors; f += 2) { const y = base + f * floor, a = push(push(center, d, -0.6), n, depth + 0.03), b = push(push(center, d, 0.6), n, depth + 0.03); out.quad([at(a, y), at(b, y), at(b, y + 1), at(a, y + 1)], whole('white'), linear('#33403f')); }
+    const hut = push(center, n, depth - half);
+    box(out, hut, d, [half * 2, half * 2, 5], prism.top, 'white', lime);
+    ring(out, hut, 4, Math.atan2(d[1], d[0]) + Math.PI / 4, [[half, top], [half * 1.65, top], [half * 1.65, top + 0.5], [0.1, top + 3.6]], 'white', corner => linear(corner[1] > top + 0.6 ? '#b86a72' : '#e6dcd8'));
+  };
+  for (const side of sides) {
+    const total = side.reduce((sum, e) => sum + e.length, 0);
+    let done = 0;
+    side.forEach((edge, i) => {
+      const { a, b, n, length } = edge, low = Math.min(ground(a), ground(b)), windows = Math.max(1, Math.round(length / 2));
+      for (let top = start, row = 0; top > low - 1.5; top -= 12.8, row++) out.quad([at(a, top - 12.8), at(b, top - 12.8), at(b, top), at(a, top)], part('carpark', 4, 4, i % 4, 0, 1, 4), weather(cream, low, prism.top, 1));
+      if (low < start) for (let y = start - 3.2; y > low - 3; y -= 3.2) ledge(out, a, b, n, 0.5, y, y + 1.3, part('band', 4, 1, i % 4, 0, 1, 1), weather(cream, low, prism.top, 1));
+      out.quad([at(a, start), at(b, start), at(b, base), at(a, base)], part('lobby', 4, 1, i % 4, 0, 1, 1), weather(cream, Math.max(low, start), prism.top, 1));
+      for (let k = 0; k < windows; k++) {
+        const u = (done + (k + 0.5) / windows * length) / total;
+        paintColumn(along(a, b, k / windows), along(a, b, (k + 1) / windows), v => fanColor(front, u, v), i * windows + k);
+      }
+      ledge(out, a, b, n, 2.2, base - 0.8, base, whole('band'), () => cream.map(v => v * 0.85));
+      for (const u of front.columns) {
+        const place = clamp(u * total, 2.6, total - 2.6) - done;
+        if (place >= 0 && place < length) limeColumn(along(a, b, place / length), edge.d, n);
+      }
+      done += length;
+    });
+    // The green field rises over the roof in a low arch.
+    for (const [, , middle] of front.fans) {
+      let at0 = middle * total;
+      const edge = side.find(e => (at0 -= e.length) < 0) ?? side.at(-1), center = push(along(edge.a, edge.b, 1 + at0 / edge.length), edge.n, 0.2), width = Math.min(24, total * 0.2), steps = 8, green = linear(FAN_GREEN);
+      const rise = t => prism.top + 1 + 4 * (1 - (t * 2 - 1) ** 2);
+      for (let k = 0; k < steps; k++) {
+        const s = k / steps, t = (k + 1) / steps, l = push(center, edge.d, (s - 0.5) * width), r = push(center, edge.d, (t - 0.5) * width), l1 = push(l, edge.n, -3), r1 = push(r, edge.n, -3);
+        out.quad([at(l, prism.top - 0.5), at(r, prism.top - 0.5), at(r, rise(t)), at(l, rise(s))], whole('white'), green);
+        out.quad([at(l, rise(s)), at(r, rise(t)), at(r1, rise(t)), at(l1, rise(s))], whole('white'), green.map(v => v * 1.15));
+        out.quad([at(r1, prism.top - 0.5), at(l1, prism.top - 0.5), at(l1, rise(s)), at(r1, rise(t))], whole('white'), green.map(v => v * 0.8));
+      }
+    }
+  }
   for (const i of ends) {
-    const { a, b, n } = edges[i], low = Math.min(ground(a), ground(b)), color = linear(RAINBOW[i === ends[0] ? 4 : 6]);
-    for (let top = start + podium; top > low - 1.5; top -= 12) for (const s of [0, 0.5]) {
+    const { a, b, n, length } = edges[i], low = Math.min(ground(a), ground(b)), windows = Math.round(length / 2.4), [, , , ...halves] = front.fans.at(i === ends[0] ? -1 : 0);
+    for (let top = base; top > low - 1.5; top -= 12) for (const s of [0, 0.5]) {
       const p = along(a, b, s), q = along(a, b, s + 0.5);
       out.quad([at(p, top - 12), at(q, top - 12), at(q, top), at(p, top)], whole('blank'), weather(cream, low, prism.top, 1));
     }
-    for (let row = 0; row < 6; row++) {
-      const y0 = start + podium + row * rows * floor, y1 = y0 + rows * floor;
-      for (const [from, to, tile, paint] of [[0, 0.3, 'white', color], [0.3, 0.7, 'gable', cream], [0.7, 1, 'white', color]]) {
-        const p = along(a, b, from), q = along(a, b, to);
-        out.quad([at(p, y0), at(q, y0), at(q, y1), at(p, y1)], tile === 'gable' ? part('gable', 3, 1, 1, 0, 1, 1) : whole(tile), corner => paint.map(v => v * (0.88 + 0.08 * Math.sin(corner[1] * 0.2))));
-      }
-    }
-    ledge(out, a, b, n, 0.5, prism.top - 1.2, prism.top, whole('band'), () => cream, true);
+    for (let k = 0; k < windows; k++) paintColumn(along(a, b, k / windows), along(a, b, (k + 1) / windows), v => fanColor({ fans: [[0, 1, 0.5, ...halves]] }, (k + 0.5) / windows, v), k);
+    ledge(out, a, b, n, 0.5, prism.top - 1.2, prism.top, whole('band'), () => lime, true);
   }
   mappedRoof(out, prism, prism.top, linear('#c4c6ba'));
-  parapet(out, prism.loop, prism.top, 1.6, 0.6, () => cream);
+  parapet(out, prism.loop, prism.top, 1.6, 0.6, () => lime);
   for (const [s, side] of sides.entries()) {
-    const middle = side[Math.floor(side.length / 2)], d = middle.d, center = push(middle.a, middle.n, -5), width = 52, tall = width * 96 / 736, y = prism.top + 1.8;
+    const middle = side[Math.floor(side.length / 2)], d = middle.d, center = push(middle.a, middle.n, -5), width = 52, tall = width * 96 / 736, y = prism.top + 5.4;
     const l = push(center, d, -width / 2), r = push(center, d, width / 2);
     out.quad([at(l, y), at(r, y), at(r, y + tall), at(l, y + tall)], whole('firstWorld'), [1, 1, 1]);
-    if (!s) box(out, push(center, middle.n, -5.8), d, [width + 0.4, 11, tall + 0.3], y - 1.8 + 1.5, 'blank', cream.map(v => v * 0.85), 'roof');
-    for (const t of [-0.42, 0.42]) box(out, push(push(center, d, width * t * 1.55), middle.n, -5), d, [9, 8, 5], prism.top, 'blank', cream.map(v => v * 0.85), 'roof');
+    if (!s) box(out, push(center, middle.n, -5.8), d, [width + 0.4, 11, tall + 4], prism.top + 1.4, 'blank', cream.map(v => v * 0.85), 'roof');
   }
   return out.data(prism.name);
+}
+
+/** The round hall beside the car park: white rings, a dark band of glass and a tent roof. */
+const ARENA = 'building_28bb2579-b629-4a9c-b481-9c46b980cc40_part_0';
+function arena(out, prism, { ground }) {
+  const xs = prism.loop.map(p => p[0]), zs = prism.loop.map(p => p[1]), center = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2], { top } = prism;
+  const sides = 40, far = Math.max(...prism.loop.map(p => Math.hypot(p[0] - center[0], p[1] - center[1]))), radius = Math.min(far, (Math.max(...xs) - Math.min(...xs)) / 2);
+  const low = Math.min(prism.base, ...prism.loop.map(ground)) - 1.5, white = linear('#f4f2ea'), cream = linear('#ecd9bb'), glassy = linear('#1f3b38'), red = linear('#a8322e');
+  const band = (r0, y0, r1, y1, color) => ring(out, center, sides, 0, [[r0, y0], [r1, y1]], 'white', color);
+  band(radius - 1.2, low, radius - 1.2, top - 8.4, linear('#b9b8aa')); band(radius - 1.2, top - 8.4, radius - 1.2, top - 6.6, red); band(radius - 1.2, top - 6.6, radius - 1.2, top - 5.2, cream);
+  band(radius - 1.2, top - 5.2, radius, top - 5.2, cream.map(v => v * 0.5)); band(radius, top - 5.2, radius, top - 3.8, white); band(radius - 0.3, top - 3.8, radius - 0.3, top - 1.6, glassy); band(radius, top - 1.6, radius, top + 1, white);
+  band(radius, top + 1, radius - 0.5, top + 1, white); band(radius - 0.5, top + 1, radius - 0.5, top, white.map(v => v * 0.8));
+  mappedRoof(out, prism, top, linear('#a9aca6'));
+  for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10; box(out, polar(...center, radius - 1.1, a), [-Math.sin(a), Math.cos(a)], [0.5, 0.6, top - 5.2 - low], low, 'white', cream); }
+  band(radius * 0.7, top, radius * 0.7, top + 3, cream);
+  // The tent hangs lower between its ribs.
+  const ribs = 12, peak = top + 8.5, edge = radius * 0.86, tent = linear('#e9edf0'), under = tent.map(v => v * 0.45);
+  for (let i = 0; i < ribs; i++) {
+    const a = -i / ribs * Math.PI * 2, b = -(i + 1) / ribs * Math.PI * 2, m = (a + b) / 2, p = at(polar(...center, edge, a), top + 2), q = at(polar(...center, edge, b), top + 2), sag = at(polar(...center, edge * 0.93, m), top + 3), tip = at(center, peak);
+    out.quad([p, sag, tip, tip], whole('white'), tent); out.quad([sag, q, tip, tip], whole('white'), tent.map(v => v * 0.9));
+    out.quad([sag, p, tip, tip], whole('white'), under); out.quad([q, sag, tip, tip], whole('white'), under);
+  }
+}
+
+/** The map has eight storeys here, some below the ground; the source stands twice as high over it as in photos. */
+export const CARPARK_DECK = { name: 'building_148', top: 485 };
+const CAR_COLORS = ['#e8e9e8', '#c9ccce', '#e8e9e8', '#a9adb0', '#2a2d30', '#3b4046', '#a02a28', '#7d8388', '#5c1f22', '#30465c'];
+/** Bays, cars and stair huts on the top deck. */
+function parkedCars(out, prism, random) {
+  const { loop, top } = prism, main = edgesOf(loop).reduce((a, b) => b.length > a.length ? b : a), { a: origin, d } = main, n = [-main.n[0], -main.n[1]], place = (s, t) => push(push(origin, d, s), n, t);
+  const free = (p, r) => Array.from({ length: 8 }, (_, i) => polar(...p, r, i * Math.PI / 4)).every(q => inside(q, loop)), huts = [], line = linear('#dcdcd4');
+  for (const [s, t] of [[-20, 24], [32, 12], [55, 45], [12, 60], [-35, 50]]) {
+    const p = place(s, t);
+    if (!free(p, 7)) continue;
+    huts.push(p);
+    box(out, p, d, [7, 4.5, 3.2], top, 'white', linear('#f1e6c8'));
+    const corner = (x, y) => push(push(p, d, x * 3.5), n, y * 2.25), four = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+    hippedRoof(out, areaOf(four) > 0 ? four.reverse() : four, top + 3.2, top + 5.2, 0.7, 'clay', linear('#b4543c'));
+  }
+  for (let row = 0; row < 16; row++) for (const half of [0, 1]) for (let k = -70; k < 70; k++) {
+    const p = place(k * 2.6 + 1.3, 4.5 + row * 17 + half * 5);
+    if (!free(p, 3.2) || huts.some(h => Math.hypot(h[0] - p[0], h[1] - p[1]) < 7.5)) continue;
+    const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05), mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.06));
+    out.quad(d[0] * n[1] - d[1] * n[0] > 0 ? mark.reverse() : mark, whole('white'), line);
+    if (random() > 0.72) continue;
+    const color = linear(CAR_COLORS[Math.floor(random() * CAR_COLORS.length)]), nose = random() < 0.5 ? 1 : -1, tall = random() < 0.15 ? 0.35 : 0;
+    box(out, p, n, [4.3, 1.75, 0.72], top + 0.22, 'white', corner => color.map(v => v * (corner[1] < top + 0.5 ? 0.55 : 1)), 'white', color);
+    box(out, push(p, n, nose * -0.2), n, [2.3 + tall * 2, 1.5, 0.5 + tall], top + 0.94, 'white', linear('#20272b'), 'white', color.map(v => v * 0.95));
+  }
+}
+
+/** The round landing pad beside the car park, from the map; height and paint by eye from a photo. */
+export const HELIPAD = { center: [829, -1624], radius: 21 };
+function helipad(name, ground) {
+  const out = new Geometry(), { center, radius } = HELIPAD, around = Array.from({ length: 24 }, (_, i) => ground(polar(...center, radius, i * Math.PI / 12))), top = Math.max(...around) + 1.6, low = Math.min(...around) - 1.5;
+  ring(out, center, 48, 0, [[radius, low], [radius, top - 1]], 'blank', weather(linear('#f3f2ec'), low, top, 1));
+  ring(out, center, 48, 0, [[radius, top - 1], [radius + 0.7, top - 1], [radius + 0.7, top], [radius - 0.6, top]], 'white', linear('#4a4c46'));
+  ring(out, center, 48, 0, [[radius - 0.6, top], [0.05, top]], 'white', ([x, , z]) => mix(linear('#6b6d64'), linear('#3c4038'), 0.5 + 0.5 * Math.sin(x * 0.6) * Math.cos(z * 0.45)));
+  ring(out, center, 48, 0, [[radius - 2.2, top + 0.05], [radius - 2.7, top + 0.05]], 'white', linear('#e4e4dc'));
+  const bar = (p, q, wide, y, color) => {
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]), n = [-(q[1] - p[1]) / length * wide / 2, (q[0] - p[0]) / length * wide / 2];
+    out.quad([push(p, n, 1), push(q, n, 1), push(q, n, -1), push(p, n, -1)].map(c => at(c, y)), whole('white'), linear(color));
+  };
+  const corners = [0, 1, 2].map(i => polar(...center, 9.5, i * Math.PI * 2 / 3));
+  corners.forEach((p, i) => bar(p, corners[(i + 1) % 3], 1.3, top + 0.06 + i * 0.01, '#e0a21c'));
+  const [x, z] = center;
+  bar([x - 2, z - 1.3], [x + 2, z - 1.3], 0.6, top + 0.06, '#f2f2ea'); bar([x - 2, z + 1.3], [x + 2, z + 1.3], 0.6, top + 0.06, '#f2f2ea'); bar([x, z - 1.3], [x, z + 1.3], 0.6, top + 0.07, '#f2f2ea');
+  return out.data(name);
 }
 
 export const polar = (x, z, r, a) => [x + Math.cos(a) * r, z + Math.sin(a) * r];
@@ -800,6 +939,42 @@ export function raise(prisms, ground, build = building) {
   });
 }
 
+/** Mapped as a roof only: the covered walk up the slope beside the Chin Swee cable car station. */
+export const COVERED_WALK = 'building_244';
+/** Also a roof on the map: that of the station. The hall of the cable cars stands on it, so it ends at their floor. */
+export const STATION_ROOF = { name: 'building_134', top: 254.6 };
+const WALK_HEIGHT = 4.2;
+/** A roof that follows the slope, on posts. */
+export function coveredWalk({ name, loop }, ground) {
+  const out = new Geometry(), rows = [-3, 0, 3], roof = linear('#8c4a3c'), under = linear('#6d6a62'), post = linear('#c9c4b6');
+  // The mean of the ground around a place, but clear of the highest of it.
+  const heightAt = ([x, z]) => { const around = rows.flatMap(i => rows.map(k => ground([x + i, z + k]))).filter(Number.isFinite); return Math.max(around.reduce((sum, y) => sum + y, 0) / around.length, ground([x, z]) - 1) + WALK_HEIGHT; };
+  const triangle = (corners, lower, color) => {
+    const [a, b, c] = corners.map(p => [p[0], heightAt(p) - lower, p[1]]), p = b.map((v, i) => v - a[i]), q = c.map((v, i) => v - a[i]);
+    const n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], length = Math.hypot(...n), first = out.positions.length / 3;
+    if (length < 1e-6) return;
+    const [u0, v0, u1, v1] = whole('white');
+    for (const corner of [a, b, c]) { out.positions.push(...corner); out.normals.push(...n.map(v => v / length)); out.uvs.push((u0 + u1) / 2, (v0 + v1) / 2); out.colors.push(...color); }
+    out.indices.push(first, first + 1, first + 2);
+  };
+  // Small pieces follow the ground.
+  const cover = corners => {
+    const sides = corners.map((p, i) => Math.hypot(corners[(i + 1) % 3][0] - p[0], corners[(i + 1) % 3][1] - p[1])), i = sides.indexOf(Math.max(...sides)), [a, b, c] = [0, 1, 2].map(k => corners[(i + k) % 3]);
+    if (sides[i] > 5) { const middle = along(a, b, 0.5); cover([a, middle, c]); cover([middle, b, c]); return; }
+    const down = areaOf([a, b, c]) > 0;
+    triangle(down ? [a, c, b] : [a, b, c], 0, roof);
+    triangle(down ? [a, b, c] : [a, c, b], 0.3, under);
+  };
+  for (const face of ShapeUtils.triangulateShape(loop.map(p => new Vector2(...p)), [])) cover(face.map(i => loop[i]));
+  const inner = offsetLoop(loop, -0.5);
+  loop.forEach((a, i) => {
+    const b = loop[(i + 1) % loop.length], c = inner[i], d = inner[(i + 1) % loop.length], length = Math.hypot(b[0] - a[0], b[1] - a[1]), pieces = Math.max(1, Math.ceil(length / 4)), posts = Math.floor(length / 7);
+    for (let k = 0; k < pieces; k++) { const p = along(a, b, k / pieces), q = along(a, b, (k + 1) / pieces), y = heightAt(p), z = heightAt(q); out.quad([at(p, y - 0.3), at(q, z - 0.3), at(q, z), at(p, y)], whole('white'), roof); }
+    for (let k = 0; k < posts; k++) { const p = along(c, d, (k + 0.5) / posts), foot = ground(p) - 0.5; box(out, p, [1, 0], [0.22, 0.22, heightAt(p) - 0.3 - foot], foot, 'white', post); }
+  });
+  return out.data(name);
+}
+
 export async function buildResort({ gltf, readPrimitive }) {
   const ground = groundReader(gltf, readPrimitive), prisms = [], landmarks = new Map();
   for (const node of gltf.nodes) {
@@ -812,7 +987,13 @@ export async function buildResort({ gltf, readPrimitive }) {
   }
   // The map holds this block twice, as a footprint and as a part.
   prisms.splice(prisms.findIndex(p => p.name === GRAND_TWIN), 1);
+  const [walk] = prisms.splice(prisms.findIndex(p => p.name === COVERED_WALK), 1);
+  for (const { name, top } of [STATION_ROOF, CARPARK_DECK]) {
+    const i = prisms.findIndex(p => p.name === name), { loop, base } = prisms[i];
+    prisms[i] = makePrism({ name, outline: loop, base, top });
+  }
   const meshes = raise(prisms, ground, (prism, context) => prism.name.startsWith('Landmark') ? firstWorldTower(prism, context, +prism.name.at(-1) - 1) : building(prism, context));
+  meshes.push(coveredWalk(walk, ground), helipad('Landmark_Helipad', ground));
   const tower = landmarks.get('Landmark_ChinSwee_Pagoda'), crown = landmarks.get('Landmark_GentingGrand_Crown'), sign = 'Landmark_GentingGrand_Sign';
   meshes.push(pagoda('Landmark_ChinSwee_Pagoda', tower.center, tower.min[1], { ground }));
   const radius = (crown.max[0] - crown.min[0]) / 2, height = crown.max[1] - crown.min[1];

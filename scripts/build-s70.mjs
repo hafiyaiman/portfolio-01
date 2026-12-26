@@ -7,7 +7,7 @@ import { BoxGeometry } from 'three';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { S70_ENGINES } from '../components/game/physics/s70Physics.ts';
+import { S70_SETUPS } from '../components/game/physics/s70Physics.ts';
 import { createGlb, writeGlb } from './lib/glb.mjs';
 import { readKn5 } from './s70/kn5.mjs';
 import { visible } from './s70/visible.mjs';
@@ -117,7 +117,7 @@ const fromGeometry = geometry => {
 
 const [source, ...wanted] = process.argv.slice(2);
 if (!source) throw new Error('Give the path of car.kn5.');
-const { spec } = S70_ENGINES[0], front = spec.wheelbase * (1 - spec.frontWeight);
+const { spec } = S70_SETUPS.stock, front = spec.wheelbase * (1 - spec.frontWeight);
 const all = await readKn5(source), wheelOf = corner => all.filter(mesh => mesh.path.includes(`/WHEEL_${corner}/`));
 const tire = corner => boxOf(wheelOf(corner).find(mesh => mesh.material === 'CAR_TYRE').positions);
 const fore = tire('LF'), aft = tire('LR'), radius = (fore.high[1] - fore.low[1]) / 2;

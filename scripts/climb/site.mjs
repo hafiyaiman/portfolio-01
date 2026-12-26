@@ -8,6 +8,7 @@ import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, pre
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { planRoute } from '../scenery/climbRoadside.mjs';
 import { GRID } from '../scenery/roadside.mjs';
+import { HELIPAD } from '../scenery/resort.mjs';
 import { frontOf, planTowns, townFootprints } from '../scenery/towns.mjs';
 import { readGround } from './ground.mjs';
 import { LOOP_AREA } from './land.mjs';
@@ -217,6 +218,8 @@ async function readLoopBuildings() {
   const hall = temple[HALL], pagoda = temple[PAGODA];
   // The pagoda is drawn on a terrace wider than its place in the course file.
   outlines.push(Array.from({ length: 12 }, (_, i) => [pagoda.x + Math.cos(i * Math.PI / 6) * 11.9, pagoda.z + Math.sin(i * Math.PI / 6) * 11.9]));
+  // The landing pad is not in the course file.
+  outlines.push(Array.from({ length: 24 }, (_, i) => [HELIPAD.center[0] + Math.cos(i * Math.PI / 12) * (HELIPAD.radius + 1), HELIPAD.center[1] + Math.sin(i * Math.PI / 12) * (HELIPAD.radius + 1)]));
   return { outlines, hall, pagoda, forecourt: hull([...hall.outline, ...pagoda.outline]) };
 }
 

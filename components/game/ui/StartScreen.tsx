@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEve
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { CAR_CHOICES } from "../garage/cars";
+import { CAR_IDS, CARS, setupOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { LoadBoundary } from "../models/LoadBoundary";
 import { MAX_NAME } from "../multiplayer/protocol";
@@ -33,9 +33,9 @@ function CarField() {
   const { build, save } = useGarageStore();
   return <fieldset className={styles.cars}>
     <legend className="sr-only">Your car</legend>
-    {CAR_CHOICES.map(({ car, engine, name, engineName }) => <button key={`${car}-${engine}`} type="button" data-item className={`${menu.button} ${styles.car}`}
-      aria-pressed={build.car === car && build.engine === engine} onClick={() => save({ ...build, car, engine })}>
-      <span>{name} <small>{engineName}</small></span>
+    {CAR_IDS.map(id => <button key={id} type="button" data-item className={`${menu.button} ${styles.car}`}
+      aria-pressed={build.car === id} onClick={() => save({ ...build, car: id })}>
+      <span>{CARS[id].name} <small>{setupOf({ ...build, car: id }).name}</small></span>
     </button>)}
   </fieldset>;
 }
@@ -131,7 +131,7 @@ export function StartScreen({ onGarage }: { onGarage: () => void }) {
           <div className={styles.home}>
             <Choice lead title="Play solo" text="Just you and the mountain." run={playSolo} />
             <Choice title="Play online" text="Create a room or join a friend." opens="online" run={() => open("online")} />
-            <Choice title="Workshop" text="Paint, parts and engines." opens="workshop" run={() => open("workshop")} />
+            <Choice title="Workshop" text="Setup, paint and parts." opens="workshop" run={() => open("workshop")} />
             <Choice title="Settings" text="Graphics, sound and controls." opens="settings" run={() => open("settings")} />
           </div>
           <CarField />

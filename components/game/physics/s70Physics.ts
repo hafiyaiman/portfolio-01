@@ -2,7 +2,7 @@ import type { RapierRigidBody } from "@react-three/rapier";
 import { clamp, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
 
 // Size, wheelbase, tracks, tires, power and torque are Proton's published figures. Weights include a driver of
-// 75 kg. Balance, inertia, springs, gear ratios, brakes and tire grip are estimates tuned to the published times.
+// 75 kg. Balance, inertia, gear ratios and brakes are estimates tuned to the published times.
 const BODY = {
   wheelbase: 2.627,
   frontTrack: 1.552,
@@ -12,11 +12,6 @@ const BODY = {
   cgHeight: 0.54,
   frontWeight: 0.61,
   mountY: 0,
-  // Family car springs: it leans and dives more than the Silvia on its coilovers.
-  spring: [31000, 27000],
-  compressionDamping: [2300, 1900],
-  reboundDamping: [3700, 2900],
-  antiRoll: [15000, 5000],
   minLength: 0.13,
 };
 const WHEEL_INERTIA = 1;
@@ -24,13 +19,11 @@ const REVERSE = 14;
 const IDLE = 850;
 
 type Engine = {
-  name: string;
   /** Turning force in Nm at full throttle, by engine speed. */
   torque: [rpm: number, nm: number][];
-  turbo: boolean;
   /** From engine to wheels. */
   ratios: number[];
-  /** Engine speed held by the clutch or converter while pulling away at full throttle. */
+  /** Engine speed held by the clutch while pulling away at full throttle. */
   launch: number;
   shiftAt: number;
   /** Seconds without full drive while changing gear. */
@@ -38,37 +31,67 @@ type Engine = {
   efficiency: number;
   /** Metres per second. */
   topSpeed: number;
-  spec: CarSpec;
 };
 
-export const S70_ENGINES: Engine[] = [
-  {
-    name: "1.5 turbo",
-    torque: [[800, 150], [1500, 235], [2000, 290], [3500, 290], [4500, 266], [5500, 231], [6000, 200], [6400, 0]],
-    turbo: true,
-    // Seven speeds, two wet clutches.
-    ratios: [14.6, 9.3, 6.2, 4.5, 3.45, 2.75, 2.3],
-    launch: 2300,
-    shiftAt: 5900,
-    gap: 0.09,
-    efficiency: 0.88,
-    topSpeed: 210 / 3.6,
-    spec: { ...BODY, mass: 1380, inertia: { x: 1980, y: 2180, z: 520 } },
+export const S70_ENGINE: Engine = {
+  torque: [[800, 150], [1500, 235], [2000, 290], [3500, 290], [4500, 266], [5500, 231], [5900, 208], [6100, 0]],
+  // Seven speeds, two wet clutches.
+  ratios: [14.6, 9.3, 6.2, 4.5, 3.45, 2.75, 2.3],
+  launch: 2300,
+  shiftAt: 5300,
+  gap: 0.09,
+  efficiency: 0.88,
+  topSpeed: 210 / 3.6,
+};
+
+type ByAssist = { arcade: number; sport: number; pro: number };
+type Setup = {
+  spec: CarSpec;
+  /** Grip of the front and rear tires at an even load, and how much of it goes as the load rises. */
+  grip: [front: number, rear: number];
+  loadLoss: number;
+  /** How quickly the tires answer: the higher, the smaller the angle at which they hold best. */
+  stiffness: number;
+  /** Grip lost by a wheel that spins or locks. */
+  slidingLoss: number;
+  /** Even good tires feel stubborn at their real grip on this road, so the easier settings corner harder.
+   *  Only sideways: starting and braking stay real. */
+  cornering: ByAssist;
+  /** Slip angle of the front tires, in radians, at which they give nearly all their cornering force. */
+  bestAngle: ByAssist;
+  /** Sideways pull in m/s2 that the steering counts on. */
+  reach: number;
+  /** Steering lock in radians that stays at any speed. */
+  leastLock: number;
+  /** Share of the engine that full steering takes away at speed. */
+  ease: number;
+  /** Height above the road, in meters, where the suspension passes side forces to the body. A higher one keeps the
+   *  car flat and its inner wheels on the road. */
+  rollCenter: number;
+  /** Limited-slip differential: the share of the drive that it can move to the slower front wheel. 0 is an open one. */
+  locking: number;
+};
+const spec = (springs: Pick<CarSpec, "spring" | "compressionDamping" | "reboundDamping" | "antiRoll">): CarSpec =>
+  ({ ...BODY, mass: 1380, inertia: { x: 1980, y: 2180, z: 520 }, ...springs });
+
+export const S70_SETUPS = {
+  /** As it leaves the factory: family car springs that lean and dive, touring tires, an open differential. */
+  stock: {
+    spec: spec({ spring: [31000, 27000], compressionDamping: [2300, 1900], reboundDamping: [3700, 2900], antiRoll: [15000, 5000] }),
+    grip: [1, 1.05], loadLoss: 0.055, stiffness: 10, slidingLoss: 0.24,
+    cornering: { arcade: 1.32, sport: 1.18, pro: 1 }, bestAngle: { arcade: 0.14, sport: 0.16, pro: 1 },
+    reach: 9, leastLock: 0.06, ease: 1, rollCenter: 0.05, locking: 0,
   },
-  {
-    name: "1.5 non-turbo",
-    torque: [[800, 98], [2000, 130], [3000, 142], [4000, 150], [5000, 150], [6100, 138.2], [6500, 120], [6800, 0]],
-    turbo: false,
-    // A belt drive without gears, which steps through eight ratios like the real one.
-    ratios: [13.6, 10.4, 7.95, 6.1, 4.65, 3.55, 2.72, 2.15],
-    launch: 2500,
-    shiftAt: 6150,
-    gap: 0,
-    efficiency: 0.83,
-    topSpeed: 190 / 3.6,
-    spec: { ...BODY, mass: 1350, inertia: { x: 1940, y: 2140, z: 510 } },
+  /** For Genting: stiff, firmly damped springs, soft tires and a limited-slip differential. Same engine and driving
+   *  aids; it still pulls from the front and will not drift. */
+  modded: {
+    spec: spec({ spring: [44000, 40000], compressionDamping: [3000, 2600], reboundDamping: [4900, 4300], antiRoll: [15000, 9000] }),
+    grip: [1.12, 1.28], loadLoss: 0.045, stiffness: 17, slidingLoss: 0.18,
+    cornering: { arcade: 1.38, sport: 1.26, pro: 1 }, bestAngle: { arcade: 0.09, sport: 0.1, pro: 1 },
+    reach: 10.5, leastLock: 0.045, ease: 0.72, rollCenter: 0.22, locking: 0.35,
   },
-];
+} satisfies Record<string, Setup>;
+export type S70Setup = keyof typeof S70_SETUPS;
 
 export function engineTorque(engine: Engine, rpm: number) {
   const { torque } = engine, next = torque.findIndex(([at]) => at > rpm);
@@ -78,53 +101,54 @@ export function engineTorque(engine: Engine, rpm: number) {
   return low + ((high - low) * (rpm - a)) / (b - a);
 }
 
-/** Sideways and lengthwise grip of a road tire. It falls as the load rises, so the heavy nose lets go first;
- *  the rear suspension toes in under load, which holds the tail a little more. */
-const gripOf = (load: number, front: boolean) => (front ? 1 : 1.05) - 0.055 * (load / 3400 - 1);
-const sideways = (angle: number) => {
-  const x = 10 * angle;
+/** Share of a tire's grip that pushes sideways at an angle. */
+const sideways = (angle: number, stiffness: number) => {
+  const x = stiffness * angle;
   return -Math.sin(1.5 * Math.atan(x - 0.5 * (x - Math.atan(x))));
 };
+/** How much of the drive the differential moves for each radian a second between the front wheels. */
+const LOCK_RATE = 0.12;
 
-/** Real tires hold about 0.9 g, which feels stubborn on this road, so the easier settings corner harder.
- *  Only sideways: starting and braking stay as published. */
-const CORNERING = { arcade: 1.32, sport: 1.18, pro: 1 };
-
-/** Grip lost by a wheel that spins or locks. */
-const slidingLoss = (slip: number) => 1 - 0.24 * clamp((Math.abs(slip) - 0.13) / 0.4, 0, 1);
+/** How fast the car may still turn the old way, in radians a second, before stability control steps in. */
+const SWERVE = 0.35;
+/** Wheelspin that traction control allows. */
+const SPIN = 0.1;
 
 /** The Proton S70: driven and heavy at the front, so it runs wide where the Silvia slides.
  *  Its aids are its own: brakes that never lock, more brake force at the axle that carries more, stability
  *  and traction control, and a hold on hills. Pro turns stability and traction control off, never the brakes'. */
 export class S70Vehicle extends Vehicle {
   readonly driven = [0, 1];
-  readonly engine: Engine;
+  readonly engine = S70_ENGINE;
   private pressure = [0, 0, 0, 0];
-  private traction = 1;
+  /** Share of its drive that each front wheel gets. */
+  private traction = [1, 1];
   private tuck = 0;
   private hold = 0;
   private backing = false;
 
-  constructor(engine = 0) {
-    super(S70_ENGINES[engine].spec);
-    this.engine = S70_ENGINES[engine];
+  private readonly setup: Setup;
+
+  constructor(setup: S70Setup = "modded") {
+    super(S70_SETUPS[setup].spec);
+    this.setup = S70_SETUPS[setup];
     this.shift = { wait: 0.5, gap: this.engine.gap };
   }
 
   nextGear(speed: number, current: number, throttle: number) {
     const { ratios, shiftAt } = this.engine, gear = clamp(current, 1, ratios.length);
     const rpm = (index: number) => (Math.abs(speed) / this.spec.radius) * ratios[index - 1] * (30 / Math.PI);
-    // Lightly driven it changes up early, as a family car does.
+    // Lightly driven it changes up early, as a family car does. It pulls hardest from 2,000 rpm, so it seldom needs a lower gear.
     const up = 2300 + (shiftAt - 2300) * clamp(throttle * 1.15, 0, 1);
     if (gear < ratios.length && rpm(gear) > up) return gear + 1;
-    if (gear > 1 && rpm(gear) < up * 0.55 && rpm(gear - 1) < up * 0.88) return gear - 1;
+    if (gear > 1 && rpm(gear) < up * 0.42 && rpm(gear - 1) < up * 0.88) return gear - 1;
     return gear;
   }
 
   rest() {
     super.rest();
     this.pressure.fill(0);
-    this.traction = 1;
+    this.traction.fill(1);
     this.tuck = 0;
     this.hold = 0;
     this.backing = false;
@@ -132,37 +156,45 @@ export class S70Vehicle extends Vehicle {
 
   step(body: RapierRigidBody, world: Context["world"], rapier: Context["rapier"], input: VehicleInput, dt: number) {
     this.read(body);
-    const { spec, engine } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = CORNERING[level];
+    const { spec, engine, setup } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
     const speed = Math.abs(this.forwardSpeed), yaw = this.angular.dot(this.up);
 
     // Power steering that needs less lock the faster the car goes. A little more than the tires can use still pushes wide.
-    const useful = (spec.wheelbase * 9.6 * cornering * (level === "arcade" ? 1.1 : 1.4)) / Math.max(1, this.speed ** 2) + 0.06;
+    const useful = (spec.wheelbase * (setup.reach + 0.5) * cornering * (level === "arcade" ? 1.1 : 1.4)) / Math.max(1, this.speed ** 2) + setup.leastLock;
     const catching = clamp(this.beta * input.steer > 0 ? Math.abs(this.beta) - 0.1 : 0, 0, 0.25);
     const lock = level === "pro" ? 0.62 : Math.min(0.62, useful + catching);
-    const rate = level === "pro" ? 5 : 3.2;
-    this.steer += clamp(input.steer * lock - this.steer, -rate * dt, rate * dt);
+    let aim = input.steer * lock, rate = 5;
+    if (aided) {
+      // A tire turned past the angle where it holds best only drags, so the wheels stop there and follow the car round.
+      const slip = (this.wheels[0].slip + this.wheels[1].slip) / 2, most = best + 0.5 / Math.max(1, this.speed);
+      if (this.forwardSpeed > 2 && this.wheels[0].contact && this.wheels[1].contact) aim = clamp(aim, Math.min(0, slip + this.steer - most), Math.max(0, slip + this.steer + most));
+      // A key is all or nothing: turning in takes a moment, so a short tap is a small correction. Letting go is quicker.
+      rate = lock / (Math.abs(aim) > Math.abs(this.steer) && aim * this.steer >= 0 ? 0.5 : 0.15);
+    }
+    this.steer += clamp(aim - this.steer, -rate * dt, rate * dt);
     this.suspend(body, world, rapier);
     this.aids.abs = this.aids.stability = false;
 
     // How fast the car should turn for this steering, within what the tires can hold.
     const wanted = clamp(
       (this.forwardSpeed * Math.tan(this.steer)) / (spec.wheelbase * (1 + (speed / 24) ** 2)),
-      (-9 * cornering) / Math.max(speed, 1), (9 * cornering) / Math.max(speed, 1),
+      (-setup.reach * cornering) / Math.max(speed, 1), (setup.reach * cornering) / Math.max(speed, 1),
     );
     const extra = [0, 0, 0, 0];
     let throttle = input.throttle;
     if (aided && this.forwardSpeed > 6 && this.grounded >= 3) {
       const margin = level === "arcade" ? 0.07 : 0.12, sliding = Math.abs(this.beta) > (level === "arcade" ? 0.07 : 0.1);
       const over = Math.abs(yaw) - (yaw * wanted > 0 ? Math.abs(wanted) : 0) - margin;
-      if (over > 0 && (sliding || yaw * wanted < 0)) {
+      // Changing direction, the car always turns the old way for a moment; only a lot of that is a slide.
+      if (over > 0 && (sliding || (yaw * wanted < 0 && over > SWERVE))) {
         // The tail comes round: brake the outer front wheel.
         extra[yaw > 0 ? 0 : 1] = Math.min(1700, over * 6500 + (Math.abs(this.beta) - 0.07) * 4000);
         throttle *= 0.35;
         this.aids.stability = true;
-      } else if (Math.abs(wanted) - Math.abs(yaw) > margin + 0.1 && Math.abs(this.steer) > 0.05) {
-        // The nose runs wide: brake the inner rear wheel and ease off.
-        extra[wanted > 0 ? 3 : 2] = 350;
-        throttle *= 0.6;
+      } else if (yaw * wanted > 0 && Math.abs(wanted) - Math.abs(yaw) > margin + 0.1 && Math.abs(this.wheels[0].slip + this.wheels[1].slip) / 2 > best) {
+        // The front tires are past their best and the nose runs wide: brake the inner rear wheel and ease off.
+        extra[wanted > 0 ? 3 : 2] = 500;
+        throttle *= 0.75;
         this.aids.stability = true;
       }
     }
@@ -171,29 +203,35 @@ export class S70Vehicle extends Vehicle {
     // tucks in as it slows. Short taps cost no speed, and below about 35 km/h it can take the bend at full power.
     const tight = aided ? clamp((Math.abs(input.steer) - 0.55) / 0.35, 0, 1) * clamp((this.forwardSpeed - 9) / 5, 0, 1) : 0;
     this.tuck = Math.min(tight, this.tuck + 2.5 * dt);
-    throttle *= 1 - this.tuck;
+    throttle *= 1 - setup.ease * this.tuck;
 
-    // Drive goes to the front wheels through an open differential.
+    // Drive goes to the front wheels through the differential.
     const ratio = input.gear === -1 ? REVERSE : engine.ratios[clamp(input.gear, 1, engine.ratios.length) - 1];
     const coupled = Math.abs((this.wheels[0].omega + this.wheels[1].omega) / 2) * ratio * (30 / Math.PI);
     const rpm = Math.max(coupled, IDLE + (engine.launch - IDLE) * input.throttle);
-    const spooled = engine.turbo && input.throttle > 0.05 ? clamp((rpm - 1100) / 900, 0, 1) * Math.min(1, input.throttle * 1.3) : 0;
+    const spooled = input.throttle > 0.05 ? clamp((rpm - 1100) / 900, 0, 1) * Math.min(1, input.throttle * 1.3) : 0;
     this.boost += (spooled - this.boost) * (1 - Math.exp(-dt / (spooled > this.boost ? 0.3 : 0.12)));
-    const full = engineTorque(engine, rpm) * (engine.turbo ? 0.58 + 0.42 * this.boost : 1);
+    const full = engineTorque(engine, rpm) * (0.58 + 0.42 * this.boost);
     const limit = input.direction === -1 ? clamp(1 - Math.max(0, -this.forwardSpeed) / 8, 0, 1)
       : clamp((engine.topSpeed - this.forwardSpeed) / 1.5, 0, 1);
-    // A converter multiplies what the engine gives while the car pulls away.
-    const converter = engine.turbo ? 1 : 1 + 0.55 * clamp(1 - coupled / engine.launch, 0, 1);
     // In a bend a steered wheel covers more road than the car does along its own length.
-    const spin = Math.max(...this.wheels.slice(0, 2).map(({ contact, omega, velocity }) => {
+    const spins = this.wheels.slice(0, 2).map(({ contact, omega, velocity }) => {
       const road = contact ? Math.abs(velocity.dot(this.forward) * Math.cos(this.steer) + velocity.dot(this.right) * Math.sin(this.steer)) : speed;
       return (Math.abs(omega) * spec.radius - road) / Math.max(speed, 3);
-    }));
-    if (aided) {
-      this.traction = clamp(this.traction + (spin > 0.09 ? -9 : 3.5) * dt, 0.12, 1);
-      if (spin > 0.09 && throttle > 0.1 && speed > 1) this.aids.stability = true;
-    } else this.traction = 1;
-    const drive = (throttle * input.direction * full * converter * ratio * engine.efficiency * limit * this.traction * (input.shifting ? 0.35 : 1)) / 2;
+    });
+    // In a bend the inner wheel goes light and spins. Its own brake holds it, so the outer one keeps pulling.
+    spins.forEach((spin, i) => {
+      this.traction[i] = aided ? clamp(this.traction[i] + clamp((SPIN - spin) * 40, -20, 3.5) * dt, 0.05, 1) : 1;
+    });
+    if (aided && Math.min(...spins) > SPIN && throttle > 0.1 && speed > 1) this.aids.stability = true;
+    const drive = (throttle * input.direction * full * ratio * engine.efficiency * limit * (input.shifting ? 0.35 : 1)) / 2;
+    const [left, right] = this.wheels, moved = clamp((right.omega - left.omega) * input.direction * LOCK_RATE, -setup.locking, setup.locking);
+    // Traction control asks a tire for no more than it has left beside its cornering force, before it spins.
+    const pull = [1 + moved, 1 - moved].map((part, i) => {
+      const { load, grip, slip } = this.wheels[i], side = sideways(slip, setup.stiffness);
+      const most = aided ? load * grip * spec.radius * Math.sqrt(Math.max(0.2, 1 - side * side)) : Infinity;
+      return clamp(drive * part * this.traction[i], -most, most);
+    });
 
     let brake = clamp(Number(input.braking), 0, 1);
     // Hill hold: the brakes stay on for two seconds after the pedal or the parking brake, or until the engine pulls.
@@ -208,7 +246,7 @@ export class S70Vehicle extends Vehicle {
     const share = clamp(rearLoad / Math.max(1, frontLoad), 0.1, 0.8);
 
     this.wheels.forEach((wheel, i) => {
-      const front = i < 2, torque = front ? drive : 0;
+      const front = i < 2, torque = front ? pull[i] : 0;
       if (!wheel.contact || wheel.load < 1) {
         wheel.omega = clamp(wheel.omega + (torque / WHEEL_INERTIA) * dt, -200, 200) * (brake > 0 ? 0.9 : 1);
         this.pressure[i] = 0;
@@ -230,9 +268,10 @@ export class S70Vehicle extends Vehicle {
       } else this.pressure[i] = asked > 0 ? Math.min(1, this.pressure[i] + 7 * dt) : 0;
       const braking = asked * this.pressure[i];
 
-      wheel.grip = gripOf(wheel.load, front) * slidingLoss(slip);
+      // Grip falls as the load rises, so the heavy nose lets go first. The rear suspension toes in under load, which holds the tail.
+      wheel.grip = (setup.grip[front ? 0 : 1] - setup.loadLoss * (wheel.load / 3400 - 1)) * (1 - setup.slidingLoss * clamp((Math.abs(slip) - 0.13) / 0.4, 0, 1));
       const most = wheel.grip * wheel.load;
-      let fy = sideways(wheel.slip) * most, fx: number, omega: number;
+      let fy = sideways(wheel.slip, setup.stiffness) * most, fx: number, omega: number;
       if (asked > 0 && Math.abs(along) < 1.5 && torque === 0) {
         // Nearly standing: hold the car instead of the wheel.
         fx = -clamp((along * spec.mass) / (4 * dt), -asked / spec.radius, asked / spec.radius);
@@ -256,12 +295,13 @@ export class S70Vehicle extends Vehicle {
       fy *= both * (front ? cornering : 1 + (cornering - 1) * 1.25);
       wheel.omega = clamp(omega, -250, 250);
       fx -= clamp(along * 30, -wheel.load * 0.012, wheel.load * 0.012);
-      body.applyImpulseAtPoint(this.impulse.copy(wheel.forward).multiplyScalar(fx).addScaledVector(wheel.right, fy).multiplyScalar(dt), wheel.point, true);
+      body.applyImpulseAtPoint(this.impulse.copy(wheel.forward).multiplyScalar(fx * dt), wheel.point, true);
+      body.applyImpulseAtPoint(this.impulse.copy(wheel.right).multiplyScalar(fy * dt), this.origin.copy(wheel.point).addScaledVector(this.up, setup.rollCenter), true);
       this.tireSlip += clamp((Math.abs(across) + Math.abs(spec.radius * wheel.omega - along) * 0.3) / 9, 0, 1) / 4;
     });
 
     body.applyImpulse(this.impulse.copy(this.velocity).multiplyScalar(-0.4 * this.speed * dt), true);
-    const target = this.grounded === 0 ? IDLE + input.throttle * 4500 : Math.min(rpm, 6500);
+    const target = this.grounded === 0 ? IDLE + input.throttle * 4500 : Math.min(rpm, 6000);
     this.rpm += (target - this.rpm) * (1 - Math.exp(-12 * dt));
   }
 }

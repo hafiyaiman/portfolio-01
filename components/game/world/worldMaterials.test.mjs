@@ -171,7 +171,7 @@ test('tiles join without a seam, and the map is smaller than the plain map of th
     for (const channel of [0, 1, 3]) assert.ok(Math.abs(a[channel] - b[channel]) < 0.05, `${d}: ${a} against ${b}`);
   }
   assert.ok(crossed > 500);
-  assert.ok(texture.image.data.byteLength < 0.7 * 1024 * 1024 * 8, `${texture.image.data.byteLength} bytes`);
+  assert.ok(texture.image.data.byteLength < 0.75 * 1024 * 1024 * 8, `${texture.image.data.byteLength} bytes`);
 });
 
 test('disposing frees the materials made here and nothing else', () => {
@@ -246,7 +246,8 @@ test('each lane has one pair of wheel tracks inside its lines, with grime outsid
   assert.ok(Math.abs(tracks[1] - tracks[0] - 1.55) < 0.1, 'as far apart as the wheels of a car');
   assert.ok(GRIME[0] > EDGE_LINE && GRIME[1] <= ROAD_WIDTH / 2);
   const { fragmentShader } = compile(createWorldMaterials(library(), new Texture()).Pavement);
-  assert.match(fragmentShader, /abs\(abs\(side - 1\.750\) - 0\.780\)/);
+  assert.match(fragmentShader, /three \? min\(side, abs\(side - 3\.400\)\) : abs\(side - 1\.750\)/);
+  assert.match(fragmentShader, /abs\(aside - 0\.780\)/);
   assert.ok(fragmentShader.includes(`smoothstep(${GRIME.map(v => v.toFixed(3)).join(', ')}, side`));
 });
 

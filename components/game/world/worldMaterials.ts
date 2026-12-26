@@ -4,7 +4,7 @@ import {
 } from "three";
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from "../environment/climb.ts";
 import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "../environment/toll.ts";
-import { LANE_WIDTH, ROAD_LENGTH, ROAD_WIDTH, roadCurve } from "../environment/track.ts";
+import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
 
@@ -29,6 +29,8 @@ const FOLD = 100;
 const WEAR_GONE = 5, WEAR_WHOLE = 32;
 // Share of the darkest wheel tracks that straight road has.
 const STRAIGHT_WEAR = 0.44;
+// Added to the number of the fold where the road has three lanes.
+const THREE = 32;
 // Texels along the loop's longer side, which gives about 2 m each. The climb uses the same grid.
 const LOOP_TEXELS = 1024;
 const TILE_BITS = 4, TILE = 1 << TILE_BITS, STORED = TILE + 2, ATLAS_WIDTH = 32 * STORED;
@@ -56,7 +58,8 @@ function roadPieces({ points, closed, along }: RoadLine) {
     const a = at(i), b = at(i + 1), before = at(i - 3), after = at(i + 4);
     const turn = Math.abs(Math.atan2(after.z - b.z, after.x - b.x) - Math.atan2(a.z - before.z, a.x - before.x));
     const bend = 0.9 * Math.min(1, Math.max(0, (Math.min(turn, 2 * Math.PI - turn) / (4 * STEP) - 0.01) / 0.03));
-    return { a, b, bend, from: along(i), to: along(i + 1), plus: own(i, d => plazaExtra(d, 1)), minus: own(i, d => plazaExtra(d, -1)), wall: own(i, medianAt), lower: own(i, lowerWallAt), dashes: SPLIT * own(i, splitAt), booths: own(i, plazaOpen) };
+    const third = closed ? thirdLaneAt(along(i + 0.5)) : 0;
+    return { a, b, bend, third, from: along(i), to: along(i + 1), plus: own(i, d => plazaExtra(d, 1)), minus: own(i, d => plazaExtra(d, -1)), wall: own(i, medianAt), lower: own(i, lowerWallAt), dashes: SPLIT * own(i, splitAt), booths: own(i, plazaOpen) };
   });
 }
 
@@ -81,7 +84,7 @@ function wearNearJoin(owner: Uint16Array, nearest: Float32Array, width: number, 
 }
 
 /** A top-down map of both roads, made once. Per texel: metres right of the line between two lanes, with the extra lanes of the toll left out; metres along the road, folding
- * at ±50; number of the fold plus strength of the wear (0-0.9, more in tight bends); metres from the centreline.
+ * at ±50; number of the fold, 32 more on three lanes, plus strength of the wear (0-0.9, more in tight bends); metres from the centreline.
  * Only tiles near a road are stored, each with a border of one texel so that filtering has no seams. The first rows
  * hold the place of every tile, or -1. `area` is x, z and texels per metre; `grid` is the size in tiles. */
 export function getRoadMap(): RoadMap {
@@ -133,7 +136,7 @@ export function getRoadMap(): RoadMap {
       data[to] = data[to + 3] = reach;
       return;
     }
-    const { a, b, bend, from, to: until, plus, minus, wall, lower, dashes, booths } = pieces[i], dx = b.x - a.x, dz = b.z - a.z;
+    const { a, b, bend, third, from, to: until, plus, minus, wall, lower, dashes, booths } = pieces[i], dx = b.x - a.x, dz = b.z - a.z;
     const worldX = left + (u + 0.5) * texel, worldZ = top + (v + 0.5) * texel, x = worldX - a.x, z = worldZ - a.z;
     const t = Math.min(1, Math.max(0, (x * dx + z * dz) / (dx * dx + dz * dz)));
     let distance = Math.sqrt(nearest[index]);
@@ -151,8 +154,8 @@ export function getRoadMap(): RoadMap {
     const along = from + t * (until - from), fold = Math.floor(along / FOLD), rest = along - fold * FOLD - FOLD / 2;
     data[to] = half(across);
     data[to + 1] = half(fold % 2 ? -rest : rest);
-    // The number only seeds the repairs. Small numbers keep the wear precise.
-    data[to + 2] = half((fold < 0 ? fold + 2 * FOLD : fold) % 32 + (0.9 * STRAIGHT_WEAR + (1 - STRAIGHT_WEAR) * bend) * (wear.get(index) ?? 1));
+    // The number only seeds the repairs. Small numbers keep the wear precise. While a lane begins or ends there are no tracks.
+    data[to + 2] = half((fold < 0 ? fold + 2 * FOLD : fold) % 32 + (third > 0.5 ? THREE : 0) + Math.abs(2 * third - 1) * (0.9 * STRAIGHT_WEAR + (1 - STRAIGHT_WEAR) * bend) * (wear.get(index) ?? 1));
     data[to + 3] = half(distance);
   };
   places.forEach((cell, i) => {
@@ -339,6 +342,8 @@ vec4 terrainColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout
 
 /** Metres from the centreline: the two wheel tracks of a lane, and where dirt gathers beside the edge line. */
 export const TRACKS = { lane: LANE_WIDTH / 2, wheel: 0.78 }, GRIME = [ROAD_WIDTH / 2 - 1.3, ROAD_WIDTH / 2];
+/** Metres by which grime and repairs lie farther out on three lanes. */
+export const THIRD = { grime: 0.6, repairs: NARROW_LANE * 1.5 - LANE_WIDTH };
 
 /** Patched asphalt. Shares are per 12 m of lane; lengths are metres. */
 export const REPAIRS = { share: 0.05, halfLength: [0.5, 1.5], halfWidth: [0.35, 0.75], middle: [1.3, 2.2], strength: 0.4, ragged: 0.36 };
@@ -355,6 +360,8 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
   float side = abs(road.x);
   float fold = floor(foldAndWear);
   float wear = clamp((foldAndWear - fold) / 0.9, 0.0, 1.0);
+  bool three = fold >= 32.0;
+  if (three) fold -= 32.0;
   // 0 where the lanes of two roads meet and every mark along them would bend.
   float settled = min(1.0, wear / ${STRAIGHT_WEAR});
   float soft = 0.02 + length(dx.xz) + length(dy.xz);
@@ -369,12 +376,14 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
     float seed = (1.0 - chance) / ${REPAIRS.share.toFixed(3)};
     vec2 center = vec2((slot.x + 0.5) * 12.0, mix(${REPAIRS.middle.map(v => v.toFixed(3)).join(", ")}, seed));
     vec2 reach = vec2(mix(${REPAIRS.halfLength.map(v => v.toFixed(3)).join(", ")}, seed), mix(${REPAIRS.halfWidth.map(v => v.toFixed(3)).join(", ")}, fract(seed * 7.3)));
+    if (three) center.y += ${THIRD.repairs.toFixed(3)};
     vec2 inside = reach - abs(vec2(road.y, side) - center);
     float gap = min(inside.x, inside.y) + ((a.b - 0.5) + (a.a - 0.5) * 0.6) * ${REPAIRS.ragged.toFixed(3)};
     color = mix(color, ${linear("#5a5855")} * (0.6 + 0.8 * a.a), smoothstep(-0.06 - soft, 0.06 + soft, gap) * settled * ${REPAIRS.strength.toFixed(3)});
   }
 
-  float wheel = abs(abs(side - ${TRACKS.lane.toFixed(3)}) - ${TRACKS.wheel.toFixed(3)});
+  float aside = three ? min(side, abs(side - ${NARROW_LANE.toFixed(3)})) : abs(side - ${TRACKS.lane.toFixed(3)});
+  float wheel = abs(aside - ${TRACKS.wheel.toFixed(3)});
   float worn = (1.0 - smoothstep(0.1, 0.55, wheel)) * (0.55 + 0.6 * b.a);
   color *= 1.0 - worn * 0.54 * wear;
   rough -= worn * 0.14 * settled;
@@ -386,7 +395,7 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
   color *= 1.0 - 0.3 * damp;
   rough -= 0.3 * damp;
 
-  float grime = smoothstep(${GRIME.map(v => v.toFixed(3)).join(", ")}, side + (b.g - 0.4) * 1.2);
+  float grime = smoothstep(${GRIME.map(v => v.toFixed(3)).join(", ")}, side - (three ? ${THIRD.grime.toFixed(3)} : 0.0) + (b.g - 0.4) * 1.2);
   color = mix(color, mix(${linear("#4a4030")}, ${linear("#46562c")}, tone.y) * (0.6 + 0.8 * a.a), grime * settled * 0.6);
   surface = vec2(rough, min(1.0, 16.0 / away));
   return vec4(color, (a.a - crack * 0.6) * 0.012);

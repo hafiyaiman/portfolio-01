@@ -1,12 +1,12 @@
 import { BODY_SCALE, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
 import type { CarDetail } from "../models/mergeCar.ts";
 import { S15, S15Vehicle } from "../physics/s15Physics.ts";
-import { S70_ENGINES, S70Vehicle } from "../physics/s70Physics.ts";
+import { S70_SETUPS, S70Vehicle } from "../physics/s70Physics.ts";
 import type { CarSpec, Vehicle } from "../physics/vehicle.ts";
-import type { Build, CarId } from "./catalog.ts";
+import type { Build, CarId, SetupId } from "./catalog.ts";
 
 type Size = [x: number, y: number, z: number];
-type Engine = { name: string; detail: string; turbo: boolean; redline: number };
+type Engine = { name: string; detail: string; redline: number };
 
 /** Everything that differs from car to car. */
 export type Car = {
@@ -14,9 +14,12 @@ export type Car = {
   maker: string;
   name: string;
   drive: string;
-  engines: Engine[];
-  create(engine: number): Vehicle;
-  /** Sizes are the same for every engine; the weight is that of the first. */
+  engine: Engine;
+  /** What the driver can choose between, in the order shown. */
+  setups: { id: SetupId; name: string; detail: string }[];
+  /** With the setup chosen in this build. */
+  create(build: Build): Vehicle;
+  /** Its size, which no setup changes. */
   spec: CarSpec;
   files: Record<CarDetail, string[]>;
   /** Name of the material that takes the chosen paint. */
@@ -41,8 +44,13 @@ export type Car = {
 export const CARS: Record<CarId, Car> = {
   s15: {
     id: "s15", maker: "Nissan", name: "Silvia S15", drive: "Rear-wheel drive",
-    engines: [{ name: "2.0 turbo", detail: "SR20DET", turbo: true, redline: 7000 }],
-    create: () => new S15Vehicle(),
+    engine: { name: "2.0 turbo", detail: "SR20DET", redline: 7000 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "250 PS, road tires and soft springs. Leans, and slides if you push." },
+      { id: "modded", name: "Modded", detail: "Soft tires and stiff springs for fast, tidy corners." },
+      { id: "drift", name: "Drift", detail: "Locked rear axle and wide steering, made to slide." },
+    ],
+    create: ({ setups }) => new S15Vehicle(setups.s15),
     spec: S15,
     files: {
       full: ["/models/silvia-s15.glb?v=4", "/models/silvia-customization.glb?v=4"],
@@ -57,12 +65,13 @@ export const CARS: Record<CarId, Car> = {
   },
   s70: {
     id: "s70", maker: "Proton", name: "S70 R3", drive: "Front-wheel drive",
-    engines: [
-      { name: "1.5 turbo", detail: "181 PS / 290 Nm, 7-speed dual clutch", turbo: true, redline: 6000 },
-      { name: "1.5 non-turbo", detail: "120 PS / 150 Nm, CVT", turbo: false, redline: 6400 },
+    engine: { name: "1.5 turbo", detail: "181 PS / 290 Nm, 7-speed dual clutch", redline: 6000 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Family car springs and road tires. Runs wide when you hurry." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle for Genting." },
     ],
-    create: engine => new S70Vehicle(engine),
-    spec: S70_ENGINES[0].spec,
+    create: ({ setups }) => new S70Vehicle(setups.s70),
+    spec: S70_SETUPS.stock.spec,
     files: { full: ["/models/s70-full.glb?v=2"], medium: ["/models/s70-medium.glb?v=2"], low: ["/models/s70-low.glb?v=2"] },
     paint: "S70 paint", bodyScale: [1, 1, 1], wheelScale: [1, 1, 1],
     middle: -0.33,
@@ -73,8 +82,4 @@ export const CARS: Record<CarId, Car> = {
 };
 export const CAR_IDS = Object.keys(CARS) as CarId[];
 export const carOf = (build: Build) => CARS[build.car];
-/** Every car with every engine, in the order they are offered. */
-export const CAR_CHOICES = CAR_IDS.flatMap(id => CARS[id].engines.map((engine, index) => ({
-  car: id, engine: index, name: CARS[id].name, engineName: engine.name, detail: engine.detail,
-})));
-export const engineOf = (build: Build) => CARS[build.car].engines[build.engine];
+export const setupOf = (build: Build) => CARS[build.car].setups.find(({ id }) => id === build.setups[build.car])!;

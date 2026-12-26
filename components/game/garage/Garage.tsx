@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import { carDetail } from "../models/mergeCar";
 import { useQuality } from "../graphics/useGraphicsStore";
 import CarStage from "./CarStage";
-import { CAR_CHOICES, carOf, engineOf } from "./cars";
+import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, PAINTS, validateBuild, type Category } from "./catalog";
 import { useGarageStore } from "./useGarageStore";
 import { Board } from "../ui/Board";
@@ -23,14 +23,14 @@ function Option({ name, detail, fitted, swatch, choose }: { name: string; detail
   </button>;
 }
 
-type Page = Category | "car" | "paint";
+type Page = Category | "car" | "setup" | "paint";
 
 /** `driving` is false when it was opened from the start screen. */
 export default function Garage({ onClose, driving }: { onClose: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
   const [page, setPage] = useState<Page>("car");
-  const car = carOf(build), engine = engineOf(build);
+  const car = carOf(build), { engine } = car;
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
@@ -38,10 +38,11 @@ export default function Garage({ onClose, driving }: { onClose: () => void; driv
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
-  const pages = [{ id: "car", label: "Car" }, { id: "paint", label: "Paint" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  const pages = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, { id: "paint", label: "Paint" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
   const options = page === "car"
-    ? CAR_CHOICES.map(choice => <Option key={`${choice.car}-${choice.engine}`} name={`${choice.name}, ${choice.engineName}`} detail={choice.detail} fitted={build.car === choice.car && build.engine === choice.engine}
-      choose={() => setBuild(now => ({ ...now, car: choice.car, engine: choice.engine }))} />)
+    ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
+    : page === "setup"
+      ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
     : page === "paint"
       ? PAINTS.map(({ name, color }) => <Option key={color} name={name} swatch={color} fitted={build.paint === color} choose={() => setBuild(now => ({ ...now, paint: color }))} />)
       : CATALOG[page].options.map(({ name }, index) => <Option key={`${page}-${index}`} name={name} fitted={build.parts[page] === index} choose={() => setBuild(now => ({ ...now, parts: { ...now.parts, [page]: index } }))} />);
@@ -61,12 +62,13 @@ export default function Garage({ onClose, driving }: { onClose: () => void; driv
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onClose, back: !driving }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
-        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, engine: now.engine, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }))}>Original build</button>
+        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }))}>Original build</button>
         <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={() => { useGarageStore.getState().save(build); onClose(); }}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>
       <div key={page} className={menu.scroll}>
         <div className={`${menu.rows} ${page === "paint" ? styles.paints : ""}`} role="group" aria-label={pages.find(({ id }) => id === page)?.label}>{options}</div>
-        {page !== "car" && <p className={`${menu.note} ${styles.note}`}>This changes the look only, not how the car drives.</p>}
+        {page === "setup" && !car.drifts && <p className={`${menu.note} ${styles.note}`}>No drift setup: this car pulls with its front wheels, so the back stays in line.</p>}
+        {page !== "car" && page !== "setup" && <p className={`${menu.note} ${styles.note}`}>This changes the look only, not how the car drives.</p>}
         {page === "car" && driving && <p className={`${menu.note} ${styles.note}`}>Your run goes on where you left it.</p>}
       </div>
     </Board>

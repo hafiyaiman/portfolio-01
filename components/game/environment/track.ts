@@ -5,7 +5,7 @@ export { ROUTE_INFO };
 export const roadCurve = new CatmullRomCurve3(ROUTE_POINTS.map(p => new Vector3(...p)), ROUTE_INFO.closed, "centripetal");
 roadCurve.arcLengthDivisions = ROUTE_POINTS.length * 8;
 export const ROAD_LENGTH = roadCurve.getLength();
-/** Two lanes with paved shoulders; everything beside the road derives from this width. */
+/** Two lanes with wide paved shoulders, or three with narrow ones; everything beside the road derives from this width. */
 export const ROAD_WIDTH = 12;
 /** Width of the road in the source models: course.glb and what was exported with it. */
 export const SOURCE_ROAD_WIDTH = 18;
@@ -15,6 +15,21 @@ export const EDGE_LINE = LANE_WIDTH + 0.05;
 export const RAIL_OFFSET = ROAD_WIDTH / 2 + 0.65;
 /** Metres of a lane mark, and from one mark to the next. */
 export const LANE_MARK = { length: 4.5, period: 12 };
+/** Where the loop has three lanes, in metres along it: counted in videos of the drive up and down. Two lanes pass the hotel
+ * at KM 17.7-17.9 and the link at KM 19.2-19.6, and the climb joins with two. */
+export const THREE_LANES: readonly (readonly [from: number, to: number])[] = [[150, 4480], [4760, 5970], [6440, ROAD_LENGTH - 150]];
+/** Width of each of the three, and metres over which the lines move when a lane begins or ends. */
+export const NARROW_LANE = 3.4, LANE_TAPER = 60;
+/** 0 where the loop has two lanes, 1 where it has three. */
+export function thirdLaneAt(distance: number) {
+  for (const [from, to] of THREE_LANES) if (distance > from && distance < to) {
+    const t = Math.min(1, (distance - from) / LANE_TAPER, (to - distance) / LANE_TAPER);
+    return t * t * (3 - 2 * t);
+  }
+  return 0;
+}
+/** Metres by which the loop's edge lines lie farther out than those of two lanes. */
+export const edgeShift = (distance: number) => (1.5 * NARROW_LANE - LANE_WIDTH) * thirdLaneAt(distance);
 export const ROAD_SEGMENTS = Math.ceil(ROAD_LENGTH / 1.5);
 const ROUTE_SAMPLE_COUNT = ROUTE_POINTS.length - 1;
 
@@ -378,7 +393,7 @@ export function createYellowRumbleStrips() {
       const { point, right, tangent } = roadFrame(barT);
       // Use tangent directly — avoids zero-length vector near route end
       const fwd = tangent.clone();
-      const halfW = EDGE_LINE - 0.15;
+      const halfW = EDGE_LINE + edgeShift(barT * ROAD_LENGTH) - 0.15;
       const base = positions.length / 3;
       for (const s of [-halfW, halfW]) {
         const near = point.clone().addScaledVector(right, s);
