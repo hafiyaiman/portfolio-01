@@ -125,6 +125,8 @@ export class S70Vehicle extends Vehicle {
   private traction = [1, 1];
   private tuck = 0;
   private hold = 0;
+  /** How much the driver has asked for lately. Easing off a pedal is not yet driving gently. */
+  private demand = 0;
   private backing = false;
 
   private readonly setup: Setup;
@@ -139,9 +141,11 @@ export class S70Vehicle extends Vehicle {
     const { ratios, shiftAt } = this.engine, gear = clamp(current, 1, ratios.length);
     const rpm = (index: number) => (Math.abs(speed) / this.spec.radius) * ratios[index - 1] * (30 / Math.PI);
     // Lightly driven it changes up early, as a family car does. It pulls hardest from 2,000 rpm, so it seldom needs a lower gear.
-    const up = 2300 + (shiftAt - 2300) * clamp(throttle * 1.15, 0, 1);
+    const changeAt = (pedal: number) => 2300 + (shiftAt - 2300) * clamp(pedal * 1.15, 0, 1);
+    // Off the pedal it keeps the gear, so the engine slows the car and is ready to pull again.
+    const up = throttle < 0.05 ? shiftAt : changeAt(Math.max(throttle, this.demand)), down = changeAt(throttle);
     if (gear < ratios.length && rpm(gear) > up) return gear + 1;
-    if (gear > 1 && rpm(gear) < up * 0.42 && rpm(gear - 1) < up * 0.88) return gear - 1;
+    if (gear > 1 && rpm(gear) < down * 0.42 && rpm(gear - 1) < down * 0.88) return gear - 1;
     return gear;
   }
 
@@ -151,6 +155,7 @@ export class S70Vehicle extends Vehicle {
     this.traction.fill(1);
     this.tuck = 0;
     this.hold = 0;
+    this.demand = 0;
     this.backing = false;
   }
 
@@ -158,6 +163,8 @@ export class S70Vehicle extends Vehicle {
     this.read(body);
     const { spec, engine, setup } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
     const speed = Math.abs(this.forwardSpeed), yaw = this.angular.dot(this.up);
+
+    this.demand = Math.max(input.throttle, this.demand - 0.4 * dt);
 
     // Power steering that needs less lock the faster the car goes. A little more than the tires can use still pushes wide.
     const useful = (spec.wheelbase * (setup.reach + 0.5) * cornering * (level === "arcade" ? 1.1 : 1.4)) / Math.max(1, this.speed ** 2) + setup.leastLock;

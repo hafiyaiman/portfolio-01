@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { useGarageStore } from '../garage/useGarageStore.ts';
 import { useGameStore } from '../stores/useGameStore.ts';
 import { useRoomStore } from '../multiplayer/useRoomStore.ts';
-import { useRaceStore, viewOf } from './useRaceStore.ts';
+import { seesFinish, useRaceStore, viewOf } from './useRaceStore.ts';
 import { onRaceKey, raceKey } from './useRaceKeys.ts';
 
 const race = (phase, kind = 'time') => ({ id: 9, kind, phase, by: 'Ali', closes: 0, go: 0, racers: [{ grid: 0, slot: 3, name: 'Ali', progress: 60, points: 0, time: null, outcome: 'racing' }] });
@@ -71,4 +71,17 @@ test('the car is not switched for a race that cannot start', () => {
   useRoomStore.setState({ status: 'reconnecting' });
   raceKey('KeyJ');
   assert.equal(useGarageStore.getState().build.car, 's70');
+});
+
+test('only those in the race see the finish line, until it is over for them', () => {
+  const mine = (phase, outcome) => ({ ...race(phase), racers: [{ ...race(phase).racers[0], outcome }] });
+  for (const [more, seen] of [
+    [{}, false], [{ race: race('joining'), own: 0 }, false],
+    [{ race: race('countdown'), own: 0 }, true], [{ race: race('racing'), own: 0 }, true],
+    // Driving freely while others race.
+    [{ race: race('racing') }, false], [{ race: mine('racing', 'out'), own: 0 }, false],
+    // It does not vanish over the car that crosses it.
+    [{ race: mine('racing', 'finished'), own: 0 }, true], [{ race: mine('finished', 'finished'), own: 0, resultOpen: true }, true],
+    [{ race: mine('finished', 'finished'), own: 0 }, false],
+  ]) { show(more); assert.equal(seesFinish(state()), seen, JSON.stringify(more)); }
 });

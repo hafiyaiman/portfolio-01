@@ -10,13 +10,11 @@ test('the tuned car keeps its turbo sound', () => {
   assert.equal(intakeTone, 400 + 3000 * 0.22 + 1400);
 });
 
-test('a stock turbo stays far below the tuned one at every speed of the engine', () => {
-  for (const rpm of [1500, 3000, 6000]) for (const load of [0.3, 1]) {
-    const tuned = turboMix({ ...pull, rpm, load }, false), stock = turboMix({ ...pull, rpm, load }, true);
-    assert.ok(stock.whistle <= tuned.whistle * 0.1 + 1e-9);
-    assert.ok(stock.intake <= tuned.intake * 0.25);
-    assert.ok(stock.intakeTone < tuned.intakeTone);
+test('a stock turbo makes no sound of its own', () => {
+  for (const rpm of [1500, 3000, 6000]) for (const load of [0, 0.3, 1]) {
+    const { whistle, intake } = turboMix({ ...pull, rpm, load }, true);
+    assert.deepEqual([whistle, intake], [0, 0]);
   }
 });
 
-test('no boost, no whistle', () => assert.equal(turboMix({ ...pull, boost: 0 }, true).whistle, 0));
+test('no boost, no whistle', () => assert.equal(turboMix({ ...pull, boost: 0 }, false).whistle, 0));

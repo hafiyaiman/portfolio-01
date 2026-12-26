@@ -504,7 +504,7 @@ export class VehicleSound {
     }
   }
 
-  /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine and turbo. */
+  /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine and no turbo sound. */
   update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false) {
     const now = this.context.currentTime;
     const active = !state.paused && !muted && volume > 0;
