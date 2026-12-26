@@ -7,7 +7,7 @@ import { RemoteTrack } from './remoteTrack.ts';
 const UP = new Vector3(0, 1, 0);
 const pose = () => ({ position: new Vector3(), rotation: new Quaternion(), velocity: new Vector3(), spin: new Vector3() });
 const packet = (change = {}) => ({
-  slot: 1, status: 'driving', braking: false, reversing: false, handbrake: false, teleport: 0, time: 0,
+  slot: 1, status: 'driving', braking: false, reversing: false, handbrake: false, horn: false, teleport: 0, time: 0,
   position: [0, 0, 0], rotation: [0, 0, 0, 1], velocity: [0, 0, 0], spin: [0, 0, 0],
   steer: 0, contacts: 15, rpm: 3000, throttle: 0, rearOmega: 0, routeDistance: 100, ...change,
 });

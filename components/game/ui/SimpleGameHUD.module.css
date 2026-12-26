@@ -35,6 +35,8 @@
 /* Touch pads. The group reaches a little past its pads, so that a thumb landing beside one still presses it. */
 .pads { display: none; position: absolute; bottom: 0; padding: 20px 14px 14px; gap: 8px; pointer-events: auto; touch-action: none; }
 .steering { left: 0; align-items: end; }
+.signals { left: calc(2 * var(--steer-width) + 36px); }
+.horn { width: 52px; height: 52px; }
 .pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
 .pad { display: block; padding: 0; border: 0; background: none; color: #fff; touch-action: none; }
 .pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -74,7 +76,7 @@
 }
 @media (pointer: coarse) {
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
-  .steering { display: flex; }
+  .steering, .signals { display: flex; }
   .pedals { display: grid; }
   /* The map stands on the steering, the dial on the brake, beside the gas and the handbrake. */
   .minimap { left: 14px; bottom: calc(var(--low) + 24px); display: flex; align-items: flex-end; gap: 6px; }

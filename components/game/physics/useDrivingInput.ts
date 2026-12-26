@@ -8,7 +8,8 @@ export type DrivingAction =
   | "brake"
   | "left"
   | "right"
-  | "handbrake";
+  | "handbrake"
+  | "horn";
 
 export const drivingInput = {
   throttle: false,
@@ -16,11 +17,13 @@ export const drivingInput = {
   left: false,
   right: false,
   handbrake: false,
+  horn: false,
   // Analog inputs from controller:
   steerAxis: 0, // -1 (full left) to +1 (full right)
   throttleAxis: 0, // 0 to 1
   brakeAxis: 0, // 0 to 1
   controllerHandbrake: false,
+  controllerHorn: false,
 };
 
 export function clearDrivingInput() {
@@ -29,10 +32,12 @@ export function clearDrivingInput() {
   drivingInput.left = false;
   drivingInput.right = false;
   drivingInput.handbrake = false;
+  drivingInput.horn = false;
   drivingInput.steerAxis = 0;
   drivingInput.throttleAxis = 0;
   drivingInput.brakeAxis = 0;
   drivingInput.controllerHandbrake = false;
+  drivingInput.controllerHorn = false;
 }
 const bindings: Record<string, DrivingAction> = {
   KeyW: "throttle",
@@ -44,6 +49,7 @@ const bindings: Record<string, DrivingAction> = {
   KeyD: "right",
   ArrowRight: "right",
   Space: "handbrake",
+  KeyH: "horn",
 };
 
 export function useDrivingInput() {

@@ -42,7 +42,7 @@ await until(() => ninth.closed, 'the ninth to be refused');
 assert.equal(ninth.closed, CLOSE.full);
 
 const state = {
-  slot: 0, status: 'driving', braking: true, reversing: false, handbrake: false, teleport: 1, time: 12345,
+  slot: 0, status: 'driving', braking: true, reversing: false, handbrake: false, horn: true, teleport: 1, time: 12345,
   position: [1, 2, 3], rotation: [0, 0, 0, 1], velocity: [0, 0, 20], spin: [0, 0, 0], steer: 0, contacts: 15, rpm: 4000, throttle: 1, rearOmega: 60, routeDistance: 10,
 };
 const forged = encodeState(state);
@@ -52,7 +52,7 @@ await until(() => players.filter(({ states }) => states.length).length === 7, 't
 await wait(200);
 players.forEach(({ states }, i) => {
   assert.equal(states.length, i === 3 ? 0 : 1);
-  if (i !== 3) assert.deepEqual([states[0].slot, states[0].position], [3, [1, 2, 3]]);
+  if (i !== 3) assert.deepEqual([states[0].slot, states[0].horn, states[0].position], [3, true, [1, 2, 3]]);
 });
 assert.equal(ninth.states.length, 0);
 console.log('packets reach the other seven, with the true slot');

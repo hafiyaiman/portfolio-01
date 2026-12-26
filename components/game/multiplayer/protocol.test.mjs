@@ -4,7 +4,7 @@ import { ROUTE_LENGTH } from '../environment/route.ts';
 import { cleanName, decodeState, encodeState, isRoomCode, newRoomCode, parseClientMessage, parseServerMessage, PROTOCOL, STATE_BYTES } from './protocol.ts';
 
 const state = (change = {}) => ({
-  slot: 3, status: 'driving', braking: true, reversing: false, handbrake: true, teleport: 200, time: 4294967000,
+  slot: 3, status: 'driving', braking: true, reversing: false, handbrake: true, horn: true, teleport: 200, time: 4294967000,
   position: [-6469.25, 446.123, 1806.5], rotation: [0.1, 0.7, -0.1, 0.7], velocity: [12.34, -1.5, -27.89], spin: [0.123, -2.345, 0.01],
   steer: -0.62, contacts: 0b1011, rpm: 6480, throttle: 0.75, rearOmega: 120.55, routeDistance: 13176.9, ...change,
 });
@@ -13,7 +13,7 @@ const near = (actual, expected, off, name) => assert.ok(Math.abs(actual - expect
 test('a state survives the trip', () => {
   const sent = state(), data = encodeState(sent), got = decodeState(data);
   assert.equal(data.byteLength, STATE_BYTES);
-  for (const key of ['slot', 'status', 'braking', 'reversing', 'handbrake', 'teleport', 'time', 'contacts']) assert.equal(got[key], sent[key], key);
+  for (const key of ['slot', 'status', 'braking', 'reversing', 'handbrake', 'horn', 'teleport', 'time', 'contacts']) assert.equal(got[key], sent[key], key);
   for (let i = 0; i < 3; i++) {
     near(got.position[i], sent.position[i], 0.001, 'position');
     near(got.velocity[i], sent.velocity[i], 0.01, 'velocity');

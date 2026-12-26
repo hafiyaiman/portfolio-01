@@ -37,6 +37,11 @@ test('the touch pads are thumb sized, stay apart and leave the car free on every
     assert.equal(style('.pedals', width, height).display, 'grid');
     const left = side + 2 * px(size['--steer-width']) + gap, right = side + px(size['--brake-width']) + gap + px(size['--gas-width']);
     assert.ok(left + right + 70 <= width, `${left} + ${right} px on a screen of ${width} px`);
+    // The horn stands between the thumbs, a finger's reach away from the steering.
+    assert.equal(style('.signals', width, height).display, 'flex');
+    const [, times, beside] = style('.signals', width, height).left.match(/^calc\((\d) \* var\(--steer-width\) \+ (\d+)px\)$/).map(Number), horn = times * px(size['--steer-width']) + beside + side;
+    assert.ok(px(style('.horn', width, height).width) >= 48 && horn >= left + PAD_REACH);
+    assert.ok(horn + px(style('.horn', width, height).width) + PAD_REACH <= width - right, `horn at ${width}`);
     // The handbrake stays below the pause button.
     const pause = style('.pause', width, height);
     assert.ok(bottom + gas + gap + lever + px(pause.top) + px(pause.height) + 8 <= height, `${height}`);

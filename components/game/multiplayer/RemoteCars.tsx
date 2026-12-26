@@ -210,6 +210,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       if (tag?.label) {
         tag.label.style.display = tagged ? "" : "none";
         tag.label.dataset.paused = String(state?.status === "paused");
+        tag.label.dataset.horn = String(state?.status === "driving" && state.horn);
       }
       if (!car) continue;
       car.body.group.visible = remote.drawn;
@@ -272,7 +273,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         <div ref={label => {
           const tag = tags.current.get(slot) ?? { place: null, label: null };
           tags.current.set(slot, { ...tag, label });
-        }} className={styles.tag} style={{ display: "none" }} aria-hidden="true">{numberedName({ slot, ...player })}<span> paused</span></div>
+        }} className={styles.tag} style={{ display: "none" }} aria-hidden="true">{numberedName({ slot, ...player })}<span className={styles.paused}> paused</span><span className={styles.horn}> horn</span></div>
       </Html>
     </group>)}
   </>;

@@ -5,19 +5,22 @@ import { useGameStore } from "../stores/useGameStore";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useAudioStore } from "./useAudioStore";
+import { RoomSound } from "./RoomSound";
 import { VehicleSound } from "./VehicleSound";
 
 export function GameAudio() {
   useEffect(() => {
     let sound: VehicleSound | undefined;
+    let room: RoomSound | undefined;
     let frame = 0;
     let disposed = false;
     useAudioStore.setState({ status: "locked" });
 
     const update = () => {
       const settings = useAudioStore.getState();
-      const { quiet, drifts } = carOf(useGarageStore.getState().build);
+      const { id, quiet, drifts } = carOf(useGarageStore.getState().build);
       sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts);
+      room?.update(id, settings.friends, sound?.tireLoop);
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
     const unlock = () => {
@@ -27,6 +30,7 @@ export function GameAudio() {
         if (!sound) {
           context = new AudioContext({ latencyHint: "interactive" });
           sound = new VehicleSound(context);
+          room = new RoomSound(context, sound.output);
           sound.context.onstatechange = () => {
             if (!disposed && sound) useAudioStore.setState({ status: sound.context.state === "running" ? "ready" : "locked" });
           };
@@ -49,7 +53,7 @@ export function GameAudio() {
     };
     const keyboard = (event: KeyboardEvent) => {
       if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) return;
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter"].includes(event.code)) unlock();
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyH", "Enter"].includes(event.code)) unlock();
     };
     const visibility = () => {
       if (document.hidden) {

@@ -186,7 +186,7 @@ export function pollGamepad() {
       drivingInput.steerAxis = 0;
       drivingInput.throttleAxis = 0;
       drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
     }
   };
 
@@ -207,7 +207,7 @@ export function pollGamepad() {
       drivingInput.steerAxis = 0;
       drivingInput.throttleAxis = 0;
       drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
       animId = requestAnimationFrame(poll);
       return;
     }
@@ -235,7 +235,7 @@ export function pollGamepad() {
     previous.pause = pausePressed;
     if (useGameStore.getState().paused) {
       drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
       previous.reset = !!gp.buttons[8]?.pressed;
       previous.camera = !!gp.buttons[3]?.pressed;
       animId = requestAnimationFrame(poll);
@@ -309,6 +309,8 @@ export function pollGamepad() {
       !!gp.buttons[2]?.pressed ||
       !!gp.buttons[5]?.pressed;
     drivingInput.controllerHandbrake = handbrakePressed;
+    // Horn: LB (4).
+    drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
 
     // --- 5. Buttons: Start (Pause), Back/Select (Recover), Y (Camera) ---
     const resetPressed = !!gp.buttons[8]?.pressed;
@@ -346,6 +348,7 @@ export function pollGamepad() {
     drivingInput.steerAxis = 0;
     drivingInput.throttleAxis = 0;
     drivingInput.brakeAxis = 0;
+    drivingInput.controllerHorn = false;
   };
 }
 
