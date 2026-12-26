@@ -14,6 +14,8 @@ import { useGraphicsStore, useQuality } from "../graphics/useGraphicsStore";
 import { net, remotes, serverClock } from "../multiplayer/connection";
 import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
+import { RaceHud } from "../race/RaceHud";
+import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
 import { TollNotice } from "./TollNotice";
@@ -90,6 +92,8 @@ const AidLamp = ({ ref, name, x }: { ref: Ref<SVGGElement>; name: string; x: num
 function RacingTelemetry() {
   const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
+  // The race puts its own words where the score is.
+  const racing = useRaceStore(state => viewOf(state) !== null);
   const accompanied = useRoomStore(state => state.players.length > 0);
   const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
   const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null);
@@ -167,7 +171,7 @@ function RacingTelemetry() {
   }, []);
   return <>
     <div className={styles.routeMessage}><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small></span></p></div>
-    {drifts && <div ref={scoreBox} className={styles.score} data-state="empty" aria-label="Drift points">
+    {drifts && !racing && <div ref={scoreBox} className={styles.score} data-state="empty" aria-label="Drift points">
       <span ref={score} className={styles.scoreNumber}>0</span>
       <span ref={multiplier} className={styles.scoreLabel}>Drift points</span>
     </div>}
@@ -230,14 +234,15 @@ function RacingTelemetry() {
 export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
   const paused = useGameStore(state => state.paused);
   const audioStatus = useAudioStore(state => state.status);
-  const badge = useRoomStore(roomBadge);
+  const raceOn = useRaceStore(othersRace), race = useRaceStore(viewOf);
+  const badge = useRoomStore(room => roomBadge(room, raceOn));
   const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
   useEffect(() => { initAssistFromStorage(); }, []);
   useEffect(() => {
     if (paused) clearDrivingInput();
   }, [paused]);
-  return <div className={styles.hud}>
+  return <div className={styles.hud} data-race={race ?? undefined}>
     {!paused && <>
       <RacingTelemetry />
       <TollNotice />
@@ -248,6 +253,7 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>
       <TouchPads />
+      <RaceHud />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
     {/* The menu hides this one from screen readers and has its own. */}

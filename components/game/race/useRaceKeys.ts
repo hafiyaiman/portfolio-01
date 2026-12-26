@@ -1,0 +1,41 @@
+import { useEffect } from "react";
+import { carOf } from "../garage/cars.ts";
+import { useGarageStore } from "../garage/useGarageStore.ts";
+import { useGameStore } from "../stores/useGameStore.ts";
+import { answerRace, closeResult, startRace, switchToS15 } from "./raceControl.ts";
+import { canStart, useRaceStore, viewOf } from "./useRaceStore.ts";
+
+/** This car would earn nothing in the race on the screen. */
+export const needsS15 = () => useRaceStore.getState().race?.kind === "drift" && !carOf(useGarageStore.getState().build).drifts;
+
+export const joinRace = () => answerRace(true, needsS15());
+
+export function raceAgain() {
+  const { race } = useRaceStore.getState();
+  if (!race || !canStart()) return;
+  if (needsS15()) switchToS15();
+  startRace(race.kind);
+}
+
+/** J says yes to what the race asks, N says no. True when it was heard. */
+export function raceKey(code: string): boolean {
+  if ((code !== "KeyJ" && code !== "KeyN") || useGameStore.getState().paused) return false;
+  const view = viewOf(useRaceStore.getState()), yes = code === "KeyJ";
+  if (view === "asking") (yes ? joinRace : () => answerRace(false))();
+  else if (view === "result") (yes ? raceAgain : closeResult)();
+  else return false;
+  return true;
+}
+
+export function onRaceKey(event: KeyboardEvent) {
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement | null)?.tagName ?? "")) return;
+  if (raceKey(event.code)) event.preventDefault();
+}
+
+export function useRaceKeys() {
+  useEffect(() => {
+    window.addEventListener("keydown", onRaceKey);
+    return () => window.removeEventListener("keydown", onRaceKey);
+  }, []);
+}

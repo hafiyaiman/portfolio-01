@@ -40,7 +40,7 @@ export function RaceDirector() {
     const step = nextStep({
       phase: race.phase, outcome: me?.outcome ?? null, elapsed, carReady: localCar.ready && !!car,
       // A car that was built again has to be put there again.
-      placed: placed.current?.race === race.id && placed.current.car === car,
+      placed: placed.current?.race === race.id && placed.current.car === car && !!activeRun.current,
     });
     if (step === "free") return letGo();
     if (step === "wait") return;

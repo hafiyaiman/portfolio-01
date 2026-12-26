@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { carOf } from "../garage/cars";
+import { useGarageStore } from "../garage/useGarageStore";
+import { useQuality } from "../graphics/useGraphicsStore";
+import { net, serverClock } from "../multiplayer/connection";
+import { FINISH_METRES, type RaceView } from "../multiplayer/raceMessages";
+import { useGameStore } from "../stores/useGameStore";
+import { hudInterval, writeText } from "../ui/hudWrite";
+import { useTouch } from "../ui/useTouch";
+import menu from "../ui/menu.module.css";
+import * as control from "./raceControl";
+import { activeRun } from "./raceRun";
+import { countdownSign } from "./raceSteps";
+import { formatPoints, formatTime, listRows, popupText, resultRows, resultTitle, toGo } from "./raceText";
+import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
+import { startable, useRaceStore, viewOf } from "./useRaceStore";
+import styles from "./RaceHud.module.css";
+
+const EVENTS = { time: "Time attack", drift: "Drift race" } as const;
+export const MISSED = "Missed a part of the road. Recover the car to go on.";
+
+/** Room for four drivers only: a phone, or a low window. */
+const SMALL = "(pointer: coarse), (max-height: 680px)";
+const subscribeSmall = (changed: () => void) => {
+  const query = window.matchMedia(SMALL);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+const useSmall = () => useSyncExternalStore(subscribeSmall, () => window.matchMedia(SMALL).matches, () => false);
+
+/** The server's clock, a few times a second. */
+function useServerNow() {
+  const [now, setNow] = useState(() => serverClock.now(net.now()));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(serverClock.now(net.now())), 250);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+// A button that keeps the focus would take the next press of Space, which is the handbrake.
+const keepFocus = (event: MouseEvent) => event.preventDefault();
+
+function Choice({ yes, unavailable, hint, run, children }: { yes?: boolean; unavailable?: boolean; hint: string | null; run: () => void; children: ReactNode }) {
+  return <button type="button" className={`${menu.button} ${styles.choice} ${yes && !unavailable ? menu.primary : ""}`} aria-disabled={unavailable || undefined} onMouseDown={keepFocus} onClick={run}>
+    {hint && !unavailable && <kbd className={styles.hint}>{hint}</kbd>}{children}
+  </button>;
+}
+
+/** What to press, where no finger is meant to. */
+function useKeyHints(): [yes: string | null, no: string | null] {
+  const touch = useTouch(), controller = useGameStore(state => state.controllerConnected);
+  return controller ? ["R3", "L3"] : touch ? [null, null] : ["J", "N"];
+}
+
+function Popup({ race }: { race: RaceView }) {
+  const now = useServerNow(), { drifts } = carOf(useGarageStore(state => state.build)), [yes, no] = useKeyHints();
+  const { title, text, join } = popupText(race, now, drifts);
+  return <section className={styles.popup} aria-label="Invitation to race">
+    <div className={styles.words}><p className={styles.title}>{title}</p><p className={styles.small}>{text}</p></div>
+    <div className={styles.choices}>
+      <Choice yes hint={yes} run={joinRace}>{join}</Choice>
+      <Choice hint={no} run={() => control.answerRace(false)}>Not now</Choice>
+    </div>
+  </section>;
+}
+
+function Waiting({ race }: { race: RaceView }) {
+  const seconds = popupText(race, useServerNow(), true).text.match(/Starts.*/)![0];
+  return <div className={styles.clock}><span>{EVENTS[race.kind]}</span><span>{seconds}</span></div>;
+}
+
+function aim({ kind, racers }: RaceView) {
+  if (racers.length === 1) return kind === "time" ? "Beat the clock to the resort" : "Drift all the way to the resort";
+  return `${racers.length} drivers. ${kind === "time" ? "First to the resort wins" : "Most drift points wins"}`;
+}
+
+function Racing({ race, own }: { race: RaceView; own: number }) {
+  const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
+  const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
+  const { effects } = useQuality(), small = useSmall(), { kind } = race, before = aim(race);
+  useEffect(() => {
+    const interval = hudInterval(effects);
+    let frame = 0, writtenAt = -Infinity;
+    const write = (now: number) => {
+      frame = requestAnimationFrame(write);
+      if (now - writtenAt < interval - 4) return;
+      writtenAt = now;
+      const elapsed = control.elapsed(), run = activeRun.current, left = toGo(FINISH_METRES - (run?.farthest ?? 0));
+      writeText(sign.current, countdownSign(elapsed) ?? "");
+      writeText(main.current, elapsed < 0 ? "" : kind === "time" ? formatTime(elapsed) : formatPoints(run?.points ?? 0));
+      writeText(detail.current, elapsed < 0 ? before : kind === "time" ? left : `${formatTime(elapsed)}, ${left}`);
+      setGone(elapsed >= 0);
+      setMissed(!!run?.missed);
+    };
+    frame = requestAnimationFrame(write);
+    return () => cancelAnimationFrame(frame);
+  }, [before, effects, kind]);
+  return <>
+    <div className={styles.clock}><strong ref={main} /><span ref={detail} /></div>
+    <div ref={sign} className={styles.sign} aria-hidden="true" />
+    {gone && race.racers.length > 1 && <ol className={styles.list} aria-label="Drivers in this race">
+      {listRows(race, own, small ? 4 : 8).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
+        <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
+      </li>)}
+    </ol>}
+    <div className={styles.missed} role="status" data-missed={missed || undefined}>{missed && <p>{MISSED}</p>}</div>
+  </>;
+}
+
+function Result({ race, own, newBest }: { race: RaceView; own: number; newBest: boolean }) {
+  const [yes, no] = useKeyHints(), free = useRaceStore(startable), { drifts } = carOf(useGarageStore(state => state.build));
+  return <section className={styles.result} aria-label="Result of the race">
+    <h2>{resultTitle(race, own, newBest)}</h2>
+    <p className={styles.small}>{EVENTS[race.kind]}, Sempah to the resort{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
+    <ol className={styles.places} tabIndex={0} aria-label="Places">
+      {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
+        <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
+      </li>)}
+    </ol>
+    <div className={styles.choices}>
+      <Choice yes unavailable={!free} hint={yes} run={raceAgain}>{!free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
+      <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
+    </div>
+  </section>;
+}
+
+/** Everything of a race on the driving screen: the invitation, the countdown, the clock and the result. */
+export function RaceHud() {
+  useRaceKeys();
+  const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no] = useKeyHints();
+  // Said once. The seconds are only shown.
+  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? resultTitle(race!, own!, newBest) : "";
+  return <>
+    <p className="sr-only" role="status">{news}</p>
+    {view === "asking" && <Popup race={race!} />}
+    {view === "waiting" && <Waiting race={race!} />}
+    {view === "racing" && <Racing race={race!} own={own!} />}
+    {view === "result" && <Result race={race!} own={own!} newBest={newBest} />}
+  </>;
+}

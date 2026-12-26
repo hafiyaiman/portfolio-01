@@ -48,3 +48,12 @@ export function raceToResume(): number | undefined {
   const { race, own } = useRaceStore.getState();
   return race && !isSolo(race) && own !== null ? race.id : undefined;
 }
+
+export type RaceScreen = "asking" | "waiting" | "racing" | "result";
+/** What the driving screen shows of the race, or null for nothing. */
+export function viewOf(state: RaceState): RaceScreen | null {
+  if (state.race?.phase === "joining") return state.own !== null ? "waiting" : state.answered ? null : "asking";
+  return racing(state) ? "racing" : state.resultOpen && ownRacer(state) ? "result" : null;
+}
+/** For those who are not in it. */
+export const othersRace = (state: RaceState) => (state.race?.phase === "countdown" || state.race?.phase === "racing") && !racing(state);
