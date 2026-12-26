@@ -13,7 +13,7 @@ import {
 } from "@react-three/rapier";
 import { Group, Quaternion, Vector3 } from "three";
 import type { DrivingRoute } from "../environment/importedWorld";
-import { areaAt, startFrame } from "../environment/route";
+import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
 import { countJump, honk, localCar, stopLocalCar } from "../multiplayer/localCar";
@@ -30,7 +30,7 @@ import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
-import { activeRun } from "../race/raceRun";
+import { activeRun, SHORT_CUT } from "../race/raceRun";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
@@ -154,8 +154,13 @@ export function CarController({ route }: Props) {
     telemetry.current?.clear();
     const rb = body.current;
     if (!rb) return;
-    const from = standingAt(rb);
-    const frame = tracker?.recover(from) ?? nearestRoadFrame(from);
+    const from = standingAt(rb), run = activeRun.current;
+    let frame = tracker?.recover(from) ?? nearestRoadFrame(from);
+    // A racer who left out a part of the road goes back to where they left it.
+    if (tracker && run && (run.missed || tracker.distance > run.farthest + SHORT_CUT)) {
+      tracker.place(run.farthest);
+      frame = drivingFrame(run.farthest, 1);
+    }
     const yaw = Math.atan2(frame.tangent.x, frame.tangent.z);
     const upright = new Quaternion().setFromAxisAngle(
       new Vector3(0, 1, 0),

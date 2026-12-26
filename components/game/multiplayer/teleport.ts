@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "three";
 import { routeFrame, wayAt } from "../environment/route.ts";
 import { carBody } from "../physics/carBody.ts";
 import { placeCar } from "../physics/placeCar.ts";
+import { isRacing } from "../race/useRaceStore.ts";
 import type { RoutePlace } from "../physics/routeTracker.ts";
 import { notifyCameraReset, useGameStore } from "../stores/useGameStore.ts";
 import { net, remotes, serverClock } from "./connection.ts";
@@ -40,7 +41,7 @@ export function whereabouts(slot: number): Whereabouts {
 /** Puts the car on the road behind a friend and drives on. False when they cannot be reached. */
 export function teleportTo(slot: number): boolean {
   const place = placeOf(slot);
-  if (typeof place === "string") return false;
+  if (typeof place === "string" || isRacing()) return false;
   const { distance, direction } = place;
   // Driving on with another start chosen would begin a new run there.
   useGameStore.getState().keepRun();

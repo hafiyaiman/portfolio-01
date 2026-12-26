@@ -4,8 +4,8 @@ import { create } from "zustand";
 import type { Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 
-/** Id of a race driven alone. Rooms start theirs at 1. */
-export const SOLO = 0;
+/** Races driven alone count down from -1. Rooms count up. */
+export const isSolo = (race: RaceView) => race.id < 0;
 
 type RaceState = {
   /** The race of the room, or the one driven alone. */
@@ -46,5 +46,5 @@ export function receiveRace(race: RaceView | null) {
 /** The race this page would like to go on with after a lost connection. */
 export function raceToResume(): number | undefined {
   const { race, own } = useRaceStore.getState();
-  return race && race.id !== SOLO && own !== null ? race.id : undefined;
+  return race && !isSolo(race) && own !== null ? race.id : undefined;
 }

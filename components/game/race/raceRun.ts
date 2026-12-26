@@ -1,7 +1,7 @@
 import { FINISH_METRES, type RaceKind } from "../multiplayer/raceMessages.ts";
 
 /** A place this far beyond the farthest one was not driven to. */
-const SHORT_CUT = 60;
+export const SHORT_CUT = 60;
 /** Metres of sliding that count without new road, and how many each new metre gives back. A wide line is longer than the road. */
 const SPARE = 30, PER_METRE = 1.5;
 

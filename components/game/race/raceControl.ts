@@ -8,7 +8,7 @@ import { carPlace } from "../physics/carBody.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest } from "./bests.ts";
 import type { RaceRun } from "./raceRun.ts";
-import { canStart, isRacing, SOLO, useRaceStore } from "./useRaceStore.ts";
+import { canStart, isRacing, isSolo, useRaceStore } from "./useRaceStore.ts";
 
 const REPORT_EVERY_MS = 2000;
 const SOLO_COUNTDOWN_MS = 3000;
@@ -17,6 +17,8 @@ const set = useRaceStore.setState, get = useRaceStore.getState;
 
 /** The clock of a race driven alone. It stands still in the menu and while the page is hidden. */
 const solo: { gone: number; since: number | null; stop: (() => void) | null } = { gone: 0, since: null, stop: null };
+
+let lastSolo = 0;
 
 function endSolo() {
   solo.stop?.();
@@ -29,14 +31,15 @@ function startSolo(kind: RaceKind) {
   solo.gone = -SOLO_COUNTDOWN_MS - 1;
   const { name } = useRoomStore.getState();
   set({
-    race: { id: SOLO, kind, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
+    race: { id: --lastSolo, kind, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
     own: 0, answered: true, resultOpen: false, newBest: false,
   });
 }
 
 /** The road at the start line is there, so the countdown begins. */
 export function armSolo() {
-  if (get().race?.id !== SOLO || solo.stop) return;
+  const { race } = get();
+  if (!race || !isSolo(race) || solo.stop) return;
   solo.gone = -SOLO_COUNTDOWN_MS;
   const follow = () => {
     const driving = localStatus() === "driving";
@@ -63,7 +66,7 @@ let ahead = 0;
 export function elapsed(): number {
   const { race } = get(), now = net.now();
   if (!race) return 0;
-  if (race.id === SOLO) return solo.gone + (solo.since === null ? 0 : now - solo.since);
+  if (isSolo(race)) return solo.gone + (solo.since === null ? 0 : now - solo.since);
   if (serverClock.ready) ahead = since(serverClock.now(now), now);
   return since(now + ahead, race.go);
 }
@@ -98,7 +101,7 @@ export function answerRace(join: boolean, switchCar = false) {
 export function leaveRace() {
   const { race } = get();
   if (!race) return;
-  if (race.id === SOLO) {
+  if (isSolo(race)) {
     endSolo();
     set({ race: null, own: null, resultOpen: false });
   } else {
@@ -122,7 +125,7 @@ export function report(run: RaceRun) {
     reported.at = -Infinity;
     set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.kind === "time" ? Math.round(run.time) : points) });
   }
-  if (race.id === SOLO) return reportSolo(run, points, metres);
+  if (isSolo(race)) return reportSolo(run, points, metres);
   // Not stored as told while there is no connection, so it goes out with the next one.
   if (net.now() - reported.at < REPORT_EVERY_MS || useRoomStore.getState().status !== "joined") return;
   if (run.time !== null) sendRace({ t: "race-finish", id: race.id, time: Math.round(run.time), points });
