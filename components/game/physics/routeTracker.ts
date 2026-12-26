@@ -1,6 +1,6 @@
 import type { Vector3 } from "three";
 import { CLIMB_LENGTH } from "../environment/climb.ts";
-import { nearestRoute, ROUTE_LENGTH, routeFrame } from "../environment/route.ts";
+import { drivingFrame, nearestRoute, ROUTE_LENGTH, routeFrame, wayAt } from "../environment/route.ts";
 import { ROAD_LENGTH, ROAD_WIDTH } from "../environment/track.ts";
 
 type Flat = { x: number; z: number };
@@ -76,22 +76,21 @@ export class RouteTracker {
     }
   }
 
-  /** Road to put the car back on, facing the way it was driving. */
+  /** Road to put the car back on: its own side of the wall, or facing the way it was driving where there is none. */
   recover(position: Vector3) {
     const near = this.nearby(position), found = nearestRoute(position);
     // Where the route runs over the same pavement twice, stay on the leg being driven.
     const own = near.off <= offRoad(found, position) + 1 || (atJoin(near.distance) && near.off < LOST);
     this.distance = own ? near.distance : found.distance;
-    if (this.distance < LOWER_END) this.direction = 1;
+    this.direction = this.distance < LOWER_END ? 1 : wayAt(this.distance, position, this.direction);
     this.against = 0;
-    const { point, tangent } = routeFrame(this.distance);
-    return { point, tangent: tangent.multiplyScalar(this.direction), distance: this.distance };
+    return { ...drivingFrame(this.distance, this.direction), distance: this.distance };
   }
 
   /** The road beside the car and the way it faces, to put it back there later. */
   placeOf(position: Vector3, forward: Flat): RoutePlace {
     const { distance } = this.recover(position), { tangent } = routeFrame(distance);
-    return { distance, direction: forward.x * tangent.x + forward.z * tangent.z < 0 ? -1 : 1 };
+    return { distance, direction: wayAt(distance, position, forward.x * tangent.x + forward.z * tangent.z < 0 ? -1 : 1) };
   }
 
   /** The place beside the car on its own leg, or on the next one once it has passed the join. */

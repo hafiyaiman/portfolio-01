@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { DataUtils, DoubleSide, MeshStandardMaterial, NoColorSpace, RepeatWrapping, ShaderChunk, ShaderLib, Texture, Vector3 } from 'three';
 import { EDGE_LINE, LANE_WIDTH, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadCurve, roadFrame } from '../environment/track.ts';
 import { configureGroundTexture, createWorldMaterials, disposeWorldMaterials, getRoadMap, GRIME, REPAIRS, ROAD_REACH, TRACKS } from './worldMaterials.ts';
+import { bandAt, PLAZA, PLAZA_REACH, SPLIT, TOLL, WALL } from '../environment/toll.ts';
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from '../environment/climb.ts';
 
 const library = () => Object.fromEntries(['Terrain', 'Verge', 'Pavement', 'Roadside'].map(name => [name, new MeshStandardMaterial({ name })]));
@@ -103,22 +104,23 @@ test('distance along the road is continuous and beyond reach is plain ground', (
   assert.equal(readRoad(corner.x, corner.z)[3], ROAD_REACH);
 });
 
-test('the climb has the same lanes, also where two legs run side by side', () => {
+test('beside the wall both ways have the same two lanes, also where two legs run side by side', () => {
   const offBy = (from, to, step) => {
     let wrong = 0, count = 0;
     for (let d = from; d < to; d += step) {
       const { point, right } = climbFrame(d);
-      for (const offset of [-5.9, -4, -1.75, 0, 1.75, 4, 5.9]) {
+      for (const lane of [-1.75, 0, 1.75, 4, 5.9]) for (const side of [1, -1]) {
+        const offset = side * (SPLIT + lane) - (side < 0 ? bandAt(d) : 0);
         const p = point.clone().addScaledVector(right, offset);
         if (nearestLoopPoint(p.x, p.z).away < 11) continue;
         const read = readRoad(p.x, p.z);
         count++;
-        if (Math.abs(read[0] - offset) > 0.35 || Math.abs(read[3] - Math.abs(offset)) > (Math.abs(offset) < 3 ? 1.7 : 0.35)) wrong++;
+        if (Math.abs(read[0] - lane) > 0.35 || Math.abs(read[3] - Math.abs(lane)) > (Math.abs(lane) < 3 ? 1.7 : 0.35)) wrong++;
       }
     }
     return wrong / count;
   };
-  assert.ok(offBy(30, CLIMB_LENGTH, 37) < 0.02, `climb ${offBy(30, CLIMB_LENGTH, 37)}`);
+  for (const [from, to] of [[90, PLAZA_REACH.from], [PLAZA_REACH.to, WALL.to - 60]]) assert.ok(offBy(from, to, 37) < 0.02, `climb from ${from}: ${offBy(from, to, 37)}`);
   for (const [from, to] of [[10860, 10970], [11160, 11250]]) assert.ok(offBy(from, to, 2) < 0.02, `legs from ${from}: ${offBy(from, to, 2)}`);
 });
 
@@ -140,6 +142,21 @@ test('the turning circle has its grime at its rim only', () => {
     const p = point.clone().addScaledVector(right, Math.cos(angle) * radius).addScaledVector(tangent, -Math.sin(angle) * radius);
     const wanted = Math.max(0, radius - TURNAROUND + ROAD_WIDTH / 2), read = readRoad(p.x, p.z)[3];
     assert.ok(Math.abs(read - wanted) < 1.2, `${radius} m at ${angle}: ${read}`);
+  }
+});
+
+test('the wide pavement of the toll has its grime at its edges only, and no wheel tracks beside the road', () => {
+  for (const along of [-10, 0, 15]) {
+    const { point, right } = climbFrame(TOLL.distance + along);
+    for (let offset = PLAZA.right; offset <= PLAZA.left; offset += 1.5) {
+      const p = point.clone().addScaledVector(right, offset), read = readRoad(p.x, p.z), inside = Math.min(offset - PLAZA.right, PLAZA.left - offset);
+      if (inside > 3) assert.ok(read[3] < 4.4 && Math.abs(read[0]) < 4.4, `${offset} m aside: ${read}`);
+      if (Math.abs(offset) > 5 && inside > 2) assert.ok(Math.abs(read[0]) > 3.1, `${offset} m aside: ${read}`);
+    }
+    for (const [edge, side] of [[PLAZA.left, 1], [PLAZA.downEdge, -1]]) {
+      const p = point.clone().addScaledVector(right, edge + side * 4);
+      assert.ok(Math.abs(readRoad(p.x, p.z)[3] - ROAD_WIDTH / 2 - 4) < 0.6);
+    }
   }
 });
 

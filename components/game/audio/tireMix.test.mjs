@@ -21,3 +21,10 @@ test('left and right drifts have equal volume and bounded playback', () => {
     assert.ok(mix.playbackRate >= 0.94 && mix.playbackRate <= 1.15);
   }
 });
+
+test('a front-wheel-drive car that runs wide is heard, one that rolls straight is not', () => {
+  const wide = { speed: 60, angle: 3, tireSlip: 0.53, grounded: 4, braking: false };
+  assert.equal(tireMix(wide, true).intensity < 0.05, true);
+  assert.ok(tireMix(wide, true, true).intensity > 0.2);
+  assert.equal(tireMix({ ...wide, tireSlip: 0.05 }, true, true).intensity, 0);
+});

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Ray, Triangle, Vector3 } from 'three';
 import { CLIMB_LENGTH, climbFrame, outsideClimb } from '../../components/game/environment/climb.ts';
+import { plazaExtra } from '../../components/game/environment/toll.ts';
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { cellKey } from '../../components/game/world/cells.ts';
 import { readGround } from '../climb/ground.mjs';
@@ -126,9 +127,10 @@ test('forecourts lie on the ground, meet the shop floor, and end at grade toward
 test('invented rows stand close to the road behind pavement that fills the gap to the verge', () => {
   const rows = buildings.filter(b => !b.mapped);
   assert.ok(rows.length >= 25, `${rows.length} rows`);
-  for (const { prism, away } of rows) {
+  for (const { prism, away, distance, road } of rows) {
     const court = forecourts.find(({ owner }) => owner === prism.name), kerb = court && Math.min(...outlinePoints(court.outline, 1).map(p => outsideRoads(p)));
-    assert.ok(away <= ROAD_WIDTH / 2 + CLEAR.row + 4.1, `${prism.name} stands ${away.toFixed(1)} m from the centreline`);
+    const { right } = climbFrame(distance), side = (prism.loop[0][0] - road[0]) * right.x + (prism.loop[0][1] - road[1]) * right.z;
+    assert.ok(away <= ROAD_WIDTH / 2 + plazaExtra(distance, side) + CLEAR.row + 4.1, `${prism.name} stands ${away.toFixed(1)} m from the centreline`);
     assert.ok(court?.depth >= 4 && kerb >= CLEAR.forecourt && kerb < CLEAR.forecourt + 5, `${prism.name}: ${court?.depth} m of forecourt, ${kerb} m from the pavement`);
   }
 });

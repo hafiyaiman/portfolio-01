@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { CLIMB_LENGTH, climbFrame, TURNAROUND } from '../components/game/environment/climb.ts';
+import { betweenWays, clearLegs, CLIMB_LENGTH, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
+import { bandAt, plazaExtra } from '../components/game/environment/toll.ts';
 import { RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../components/game/environment/track.ts';
 import { PRESETS } from '../components/game/graphics/quality.ts';
 import { ForestTiles, packClimbForest, readClimbForest, TILE } from '../components/game/world/climbForest.ts';
 import { binTrees, CLUMPS, crownRadius, fillInstances, ForestView, plantKind, prepareTrees, roomFor, TREE_VARIANTS, TREES, treeTop, VERGE } from '../components/game/world/forestCells.ts';
 import { placeClimbForest, readLoopPlants } from './build-climb-forest.mjs';
 import { createCover } from './build-plants.mjs';
-import { readSite, slopeLookup, TRUNK } from './climb/site.mjs';
+import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
 import { VERGE as STRIP } from './climb/road.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
@@ -34,8 +35,28 @@ test('the script places the same forest again', async () => {
   assert.ok(Buffer.from(packClimbForest(again.plants, again.moves)).equals(bytes));
 });
 
+/** Plants on the ground between the two ways of the climb, and all others. */
+const median = plants.filter(([x, , z]) => outsideClimb(x, z) < 0), outer = plants.filter(([x, , z]) => outsideClimb(x, z) >= 0);
+
+test('between the two ways plants stand on the slope and clear of both walls: a hedge where it is narrow, trees where it is wide', () => {
+  let trees = 0, bushes = 0;
+  for (const plant of median) {
+    const [x, y, z, scale, , variant] = plant, room = betweenWays(x, z), [leg] = clearLegs(x, z, 0), foot = y - climbSurfaceAt(leg.distance, x, z), radius = crownRadius(variant) * scale;
+    assert.ok(room > 0.3, `${label(plant)} stands ${room} m from a wall, on the road`);
+    assert.ok(foot < 0 && foot > -1.6, `${label(plant)} stands ${foot} m above the ground`);
+    // Only the crown of a tree reaches over a wall, above the cars; everything else stays between the walls.
+    if (TREES.includes(variant)) { trees++; assert.ok(bandAt(leg.distance) > 7 && radius < room + 1.4, label(plant)); }
+    else { bushes++; assert.ok(radius < room + 0.2, `${label(plant)} reaches over a wall`); }
+    const reach = (TRUNK[variant] ?? 0) * scale, low = Math.min(...Array.from({ length: 8 }, (_, i) => climbSurfaceAt(leg.distance, x + Math.cos(i * Math.PI / 4) * reach, z + Math.sin(i * Math.PI / 4) * reach)));
+    assert.ok(y - low < 0.12, `${label(plant)} shows ${y - low} m of its foot`);
+    assert.ok(!site.furniture(x, z, 1), `${label(plant)} stands in a lamp`);
+  }
+  console.log(`Between the ways: ${trees} trees, ${bushes} smaller plants`);
+  assert.ok(trees > 150 && bushes > 3000);
+});
+
 test('nothing grows on either road, over a barrier, in the turning area, in a building or in front of a sign', () => {
-  for (const plant of plants) {
+  for (const plant of outer) {
     const [x, , z, scale, , variant] = plant, radius = crownRadius(variant) * scale, climb = site.climbDistance(x, z);
     const away = Math.min(climb, site.loopDistance(x, z));
     assert.ok(away >= RAIL_OFFSET + 0.95, `${label(plant)} is ${away} m from a road`);
@@ -112,7 +133,7 @@ test('a driver on the loop sees the Chin Swee hall and pagoda over an open forec
 });
 
 test('plants stand on the built ground', () => {
-  for (const plant of plants) {
+  for (const plant of outer) {
     const [x, y, z, scale, , variant] = plant, small = plantKind(variant) === 'undergrowth' || variant === VERGE;
     const ground = small ? site.footing(x, z) : site.standing(x, z);
     // Clumps are sunk into slopes on purpose, but most of the crown shows. Stems go down as far as the ground falls around them.
@@ -154,7 +175,7 @@ test('no trunk shows its foot above a slope, on either road', () => {
   }
   let checked = 0;
   const loopSlope = slopeLookup(site.loopPlan.slopes);
-  for (const plant of [...plants, ...loopTrees, ...loopPlants]) {
+  for (const plant of [...outer, ...loopTrees, ...loopPlants]) {
     const [x, y, z, , , variant] = plant;
     if (TRUNK[variant] === undefined || Math.min(site.climbDistance(x, z), site.loopDistance(x, z)) > 60 || site.slopeAt(x, z) || loopSlope(x, z)) continue;
     checked++;
@@ -180,7 +201,7 @@ test('green closes in right behind the rail, with bigger plants behind it, along
   for (const [name, length, at] of ROADS) {
     let low = 0, big = 0, spots = 0, open = 0;
     for (let d = 20; d < length; d += 5) for (const side of [-1, 1]) {
-      const { point, right } = at(d), spot = off => [point.x + right.x * side * off, point.z + right.z * side * off], [x, z] = spot(STRIP), [bx, bz] = spot(RAIL_OFFSET + 6);
+      const { point, right } = at(d), wider = name === 'climb' ? plazaExtra(d, side) : 0, spot = off => [point.x + right.x * side * (off + wider), point.z + right.z * side * (off + wider)], [x, z] = spot(STRIP), [bx, bz] = spot(RAIL_OFFSET + 6);
       const near = Math.min(site.climbDistance(x, z), site.loopDistance(x, z)), beyond = site.slopeAt(...spot(ROAD_WIDTH / 2 + 5));
       // Walls, concrete slopes, buildings and other legs of the road leave no room.
       if (near < STRIP - 0.1 || beyond || !Number.isFinite(site.footing(x, z)) || site.buildingDistance(x, z) < 6 || site.furniture(x, z, 3)) continue;
@@ -208,7 +229,7 @@ test('plants on the inside of a bend leave the road 40 m ahead in sight', () => 
     let open = 0, hidden = 0;
     // Stops that the placement did not use.
     for (let d = 51; d < length - 50; d += 7) for (const way of [1, -1]) {
-      const eye = at(d - way * 8.5).point, end = at(d + way * 40).point, steps = Math.ceil(Math.hypot(end.x - eye.x, end.z - eye.z)), blocked = { land: false, plant: false };
+      const spot = name === 'climb' ? v => lane(v, way) : v => at(v).point, eye = spot(d - way * 8.5), end = spot(d + way * 40), steps = Math.ceil(Math.hypot(end.x - eye.x, end.z - eye.z)), blocked = { land: false, plant: false };
       for (let i = 1; i < steps; i++) {
         const t = i / steps, x = eye.x + (end.x - eye.x) * t, y = eye.y + 4.1 + (end.y + 0.7 - eye.y - 4.1) * t, z = eye.z + (end.z - eye.z) * t;
         if (site.heightAt(x, z) > y - 0.3) blocked.land = true;
@@ -248,7 +269,7 @@ test('the forest is dense along the whole climb, with open views and a town', ()
 });
 
 test('the canopy closes over the ground, out to the last built cell', () => {
-  const { cells } = site.ground, cover = createCover([Math.min(...cells.map(c => c.x)) * TILE, Math.min(...cells.map(c => c.z)) * TILE, 2400, 2430]);
+  const { cells } = site.ground, cover = createCover([Math.min(...cells.map(c => c.x)) * TILE, Math.min(...cells.map(c => c.z)) * TILE, Math.max(...cells.map(c => c.x + 1)) * TILE, Math.max(...cells.map(c => c.z + 1)) * TILE]);
   for (const [x, , z, scale, , variant] of [...plants, ...loopTrees, ...loopPlants]) if (crown(variant)) cover.add(x, z, crownRadius(variant) * scale);
   for (const [name, from, to, least] of [['fine', 25, 230, 0.68], ['coarse', 230, 2000, 0.6]]) {
     let sum = 0, count = 0;
@@ -262,8 +283,8 @@ test('the canopy closes over the ground, out to the last built cell', () => {
     assert.ok(sum / count >= least, `${name}: ${sum / count}`);
   }
   // No cell stays bare in the distance.
-  const filled = new Set(plants.map(([x, , z]) => `${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`));
-  const bare = cells.filter(({ key, x, z }) => !filled.has(key) && !(x * TILE > -960 && z * TILE > -700));
+  const filled = new Set([...plants, ...loopTrees].map(([x, , z]) => `${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`));
+  const bare = cells.filter(({ key, x, z }) => !filled.has(key) && !(x * TILE > -960 && (z + 1) * TILE < 700));
   assert.deepEqual(bare.map(cell => cell.key), []);
 });
 
@@ -273,7 +294,7 @@ test('views over the valley and to the resort stay open', () => {
   for (const plant of plants) {
     const [x, y, z, scale, , variant] = plant;
     if (variant === VERGE) continue;
-    const ground = plantKind(variant) === 'undergrowth' ? site.footing(x, z) : site.standing(x, z);
+    const ground = outsideClimb(x, z) < 0 ? climbSurfaceAt(clearLegs(x, z, 0)[0].distance, x, z) : plantKind(variant) === 'undergrowth' ? site.footing(x, z) : site.standing(x, z);
     assert.ok(y + treeTop(variant) * scale <= site.viewLimit(x, ground, z) + 0.2, `${label(plant)} closes a view`);
   }
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ROUTE_LENGTH } from '../environment/route.ts';
-import { cleanName, decodeState, encodeState, isRoomCode, newRoomCode, parseClientMessage, parseServerMessage, STATE_BYTES } from './protocol.ts';
+import { cleanName, decodeState, encodeState, isRoomCode, newRoomCode, parseClientMessage, parseServerMessage, PROTOCOL, STATE_BYTES } from './protocol.ts';
 
 const state = (change = {}) => ({
   slot: 3, status: 'driving', braking: true, reversing: false, handbrake: true, teleport: 200, time: 4294967000,
@@ -48,7 +48,7 @@ test('invalid packets are refused', () => {
   const broken = change => { const data = encodeState(state()); change(new DataView(data)); return decodeState(data); };
   assert.equal(decodeState(new ArrayBuffer(47)), null);
   assert.equal(decodeState(new ArrayBuffer(49)), null);
-  assert.equal(broken(view => view.setUint8(0, 2)), null, 'version');
+  assert.equal(broken(view => view.setUint8(0, PROTOCOL - 1)), null, 'version');
   assert.equal(broken(view => view.setUint8(1, 8)), null, 'slot');
   assert.equal(broken(view => view.setFloat32(8, NaN, true)), null, 'NaN');
   assert.equal(broken(view => view.setFloat32(12, Infinity, true)), null, 'infinite');
@@ -71,9 +71,9 @@ test('room codes', () => {
 });
 
 test('client messages are checked', () => {
-  const hello = { t: 'hello', v: 1, token: 'abcdefgh1234', name: ' Ali ', build: '1000000000' };
+  const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: ' Ali ', build: '1000000000' };
   assert.deepEqual(parseClientMessage(JSON.stringify(hello)), { ...hello, name: 'Ali' });
-  assert.equal(parseClientMessage(JSON.stringify({ t: 'hello', v: 2 })).v, 2, 'an unknown version can still be told so');
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'hello', v: 99 })).v, 99, 'an unknown version can still be told so');
   assert.deepEqual(parseClientMessage('{"t":"ping","at":12.5}'), { t: 'ping', at: 12.5 });
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, token: 'x' })), null);
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, build: '<b>' })), null);

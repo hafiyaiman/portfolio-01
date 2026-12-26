@@ -7,7 +7,7 @@ import { WISPS } from "./lightingSettings";
 import type { Quality } from "./quality";
 import type { SkyUniforms } from "./Sky";
 
-const PLACES = "/maps/genting/scenery/wisps.json?v=3";
+const PLACES = "/maps/genting/scenery/wisps.json?v=5";
 useLoader.preload(FileLoader, PLACES);
 
 const VERTEX = /* glsl */ `

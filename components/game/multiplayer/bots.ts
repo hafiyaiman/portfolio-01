@@ -1,17 +1,20 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { routeFrame } from "../environment/route.ts";
+import { drivingOffset, plazaOpen } from "../environment/toll.ts";
 import { encodeBuild } from "../garage/buildCode.ts";
-import { DEFAULT_BUILD, PAINTS } from "../garage/catalog.ts";
-import { S15 } from "../physics/s15Physics.ts";
+import { CARS } from "../garage/cars.ts";
+import { DEFAULT_BUILD, PAINTS, type CarId } from "../garage/catalog.ts";
 import { decodeState, encodeState, type CarState, type Player } from "./protocol.ts";
 
-const SPEED = 14, SPACING = 7, LANE = 3;
+// Both cars, so tests see friends in each.
+const carAt = (index: number): CarId => (index % 2 ? "s15" : "s70");
+const SPEED = 14, SPACING = 7, SWING = 2.4;
 
 function placeAt(index: number, start: number, time: number) {
   const s = time / 1000, distance = start + index * SPACING + SPEED * s;
   const { point, tangent, right } = routeFrame(distance);
   const phase = s * 0.9 + index * 0.7;
-  return { distance, tangent, phase, point: point.addScaledVector(right, Math.sin(phase) * LANE).add(new Vector3(0, S15.cgHeight, 0)) };
+  return { distance, tangent, phase, point: point.addScaledVector(right, drivingOffset(distance, 1) + Math.sin(phase) * SWING * (1 - 0.9 * plazaOpen(distance))).add(new Vector3(0, CARS[carAt(index)].spec.cgHeight, 0)) };
 }
 
 /** A driver who slides from side to side along the route. */
@@ -28,12 +31,12 @@ export function botState(index: number, start: number, time: number): CarState {
     slot: index, status: "driving", braking: Math.abs(slide) < 0.25, reversing: false, handbrake: false, teleport: 0, time,
     position: here.point.toArray(), rotation: [rotation.x, rotation.y, rotation.z, rotation.w], velocity: velocity.toArray(),
     spin: [0, -0.6 * 0.9 * Math.sin(here.phase), 0], steer: -0.6 * slide, contacts: 15,
-    rpm: 4500 + 1500 * slide, throttle: 0.8, rearOmega: SPEED / S15.radius + 15 * Math.abs(slide), routeDistance: here.distance,
+    rpm: 4500 + 1500 * slide, throttle: 0.8, rearOmega: SPEED / CARS[carAt(index)].spec.radius + 15 * Math.abs(slide), routeDistance: here.distance,
   };
 }
 
 export const botPlayers = (count: number): Player[] => Array.from({ length: count }, (_, i) => ({
-  slot: i + 1, name: `Bot ${i + 1}`, build: encodeBuild({ ...DEFAULT_BUILD, paint: PAINTS[i % PAINTS.length].color }),
+  slot: i + 1, name: `Bot ${i + 1}`, build: encodeBuild({ ...DEFAULT_BUILD, car: carAt(i + 1), paint: PAINTS[i % PAINTS.length].color }),
 }));
 
 /** Drivers for `?perf&bots=7`. Their packets are encoded, delayed and shaken like real ones. */

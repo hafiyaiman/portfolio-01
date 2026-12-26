@@ -26,8 +26,8 @@ type PerfApi = {
   sample: () => FrameSample;
   /** Frame times of the game as it is, for some seconds. */
   record: (seconds: number) => Promise<RecordResult>;
-  /** Puts the car on the road at a distance, facing away from Sempah. */
-  teleport: (distance: number) => void;
+  /** Puts the car on the road at a distance, facing away from Sempah, or towards it when `way` is -1. */
+  teleport: (distance: number, way?: 1 | -1) => void;
   /** Moves the car along the centreline at a speed in m/s and records it. A negative speed
    * drives down towards Sempah, facing that way, and stops at the closed lower end. */
   glide: (from: number, speed: number, seconds: number) => Promise<RecordResult>;
@@ -130,9 +130,9 @@ function ActiveProbe() {
     const api: PerfApi = {
       sample: () => ({ ...lastFrame.current }),
       record: (seconds) => recordFrames(seconds, unmounted.signal),
-      teleport: (distance) => {
+      teleport: (distance, way = 1) => {
         if (gliding.current) throw new Error("A glide is still running.");
-        placeCar(distance, 0, 1, true);
+        placeCar(distance, 0, way, true);
         recenterCamera();
       },
       glide: async (from, speed, seconds) => {

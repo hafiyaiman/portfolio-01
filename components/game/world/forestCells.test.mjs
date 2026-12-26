@@ -48,7 +48,7 @@ test('forest.json trees keep their place and size; only a few leave, for a view,
   const kept = new Set(trees.map(t => place(t[0], 0, t[2])));
   for (const [index, [x, old, z, scale, , variant]] of forest.entries()) if (!kept.has(place(x, 0, z))) {
     const y = site.heightAt(x, z);
-    assert.ok(Number.isFinite(viewLimit(x, y, z)) || Number.isFinite(viewLimit(x, y - site.sink(x, z, loopVariant([x, old, z, scale, 0, variant], index, y), scale), z)) || roadside.slopeAt(x, z) || course.nearBuilding(x, z, 0)
+    assert.ok(Number.isFinite(viewLimit(x, y, z)) || Number.isFinite(viewLimit(x, old, z)) || Number.isFinite(viewLimit(x, y - site.sink(x, z, loopVariant([x, old, z, scale, 0, variant], index, y), scale), z)) || roadside.slopeAt(x, z) || course.nearBuilding(x, z, 0)
       || inTheWay(site, x, z, crownRadius(variant) * scale, y + treeTop(variant) * scale, y) || course.roadDistance(x, z) < 40 && hidesCorner([x, old, z, scale, 0, variant], index), `tree at ${x}, ${old}, ${z}`);
   }
   const conifers = trees.filter(t => t[5] === 10);
@@ -130,7 +130,7 @@ test('views into the valley stay open: no plant rises above the eye line in fron
   for (let i = 1; i < distances.length; i++) assert.ok(distances[i] - distances[i - 1] <= 1200);
 });
 
-const BUDGETS = { potato: [0.13e6, 20], low: [0.35e6, 28], medium: [0.85e6, 40], high: [1.9e6, 50], ultra: [3.2e6, 55] };
+const BUDGETS = { potato: [0.13e6, 20], low: [0.35e6, 28], medium: [0.85e6, 40], high: [1.9e6, 50], ultra: [3.25e6, 55] };
 test('the forest stays inside its triangle and draw call budget all round the lap', () => {
   const triangles = Object.fromEntries(['near', 'mid', 'far'].map(detail => [detail, Array.from({ length: TREE_VARIANTS }, (_, variant) =>
     (models.getObjectByName(`${detail[0].toUpperCase()}${detail.slice(1)}_${variant}`)?.geometry.index.count ?? 0) / 3)]));

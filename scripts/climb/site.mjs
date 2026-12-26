@@ -1,6 +1,7 @@
 // What plants along the climb must respect: ground, both roads, buildings, roadside objects and views.
 import fs from 'node:fs/promises';
-import { CLIMB_LENGTH, climbFrame, climbLegs, outsideClimb } from '../../components/game/environment/climb.ts';
+import { CLIMB_LENGTH, CLIMB_WIDEST, clearLegs, climbFrame, outsideClimb } from '../../components/game/environment/climb.ts';
+import { drivingFrame } from '../../components/game/environment/route.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { CELL_SIZE } from '../../components/game/world/cells.ts';
 import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, prepareTrees, resortViewAt, treeTop } from '../../components/game/world/forestCells.ts';
@@ -12,9 +13,10 @@ import { readGround } from './ground.mjs';
 import { LOOP_AREA } from './land.mjs';
 import { buildRoads, VERGE } from './road.mjs';
 import { readMap } from './sources.mjs';
+import { underpassOutlines } from './underpass.mjs';
 
 /** Tops of the highest resort towers, read from the built world cells. */
-const SKYLINE = [{ x: 963, y: 566, z: 1425 }, { x: 1260, y: 554, z: 1673 }, { x: 735, y: 548, z: 1726 }];
+const SKYLINE = [{ x: 963, y: 566, z: -1425 }, { x: 1260, y: 554, z: -1673 }, { x: 735, y: 548, z: -1726 }];
 const HALF = ROAD_WIDTH / 2, BIN = 48;
 /** Between these distances from the climb and from the loop, the climb's forest grows alone. Elsewhere it only fills gaps. */
 export const CLIMB_REACH = 230, LOOP_REACH = 62;
@@ -77,13 +79,17 @@ function outlineDistance(outline, x, z) {
   return within ? 0 : best;
 }
 
+/** Where cars drive on the climb, up (1) or down (-1), between its two ends. */
+export const lane = (d, way) => drivingFrame(Math.max(0, Math.min(CLIMB_LENGTH, d)), way).point;
+
 /** Lines of sight across the inside of bends, as points with the height nothing may reach. The hill hides some of them anyway. */
 function cornerLines(heightAt) {
   const points = new Map(), roads = [
-    [CLIMB_LENGTH, d => climbFrame(Math.max(0, Math.min(CLIMB_LENGTH, d))).point],
-    [ROAD_LENGTH, d => roadFrame((d + ROAD_LENGTH) % ROAD_LENGTH / ROAD_LENGTH).point],
+    [CLIMB_LENGTH, d => lane(d, 1), [1]],
+    [CLIMB_LENGTH, d => lane(d, -1), [-1]],
+    [ROAD_LENGTH, d => roadFrame((d + ROAD_LENGTH) % ROAD_LENGTH / ROAD_LENGTH).point, [1, -1]],
   ];
-  for (const [length, at] of roads) for (let d = 0; d < length; d += 3) for (const way of [1, -1]) {
+  for (const [length, at, ways] of roads) for (let d = 0; d < length; d += 3) for (const way of ways) {
     const eye = at(d - way * CAMERA.back), end = at(d + way * AHEAD), line = [], paved = Array.from({ length: 20 }, (_, i) => at(d + way * i * AHEAD / 19));
     const steps = Math.ceil(Math.hypot(end.x - eye.x, end.z - eye.z) / 2), from = eye.y + CAMERA.up, to = end.y + TARGET;
     let open = true;
@@ -182,17 +188,17 @@ function hull(points) {
 
 /** Buildings this close to the climb show their front to it. */
 const FACING = 70;
-/** The open ground in front of each building that faces the climb. Buildings the hill hides from the road get none. */
+/** The open ground in front of each building that faces the climb, once for each way. Buildings the hill hides from a way get none there. */
 export function townFronts(buildings, heightAt) {
-  return buildings.flatMap(({ prism, road, distance, special, bay }) => {
-    const { loop, base, top } = prism, { point } = climbFrame(distance), away = outlineDistance(loop, point.x, point.z), eye = point.y + 3.4;
+  return buildings.flatMap(({ prism, road, distance, special, bay }) => [1, -1].flatMap(way => {
+    const { loop, base, top } = prism, point = lane(distance, way), away = outlineDistance(loop, point.x, point.z), eye = point.y + 3.4;
     if (away > FACING || special === 'canopy' && prism.area < 200) return [];
     const { a, b } = frontOf(loop, road), front = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], high = base + (top - base) * 0.8;
     for (let s = 0.1; s < 0.95; s += 0.05) if (heightAt(point.x + (front[0] - point.x) * s, point.z + (front[1] - point.z) * s) > eye + (high - eye) * s) return [];
     // Farther from the road, a building comes into view earlier. A narrow bay needs more room than a whole row.
-    const reach = bay ? Math.min(110, 60 + away) : Math.min(75, 30 + away), stretch = [-1, -0.5, 0, 0.5, 1].map(s => climbFrame(Math.min(CLIMB_LENGTH, Math.max(0, distance + s * reach))).point);
+    const reach = bay ? Math.min(110, 60 + away) : Math.min(75, 30 + away), stretch = [-1, -0.5, 0, 0.5, 1].map(s => lane(distance + s * reach, way));
     return [{ loop, eye, sill: base + 0.8, outline: hull([...loop, ...stretch.map(p => [p.x, p.z])]) }];
-  });
+  }));
 }
 
 /** Buildings and landmarks of the loop from above: the triangles of their roofs, and the box and height of Chin Swee's two. */
@@ -221,7 +227,7 @@ export async function readSite() {
     const near = binned(outlines, o => [Math.min(...o.map(p => p[0])), Math.min(...o.map(p => p[1])), Math.max(...o.map(p => p[0])), Math.max(...o.map(p => p[1]))], 40);
     return (x, z) => near(x, z).reduce((best, outline) => Math.min(best, outlineDistance(outline, x, z)), Infinity);
   };
-  const outlines = [...map.places, ...towns].map(outlineOf).filter(o => o.length > 2);
+  const outlines = [...[...map.places, ...towns].map(outlineOf).filter(o => o.length > 2), ...underpassOutlines()];
   const mappedDistance = distanceTo(outlines), buildingDistance = distanceTo([...outlines, ...loop.outlines]);
 
   const fronts = townFronts((await planTowns(ground)).buildings, heightAt);
@@ -229,11 +235,12 @@ export async function readSite() {
 
   const furniture = [...plan.signs, ...plan.chevrons, ...plan.lamps, ...plan.kilometrePosts].map(({ p, width = 1.4 }) => ({ x: p.x, z: p.z, r: Math.min(2, width / 2) }));
   const slopeAt = slopeLookup(plan.slopes);
-  // Signs and chevrons stay in sight from 24 m away in both directions.
-  const sight = [...plan.signs, ...plan.chevrons].flatMap(({ p: o }) => {
-    const [leg] = climbLegs(o.x, o.z, 16);
-    return !leg ? [] : [-24, 24].flatMap(back => {
-      const { point } = climbFrame(leg.distance + back), steps = 10;
+  // Signs and chevrons stay in sight from the lane of the drivers they face, also where that is across the other way.
+  const sight = [...plan.signs, ...plan.chevrons].flatMap(({ p: o, normal }) => {
+    const [leg] = clearLegs(o.x, o.z, 16);
+    return !leg ? [] : [24, 40].flatMap(away => {
+      const { tangent } = climbFrame(leg.distance), way = normal.x * tangent.x + normal.z * tangent.z > 0 ? -1 : 1;
+      const point = lane(leg.distance - way * away, way), steps = 16;
       return Array.from({ length: steps - 1 }, (_, i) => ({ x: o.x + (point.x - o.x) * (i + 1) / steps, z: o.z + (point.z - o.z) * (i + 1) / steps, r: 0 }));
     });
   });
@@ -257,9 +264,14 @@ export async function readSite() {
     };
   };
   /** Metres to the climb's centreline; the turning area counts as road. outsideClimb knows no legs beyond 64 m. */
-  const climbDistance = roadDistance((x, z) => Math.sqrt(line.reduce((best, p) => Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2), Infinity)), (x, z) => outsideClimb(x, z) + HALF, 48);
+  const besideClimb = roadDistance((x, z) => Math.sqrt(line.reduce((best, p) => Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2), Infinity)), (x, z) => outsideClimb(x, z) + HALF, 48);
+  // At the toll and where the ways lie apart the centreline says little about where the pavement ends.
+  const climbDistance = (x, z) => {
+    const distance = besideClimb(x, z);
+    return distance > 40 && distance < 64 + CLIMB_WIDEST ? Math.min(distance, outsideClimb(x, z) + HALF) : distance;
+  };
   const loopAway = (x, z) => nearestLoopPoint(x, z).away, loopNear = roadDistance(loopAway, loopAway, 90);
-  const loopDistance = (x, z) => x > -900 && z > -500 ? loopNear(x, z) : Infinity;
+  const loopDistance = (x, z) => x > -900 && z < 500 ? loopNear(x, z) : Infinity;
 
   /** Rise per metre over 6 m, in the steepest of four directions. */
   const steepness = (x, z) => Math.max(...[[3, 0], [0, 3], [2.12, 2.12], [2.12, -2.12]].map(([dx, dz]) => Math.abs(heightAt(x + dx, z + dz) - heightAt(x - dx, z - dz)))) / 6;

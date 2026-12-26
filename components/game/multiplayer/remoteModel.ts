@@ -4,16 +4,18 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { selectedParts, type Build } from "../garage/catalog.ts";
-import { BODY_SCALE, LAMP_LIGHT, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
+import type { Car } from "../garage/cars.ts";
+import { LAMP_LIGHT } from "../models/carFit.ts";
 import { mergeCar } from "../models/mergeCar.ts";
-import { S15, S15_STATIC_LENGTH, S15_WHEELS } from "../physics/s15Physics.ts";
+import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
 
 const GHOST_OPACITY = 0.35;
 const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0 };
 
-/** What all remote cars share. Four meshes per car instead of eighteen, because
+/** What all remote cars of one kind share. Four meshes per car instead of eighteen, because
  * draw calls are what the game has least of. */
 export type RemoteParts = {
+  car: Car;
   scene: Object3D;
   paint: MeshStandardMaterial;
   trim: MeshStandardMaterial; trimGhost: MeshStandardMaterial;
@@ -33,10 +35,10 @@ function ghostOf<T extends Material>(material: T): T {
   return ghost;
 }
 
-export function createRemoteParts(scene: Object3D): RemoteParts {
+export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   let paint: MeshStandardMaterial | undefined;
   scene.traverse(node => {
-    if (node instanceof Mesh && node.material.name === PAINT) paint = node.material.clone();
+    if (node instanceof Mesh && node.material.name === car.paint) paint = node.material.clone();
   });
   const wheel = scene.getObjectByName("Wheel");
   if (!paint || !wheel) throw new Error("The low car model has no paint or wheel.");
@@ -47,7 +49,7 @@ export function createRemoteParts(scene: Object3D): RemoteParts {
   const lamps = new MeshBasicMaterial({ vertexColors: true });
   const wheels = mergeCar(wheel, new Set()).group.children.map(mesh => {
     const { geometry, material: source } = mesh as Mesh<BufferGeometry, MeshStandardMaterial>;
-    geometry.scale(...WHEEL_SCALE);
+    geometry.scale(...car.wheelScale);
     const material = source.clone();
     material.forceSinglePass = true;
     return { geometry, material, ghost: ghostOf(material) };
@@ -55,7 +57,7 @@ export function createRemoteParts(scene: Object3D): RemoteParts {
   const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
   const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
   return {
-    scene, paint, ...parts, wheels,
+    car, scene, paint, ...parts, wheels,
     setEnvironment(texture) { for (const material of lit) material.envMap = texture; },
     dispose() {
       for (const material of [...lit, lamps, parts.lampsGhost]) material.dispose();
@@ -82,12 +84,11 @@ export type RemoteBody = {
   dispose(): void;
 };
 
-const FIT = new Matrix4().compose(new Vector3(0, -S15.cgHeight, 0), new Quaternion(), new Vector3(...BODY_SCALE));
-
 /** A friend's car body. The group belongs at the sender's rigid body. */
 export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const body = parts.scene.getObjectByName("Body");
   if (!body) throw new Error("The low car model has no body.");
+  const { spec, bodyScale } = parts.car, fit = new Matrix4().compose(new Vector3(0, -spec.cgHeight, 0), new Quaternion(), new Vector3(...bodyScale));
   const root = new Group();
   root.add(body.clone(true));
   const merged = mergeCar(root, selectedParts(build));
@@ -104,7 +105,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       if (role === "tail" || role === "reverse") switched.push({ role, from: lampVertices, count, base, light: material.emissive });
       lampVertices += count;
       sorted.lamps.push(geometry);
-    } else if (material.name === PAINT) sorted.paint.push(geometry);
+    } else if (material.name === parts.car.paint) sorted.paint.push(geometry);
     else if (material.transparent) {
       paintVertices(geometry, material.color, material.opacity);
       sorted.glass.push(geometry);
@@ -123,7 +124,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const group = new Group();
   const meshes = names.map(name => {
     const geometry = mergeGeometries(sorted[name]);
-    geometry.applyMatrix4(FIT);
+    geometry.applyMatrix4(fit);
     const mesh = new Mesh<BufferGeometry, Material>(geometry, solid[name]);
     group.add(mesh);
     return mesh;
@@ -157,8 +158,9 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
 const step = new Matrix4();
 
 /** Place of a wheel in the car's space. Indices are front pair, then rear pair. */
-export function wheelMatrix(index: number, steer: number, roll: number, out: Matrix4): Matrix4 {
+export function wheelMatrix({ spec }: Car, index: number, steer: number, roll: number, out: Matrix4): Matrix4 {
   out.makeRotationY(index < 2 ? steer : 0).multiply(step.makeRotationX(roll));
   if (index % 2 === 0) out.multiply(step.makeRotationY(Math.PI));
-  return out.setPosition(S15_WHEELS[index][0], S15.mountY - S15_STATIC_LENGTH, S15_WHEELS[index][2]);
+  const [x, y, z] = mountsOf(spec)[index];
+  return out.setPosition(x, y - staticLengthOf(spec), z);
 }

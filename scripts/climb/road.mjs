@@ -1,7 +1,10 @@
 // Pavement, lines, kerbs, rails and retaining walls of the climb and the loop as plain meshes. Both roads share one outline, so the join has no loose ends.
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbSurfaceAt, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { bandAt, downAt, ISLANDS, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { EDGE_LINE, isRoadsidePosition, LANE_MARK, loopFrames, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
+
+import { UNDERPASS, underpassAt } from './underpass.mjs';
 
 const HALF = ROAD_WIDTH / 2, STEP = 1.5;
 export const RAIL = RAIL_OFFSET;
@@ -68,14 +71,15 @@ for (const road of Object.values(ROADS)) {
   }
 }
 
-/** Lines beside both roads and round the turning circle, `offset` from the centrelines, all with the outside on the same hand. */
-function curves(offset) {
+/** Lines beside both roads and round the turning circle, `offset` from the centrelines, all with the outside on the same hand. With `lanes` they pass the lay-bys instead of going round them. */
+function curves(offset, lanes) {
   const beside = (road, side) => {
     const { stops, closed } = ROADS[road], count = stops.length - 1;
     return { closed, count, at: step => {
       const k = closed ? (step + count) % count : step;
       const place = side > 0 ? k : count - k, i = Math.min(count - 1, Math.floor(place)), d = stops[i] + (stops[i + 1] - stops[i]) * (place - i), { x, z, rx, rz } = between(ROADS[road], d);
-      return { x: x + rx * side * offset, z: z + rz * side * offset, ox: rx * side, oz: rz * side, road, d };
+      const reach = offset + (road === 'climb' ? plazaExtra(d, side) - (lanes ? laybyAt(d, side) : 0) : 0);
+      return { x: x + rx * side * reach, z: z + rz * side * reach, ox: rx * side, oz: rz * side, road, d };
     } };
   };
   const radius = TURNAROUND - HALF + offset, around = 72;
@@ -98,9 +102,9 @@ function isOutside({ x, z, road, d }, offset) {
  * The closed lines `offset` metres outside the centrelines of everything paved. Where two lines meet, a curve of radius `nose` joins them.
  * outline() -> { places: { x, z, ox, oz, y, road, d }[], noses: { x, z, bx, bz, reach, places }[] }[]; ox, oz points away from the road.
  */
-export function outline(offset = HALF, nose = NOSE) {
+export function outline(offset = HALF, nose = NOSE, lanes = false) {
   const far = offset + nose, runs = [], lines = [];
-  for (const { closed, count, at } of curves(far)) {
+  for (const { closed, count, at } of curves(far, lanes)) {
     const open = Array.from({ length: count * 2 + 1 }, (_, i) => isOutside(at(i / 2), far));
     const cut = (inside, outside) => {
       for (let i = 0; i < 16; i++) { const middle = (inside + outside) / 2; if (isOutside(at(middle), far)) outside = middle; else inside = middle; }
@@ -167,6 +171,8 @@ export function railPosts(gap = 9) {
       if (length < 1e-6) return;
       for (walked += length; walked >= gap; walked -= gap) {
         const t = 1 - (walked - gap) / length, out = new Vector3(before.ox + (place.ox - before.ox) * t, 0, before.oz + (place.oz - before.oz) * t).normalize();
+        // Where the pavement widens for the toll, the rail runs at an angle to the road.
+        if (place.road === 'climb' && (plazaExtra(place.d, 1) || plazaExtra(before.d, 1))) out.set(z - bz, 0, bx - x).multiplyScalar((z - bz) * place.ox + (bx - x) * place.oz < 0 ? -1 : 1).normalize();
         const road = ROADS[place.road], side = road && out.x * between(road, place.d).rx + out.z * between(road, place.d).rz < 0 ? -1 : 1;
         posts.push({ p: new Vector3(bx + (x - bx) * t, before.y + (place.y - before.y) * t, bz + (z - bz) * t), out, tangent: new Vector3(-out.z * side, 0, out.x * side), side, road: place.road, d: place.d });
       }
@@ -175,28 +181,74 @@ export function railPosts(gap = 9) {
   return posts;
 }
 
+/** Whether ground lies between the two ways here, with a wall on either side of it, instead of one wall. Across a gap for cars that turn round it is paved. */
+const hasGround = d => bandAt(d) > TWO_WALLS && WALL.gaps.every(at => Math.abs(d - at) >= WALL.gap / 2);
+
+/** The concrete wall between the two ways, black and yellow in tight bends, and a second one beside the way down where ground lies between them. The toll has its own piece of the first. */
+function buildWall(meshes) {
+  const H = MEDIAN_HALF, PIECE = 3, own = [TOLL.distance + MEDIAN.from, TOLL.distance + MEDIAN.to];
+  const SHAPE = [[H, -0.1], [H, 0.14], [0.14, 0.42], [0.1, 0.85], [-0.1, 0.85], [-0.14, 0.42], [-H, 0.14], [-H, -0.1]], SOLID = [[H, -0.3], [H, 1.4], [-H, 1.4], [-H, -0.3]];
+  const row = (d, shape, wallAt) => { const { x, z, rx, rz } = between(ROADS.climb, d), middle = wallAt(d); return shape.map(([aside, y]) => { const o = middle + aside, px = x + rx * o, pz = z + rz * o; return [px, climbSurfaceAt(d, px, pz) + y, pz]; }); };
+  const flat = (mesh, ...corners) => { const ids = corners.map(c => mesh.point(...c)); mesh.triangle(ids[0], ids[1], ids[2]); if (ids[3] !== undefined) mesh.triangle(ids[0], ids[2], ids[3]); };
+  const stops = [WALL.from, ...[...WALL.gaps.flatMap(at => [at - WALL.gap / 2, at + WALL.gap / 2]), ...own].sort((a, b) => a - b), WALL.to];
+  const runs = [];
+  for (let i = 0; i < stops.length; i += 2) runs.push([stops[i], stops[i + 1], medianAt]);
+  for (let d = WALL.from, from = null; d <= WALL.to; d += 0.5) {
+    if (hasGround(d)) from ??= d;
+    else if (from !== null) { runs.push([from, d - 0.5, lowerWallAt]); from = null; }
+  }
+  for (const [from, to, wallAt] of runs) {
+    const count = Math.max(1, Math.round((to - from) / PIECE));
+    for (let k = 0; k < count; k++) {
+      const a = from + (to - from) * k / count, b = from + (to - from) * (k + 1) / count, bend = climbFrame(a - 8).tangent.dot(climbFrame(b + 8).tangent) < 0.93;
+      for (const [mesh, shape] of [[bend ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, SHAPE], [meshes.CollisionMedian, SOLID]]) {
+        const near = row(a, shape, wallAt), far = row(b, shape, wallAt), n = shape.length;
+        for (let c = 0; c < (shape === SOLID ? n : n - 1); c++) { const e = (c + 1) % n; flat(mesh, far[c], near[c], near[e], far[e]); }
+        for (let c = 1; c + 1 < n; c++) {
+          if (!k) flat(mesh, near[0], near[c + 1], near[c]);
+          if (k === count - 1) flat(mesh, far[0], far[c], far[c + 1]);
+        }
+      }
+    }
+  }
+}
+
 const built = new WeakMap();
-/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbDark, Edge, Center }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision. */
+/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbYellow, KerbDark, Edge, Center, Median, MedianLight, MedianDark, CollisionMedian, CollisionGround }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision; CollisionGround is the part of Verge between the two ways. */
 export function buildRoads(ground) {
   if (!built.has(ground)) built.set(ground, build(ground));
   return built.get(ground);
 }
 
-function build({ heightAt }) {
-  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbDark', 'Edge', 'Center'].map(name => [name, new Mesh()])), { Pavement } = meshes;
+function build({ heightAt, underpass }) {
+  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbYellow', 'KerbDark', 'Edge', 'Center', 'Median', 'MedianLight', 'MedianDark', 'CollisionMedian', 'CollisionGround'].map(name => [name, new Mesh()])), { Pavement } = meshes;
   // Close columns under the edge lines keep them on the surface in twisted bends.
-  const ACROSS = [-HALF, -EDGE_LINE - 0.1, -EDGE_LINE + 0.1, -2, 0, 2, EDGE_LINE - 0.1, EDGE_LINE + 0.1, HALF], COLUMNS = ACROSS.length - 1;
+  const ACROSS = [-HALF, -EDGE_LINE - 0.1, -EDGE_LINE + 0.1, -2, 0, 2, EDGE_LINE - 0.1, EDGE_LINE + 0.1, HALF];
+  // The columns at 2 m move under the dashes beside the wall. Two more, at the feet of the walls, hold the ground between the ways.
+  const climbColumns = d => {
+    const beside = (SPLIT - 2) * splitAt(d) * (1 - plazaOpen(d)), top = medianAt(d) - MEDIAN_HALF, foot = Math.min(top, lowerWallAt(d) + MEDIAN_HALF);
+    const wide = ACROSS.map(o => o + Math.sign(o) * (Math.abs(o) > 2 ? plazaExtra(d, o) - (Math.abs(o) < HALF ? laybyAt(d, o) : 0) : o ? beside : 0));
+    return [...wide.slice(0, 3), Math.min(wide[3], downAt(d)), foot, top, ...wide.slice(4)];
+  };
+  const GROUND = 4;
   for (const [name, { stops, length, height }] of Object.entries(ROADS)) {
-    const first = Pavement.positions.length / 3, covered = [];
+    const first = Pavement.positions.length / 3, covered = [], columnsAt = name === 'climb' ? climbColumns : () => ACROSS, COLUMNS = columnsAt(0).length - 1;
     stops.forEach((d, i) => {
       const middle = between(ROADS[name], d), joins = name === 'climb' && d > CLIMB_LENGTH - 60;
-      for (let k = 0; k <= COLUMNS; k++) {
-        const x = middle.x + middle.rx * ACROSS[k], z = middle.z + middle.rz * ACROSS[k];
+      for (const o of columnsAt(d)) {
+        const x = middle.x + middle.rx * o, z = middle.z + middle.rz * o;
         Pavement.point(x, height(d, x, z), z);
         covered.push(joins && nearestLoopPoint(x, z).away < HALF - 0.6);
       }
       if (i) for (let k = 0; k < COLUMNS; k++) {
         const a = (i - 1) * (COLUMNS + 1) + k, b = a + COLUMNS + 1;
+        if (name === 'climb' && k === GROUND && hasGround(stops[i - 1]) && hasGround(d)) {
+          for (const mesh of [meshes.Verge, meshes.CollisionGround]) {
+            const corners = [a, b, a + 1, b + 1].map(v => mesh.point(...Pavement.positions.slice((first + v) * 3, (first + v) * 3 + 3)));
+            mesh.quad(...corners, true);
+          }
+          continue;
+        }
         // The loop's own pavement carries on where all four corners lie on it.
         if (![a, a + 1, b, b + 1].every(v => covered[v])) Pavement.quad(first + a, first + b, first + a + 1, first + b + 1, true);
       }
@@ -205,11 +257,48 @@ function build({ heightAt }) {
     const marks = Math.round(length / LANE_MARK.period), parts = 3;
     for (let mark = 0; mark < marks; mark++) {
       const from = mark * length / marks, row = Array.from({ length: parts + 1 }, (_, i) => ({ d: from + LANE_MARK.length * i / parts, ...between(ROADS[name], from + LANE_MARK.length * i / parts) }));
-      if (name === 'climb' && (from < TURNAROUND - 2 || row.some(({ d, x, z }) => d > CLIMB_LENGTH - 60 && nearestLoopPoint(x, z).away < 3))) continue;
+      if (name === 'climb' && (from < TURNAROUND - 2 || splitAt(from) || splitAt(from + LANE_MARK.length) || row.some(({ d, x, z }) => d > CLIMB_LENGTH - 60 && nearestLoopPoint(x, z).away < 3))) continue;
       const ids = row.map(({ d, x, z, rx, rz }) => [-LINE / 2, LINE / 2].map(o => meshes.Center.point(x + rx * o, height(d, x + rx * o, z + rz * o) + PAINT, z + rz * o)));
       for (let i = 0; i < parts; i++) meshes.Center.quad(ids[i][0], ids[i + 1][0], ids[i][1], ids[i + 1][1], true);
     }
   }
+
+  // Along the wall each way has its own lines: one on either side of it, and dashes between the two lanes. `from` and `to` count from the toll.
+  const line = (mesh, from, to, offset) => {
+    const steps = Math.ceil(to - from);
+    let before;
+    for (let i = 0; i <= steps; i++) {
+      const d = TOLL.distance + from + (to - from) * i / steps, { x, z, rx, rz } = between(ROADS.climb, d);
+      const now = [-LINE / 2, LINE / 2].map(o => { const px = x + rx * (offset(d) + o), pz = z + rz * (offset(d) + o); return mesh.point(px, climbSurfaceAt(d, px, pz) + PAINT, pz); });
+      if (before) mesh.quad(before[0], now[0], before[1], now[1], true);
+      before = now;
+    }
+  };
+  const BESIDE = MEDIAN_HALF + 0.35, first = WALL.from - TOLL.distance, last = WALL.to - TOLL.distance;
+  // Across a gap in the wall the lines stop, for cars that turn round there.
+  const stops = [first - 30, ...WALL.gaps.flatMap(at => [-1, 1].map(s => at + s * WALL.gap / 2 - TOLL.distance)), last + 30];
+  for (let i = 0; i < stops.length; i += 2) for (const side of [1, -1]) {
+    const pieces = side > 0 && stops[i] < 0 && stops[i + 1] > 0 ? [[stops[i], ISLANDS.from - 2], [ISLANDS.to + 1, stops[i + 1]]] : [[stops[i], stops[i + 1]]];
+    for (const [from, to] of pieces) line(meshes.Edge, from, to, d => (side > 0 ? medianAt(d) : lowerWallAt(d)) + side * (BESIDE + (side < 0 ? 0.7 * plazaOpen(d) : 0)) * Math.min(1, splitAt(d) * 1.4));
+  }
+  for (let mark = 0; mark * LANE_MARK.period < CLIMB_LENGTH; mark++) {
+    const d = mark * LANE_MARK.period, at = d - TOLL.distance, end = d + LANE_MARK.length;
+    if (Math.min(splitAt(d), splitAt(end)) < 0.9) continue;
+    if (end < PLAZA_REACH.from || d > PLAZA_REACH.to) line(meshes.Center, at, at + LANE_MARK.length, () => SPLIT);
+  }
+  // The way down is longer or shorter than the climb's centreline in bends, so its marks count along its own middle.
+  const downMiddle = d => { const { x, z, rx, rz } = between(ROADS.climb, d), o = downAt(d); return [x + rx * o, z + rz * o]; };
+  let walked = 0, before = downMiddle(0), begun = null;
+  for (let d = 0.25; d < CLIMB_LENGTH; d += 0.25) {
+    const here = downMiddle(d), was = walked % LANE_MARK.period;
+    walked += Math.hypot(here[0] - before[0], here[1] - before[1]);
+    before = here;
+    if (walked % LANE_MARK.period < was) begun = d;
+    if (begun === null || walked % LANE_MARK.period < LANE_MARK.length) continue;
+    if (Math.min(splitAt(begun), splitAt(d)) >= 0.9) line(meshes.Center, begun - TOLL.distance, d - TOLL.distance, downAt);
+    begun = null;
+  }
+  buildWall(meshes);
 
   // The turning circle at the lower end.
   const middle = Pavement.point(start.point.x, start.point.y, start.point.z), sides = 48;
@@ -235,6 +324,9 @@ function build({ heightAt }) {
       place.ledge = y - 0.05;
       place.ground = Math.min(heightAt(x + ox * o, z + oz * o), heightAt(x + ox * (o + 1.5), z + oz * (o + 1.5)));
       place.drop = place.ledge - place.ground;
+      // Above the side road's tunnel the wall ends at the roof; the portal takes over beside the opening.
+      const under = underpass && road === 'climb' ? underpassAt(x, z) : null;
+      if (under?.away < UNDERPASS.wall + 3) { place.ground = underpass.floorAt(under.s) + UNDERPASS.clear + 0.9; place.drop = 2; }
       place.barrier = road === 'circle' || mix?.road === 'circle' ? END_BARRIER : BARRIER;
       // Blocks as long as a piece of the centreline, or of the curve at a nose.
       const along = Math.abs(d - before.d);
@@ -257,11 +349,21 @@ function build({ heightAt }) {
       const other = high(next) ? places[next] : places.at(i - 1), left = p.oz * (other.x - p.x) - p.ox * (other.z - p.z) > 0;
       for (let k = 1; k < top.length; k++) meshes.Wall.triangle(foot, ...left ? [top[k - 1], top[k]] : [top[k], top[k - 1]]);
     });
-    ['KerbLight', 'KerbDark'].forEach((name, k) => strip(meshes[name], places, p => [[0, p.y], [0, p.y + 0.1], [0.35, p.y + 0.1], [0.35, p.y - 0.02]], i => places[i].block === k));
+    // Yellow and black from the toll up to the resort, white and black elsewhere.
+    const kerbAt = ({ block, road, d }) => block ? 'KerbDark' : road === 'climb' && d > TOLL.distance ? 'KerbYellow' : 'KerbLight';
+    for (const name of ['KerbLight', 'KerbYellow', 'KerbDark']) strip(meshes[name], places, p => [[0, p.y], [0, p.y + 0.1], [0.35, p.y + 0.1], [0.35, p.y - 0.02]], i => kerbAt(places[i]) === name);
     strip(meshes.CollisionRail, places, p => [[rail, p.y - 0.1], [rail, p.y + p.barrier]]);
     strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [rail + o, p.y + 0.4 + k * 0.1]));
   }
-  for (const { places } of outline(EDGE_LINE, 0.6)) strip(meshes.Edge, places, p => [-LINE / 2, LINE / 2].map(o => [o, p.y + PAINT]), undefined, true);
+  // Past a lay-by the edge line is broken: cars may cross it.
+  const beside = ({ road, d, ox, oz }) => { if (road !== 'climb') return 0; const { rx, rz } = between(ROADS.climb, d); return laybyAt(d, ox * rx + oz * rz); };
+  for (const { places } of outline(EDGE_LINE, 0.6, true)) strip(meshes.Edge, places, p => [-LINE / 2, LINE / 2].map(o => [o, p.y + PAINT]), i => beside(places[i]) < 1 || Math.floor(places[i].d / 6) % 2 === 0, true);
+  // Lines between the bays of the car park, from its outer edge inwards.
+  const BAY = 2.6, LONG = 5;
+  for (const { side, from, to, depth, ends } of LAYBYS.filter(({ bays }) => bays)) for (let d = from + ends + 1; d < to - ends; d += BAY) {
+    const corner = (along, o) => { const { x, z, rx, rz } = between(ROADS.climb, along), across = side * (HALF + plazaExtra(d, side) - o), px = x + rx * across, pz = z + rz * across; return meshes.Edge.point(px, climbSurfaceAt(along, px, pz) + PAINT, pz); };
+    if (laybyAt(d, side) > depth - 0.1) meshes.Edge.quad(...[[-1, LONG], [1, LONG], [-1, 0.5], [1, 0.5]].map(([s, o]) => corner(d + s * LINE / 2, o)), true);
+  }
   return Object.fromEntries(Object.entries(meshes).map(([name, mesh]) => [name, mesh.build()]));
 }
 // roadside.mjs still asks for the verges by this name.

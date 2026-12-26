@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import { connect as connectSecurely } from 'node:tls';
-import { CLOSE, decodeState, encodeState, newRoomCode } from '../components/game/multiplayer/protocol.ts';
+import { CLOSE, decodeState, encodeState, newRoomCode, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787';
 const code = newRoomCode();
@@ -14,7 +14,7 @@ async function until(check, what) {
   throw new Error(`Waited too long for ${what}`);
 }
 
-function open(token, { path = `/room/${code}`, origin, hello = { t: 'hello', v: 1, token, name: token, build: '1000000000' } } = {}) {
+function open(token, { path = `/room/${code}`, origin, hello = { t: 'hello', v: PROTOCOL, token, name: token, build: '1000000000' } } = {}) {
   const socket = new WebSocket(base + path, origin ? { headers: { Origin: origin } } : undefined);
   const client = { socket, messages: [], states: [], closed: null, refused: false };
   socket.binaryType = 'arraybuffer';
@@ -106,7 +106,7 @@ await new Promise(resolve => raw.once('data', resolve));
 const frame = text => { const mask = randomBytes(4), body = Buffer.from(text); return Buffer.concat([body.length < 126 ? Buffer.from([0x81, 0x80 | body.length]) : Buffer.from([0x81, 0xfe, body.length >> 8, body.length & 255]), mask, body.map((byte, i) => byte ^ mask[i % 4])]); };
 raw.write(frame('garbage'));
 await wait(200);
-raw.write(frame(JSON.stringify({ t: 'hello', v: 1, token: 'refused-token', name: 'Refused', build: '1' })));
+raw.write(frame(JSON.stringify({ t: 'hello', v: PROTOCOL, token: 'refused-token', name: 'Refused', build: '1' })));
 await wait(400);
 assert.ok(!players[1].got('join').some(({ player }) => player.name === 'Refused'), 'a refused connection cannot join');
 raw.destroy();

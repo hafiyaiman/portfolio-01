@@ -27,6 +27,9 @@ export type Telemetry = {
   multiplier: number;
   drifting: boolean;
   grounded: number;
+  /** The anti-lock brakes and the stability control are at work. */
+  abs: boolean;
+  stability: boolean;
   controllerConnected: boolean;
   controllerName: string;
   adaptiveTriggerActive: boolean;
@@ -52,6 +55,8 @@ export const initialTelemetry: Telemetry = {
   multiplier: 1,
   drifting: false,
   grounded: 0,
+  abs: false,
+  stability: false,
   controllerConnected: false,
   controllerName: "",
   adaptiveTriggerActive: false,

@@ -7,7 +7,7 @@ import { RigidBody, TrimeshCollider } from "@react-three/rapier";
 import { FileLoader, Mesh, Object3D, InstancedMesh, BufferGeometry, Material, DoubleSide, Group } from "three";
 
 const ROOT = "/maps/genting/blender/";
-const REVISION = "?v=laptop-1";
+const REVISION = "?v=laptop-3";
 type Tree = [number, number, number, number, number, number];
 type Template = { geometry: BufferGeometry; material: Material | Material[]; variant: number };
 

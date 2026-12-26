@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from './lib/glb.mjs';
-import { CLIMB_LENGTH, climbFrame, climbSurfaceAt, nearestClimb, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
+import { CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, nearestClimb, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
+import { bandAt, hasWall, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, plazaExtra, TOLL } from '../components/game/environment/toll.ts';
+import { TOLL_ISLANDS, tollFrame } from './scenery/toll.mjs';
 import { nearestLoopPoint, RAIL_OFFSET, roadFrame, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { resolveDrive } from '../components/game/physics/driveDirection.ts';
 import { gearForSpeed, S15, S15Vehicle } from '../components/game/physics/s15Physics.ts';
@@ -40,11 +42,24 @@ const drop = (world, x, y, z, reach = 60) => {
   return hit ? y - hit.timeOfImpact : null;
 };
 
+/** The same place beside the climb's edge where the toll widens the pavement. */
+const beyond = (d, side, away) => side * (away + plazaExtra(d, side));
+const plaza = tollFrame();
+/** Whether a point belongs to the dividing wall or the islands of the toll, which stand on the pavement on purpose. */
+function isOnPurpose(x, z) {
+  const [leg] = climbLegs(x, z, 64);
+  if (!leg) return false;
+  const { distance: d } = leg, { point, right } = climbFrame(d), across = (x - point.x) * right.x + (z - point.z) * right.z, along = d - TOLL.distance;
+  return [-0.3, 0, 0.3].some(o => hasWall(d + o)) && Math.abs(across - medianAt(d)) < MEDIAN_HALF + 0.12
+    || bandAt(d) > 0.6 && Math.abs(across - lowerWallAt(d)) < MEDIAN_HALF + 0.12
+    || Math.abs(along) < 13 && TOLL_ISLANDS.some(island => Math.abs((x - plaza.origin.x) * plaza.x.x + (z - plaza.origin.z) * plaza.x.z - island.x) < island.half + 0.02);
+}
+
 test('pavement has no gap, step or wrong height from Sempah to the join', () => {
   let worst = 0, at;
   for (let d = 0; d <= CLIMB_LENGTH; d += 3) {
     const { point, right } = climbFrame(d);
-    for (const offset of [-5.6, -3, 0, 3, 5.6]) {
+    for (const offset of [beyond(d, -1, 5.6), -3, 0, 3, beyond(d, 1, 5.6)]) {
       const x = point.x + right.x * offset, z = point.z + right.z * offset, wanted = climbSurfaceAt(d, x, z), y = drop(worlds.ground, x, wanted + 2.5, z, 6);
       assert.ok(y !== null, `No ground at ${d} m, ${offset}`);
       if (Math.abs(y - wanted) > worst) { worst = Math.abs(y - wanted); at = `${d} m, ${offset}: ${(y - wanted).toFixed(3)}`; }
@@ -60,15 +75,15 @@ const LIMITS = [[0, 0], [2, 0], [4, 0], [5.9, 0], [6.4, -0.02], [7.1, -0.05], [7
 test('no ground rises above pavement, ledge, drain or wall along the whole route, near and far', () => {
   for (const name of ['terrain', 'far']) {
     let worst = -Infinity, at, bad = 0;
-    const check = ({ point, right }, surface, label) => {
+    const check = ({ point, right }, surface, label, place = (side, away) => side * away) => {
       for (const side of [-1, 1]) for (const [away, most] of LIMITS) {
-        const x = point.x + right.x * side * away, z = point.z + right.z * side * away, limit = surface(x, z) + most, y = drop(worlds[name], x, limit + 8, z);
+        const o = place(side, away), x = point.x + right.x * o, z = point.z + right.z * o, limit = surface(x, z) + most, y = drop(worlds[name], x, limit + 8, z);
         if (y === null) continue;
         if (y > limit) bad++;
         if (y - limit > worst) { worst = y - limit; at = `${label}, ${side * away}`; }
       }
     };
-    for (let d = 0; d <= CLIMB_LENGTH; d += 1.7) check(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), `climb ${d.toFixed(0)} m`);
+    for (let d = 0; d <= CLIMB_LENGTH; d += 1.7) check(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), `climb ${d.toFixed(0)} m`, (side, away) => beyond(d, side, away));
     for (let d = 0; d < ROAD_LENGTH; d += 1.7) check(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt, `loop ${d.toFixed(0)} m`);
     console.log(`${name}: closest ${worst.toFixed(2)} m at ${at}`);
     assert.equal(bad, 0, `${name}: ${bad} places, worst ${worst.toFixed(2)} m too high at ${at}`);
@@ -77,14 +92,14 @@ test('no ground rises above pavement, ledge, drain or wall along the whole route
 
 test('the shelf beside the ledge is close below it, without a trench, on both roads', () => {
   let deep = 0, checked = 0, first;
-  const check = ({ point, right }, surface, label) => {
+  const check = ({ point, right }, surface, label, place = (side, away) => side * away) => {
     for (const side of [-1, 1]) for (const away of [8.5, 9.7]) {
-      const x = point.x + right.x * side * away, z = point.z + right.z * side * away, y = drop(worlds.terrain, x, point.y + 6, z);
+      const o = place(side, away), x = point.x + right.x * o, z = point.z + right.z * o, y = drop(worlds.terrain, x, point.y + 6, z);
       checked++;
       if (y === null || y < surface(x, z) - 0.5) { deep++; first ??= `${label}, ${side * away}: ${(y - surface(x, z)).toFixed(2)}`; }
     }
   };
-  for (let d = 0; d <= CLIMB_LENGTH - 60; d += 5) check(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), `climb ${d} m`);
+  for (let d = 0; d <= CLIMB_LENGTH - 60; d += 5) check(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), `climb ${d} m`, (side, away) => beyond(d, side, away));
   for (let d = 40; d < ROAD_LENGTH - 40; d += 5) check(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt, `loop ${d} m`);
   console.log(`${deep} of ${checked} deeper than 0.5 m, first ${first}`);
   assert.ok(deep < checked * 0.02);
@@ -95,7 +110,7 @@ test('no rail stands on either road', () => {
   for (const { positions, indices } of rails) for (let i = 0; i < indices.length; i += 3) {
     const corners = [0, 1, 2].map(k => new Vector3().fromArray(positions, indices[i + k] * 3));
     for (const p of [...corners, corners[0].clone().add(corners[1]).add(corners[2]).divideScalar(3)]) {
-      if (outsideClimb(p.x, p.z) < 0.2 || nearestLoopPoint(p.x, p.z).away < HALF + 0.2) { bad++; first ??= p.toArray(); }
+      if (outsideClimb(p.x, p.z) < 0.2 && !isOnPurpose(p.x, p.z) || nearestLoopPoint(p.x, p.z).away < HALF + 0.2) { bad++; first ??= p.toArray(); }
     }
   }
   assert.equal(bad, 0, `${bad} rail points on the road, first ${first}`);
@@ -111,8 +126,9 @@ test('rails line both sides and close the lower end', () => {
   };
   try {
     for (let d = 30; d < CLIMB_LENGTH - 80; d += 7) {
-      const { point, right } = climbFrame(d), from = point.clone().setY(point.y + 0.4);
-      for (const side of [-1, 1]) assert.ok(blocked(from, from.clone().addScaledVector(right, side * 7.6)), `Open edge at ${d} m`);
+      const { point, right } = climbFrame(d), place = offset => { const p = point.clone().addScaledVector(right, offset); return p.setY(climbSurfaceAt(d, p.x, p.z) + 0.4); };
+      for (const side of [-1, 1]) assert.ok(blocked(place(beyond(d, side, plazaExtra(d, side) ? 5 : 0)), place(beyond(d, side, plazaExtra(d, side) ? 8.6 : 7.6))), `Open edge at ${d} m`);
+      if (d > TOLL.distance + MEDIAN.from && d < TOLL.distance + MEDIAN.to) assert.ok(blocked(place(medianAt(d) + 0.6), place(medianAt(d) - 0.6)), `Open wall at ${d} m`);
     }
     const start = climbFrame(0).point.clone(); start.y += 0.4;
     const { tangent, right } = climbFrame(0);
@@ -124,7 +140,7 @@ test('rails line both sides and close the lower end', () => {
     for (let d = 60; d < ROAD_LENGTH - 60; d += 7) {
       const { point, right } = roadFrame(d / ROAD_LENGTH), at = offset => { const p = point.clone().addScaledVector(right, offset); return p.setY(roadSurfaceHeightAt(p.x, p.z) + 0.4); };
       // Inside a hairpin kink the pavement runs on into the other leg, so no edge is there. Just outside it the rail is rounded off farther out.
-      for (const side of [-1, 1]) if (nearestLoopPoint(at(side * RAIL_OFFSET).x, at(side * RAIL_OFFSET).z).away < HALF) paved++;
+      for (const side of [-1, 1]) if ([0, 1.5, 3].some(o => { const { x, z } = at(side * (RAIL_OFFSET + o)); return nearestLoopPoint(x, z).away < HALF; })) paved++;
       else assert.ok([5, 7, 10].some(o => blocked(at(side * (o - 1)), at(side * (o + 3)))), `Open edge at ${d} m of the loop`);
     }
     assert.ok(paved <= 6, `${paved} places without an edge`);

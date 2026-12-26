@@ -497,7 +497,8 @@ export class VehicleSound {
     }
   }
 
-  update(state: SoundFrame, volume: number, muted: boolean) {
+  /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine. */
+  update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false) {
     const now = this.context.currentTime;
     const active = !state.paused && !muted && volume > 0;
     this.smooth(this.master.gain, active ? volume * 0.82 : 0, 0.025);
@@ -519,13 +520,13 @@ export class VehicleSound {
       const shifted = state.gear > 0 && this.previous.gear > 0 && state.gear !== this.previous.gear;
 
       // Turbo flutter trigger: whenever lifting off with built boost or shifting under boost
-      if ((lifted || shifted) && (prevBoost > 0.12 || state.boost > 0.12) && now - this.lastFlutter > 0.38) {
+      if (!quiet && (lifted || shifted) && (prevBoost > 0.12 || state.boost > 0.12) && now - this.lastFlutter > 0.38) {
         this.lastFlutter = now;
         this.turboFlutter(Math.max(prevBoost, state.boost));
       }
 
       // Gear shift ignition cut & transmission clunk
-      if (state.gear !== this.previous.gear) {
+      if (!quiet && state.gear !== this.previous.gear) {
         this.shiftUntil = now + 0.12;
         this.exhaustCrackle(380, 0.38, 0.07);
         if (state.throttle > 0.35) {
@@ -534,7 +535,7 @@ export class VehicleSound {
       }
 
       // High-RPM overrun exhaust backfire pops & crackles
-      if (prevThrottle > 0.65 && currThrottle < 0.2 && state.rpm > 3100 && now - this.lastPop > 0.6) {
+      if (!quiet && prevThrottle > 0.65 && currThrottle < 0.2 && state.rpm > 3100 && now - this.lastPop > 0.6) {
         this.lastPop = now;
         this.exhaustCrackle(1950, 0.38, 0.22);
         this.exhaustCrackle(135, 0.42, 0.08, 0.06);
@@ -576,20 +577,21 @@ export class VehicleSound {
       subVol = (0.10 + load * 0.22 + (rpm / 7600) * 0.12) * cut;
     }
 
-    this.smooth(this.firing.gain.gain, firingVol, 0.03);
-    this.smooth(this.sub.gain.gain, subVol, 0.03);
+    const muffled = quiet ? 0.5 : 1;
+    this.smooth(this.firing.gain.gain, firingVol * muffled, 0.03);
+    this.smooth(this.sub.gain.gain, subVol * muffled, 0.03);
     this.smooth(this.mechanical.gain.gain, (0.01 + load * 0.03 + (rpm / 7600) * 0.02) * cut, 0.03);
 
     // Exhaust filters: open aggressively under load to let the straight-pipe bark roar
     // When off-throttle, filter closes down to 320 Hz for quiet deceleration
-    const exhaustFreq = 320 + (rpm / 7600) * 280 + Math.pow(load, 0.75) * 2900;
+    const exhaustFreq = 320 + (rpm / 7600) * 280 + Math.pow(load, 0.75) * (quiet ? 1000 : 2900);
     this.smooth(this.exhaustFilter.frequency, exhaustFreq, 0.035);
     this.smooth(this.exhaustBass.frequency, 135 + (rpm / 7600) * 75, 0.04);
     this.smooth(this.exhaustBark.frequency, 1050 + load * 1100 + (rpm / 7600) * 500, 0.04);
-    this.smooth(this.exhaustBark.gain, 2.0 + load * 8.5, 0.035);
+    this.smooth(this.exhaustBark.gain, quiet ? 1 + load * 2 : 2.0 + load * 8.5, 0.035);
 
     // ─── Redline Rev Limiter (2-step ignition cut bounce at 7550+ RPM) ──
-    if (rpm >= 7550 && rawThrottle > 0.6 && now - this.lastLimiterPop > 0.052) {
+    if (!quiet && rpm >= 7550 && rawThrottle > 0.6 && now - this.lastLimiterPop > 0.052) {
       this.lastLimiterPop = now;
       this.exhaustCrackle(1850 + Math.random() * 400, 0.55, 0.035);
       this.exhaustCrackle(160, 0.65, 0.05, 0.01);
@@ -600,7 +602,7 @@ export class VehicleSound {
     const whistleFreq = 1600 + boost * 3200;
     this.smooth(this.turboWhistle.source.frequency, whistleFreq, 0.12);
     this.smooth(this.turboWhistle2.source.frequency, whistleFreq * 1.018, 0.12);
-    const whistleVol = Math.pow(boost, 1.3) * (0.05 + load * 0.07);
+    const whistleVol = Math.pow(boost, 1.3) * (0.05 + load * 0.07) * (quiet ? 0.3 : 1);
     this.smooth(this.turboWhistle.gain.gain, whistleVol, 0.08);
     this.smooth(this.turboWhistle2.gain.gain, whistleVol * 0.75, 0.08);
 
@@ -609,7 +611,7 @@ export class VehicleSound {
     this.smooth(this.intakeWhoosh.gain.gain, (0.01 + load * 0.16 + boost * 0.12) * cut);
 
     // ─── Real Recorded Asphalt Drift Sliding ───────────────────────────
-    const { slip, speed, intensity: driftIntensity, playbackRate } = tireMix(state, active && !reset);
+    const { slip, speed, intensity: driftIntensity, playbackRate } = tireMix(state, active && !reset, pushes);
     const fade = driftIntensity > 0 ? 0.07 : 0.12;
 
     if (this.tireSlideLoop) {

@@ -1,11 +1,13 @@
 // Genting Sempah and Gohtong Jaya: mapped footprints along the climb with interpreted heights and fronts, then invented shophouse rows.
 // public/models/CREDITS.md says which is which.
 import { climbFrame, climbLegs, nearestClimb, outsideClimb } from '../../components/game/environment/climb.ts';
+import { dropAt, plazaExtra } from '../../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { cellKey } from '../../components/game/world/cells.ts';
 import { readGround } from '../climb/ground.mjs';
 import { LOOP_AREA } from '../climb/land.mjs';
 import { readMap } from '../climb/sources.mjs';
+import { UNDERPASS, underpassAt } from '../climb/underpass.mjs';
 import {
   along, at, box, building, edgesOf, Geometry, hippedRoof, inside, linear, makePrism, mappedRoof, parapet, push, raise, randomFrom, ring, walls, weather, whole,
 } from './resort.mjs';
@@ -30,8 +32,8 @@ export const outlinePoints = (loop, step = 3) => loop.flatMap((a, i) => {
 });
 /** Metres between a position and the nearest pavement of climb or loop. */
 export function outsideRoads([x, z]) {
-  const loop = x > -200 && z > -200 ? nearestLoopPoint(x, z).away - ROAD_WIDTH / 2 : Infinity;
-  return Math.min(outsideClimb(x, z), loop);
+  const loop = x > -200 && z < 200 ? nearestLoopPoint(x, z).away - ROAD_WIDTH / 2 : Infinity;
+  return Math.min(outsideClimb(x, z), loop, underpassAt(x, z).away - UNDERPASS.wall);
 }
 export const overlap = (one, other) => outlinePoints(one).some(p => inside(p, other)) || outlinePoints(other).some(p => inside(p, one)) || inside(middleOf(one), other);
 
@@ -67,7 +69,7 @@ function clearOf(outline, road, limit) {
 
 /** Style and height of a mapped building. Only `building:levels` is surveyed; the rest is judged from use, size and place. */
 function designOf({ id, tags }, area, road, center) {
-  const levels = +tags['building:levels'] || 0, sempah = center[1] < -5700;
+  const levels = +tags['building:levels'] || 0, sempah = center[1] > 5700;
   const tall = (kind, count, extra = 0) => ({ kind, height: extra + count * STOREY[kind] });
   if (id === TEMPLE) return { special: 'temple', height: 4.4 };
   if (id === HALL) return { special: 'hall', height: 5.4 };
@@ -157,7 +159,7 @@ const ROWS = [
 ];
 
 /** Inside of the long curve where the climb passes Gohtong Jaya's roundabout. No rows stand here. */
-export const ROUNDABOUT = { center: [-1580, -1302], radius: 95 };
+export const ROUNDABOUT = { center: [-1580, 1302], radius: 95 };
 
 async function plan(ground) {
   const { places } = await readMap(), height = readerOf(ground), built = onBuiltGround(ground), buildings = [], taken = [];
@@ -176,7 +178,7 @@ async function plan(ground) {
   const candidates = places.map(place => {
     const corners = place.outline.length, loop = simplify(place.outline, 0.35), center = middleOf(loop);
     return { ...place, loop, center, area: areaOf(loop), tags: { ...place.tags, corners } };
-  }).filter(place => !HIDDEN.has(place.id) && place.tags.building !== 'construction' && place.area > 12 && place.center[1] < -300 && built(place.loop)).sort((a, b) => b.area - a.area);
+  }).filter(place => !HIDDEN.has(place.id) && place.tags.building !== 'construction' && place.area > 12 && place.center[1] > 300 && built(place.loop)).sort((a, b) => b.area - a.area);
   for (const place of candidates) {
     const road = nearestRoad(place.center, height(place.center));
     if (road.away > 900 || road.away > 400 && place.area < 130) continue;
@@ -198,7 +200,8 @@ async function plan(ground) {
     let count = 0;
     for (const side of [1, -1]) for (let d = from; d < to && count < most; d += 6) {
       const random = randomFrom(`row ${side} ${d}`), units = 4 + Math.floor(random() * 4), length = units * 4.8, depth = 12 + Math.floor(random() * 3), { point, right, tangent } = climbFrame(d);
-      const setback = ROAD_WIDTH / 2 + CLEAR.row + 1 + random() * 3, corner = (s, t) => [point.x + tangent.x * s * length / 2 + right.x * side * (setback + t), point.z + tangent.z * s * length / 2 + right.z * side * (setback + t)];
+      if (side < 0) point.y -= dropAt(d);
+      const setback = ROAD_WIDTH / 2 + plazaExtra(d, side) + CLEAR.row + 1 + random() * 3, corner = (s, t) => [point.x + tangent.x * s * length / 2 + right.x * side * (setback + t), point.z + tangent.z * s * length / 2 + right.z * side * (setback + t)];
       const outline = [corner(-1, 0), corner(1, 0), corner(1, depth), corner(-1, depth)], wide = [corner(-1.35, -3), corner(1.35, -3), corner(1.35, depth + 3), corner(-1.35, depth + 3)];
       const front = [-1, -0.5, 0, 0.5, 1].map(s => height(corner(s, -1))), all = outlinePoints(outline).map(height), land = Math.max(...front) + 0.15;
       if (land < point.y - 4.5 || land > point.y + 2 || Math.max(...all) > land + 4) continue;

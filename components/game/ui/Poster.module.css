@@ -1,0 +1,16 @@
+.poster { position: absolute; inset: 0; overflow: hidden; background: #ff5a36; pointer-events: none; }
+.layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lights path { fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 5 995; stroke-dashoffset: 5; }
+/* Clouds lie in the valleys most mornings. */
+.mist { position: absolute; left: -30%; width: 160%; height: 26%; background: radial-gradient(closest-side, #ffe3cfe0, #ffe3cf00) 0 0 / 38% 100% repeat-x, radial-gradient(closest-side, #ffd0bcd0, #ffd0bc00) 60% 40% / 56% 90% repeat-x; }
+.back { bottom: 30%; }
+.front { bottom: 9%; opacity: .75; }
+@media (prefers-reduced-motion: no-preference) {
+  .lights path { animation: climb 22s linear infinite; }
+  .lights path + path { animation-delay: -9s; }
+  @keyframes climb { to { stroke-dashoffset: -995; } }
+  .mist { animation: drift 46s ease-in-out infinite alternate; }
+  .front { animation-duration: 30s; animation-direction: alternate-reverse; }
+  @keyframes drift { from { transform: translateX(-9%); } to { transform: translateX(9%); } }
+}
+@media (prefers-reduced-motion: reduce) { .lights { display: none; } }

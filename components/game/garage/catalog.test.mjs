@@ -8,6 +8,12 @@ test('invalid saved builds fall back safely', () => {
   assert.deepEqual(validateBuild({ parts: { front: 999, bonnet: -1, skirts: 0.5 }, paint: 'not-a-color' }), DEFAULT_BUILD);
   assert.equal(validateBuild({ parts: { bonnet: 2 } }).parts.bonnet, 2);
 });
+test('a car or engine that does not exist falls back', () => {
+  assert.deepEqual(validateBuild({ car: 'toString', engine: 1 }), DEFAULT_BUILD);
+  assert.equal(validateBuild({ car: 's15', engine: 1 }).engine, 0);
+  assert.equal(validateBuild({ car: 's70', engine: 1 }).engine, 1);
+  assert.equal(validateBuild({ car: 's70', engine: 2 }).engine, 0);
+});
 test('all offered parts exist in shipped assets and categories are exclusive', () => {
   const ids = new Set();
   for (const name of ['silvia-s15.glb', 'silvia-customization.glb']) {

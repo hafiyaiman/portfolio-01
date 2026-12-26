@@ -176,6 +176,9 @@ const PANELS = {
   slipperyRoad: [320, 128, () => warning(320, 128, ['JALAN', 'LICIN'], 50)],
   fogArea: [320, 128, () => warning(320, 128, ['KAWASAN', 'BERKABUS'], 48)],
   lowGear: [320, 128, () => warning(320, 128, ['GUNA GEAR', 'RENDAH'], 48)],
+  noEntry: [192, 192, () => svg(192, 192, `<rect width="192" height="192" fill="${RED}"/><rect x="34" y="78" width="124" height="36" fill="${PAPER}"/>`)],
+  noEntryText: [320, 128, () => svg(320, 128, `<rect width="320" height="128" fill="${RED}"/><rect x="7" y="7" width="306" height="114" rx="9" fill="none" stroke="${PAPER}" stroke-width="5"/>${text('DILARANG', 160, 57, 48)}${text('MASUK', 160, 107, 48)}`)],
+  oneWay: [512, 208, () => board(512, 208, BLUE, arrow('ahead', 84, 104, 1.7) + text('JALAN', 320, 92, 68) + text('SEHALA', 320, 162, 68))],
   slowDown: [512, 208, () => warning(512, 208, ['KURANGKAN', 'LAJU'], 72)],
   fogBoard: [512, 208, () => warning(512, 208, ['KAWASAN', 'BERKABUS'], 74)],
   parking: [256, 320, () => service(blue('M96 48 H134 A35 35 0 0 1 134 118 H118 V154 H96 Z M118 68 V98 H132 A15 15 0 0 0 132 68 Z'), ['TEMPAT', 'LETAK KERETA'], 'First World')],
@@ -193,6 +196,34 @@ const CLIMB_PANELS = {
   townGohtong: town('SELAMAT DATANG KE', 'GOHTONG JAYA', 56),
 };
 
+// The toll plaza, after photos of the real one. Its boards name no payment brands.
+const plate = (w, h, color, body) => svg(w, h, `<rect width="${w}" height="${h}" fill="${color}"/>${body}`);
+const zigzag = (w, h, step, dark, light) => plate(w, h, light, Array.from({ length: Math.ceil(h / step) + 2 }, (_, i) => `<path d="M0 ${i * step * 2 - step} L${w / 2} ${i * step * 2 - step * 2.2} L${w} ${i * step * 2 - step} V${i * step * 2} L${w / 2} ${i * step * 2 - step * 1.2} L0 ${i * step * 2} Z" fill="${dark}"/>`).join(''));
+const saloon = (x, y, scale, color) => `<g transform="translate(${x} ${y}) scale(${scale})"><path d="M-42 10 V-5 L-26 -9 L-12 -24 H16 L30 -9 L42 -5 V10 Z" fill="${color}"/><circle cx="-23" cy="11" r="9" fill="${color}"/><circle cx="23" cy="11" r="9" fill="${color}"/></g>`;
+const rates = [['1', 'Kereta / Van', '5.00'], ['2', 'Lori sederhana', '15.00'], ['3', 'Lori berat', '25.00'], ['4', 'Teksi', '3.30'], ['5', 'Bas', '5.00']];
+const TOLL_PANELS = {
+  tollName: [1720, 106, () => plate(1720, 106, '#dfe2e8', text('GENTING HIGHLANDS ENTRY', 860, 84, 84, { fill: '#3a35b4', spacing: 9 }))],
+  tollSpecial: [416, 72, () => plate(416, 72, GREEN, text('LORONG KHAS', 208, 54, 52, { spacing: 3 }))],
+  tollLed: [800, 68, () => plate(800, 68, '#08080a', text('GENTING HIGHLANDS', 300, 48, 44, { fill: '#ff2a1c', spacing: 3 }) + text('RM5.00', 700, 46, 38, { fill: '#33e05a' }))],
+  tollArrow: [72, 72, () => plate(72, 72, '#050807', '<path d="M30 12 H42 V36 H56 L36 62 L16 36 H30 Z" fill="#1dff8c"/>')],
+  tollBanner: [384, 84, () => plate(384, 84, '#1b4fa8', `${text('RFID', 96, 60, 56)}<rect x="194" y="7" width="183" height="70" rx="5" fill="${PAPER}"/>${text('KAD DEBIT', 285, 37, 29, { fill: '#1b4fa8' })}${text('KAD KREDIT', 285, 67, 29, { fill: '#1b4fa8' })}`)],
+  tollIsland: [128, 256, () => plate(128, 256, PAPER, `<rect width="128" height="62" fill="${RED}"/>${text('AWAS', 64, 32, 30)}${text('JANGAN MENGEKOR', 64, 54, 12)}<path d="M34 78 H50 L62 90 V106 L50 118 H34 L22 106 V90 Z" fill="${RED}"/>${saloon(92, 102, 0.5, INK)}${text('Satu kenderaan', 64, 146, 15, { fill: INK })}${text('setiap kali', 64, 164, 15, { fill: INK })}<rect y="182" width="128" height="74" fill="${YELLOW}"/>${text('20 km/j', 64, 214, 30, { fill: INK })}${saloon(38, 238, 0.45, INK)}${saloon(90, 238, 0.45, INK)}`)],
+  limit20: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('20', 64, 78, 50, { fill: INK })}${text('km/j', 64, 96, 17, { fill: INK })}`)],
+  height21: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('2.1m', 64, 76, 34, { fill: INK })}<path d="M54 32 H74 L64 44 Z M54 98 H74 L64 86 Z" fill="${INK}"/>`)],
+  tollNose: [144, 120, () => zigzag(144, 120, 17, INK, '#f08a12')],
+  tollKerb: [120, 24, () => plate(120, 24, '#f0a012', `<path d="M0 0 H30 V24 H0 Z M60 0 H90 V24 H60 Z" fill="${INK}"/>`)],
+  tollClad: [96, 96, () => plate(96, 96, '#f2f4f6', '<rect width="96" height="3" fill="#9aa0a6"/>')],
+  tollSlab: [248, 248, () => paint(248, 248, (x, y) => {
+    let c = mix([176, 173, 162], [142, 140, 130], 0.7 * step(0.38, 0.8, fbm(x / 52, y / 40, 501)));
+    if (y % 6 < 1) c = c.map(v => v * 0.95);
+    return (y < 2 || x < 2 ? c.map(v => v * 0.72) : c).map(v => v + grain(x, y, 502) * 0.8);
+  })],
+  billboardDrift: [480, 272, () => plate(480, 272, '#2b1038', `<circle cx="352" cy="104" r="70" fill="#ff9a3c"/><path d="M0 190 L90 96 L150 150 L232 70 L330 168 L400 120 L480 184 V272 H0 Z" fill="#5a1f5c"/><path d="M0 272 V226 Q240 176 480 232 V272 Z" fill="#15091d"/>${text('GENTING', 34, 62, 52, { anchor: 'start' })}${text('DRIFT', 34, 118, 60, { anchor: 'start', fill: '#ffc83d' })}${saloon(360, 222, 1.7, PAPER)}`)],
+  billboardCare: [480, 272, () => plate(480, 272, '#0f5f73', `<path d="M0 272 V214 L110 132 L190 196 L300 104 L480 220 V272 Z" fill="#0a4150"/>${text('PANDU CERMAT', 240, 92, 54)}${text('JIWA SELAMAT', 240, 152, 46, { fill: '#ffe28a' })}${text('Ingat orang tersayang', 240, 236, 30)}`)],
+  tollRates: [320, 400, () => board(320, 400, BLUE, `<rect x="12" y="12" width="296" height="62" rx="6" fill="${PAPER}"/>${text('GENTING HIGHLANDS', 160, 40, 27, { fill: BLUE })}${text('ENTRY', 160, 66, 25, { fill: BLUE })}${text('Stesen Caj Jalan Persendirian', 160, 100, 19)}${
+    rates.map(([group, name, fee], i) => `<rect x="16" y="${116 + i * 42}" width="288" height="2" fill="${PAPER}"/>${text(group, 36, 146 + i * 42, 27)}${text(name, 62, 146 + i * 42, 20, { anchor: 'start' })}${text(`RM${fee}`, 300, 146 + i * 42, 26, { anchor: 'end', fill: '#ffe28a' })}`).join('')}<rect x="12" y="334" width="296" height="54" rx="6" fill="${GREEN}"/>${text('BAYARAN TANPA TUNAI', 160, 369, 25)}`)],
+};
+
 /**
  * createAtlas(guides, posts, faces) -> { texture, mimeType, uv }: uv[name] = { u0, v0, u1, v1, width, height }.
  * guides: { name: rows }. faces: names out of CLIMB_PANELS to add. The picture grows in steps of 512 pixels when 2048 rows are not enough.
@@ -202,7 +233,16 @@ export async function createAtlas(guides, posts, faces = []) {
   for (const name of faces) if (CLIMB_PANELS[name]) tiles[name] = CLIMB_PANELS[name];
   for (const [name, rows] of Object.entries(guides)) tiles[name] = [...guideSize(rows).map(v => Math.round(v * 0.8)), () => drawGuide(rows)];
   for (const post of posts) tiles[`km${post.km}`] = [128, 256, () => Buffer.from(kilometrePostSvg(post))];
+  return pack(tiles);
+}
 
+/** The same for the toll plaza, whose picture the rest of the road does without. */
+export function createTollAtlas() {
+  const { white, concrete, metal, back } = SURFACES;
+  return pack({ white, concrete, metal, back, ...TOLL_PANELS }, 512);
+}
+
+async function pack(tiles, least = ATLAS_SIZE) {
   const uv = {}, layers = [], shelves = [];
   let used = 0;
   for (const [name, [width, height, draw]] of Object.entries(tiles).sort(([a, p], [b, q]) => q[1] - p[1] || q[0] - p[0] || (a < b ? -1 : 1))) {
@@ -218,7 +258,7 @@ export async function createAtlas(guides, posts, faces = []) {
     layers.push({ input, left: x, top: y });
     uv[name] = { u0: (x + GUTTER + 1) / ATLAS_SIZE, v0: y + GUTTER + 1, u1: (x + w - GUTTER - 1) / ATLAS_SIZE, v1: y + h - GUTTER - 1, width, height };
   }
-  const total = Math.max(ATLAS_SIZE, Math.ceil(used / 512) * 512);
+  const total = Math.max(least, Math.ceil(used / 512) * 512);
   for (const tile of Object.values(uv)) { tile.v0 /= total; tile.v1 /= total; }
   const texture = await sharp({ create: { width: ATLAS_SIZE, height: total, channels: 3, background: '#8a8d84' } })
     .composite(layers).webp({ quality: 86, effort: 6 }).toBuffer();

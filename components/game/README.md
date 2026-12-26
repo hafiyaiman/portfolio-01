@@ -1,6 +1,6 @@
 # Genting Drift
 
-A driving game combining the original GPX mountain road and Malaysian-style kilometre posts with the user-supplied Maps3D scenery. Units are metres, kilograms, seconds and radians; car-local +Z is forward, +X is left from the chase camera, +Y is up. Positive yaw steers left; right input produces negative yaw.
+A driving game combining the original GPX mountain road and Malaysian-style kilometre posts with the user-supplied Maps3D scenery. Units are metres, kilograms, seconds and radians; car-local +Z is forward, +X is left from the chase camera, +Y is up. Positive yaw steers left; right input produces negative yaw. In the world +X is east and -Z is north, as on a map seen from above; `environment/handedness.test.mjs` compares both roads with their mapped sources, so the course cannot turn into its mirror image.
 
 ## The route
 
@@ -9,6 +9,11 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 - `environment/track.ts` is the loop, `environment/climb.ts` the climb, and `environment/route.ts` joins them. Use `nearestRoute` to find the road at a position: it counts height, so legs above each other stay apart.
 - `environment/climbRoute.mjs` is generated. The line comes from OpenStreetMap, the heights from Terrain Tiles; the last kilometre blends into the loop's GPX heights.
 - The Drive menu sets the start point: Genting Sempah, Gohtong Jaya or Resort loop. It is saved in the browser, and Restart returns to it.
+- The Genting Sempah toll stands where OpenStreetMap maps it, 2,924 m along the climb. `environment/toll.ts` lays it out: nine lanes for cars going up, a wall, and the way down beside it, which is free. `scripts/scenery/toll.mjs` builds it after photos and films of the real plaza. Between 80 m from Sempah and the last bends before the resort loop a wall divides the climb, as on the real road: two lanes up, two lanes down, twin lamps on the wall and a gap for turning round about every 1.5 km. Widths and most gap places are estimates. The motorcycle lane and the toll's office building are left out. The resort loop is one-way, as on the real mountain: up one road from the join and down the other, both on OpenStreetMap's lines. `drivingFrame` in `route.ts` puts a car on its own side of the wall. The arms open by themselves and nothing is really paid.
+- The way down has its own line and heights. `environment/downRoute.mjs` is generated from OpenStreetMap's downhill road and Terrain Tiles: `bandAt` is the ground between the ways in metres, `dropAt` how much lower the way down lies. Gaps wider than about 26 m are drawn narrower. The survey has a point about every 30 m, so heights are estimates. A side road passes under the climb in `scripts/climb/underpass.mjs`.
+
+- `LAYBYS` in `environment/toll.ts` lists the places beside the road where cars can stop. Their places and sizes were measured by eye from aerial photos. The one with `bays` stands for a car park that OpenStreetMap maps behind a green strip; here it opens straight onto the road.
+
 - Kilometre posts count from 0 at Sempah through the join and round the loop.
 - A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
 - Which buildings are mapped, interpreted or invented is listed in `public/models/CREDITS.md`.
@@ -20,7 +25,7 @@ Pause, then **Graphics**, sets a preset (Auto, Potato, Low, Medium, High, Ultra)
 - `graphics/FrameDriver.tsx` draws every driving frame. The Canvas must stay on `frameloop="never"` while driving and `"demand"` while paused, with `dpr={0}`; anything else overrides the frame limit or the resolution.
 - `graphics/Lighting.tsx` owns fog, lights, shadows and reflections. Objects on layer 1 appear in the car's live reflections.
 - `world/StreamedWorld.tsx` loads the course in 192 m cells around the car, for drawing and collision. The car is held still (`physics/groundHold.ts`) while the ground under it is loading.
-- `scripts/climb/road.mjs` makes the pavement, lines, kerbs and rails of the climb and the loop from one code path. The road is 12 m wide (`ROAD_WIDTH` in `environment/track.ts`): two 3.5 m lanes, one dashed lane line, solid edge lines and paved shoulders. `course.glb` still holds the old 18 m road, which is not used.
+- `scripts/climb/road.mjs` makes the pavement, lines, kerbs and rails of the climb and the loop from one code path. The loop is 12 m wide (`ROAD_WIDTH` in `environment/track.ts`): two 3.5 m lanes, one dashed lane line, solid edge lines and paved shoulders. The divided climb has 4.1 m more on each side (`SPLIT` in `environment/toll.ts`) and yellow and black kerbs above the toll. `course.glb` still holds the old 18 m road, which is not used.
 - `world/mergeGround.ts` joins the ground meshes of each drawn cell to save draw calls. Drawing keeps a cell for 40 m past its limit, collision for 100 m.
 - `world/Forest.tsx` draws every tree from a fixed set of instanced meshes. Distances per level are `VEGETATION` in `world/forestCells.ts`.
 - `models/mergeCar.ts` merges the selected parts into few meshes. The workshop still shows the full, unmerged car.
@@ -31,7 +36,10 @@ Regenerate the derived files after changing their source, in this order:
 
 | Source | Command | Output |
 | --- | --- | --- |
+| the loop's GPS file, once after importing it | `node scripts/level-loop.mjs`, then `node scripts/optimize-game-assets.mjs` | `environment/gentingRoute.mjs`, and the ground, buildings and trees around the loop. The file's heights made slopes of up to 47%; this limits them to about 14%. The real heights may differ by some metres. |
 | `scripts/data/climb-map.json`, `climb-heights.bin.br` | `node --experimental-strip-types scripts/climb/build-route.mjs` | `environment/climbRoute.mjs` |
+| `scripts/data/climb-map.json`, `climb-heights.bin.br`, climb route | `node --experimental-strip-types scripts/climb/build-downhill.mjs` | `environment/downRoute.mjs` |
+
 | `build-rainforest.mjs` | `node --experimental-strip-types scripts/build-rainforest.mjs` | `scenery/rainforest.glb` |
 | climb route and ground, `scenery/*.mjs`, `rainforest.glb`, `course.glb`, `forest.json` | `node --experimental-strip-types scripts/build-plants.mjs` (twice when it says so) | `scenery/plants.bin`, `world/blockedTrees.ts` |
 | the same | `node --experimental-strip-types scripts/build-climb-forest.mjs` | `scenery/climb-forest.bin` |
@@ -54,7 +62,7 @@ The frame order is physics/interpolation at priority -3, follow camera at -2, th
 
 ## Earlier hybrid terrain
 
-The earlier `HybridMountain.tsx` environment combines `MountainRoad.tsx` pavement, shoulders, lane markings, barriers and Malaysian-style kilometre posts with imported terrain, buildings and trees. `track.ts` retains the original 10.1 km GPX road, spawn and recovery positions with +X east and +Z north. The imported scenery is converted into those coordinates offline. Terrain blends to the old road shelf within 65 m, with full adjustment within 16 m; buildings move vertically as rigid objects and trees follow their ground anchors. Original Maps3D pavement is hidden to avoid overlapping roads. This is a playable hybrid rather than unmodified surveyed scenery.
+The earlier `HybridMountain.tsx` environment combines `MountainRoad.tsx` pavement, shoulders, lane markings, barriers and Malaysian-style kilometre posts with imported terrain, buildings and trees. `track.ts` retains the original 10.1 km GPX road, spawn and recovery positions with +X east and -Z north. The imported scenery is converted into those coordinates offline. Terrain blends to the old road shelf within 65 m, with full adjustment within 16 m; buildings move vertically as rigid objects and trees follow their ground anchors. Original Maps3D pavement is hidden to avoid overlapping roads. This is a playable hybrid rather than unmodified surveyed scenery.
 
 `node --experimental-strip-types --test components/game/physics/roadPhysics.test.mjs components/game/physics/hybridRoad.test.mjs` checks road suspension contacts, imported scenery clearance across the loop and tree placement. `/game/route-preview` inspects the unmodified import, not the blended driving environment. See `scripts/GENTING-ALIGNMENT.md` for asset regeneration and limitations.
 
@@ -73,7 +81,7 @@ components/game/
   graphics/                       Settings, frame pacing, lighting, performance probe
   world/                          Streamed course cells and the forest
   models/
-    SilviaModel.tsx               Cached editable GLB parts and animated wheels/lights
+    CarModel.tsx                  Cached editable GLB parts and animated wheels/lights
     VehicleLights.tsx             Headlight beams, brake glow and reversing illumination
     prepare-silvia.mjs            Assemble/optimize the user-supplied source kit
     preview-silvia.mjs            Offline front/rear geometry previews
@@ -102,7 +110,10 @@ components/game/
     useGameStore.ts               Telemetry, score, pause and reset
   ui/
     SimpleGameHUD.tsx            Minimal racing HUD, live GPX minimap, pause settings
-    GameHUD.tsx                  Retained legacy HUD and controller diagnostics
+    menu.module.css, Board.tsx   The shared look of every menu
+    useMenuKeys.ts               Arrow keys and gamepad for the start screen and the workshop
+    ControllerTest.tsx           Live view of the connected controllers
+    GameHUD.tsx                  Retained legacy HUD, not used
 ```
 
 ## Vehicle model
@@ -119,7 +130,7 @@ Selections preview immediately. **Fit & drive** saves a validated build in brows
 
 Options may bring small parts that fit nothing else, such as fog lamps, badges or a wing's brake light. Saved builds and friends' rooms store option positions, so new options go at the end of a list.
 
-`garage/catalog.ts` maps categories to source IDs; `garage/useGarageStore.ts` owns saved builds; `garage/Garage.tsx` is the lazily loaded workshop. `SilviaModel.tsx` shares the same part-selection logic between the preview and driving scene and clones paint materials to avoid altering the loader cache. `public/models/silvia-customization.glb` adds approximately 1.6 MB of alternate parts without replacing the base GLB. Regenerate with `node --experimental-strip-types components/game/models/prepare-customization.mjs C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb`.
+`garage/catalog.ts` maps categories to source IDs; `garage/useGarageStore.ts` owns saved builds; `garage/Garage.tsx` is the lazily loaded workshop. `CarModel.tsx` shares the same part-selection logic between the preview and driving scene and clones paint materials to avoid altering the loader cache. `public/models/silvia-customization.glb` adds approximately 1.6 MB of alternate parts without replacing the base GLB. Regenerate with `node --experimental-strip-types components/game/models/prepare-customization.mjs C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb`.
 
 The visible car is the user-supplied Nissan Silvia 200SX S15 by ZapupaNekra (CC BY 4.0). Its source was an exploded parts/variant kit with a single generic material. `models/silviaParts.mjs` is the part map: what each kit part is, its material, how it is split and how far lighter cars may simplify it. The kit holds several versions of most parts in one place, for a coupe and a convertible, so a part that is not in the map is not exported, and `silviaParts.test.mjs` checks that no build draws one surface twice. `prepare-silvia.mjs` exports the default car and `prepare-customization.mjs` the other workshop parts. The resulting `public/models/silvia-s15.glb` is approximately 4.8 MB versus the 31.3 MB original. No external model service is contacted at runtime.
 
@@ -133,7 +144,17 @@ To regenerate from the original supplied file:
 node --experimental-strip-types components/game/models/prepare-silvia.mjs "C:/Users/USER/Downloads/nissan_silvia_200sx_s15.glb"
 ```
 
-Then run `prepare-customization.mjs` the same way, `node scripts/build-car-lods.mjs`, and raise the `?v=` numbers in `SilviaModel.tsx` and `carFit.ts`.
+Then run `prepare-customization.mjs` the same way, `node scripts/build-car-lods.mjs`, and raise the `?v=` numbers in `garage/cars.ts`.
+
+## Menus
+
+The start screen, settings, pause menu, workshop, controller test and error page share one look: a racing poster in vermilion, night ink, cream paper and lamp yellow. `ui/menu.module.css` holds the colours, type sizes and controls (`.theme` is set once in `GentingDriftGame.tsx`), and `ui/Board.tsx` is the board they are written on. Slabs lean, words do not. Cream marks the open page, yellow the chosen row and the main button. Buttons are at least 44 px high. The letters are Dela Gothic One for names and Barlow Semi Condensed for the rest (`ui/fonts.ts`), served with the site.
+
+`ui/Poster.tsx` is the mountain behind the start screen, the first load and the error page. Its ridges and the road on them come from the real route: run `node components/game/ui/import-poster.mjs` after the route changes.
+
+`RacingPauseMenu` is both the pause menu and, with `onClose`, the settings of the start screen. It has its own keys (Q/E or LB/RB change the page). The start screen and the workshop use `useMenuKeys`: arrows or the D-pad move to the nearest `[data-item]`, Escape or B goes back.
+
+The start screen and the workshop show the player's own car live (`garage/CarStage.tsx`), so a new car needs no picture. The start screen uses the same model file as the road, which is then already there when the drive begins.
 
 ## Home screen app
 
@@ -209,3 +230,14 @@ npm run build
 ```
 
 API references: [Rapier scene-query filtering](https://rapier.rs/docs/user_guides/javascript/scene_queries_filters/), [R3F Rapier physics hooks](https://pmndrs.github.io/react-three-rapier/functions/useBeforePhysicsStep.html).
+
+## The cars
+
+`garage/cars.ts` lists everything that differs from car to car: files, sizes, engines, physics class, HUD lamps and sound. Everything else reads from it.
+
+- **Nissan Silvia S15** (`physics/s15Physics.ts`): rear-wheel drive, made to slide.
+- **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears) or 1.5 non-turbo (120 PS, 150 Nm, CVT). It understeers and scores no drift points. Real tire grip felt stubborn on this road, so Sport and Arcade corner about 20 and 30 per cent harder and ease the engine off while the steering is held over at speed; Pro keeps the real grip. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
+
+Both share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) that starts with 1 for the S15 and 2 for the S70, which the room server passes on unread.
+
+The S70 model is converted from a downloaded car that stays out of this repository (`public/models/CREDITS.md`). Rebuild it with `node --experimental-strip-types scripts/build-s70.mjs <car.kn5>` and raise its `?v=` in `garage/cars.ts`.

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbFrame } from '../environment/climb.ts';
-import { ROUTE_LENGTH, routeFrame, START_POINTS } from '../environment/route.ts';
+import { drivingFrame, ROUTE_LENGTH, routeFrame, START_POINTS } from '../environment/route.ts';
+import { downAt, LAYBYS, SPLIT, WALL } from '../environment/toll.ts';
 import { RouteTracker } from './routeTracker.ts';
 
 const STEP = 3, SPEED = 30;
@@ -58,13 +59,28 @@ test('recovery keeps the direction of travel, uphill and downhill', () => {
   for (const d of [900, 8400, CLIMB_LENGTH - 6, CLIMB_LENGTH + 30, CLIMB_LENGTH + 5000]) for (const direction of [1, -1]) {
     const tracker = new RouteTracker(d);
     tracker.direction = direction;
-    const { point, right } = routeFrame(d), back = tracker.recover(point.clone().addScaledVector(right, 7));
+    const { point } = drivingFrame(d, direction), { right } = routeFrame(d), back = tracker.recover(point.clone().addScaledVector(right, direction * 4));
     assert.ok(Math.hypot(back.point.x - point.x, back.point.z - point.z) < 6, `${d}`);
     assert.ok(facing(back, d) * direction > 0.8, `${d} faces the wrong way`);
   }
   const end = new RouteTracker(5);
   end.direction = -1;
   assert.ok(facing(end.recover(climbFrame(5).point), 5) > 0.9, 'faces the road at the closed lower end');
+});
+
+test('a car goes back to its own side of the wall, whichever way it faces', () => {
+  const places = [...LAYBYS.map(({ side, from, to }) => [(from + to) / 2, side]), [6440, 1], [6440, -1], [2924, 1], [2924, -1]];
+  for (const [d, side] of places) for (const way of [1, -1]) {
+    const tracker = new RouteTracker(d), { point, right, tangent } = climbFrame(d);
+    tracker.place(d, way);
+    const at = point.addScaledVector(right, side > 0 ? SPLIT : downAt(d)), own = drivingFrame(d, side).point;
+    assert.equal(tracker.placeOf(at, tangent.clone().multiplyScalar(way)).direction, side, `${d}: the garage`);
+    tracker.place(d, way);
+    assert.ok(tracker.recover(at).point.distanceTo(own) < 3, `${d}: recovery`);
+  }
+  // Across a gap cars turn round, so there the way they face counts.
+  const gap = WALL.gaps[1], tracker = new RouteTracker(gap), { point, tangent } = climbFrame(gap);
+  for (const way of [1, -1]) assert.equal(tracker.placeOf(point, tangent.clone().multiplyScalar(way)).direction, way);
 });
 
 test('recovery takes the leg at the height of the car', () => {

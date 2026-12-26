@@ -25,16 +25,12 @@ import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
-import { SilviaModel } from "../models/SilviaModel";
+import { carOf } from "../garage/cars";
+import { useGarageStore } from "../garage/useGarageStore";
+import { CarModel } from "../models/CarModel";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
-import {
-  S15,
-  S15_STATIC_LENGTH,
-  S15_WHEELS,
-  S15Vehicle,
-  gearForSpeed,
-} from "./s15Physics";
+import type { Vehicle } from "./vehicle";
 import { TireSmoke } from "../effects/TireSmoke";
 import { SkidMarks } from "../effects/SkidMarks";
 
@@ -45,6 +41,8 @@ type Props = {
 
 // The route position is refreshed ten times per second.
 const ROUTE_STEPS = 12;
+// The brakes let go and grip many times a second; the lamp stays on between.
+const LAMP_TIME = 0.3;
 
 export function CarController({ route }: Props) {
   const {
@@ -55,10 +53,13 @@ export function CarController({ route }: Props) {
   const body = useRef<RapierRigidBody>(null);
   const visual = useRef<Group>(null);
   const wheels = useRef<(Group | null)[]>([]);
-  const vehicle = useRef<S15Vehicle | null>(null);
-  if (vehicle.current == null) {
-    vehicle.current = new S15Vehicle();
-  }
+  // The car only changes in the workshop, where this component is gone.
+  const [{ car, first }] = useState(() => {
+    const { build } = useGarageStore.getState(), car = carOf(build);
+    return { car, first: car.create(build.engine) };
+  });
+  const { spec } = first;
+  const vehicle = useRef<Vehicle | null>(first);
   const telemetry = useRef<TelemetryBuffer | null>(null);
   if (telemetry.current == null) {
     telemetry.current = new TelemetryBuffer();
@@ -95,6 +96,8 @@ export function CarController({ route }: Props) {
     routeStep: 0,
     digitalThrottle: 0,
     digitalBrake: 0,
+    absLamp: 0,
+    stabilityLamp: 0,
   });
   // What the driver did in the last step, for other players.
   const controls = useRef({ throttle: 0, braking: false, handbrake: false });
@@ -105,6 +108,8 @@ export function CarController({ route }: Props) {
   useEffect(() => {
     const rb = body.current;
     carBody.current = rb;
+    carBody.cgHeight = spec.cgHeight;
+    carBody.middle = car.middle;
     movedCar.place = null;
     if (rb) {
       const at = rb.translation(), turn = rb.rotation();
@@ -117,7 +122,7 @@ export function CarController({ route }: Props) {
     return () => {
       if (carBody.current === rb) carBody.current = null;
     };
-  }, []);
+  }, [car, spec]);
 
   // While falling, the car's own height would pick a leg further down.
   const standingAt = useCallback(
@@ -152,7 +157,7 @@ export function CarController({ route }: Props) {
       new Vector3(0, 1, 0),
       yaw,
     );
-    const spawnY = frame.point.y + S15.cgHeight + 0.25;
+    const spawnY = frame.point.y + spec.cgHeight + 0.25;
     rb.setTranslation({ x: frame.point.x, y: spawnY, z: frame.point.z }, true);
     rb.setRotation(upright, true);
     rb.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -170,28 +175,7 @@ export function CarController({ route }: Props) {
   const restCar = (score: number) => {
     const v = vehicle.current;
     if (!v) return;
-    v.wheels.forEach((wheel) => {
-      wheel.length = S15_STATIC_LENGTH;
-      wheel.compression = 0;
-      wheel.load = 0;
-      wheel.omega = 0;
-      wheel.grip = 0.94;
-      wheel.contact = false;
-      wheel.slip = 0;
-      wheel.point.set(0, 0, 0);
-      wheel.normal.set(0, 1, 0);
-      wheel.velocity.set(0, 0, 0);
-      wheel.forward.set(0, 0, 1);
-      wheel.right.set(1, 0, 0);
-    });
-    v.steer = 0;
-    v.speed = 0;
-    v.forwardSpeed = 0;
-    v.beta = 0;
-    v.grounded = 0;
-    v.tireSlip = 0;
-    v.rpm = 950;
-    v.boost = 0;
+    v.rest();
     direction.current = { direction: 1, stoppedFor: 0 };
     sim.current = {
       duration: 0,
@@ -201,6 +185,8 @@ export function CarController({ route }: Props) {
       routeStep: 0,
       digitalThrottle: 0,
       digitalBrake: 0,
+      absLamp: 0,
+      stabilityLamp: 0,
     };
   };
 
@@ -309,13 +295,13 @@ export function CarController({ route }: Props) {
     if (drive.direction === -1) state.gear = -1;
     else if (state.gear === -1) {
       state.gear = 1;
-      state.shiftCooldown = 0.45;
+      state.shiftCooldown = v.shift.wait;
     }
     if (drive.direction === 1 && state.shiftCooldown === 0 && v.grounded >= 3) {
-      const gear = gearForSpeed(v.speed, state.gear);
+      const gear = v.nextGear(v.speed, state.gear, drive.throttle);
       if (gear !== state.gear) {
         state.gear = gear;
-        state.shiftCooldown = 0.45;
+        state.shiftCooldown = v.shift.wait;
       }
     }
 
@@ -344,13 +330,15 @@ export function CarController({ route }: Props) {
         braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0),
         handbrake: isHandbrake,
         gear: state.gear,
-        shifting: state.shiftCooldown > 0.25,
+        shifting: state.shiftCooldown > v.shift.wait - v.shift.gap,
         assistLevel: useGameStore.getState().assistLevel,
       },
       dt,
     );
+    state.absLamp = v.aids.abs ? LAMP_TIME : Math.max(0, state.absLamp - dt);
+    state.stabilityLamp = v.aids.stability ? LAMP_TIME : Math.max(0, state.stabilityLamp - dt);
     const score = driftScore(
-      v.beta,
+      car.drifts ? v.beta : 0,
       v.speed,
       state.duration,
       dt,
@@ -366,7 +354,7 @@ export function CarController({ route }: Props) {
       positionZ: mapPosition.z,
       heading: Math.atan2(
         2 * (mapRotation.x * mapRotation.z + mapRotation.w * mapRotation.y),
-        1 - 2 * (mapRotation.x ** 2 + mapRotation.y ** 2),
+        2 * (mapRotation.x ** 2 + mapRotation.y ** 2) - 1,
       ),
       speed: v.speed * 3.6,
       signedSpeed: v.forwardSpeed,
@@ -381,6 +369,8 @@ export function CarController({ route }: Props) {
       multiplier: score.multiplier,
       drifting: score.active,
       grounded: v.grounded,
+      abs: state.absLamp > 0,
+      stability: state.stabilityLamp > 0,
     });
   });
 
@@ -388,7 +378,7 @@ export function CarController({ route }: Props) {
     jumped.current = jumped.current === "stepping" ? "drawn" : "no";
   });
 
-  const shareCar = (v: S15Vehicle) => {
+  const shareCar = (v: Vehicle) => {
     const rb = body.current, drawn = visual.current?.parent;
     if (!rb || !drawn) return;
     const { state } = localCar;
@@ -420,7 +410,7 @@ export function CarController({ route }: Props) {
     if (!v) return;
     wheels.current.forEach((wheel, index) => {
       if (!wheel) return;
-      wheel.position.y = S15_WHEELS[index][1] - v.wheels[index].length;
+      wheel.position.y = v.mounts[index][1] - v.wheels[index].length;
       wheel.rotation.y = index < 2 ? v.steer : 0;
       if (!useGameStore.getState().paused && wheel.children[0])
         wheel.children[0].rotation.x += v.wheels[index].omega * delta;
@@ -433,7 +423,7 @@ export function CarController({ route }: Props) {
     <>
       <RigidBody
         ref={body}
-        position={[SPAWN.x, SPAWN.y + S15.cgHeight + 0.25, SPAWN.z]}
+        position={[SPAWN.x, SPAWN.y + spec.cgHeight + 0.25, SPAWN.z]}
         rotation={[0, SPAWN_YAW, 0]}
         colliders={false}
         angularDamping={0.15}
@@ -441,25 +431,25 @@ export function CarController({ route }: Props) {
       >
         {/* Collider-local COM offsets put the actual mass center at the body origin. */}
         <RoundCuboidCollider
-          args={[0.78, 0.12, 2.05, 0.05]}
-          position={[0, -0.07, 0]}
+          args={[...car.floor.half, 0.05]}
+          position={[0, car.floor.y, car.middle]}
           friction={0.2}
           restitution={0.02}
           massProperties={{
-            mass: S15.mass,
-            centerOfMass: { x: 0, y: 0.1, z: 0 },
-            principalAngularInertia: S15.inertia,
+            mass: spec.mass,
+            centerOfMass: { x: 0, y: 0.03 - car.floor.y, z: -car.middle },
+            principalAngularInertia: spec.inertia,
             angularInertiaLocalFrame: { x: 0, y: 0, z: 0, w: 1 },
           }}
         />
         <CuboidCollider
-          args={[0.63, 0.2, 1]}
-          position={[0, 0.42, -0.1]}
+          args={car.cabin.half}
+          position={[0, car.cabin.y, car.cabin.z]}
           mass={0}
           friction={0.25}
         />
         <group ref={visual}>
-          <SilviaModel wheels={wheels} />
+          <CarModel wheels={wheels} />
         </group>
         <CarOrbitCamera car={visual} />
       </RigidBody>

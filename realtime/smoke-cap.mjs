@@ -1,13 +1,13 @@
 // Checks the limit of people online. Needs a server that allows three:
 // npx wrangler dev --port 8788 --var MOST_ONLINE:3, then node smoke-cap.mjs ws://localhost:8788
 import assert from 'node:assert/strict';
-import { CLOSE, newRoomCode } from '../components/game/multiplayer/protocol.ts';
+import { CLOSE, newRoomCode, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8788', wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** Resolves with the slot, or with the code of the refusal. */
 const join = (code, token) => new Promise((resolve, reject) => {
   const socket = new WebSocket(`${base}/room/${code}`);
-  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: 1, token: `${token}-token`, name: token, build: '1000000000' }));
+  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `${token}-token`, name: token, build: '1000000000' }));
   socket.onmessage = ({ data }) => { const message = JSON.parse(data); if (message.t === 'welcome') resolve({ socket, slot: message.slot }); };
   socket.onclose = ({ code: closed }) => resolve({ socket, closed });
   setTimeout(() => reject(new Error(`no answer for ${token}`)), 8000);

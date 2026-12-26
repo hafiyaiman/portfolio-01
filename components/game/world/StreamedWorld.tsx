@@ -14,7 +14,7 @@ import type { CellEntry, Wanted, WorldManifest } from "./cells";
 import { CellStreamer, type CellData } from "./CellStreamer";
 import { fetchBytes } from "./fetchBytes";
 import { groundNotReady, worldGround } from "./ground";
-import { mergeGround, planMeshes, RAILS, ROADSIDE, type MeshPlan } from "./mergeGround";
+import { mergeGround, planMeshes, RAILS, ROADSIDE, TOLL_PLAZA, type MeshPlan } from "./mergeGround";
 import { WarmMaterials } from "./warmMaterials";
 import { configureGroundTexture, createWorldMaterials, disposeWorldMaterials, GROUND_TEXTURE } from "./worldMaterials";
 
@@ -64,7 +64,7 @@ function uploadNow(mesh: Mesh) {
 }
 
 function applyShadows(mesh: Mesh, shadows: Quality["shadows"]) {
-  mesh.castShadow = (mesh.name === RAILS || mesh.name === ROADSIDE) && (shadows === "high" || shadows === "ultra");
+  mesh.castShadow = (mesh.name === RAILS || mesh.name === ROADSIDE || mesh.name === TOLL_PLAZA) && (shadows === "high" || shadows === "ultra");
 }
 
 type Props = {

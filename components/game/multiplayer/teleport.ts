@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "three";
-import { routeFrame } from "../environment/route.ts";
+import { routeFrame, wayAt } from "../environment/route.ts";
 import { carBody } from "../physics/carBody.ts";
 import { placeCar } from "../physics/placeCar.ts";
 import type { RoutePlace } from "../physics/routeTracker.ts";
@@ -25,7 +25,8 @@ function placeOf(slot: number): RoutePlace | Unreachable {
   if (status === "driving" && since(serverClock.now(net.now()), latest.time) > SILENT_AFTER) return "silent";
   if (!carBody.current) return "loading";
   const forward = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(latest.rotation));
-  return { distance, direction: forward.dot(routeFrame(distance).tangent) < 0 ? -1 : 1 };
+  const [x, , z] = latest.position;
+  return { distance, direction: wayAt(distance, { x, z }, forward.dot(routeFrame(distance).tangent) < 0 ? -1 : 1) };
 }
 
 /** How far a friend is, or why you cannot go there. */

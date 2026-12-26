@@ -1,4 +1,4 @@
-export const PROTOCOL = 1, MAX_PLAYERS = 8, STATE_BYTES = 48;
+export const PROTOCOL = 2, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
 
 const STATUSES = ["driving", "paused", "workshop", "away"] as const;
@@ -40,7 +40,7 @@ const FARTHEST = 100_000;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const int16 = (value: number) => clamp(Math.round(value), -32767, 32767);
 
-/** Little-endian. The layout is listed in the multiplayer plan; change PROTOCOL with it. */
+/** Little-endian. The layout is listed in the multiplayer plan; change PROTOCOL with it, and whenever roads or coordinates move. */
 export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)): ArrayBuffer {
   const view = new DataView(into);
   view.setUint8(0, PROTOCOL);

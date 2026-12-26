@@ -40,8 +40,11 @@ export const PAINTS = [
   { name: "Racing red", color: "#af2029" }, { name: "Glacier", color: "#e4e9e6" },
   { name: "Petrol blue", color: "#17687c" }, { name: "Acid yellow", color: "#c9d63a" },
 ];
-export type Build = { parts: Record<Category, number>; paint: string };
-export const DEFAULT_BUILD: Build = { parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color };
+/** How many engines each car has. The parts above fit the S15 only. */
+const ENGINES = { s15: 1, s70: 2 };
+export type CarId = keyof typeof ENGINES;
+export type Build = { car: CarId; engine: number; parts: Record<Category, number>; paint: string };
+export const DEFAULT_BUILD: Build = { car: "s15", engine: 0, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color };
 export function validateBuild(value: unknown): Build {
   const input = value as Partial<Build> | null;
   const parts = { ...DEFAULT_BUILD.parts };
@@ -49,7 +52,9 @@ export function validateBuild(value: unknown): Build {
     const option = input?.parts?.[category];
     if (typeof option === "number" && Number.isInteger(option) && option >= 0 && option < CATALOG[category].options.length) parts[category] = option;
   }
-  return { parts, paint: PAINTS.some(p => p.color === input?.paint) ? input!.paint! : DEFAULT_BUILD.paint };
+  const car = input?.car && Object.hasOwn(ENGINES, input.car) ? input.car : DEFAULT_BUILD.car;
+  const engine = Number.isInteger(input?.engine) && input!.engine! >= 0 && input!.engine! < ENGINES[car] ? input!.engine! : 0;
+  return { car, engine, parts, paint: PAINTS.some(p => p.color === input?.paint) ? input!.paint! : DEFAULT_BUILD.paint };
 }
 export function selectedParts(build: Build) {
   const valid = validateBuild(build);

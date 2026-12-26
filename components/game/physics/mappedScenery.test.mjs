@@ -50,7 +50,7 @@ test('recognisable landmark models are present at their mapped districts',async(
   for(const name of ['Landmark_FirstWorld_Tower_1','Landmark_FirstWorld_Tower_2','Landmark_ChinSwee_Pagoda','Landmark_GentingGrand_Crown'])assert.ok(scene.getObjectByName(name),name);
   for(const name of ['Landmark_FirstWorld_Tower_1','Landmark_FirstWorld_Tower_2']){
     const box=new Box3().setFromObject(scene.getObjectByName(name)),c=box.getCenter(new Vector3());
-    assert.ok(c.x>950&&c.x<1400&&c.z>1550&&c.z<1900,`${name} misplaced`);
+    assert.ok(c.x>950&&c.x<1400&&c.z<-1550&&c.z>-1900,`${name} misplaced`);
     assert.ok(box.max.y-box.min.y>=90 && box.max.y-box.min.y<=100);
   }
 });

@@ -1,96 +1,47 @@
-﻿.overlay {
-  --amber: #efb34c;
-  position: fixed; inset: 0; z-index: 999; overflow-y: auto; padding: var(--safe);
-  /* The HUD parent ignores pointer input; the modal must receive it. */
-  pointer-events: auto;
-  background: linear-gradient(90deg, rgba(7,10,12,.93), rgba(7,10,12,.79) 32%, rgba(7,10,12,.16) 72%);
-  color: #f4f4f1; font-family: Arial, Helvetica, sans-serif;
-  outline: none; scrollbar-color: #666 #141719;
-}
-.overlay *, .overlay *::before, .overlay *::after { box-sizing: border-box; }
-.shell { position: relative; min-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: 7vh 6vw 100px; }
-.header { display: flex; flex-direction: column; gap: 9px; margin-bottom: clamp(28px, 6vh, 68px); }
-.header h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: .16em; line-height: 1.2; }
-.header > span { font-size: 10px; letter-spacing: .14em; color: #aeb3b4; }
-.menu { width: min(430px, 100%); }
-.sections { display: flex; flex-wrap: wrap; column-gap: 25px; margin: 0 0 18px 16px; }
-.overlay button { font: inherit; cursor: pointer; color: inherit; border: 0; background: transparent; }
-.overlay button, .overlay a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-.overlay button:focus-visible, .overlay a:focus-visible { outline: 2px solid #f4f4f1; outline-offset: 3px; }
-/* The light ring is too faint against the amber row. */
-.overlay .selected button:focus-visible { outline-color: #181a1b; outline-offset: -3px; }
-.sections button { min-height: 44px; padding: 0; font-size: 11px; color: #adb3b4; text-transform: uppercase; letter-spacing: .08em; }
-.sections button[aria-pressed=true] { color: #fff; box-shadow: inset 0 -2px #fff; }
-.sections button:hover { color: #fff; }
-.rows { display: flex; flex-direction: column; gap: 2px; }
-.row { display: flex; align-items: center; min-height: 52px; border-left: 3px solid transparent; }
-.selected { background: var(--amber); border-left-color: var(--amber); color: #181a1b; }
-.action { display: flex; align-items: center; flex: 1; min-width: 0; text-align: left; padding: 14px 16px; min-height: 52px; font-size: 18px !important; line-height: 1.3; font-weight: 500 !important; }
-.row:not(.selected):hover { background: #ffffff0a; }
-.withField { flex-wrap: wrap; column-gap: 8px; padding-right: 8px; }
-.withField .action { flex: 0 1 auto; }
-.field { flex: 1 1 170px; min-width: 0; height: 44px; margin: 4px 0; padding: 0 12px; border: 1px solid #ffffff90; border-radius: 2px; background: #101617; color: #f4f4f1; font: inherit; font-size: 16px; }
-.field:focus-visible { outline: 2px solid #f4f4f1; outline-offset: 2px; }
-/* The light ring is too faint against the amber row. */
-.selected .field { border-color: #181a1b; }
-.selected .field:focus-visible { outline-color: #181a1b; }
+.overlay { position: fixed; inset: 0; z-index: 999; display: grid; align-items: center; padding: var(--safe); outline: none;
+  /* The HUD around it ignores the pointer and shades its text. */
+  pointer-events: auto; text-shadow: none; }
+/* Over the stopped game: a slash of vermilion that runs out into dots. The rest of the road stays in sight. */
+.over { background: #06182066; }
+.over::before, .over::after { content: ""; position: absolute; z-index: -1; inset: -2% auto -2% -12%; width: max(62vw, 640px); background: var(--sun); transform: skewX(var(--slant)); }
+.over::after { left: calc(max(62vw, 640px) - 12%); width: 150px; background: radial-gradient(circle, var(--sun) 5px, #0000 5.6px) 0 0 / 15px 15px; mask-image: linear-gradient(90deg, #000 20%, #0000); }
+.sign { width: min(720px, calc(100% - 12px - max(12px, 5vw))); max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); margin-left: max(12px, 5vw); }
+.run { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.run b { margin-left: 10px; color: var(--pick); font: 400 22px/1 var(--display); }
+/* The sections keep the height of the sign, so that it does not jump from page to page. */
+.pages { height: 640px; }
+.question { width: min(480px, calc(100% - 24px)); }
+.main { flex: 1; }
+.action { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; gap: 12px; padding: 8px 14px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .action[aria-disabled=true] { cursor: default; }
-.note { margin-left: auto; padding-left: 12px; flex-shrink: 0; white-space: nowrap; font-size: 13px; font-variant-numeric: tabular-nums; }
-.value { display: flex; flex-shrink: 0; align-items: center; padding-right: 5px; }
-.value button { width: 44px; height: 44px; display: grid; place-items: center; }
-.value button:hover { background: #00000015; }
-.value span { min-width: 96px; font-size: 10px; text-align: center; font-weight: 600; }
-/* Ten rows and their help text must fit a 720px tall window. */
-.dense .rows { gap: 0; }
-.dense .row, .dense .action { min-height: 44px; }
-.dense .action { padding-block: 8px; font-size: 15px !important; }
-.dense .value span { white-space: nowrap; }
-.help { font-size: 12px; line-height: 1.6; color: #b7bdbe; margin: 20px 16px 0; min-height: 58px; max-width: 365px; }
-.confirmation { font-size: 14px; line-height: 1.6; margin: 0 16px 22px; color: #d3d6d6; }
-.secondary { margin: 16px 16px 0; display: flex; flex-wrap: wrap; column-gap: 26px; }
-.secondary a, .secondary button { display: flex; align-items: center; min-height: 44px; padding: 0; font-size: 11px; text-decoration: none; color: #b9bfc0; }
-.mapCredits { display: flex; flex-wrap: wrap; column-gap: 16px; margin: 4px 8px 0; padding: 0 8px; background: #0b1418c7; font-size: 11px; line-height: 24px; color: #d3d6d6; }
-.mapCredits a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.mapCredits a:hover { color: #fff; }
-.secondary a:hover, .secondary button:hover { color: #fff; }
-.session { position: absolute; right: 5vw; bottom: 95px; display: flex; flex-direction: column; text-align: right; gap: 8px; text-shadow: 0 2px 8px #000; }
-.session > span:first-child { font-size: 14px; }
-.session strong { font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.session small { font-size: 10px; font-weight: 400; }
-.session > span:last-child { font-size: 9px; letter-spacing: .1em; color: #c3c8c8; }
-.footer { position: absolute; left: 6vw; right: 5vw; bottom: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
-.footer > span { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #c4c9ca; }
-.footer kbd { font: inherit; font-size: 10px; color: #fff; min-width: 24px; padding: 5px 6px; border: 1px solid #ffffff60; text-align: center; }
-@media(max-height: 760px) and (min-width: 760px) {
-  .header { margin-bottom: 22px; }
-  .sections { margin-bottom: 12px; }
-  .row, .action { min-height: 46px; }
-  .action { font-size: 16px !important; padding-top: 10px; padding-bottom: 10px; }
-  .help { margin-top: 14px; min-height: 40px; }
-  .secondary { margin-top: 8px; }
-  .mapCredits { margin-top: 0; }
+.value { margin-left: auto; flex-shrink: 0; font-size: var(--size-note); font-weight: 500; font-variant-numeric: tabular-nums; }
+.stepper { display: flex; flex-shrink: 0; align-items: center; }
+.stepper button { display: grid; place-items: center; width: var(--tap); height: var(--tap); border: 0; background: none; color: inherit; cursor: pointer; }
+.stepper button:hover { background: #0000001f; }
+.stepper button:active { background: #00000038; }
+.stepper span { width: 128px; font-size: var(--size-note); font-weight: 600; line-height: 1.2; text-align: center; font-variant-numeric: tabular-nums; }
+.picked :is(button, input):focus-visible { outline-color: var(--on-pick) !important; outline-offset: -5px !important; }
+/* The whole row wears the ring of its button. */
+.row .action:focus-visible { outline: none !important; }
+.row:has(.action:focus-visible)::before { outline: 3px solid #fff; }
+.withField { flex-wrap: wrap; padding-right: 6px; }
+.withField .action { flex: 0 1 auto; }
+.withField .field { flex: 1 1 170px; height: 40px; margin: 4px 0; }
+.message { margin-bottom: 12px; font-size: var(--size-body); }
+.help { flex-shrink: 0; min-height: 3.6em; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.more { display: flex; flex-wrap: wrap; column-gap: 20px; margin-top: 12px; padding: 4px 14px 0; border-top: 1px solid var(--line); }
+.keys { display: flex; align-items: center; gap: 8px; font-size: var(--size-note); color: var(--soft); }
+.keys kbd { min-width: 28px; padding: 3px 7px 2px; border: 1px solid var(--control-line); border-radius: 3px; color: #fff; font: inherit; font-size: 13px; text-align: center; }
+@media (max-height: 480px) {
+  .help { min-height: 3.4em; margin-top: 4px; padding-top: 5px; }
+  .row, .action { min-height: 44px; }
 }
-/* One line of map credits, so that the Drive page fits a 720px tall window. */
-@media(min-width: 900px) { .mapCredits { width: max-content; } }
-@media(max-height: 760px) and (min-width: 760px) { .shell { padding-top: 28px; } }
-@media(max-width: 759px) {
-  .overlay { background: linear-gradient(90deg, #090d10eb, #090d10b8); }
-  .shell { padding: 30px 22px; }
-  .header { margin-bottom: 24px; }
-  .menu { width: 100%; max-width: 460px; }
-  .session { position: static; text-align: left; margin: 28px 16px; gap: 6px; }
-  .session strong { font-size: 20px; }
-  .footer { position: static; margin: 24px 16px 0; gap: 15px; }
-  .action { font-size: 16px !important; }
+@media (max-height: 300px) { .pages { height: auto; } .keys { display: none; } .help { min-height: 0; } }
+@media (max-width: 480px) {
+  .action { padding-inline: 10px; }
+  .stepper span { width: 84px; }
 }
-@media(max-width: 380px) {
-  .shell { padding-inline: 12px; }
-  .action { padding-inline: 10px; font-size: 14px !important; }
-  .value span { min-width: 60px; max-width: 72px; font-size: 9px; }
-  .dense .value span { min-width: 96px; max-width: none; }
-  .dense .action { font-size: 14px !important; }
+@media (max-width: 340px) {
+  .stepper { width: 100%; justify-content: space-between; }
+  .stepping { flex-wrap: wrap; }
 }
-@media(max-width: 340px) {
-  .dense .value span { width: 64px; min-width: 0; white-space: normal; }
-}
-@media(prefers-reduced-motion: reduce) { .overlay * { animation: none !important; transition: none !important; } }

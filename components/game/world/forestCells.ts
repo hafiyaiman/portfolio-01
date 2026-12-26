@@ -68,14 +68,14 @@ const UP = new Vector3(0, 1, 0);
 
 /** Road distance and side (1 is right) where the forest opens onto a valley or a far ridge. */
 export const OPENINGS: readonly (readonly [distance: number, side: number])[] = [
-  [310, -1], [870, 1], [1150, 1], [1470, -1], [1770, -1], [2470, 1], [3050, 1], [4230, -1], [4470, -1], [4810, 1],
-  [4990, -1], [5190, -1], [5450, -1], [5690, -1], [5870, -1], [6450, 1], [6630, -1], [6950, -1], [7190, 1], [7550, -1],
-  [7790, -1], [8010, -1], [8270, -1], [8530, 1], [8950, -1], [9130, -1], [9310, -1], [9570, -1], [9770, 1], [10130, -1],
+  [310, 1], [870, -1], [1150, -1], [1470, 1], [1770, 1], [2470, -1], [3050, -1], [4230, 1], [4470, 1], [4810, -1],
+  [4990, 1], [5190, 1], [5450, 1], [5690, 1], [5870, 1], [6450, -1], [6630, 1], [6950, 1], [7190, -1], [7550, 1],
+  [7790, 1], [8010, 1], [8270, 1], [8530, -1], [8950, 1], [9130, 1], [9310, 1], [9570, 1], [9770, -1], [10130, 1],
 ];
 /** Road distances from which the terrain lets a driver see a First World tower. */
 export const RESORT_VIEWS: readonly number[] = [2100, 2200, 2300, 2950, 3200, 3300, 3950, 4100, 4850, 4950, 5050, 5150];
-const RESORT = { x: 1130, z: 1530, radius: 850 };
-const TOWER = { x: 1085, y: 500, z: 1730 };
+const RESORT = { x: 1130, z: -1530, radius: 850 };
+const TOWER = { x: 1085, y: 500, z: -1730 };
 
 type Opening = { x: number; z: number; eye: number; outX: number; outZ: number; alongX: number; alongZ: number };
 type Place = { x: number; y: number; z: number };

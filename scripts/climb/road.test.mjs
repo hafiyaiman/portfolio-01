@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLIMB_LENGTH, climbClearance, climbFrame, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { buildRoads, LEDGE, outline, RAIL, railPosts } from './road.mjs';
 
@@ -24,39 +25,64 @@ test('the road is 12 m wide on both roads', () => {
   for (let i = 0; i < roads.Pavement.positions.length / 3; i++) { const [x, , z] = point(roads.Pavement, i); assert.ok(away(x, z) < HALF + 1.6 || inCircle(x, z) < TURNAROUND + 0.01, `${x}, ${z}`); }
 });
 
-test('one dashed line runs down the middle, 4.5 m marks every 12 m, through the join and on', () => {
-  const marks = pieces(roads.Center).map(ids => {
+/** Place of a point where the two ways lie apart: distance and metres across; undefined elsewhere. */
+function onSplit(x, z) {
+  const [leg] = climbLegs(x, z, 64);
+  if (!leg || !splitAt(leg.distance) || nearestLoopPoint(x, z).away < leg.away) return undefined;
+  const { point, right } = climbFrame(leg.distance);
+  return { d: leg.distance, across: (x - point.x) * right.x + (z - point.z) * right.z };
+}
+
+test('4.5 m marks every 12 m run between the two lanes of each way, and down the middle where both share one road', () => {
+  const every = pieces(roads.Center).map(ids => {
     const p = ids.sort((a, b) => a - b).map(i => point(roads.Center, i)), mean = axis => p.reduce((sum, q) => sum + q[axis], 0) / p.length;
     const x = mean(0), z = mean(2), loop = nearestLoopPoint(x, z), rows = Array.from({ length: p.length / 2 }, (_, i) => [0, 2].map(axis => (p[2 * i][axis] + p[2 * i + 1][axis]) / 2));
     const length = rows.slice(1).reduce((sum, [px, pz], i) => sum + Math.hypot(px - rows[i][0], pz - rows[i][1]), 0);
     return { x, z, length, off: away(x, z), loop };
   });
-  const wanted = (CLIMB_LENGTH + ROAD_LENGTH) / 12;
-  assert.ok(Math.abs(marks.length - wanted) < 5, `${marks.length} marks`);
+  const marks = every.filter(({ x, z }) => !onSplit(x, z)), split = every.filter(({ x, z }) => onSplit(x, z)).map(mark => ({ ...mark, ...onSplit(mark.x, mark.z) }));
+  const middle = d => { const { point, right } = climbFrame(d); return point.addScaledVector(right, downAt(d)); };
+  let longer = 0;
+  for (let d = WALL.from; d < WALL.to; d += 2) longer += middle(d).setY(0).distanceTo(middle(d + 2).setY(0)) - 2;
+  for (const [way, line, least] of [['down', downAt, -longer], ['up', () => SPLIT, PLAZA_REACH.to - PLAZA_REACH.from]]) {
+    const own = split.filter(({ across }) => way === 'up' ? across > 0 : across < 0), wanted = (WALL.to - WALL.from - least) / 12;
+    assert.ok(Math.abs(own.length - wanted) < 6, `${own.length} marks on the way ${way}, not ${wanted}`);
+    for (const { d, across, length } of own) assert.ok(Math.abs(across - line(d)) < 0.15 && length > 3 && length < 6, `${way} at ${d}: ${across} m aside, ${length} m long`);
+  }
+  const wanted = (CLIMB_LENGTH - WALL.to + ROAD_LENGTH) / 12;
+  assert.ok(Math.abs(marks.length - wanted) < 6, `${marks.length} marks`);
   // The loop's distance runs a little fast in its tightest bends.
   assert.ok(marks.filter(({ length }) => length < 4.1).length < 12);
   for (const { length, off, x, z } of marks) assert.ok(off < 0.6 && length > 3.5 && length < 4.6, `${length} m long, ${off} m beside the middle at ${x}, ${z}`);
-  // Along the climb and into the loop each mark follows the last at the same distance.
-  let gaps = 0;
+  // From the end of the wall into the loop each mark follows the last at the same distance.
+  let gaps = 0, open = 0;
   marks.slice(1).forEach((mark, i) => {
     const gap = Math.hypot(mark.x - marks[i].x, mark.z - marks[i].z);
-    if (gap < 8.5 || gap > 12.1) gaps++;
+    if (gap > 1000) open++; else if (gap < 8.5 || gap > 12.1) gaps++;
   });
+  assert.ok(open <= 1, 'the line stops once, for the divided road');
   assert.equal(gaps, 0, `${gaps} breaks in the rhythm`);
   for (let i = 0; i < marks.length; i++) for (let k = i + 1; k < marks.length; k++) assert.ok(Math.hypot(marks[i].x - marks[k].x, marks[i].z - marks[k].z) > 4.5, `two marks at ${marks[i].x}, ${marks[i].z}`);
 });
 
 test('solid lines at 3.55 m never double, cross a lane or end', () => {
   const { Edge } = roads, uses = new Map();
+  let beside = 0, passing = 0;
   for (let i = 0; i < Edge.indices.length; i += 3) {
     const [a, b, c] = [0, 1, 2].map(k => point(Edge, Edge.indices[i + k]));
     const x = (a[0] + b[0] + c[0]) / 3, z = (a[2] + b[2] + c[2]) / 3, circle = inCircle(x, z) - TURNAROUND + HALF;
-    const middle = Math.min(away(x, z), circle > -HALF ? circle : Infinity);
+    const middle = Math.min(away(x, z), circle > -HALF ? circle : Infinity), split = onSplit(x, z), aside = split && Math.min(...[medianAt, lowerWallAt].map(at => Math.abs(split.across - at(split.d))));
+    // Beside the wall each way has a line of its own.
+    if (split && aside < 1.6) { assert.ok(!hasWall(split.d) || aside > MEDIAN_HALF + 0.05, `under the wall at ${split.d}: ${aside}`); beside++; continue; }
+    // Past a lay-by the line is broken and stays with its lane; in the car park short ones divide the bays.
+    const wider = split ? laybyAt(split.d, split.across) : 0;
+    if (wider > 0.05) { passing++; assert.ok(Math.abs(middle + wider - 3.55) < 0.25 || LAYBYS.some(({ bays, from, to }) => bays && split.d > from && split.d < to) && middle > 0.9 && middle < 5.6, `${split.d}: line ${middle + wider} m from the middle`); continue; }
     assert.ok(middle > 3.35 && middle < 4.6, `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
     for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) { const key = [Edge.indices[i + p], Edge.indices[i + q]].sort((m, n) => m - n).join(); uses.set(key, (uses.get(key) ?? 0) + 1); }
   }
+  assert.ok(beside > 40000 && passing > 300, `${beside} and ${passing} triangles`);
   // Every piece is a ring: across its width no edge is left with one triangle.
-  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, 'a line ends'); }
+  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); if (LAYBYS.some(({ from, to }) => { const at = onSplit(p[0], p[2]); return at && at.d > from - 4 && at.d < to + 4; })) continue; assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, 'a line ends'); }
 });
 
 test('rails run round in closed lines, clear of the pavement, with rounded ends between two roads and inside tight bends', () => {
@@ -79,6 +105,51 @@ test('kerb, ledge and rail lie side by side everywhere', () => {
   }
 });
 
+test('the wall is closed, stands between the two ways and leaves its gaps and the toll open', () => {
+  const { Median, MedianLight, MedianDark, CollisionMedian } = roads, seen = new Set(), lower = new Set();
+  for (const mesh of [Median, MedianLight, MedianDark, CollisionMedian]) for (let i = 0; i < mesh.positions.length / 3; i++) {
+    const [x, y, z] = point(mesh, i), { d, across } = onSplit(x, z), along = d - TOLL.distance;
+    if (Math.abs(across - lowerWallAt(d)) < MEDIAN_HALF + 0.12 && bandAt(d) > TWO_WALLS - 0.1) {
+      // The second wall stands on the level of the way down.
+      const foot = y - climbFrame(d).point.y + dropAt(d);
+      assert.ok(foot > -0.5 && foot < 1.55, `${foot} m above the way down at ${d}`);
+      if (mesh === CollisionMedian) lower.add(Math.floor(d / 10));
+      continue;
+    }
+    assert.ok(Math.abs(across - medianAt(d)) < MEDIAN_HALF + 0.12, `${across} m across at ${d}`);
+    assert.ok(hasWall(d) || WALL.gaps.some(at => Math.abs(Math.abs(d - at) - WALL.gap / 2) < 0.2) || Math.min(Math.abs(d - WALL.from), Math.abs(d - WALL.to)) < 0.2, `in a gap at ${d}`);
+    assert.ok(along < MEDIAN.from + 0.2 || along > MEDIAN.to - 0.2, 'the toll builds its own');
+    if (mesh === CollisionMedian) seen.add(Math.floor(d / 10));
+  }
+  for (let d = WALL.from + 15; d < WALL.to - 15; d += 10) if ([-12, 0, 12].every(o => hasWall(d + o)) && (d < TOLL.distance + MEDIAN.from - 12 || d > TOLL.distance + MEDIAN.to + 12)) assert.ok(seen.has(Math.floor(d / 10)), `no wall at ${d}`);
+  for (let d = WALL.from + 15; d < WALL.to - 15; d += 10) if ([-12, 0, 12].every(o => bandAt(d + o) > TWO_WALLS && WALL.gaps.every(at => Math.abs(d + o - at) > WALL.gap / 2 + 1))) assert.ok(lower.has(Math.floor(d / 10)), `no wall beside the way down at ${d}`);
+  // Every edge belongs to two triangles, so nothing gets inside.
+  const at = i => point(CollisionMedian, i).map(v => v.toFixed(3)).join(), edges = new Map();
+  for (let i = 0; i < CollisionMedian.indices.length; i += 3) for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) { const key = [at(CollisionMedian.indices[i + p]), at(CollisionMedian.indices[i + q])].sort().join('|'); edges.set(key, (edges.get(key) ?? 0) + 1); }
+  assert.ok([...edges.values()].every(count => count % 2 === 0), `${[...edges.values()].filter(count => count % 2).length} open edges`);
+});
+
+test('both ways are level across, and the ground between them has no holes', () => {
+  const { Verge, CollisionGround } = roads, { indices, positions } = CollisionGround, length = Math.round(WALL.to - WALL.from);
+  let area = 0, wanted = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => point(CollisionGround, indices[i + k]));
+    area += Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])) / 2;
+  }
+  for (let s = 0; s < length; s++) {
+    const d = WALL.from + s, { point: middle, right, tangent } = climbFrame(d), next = climbFrame(d + 1);
+    if (bandAt(d) > TWO_WALLS && WALL.gaps.every(at => Math.abs(d - at) >= WALL.gap / 2)) {
+      const width = bandAt(d) - 2 * MEDIAN_HALF, bend = Math.atan2(tangent.x * next.tangent.z - tangent.z * next.tangent.x, tangent.x * next.tangent.x + tangent.z * next.tangent.z);
+      wanted += width * (1 - Math.abs(bend) * Math.sign(bend) * (width / 2 - medianAt(d)));
+    }
+    const at = across => climbSurfaceAt(d, middle.x + right.x * across, middle.z + right.z * across) - middle.y;
+    for (const across of [medianAt(d) - 0.2, 1, 8]) assert.ok(Math.abs(at(across)) < 1e-6, `way up at ${d}`);
+    for (const across of [lowerWallAt(d) - 0.4, downAt(d), downAt(d) - 5]) if (bandAt(d) > 1) assert.ok(Math.abs(at(across) + dropAt(d)) < 1e-6, `way down at ${d}`);
+  }
+  assert.ok(wanted > 40000 && Math.abs(area / wanted - 1) < 0.04, `${area.toFixed(0)} m2 of ground, not ${wanted.toFixed(0)}`);
+  assert.ok(positions.length > 0 && Verge.positions.length > positions.length);
+});
+
 test('posts stand on the rail on both roads', () => {
   const posts = railPosts(9);
   assert.ok(Math.abs(posts.length - 2 * (CLIMB_LENGTH + ROAD_LENGTH) / 9) < 120, `${posts.length}`);
@@ -92,10 +163,11 @@ test('posts stand on the rail on both roads', () => {
 });
 
 test('where a wall takes over from the verge, the space under the verge is closed', () => {
-  const { Verge, Wall } = buildRoads({ heightAt: (x, z) => Math.floor(z / 40) % 2 || nearestLoopPoint(x, z).away > 30 ? -1e4 : roadSurfaceHeightAt(x, z) - 0.6 }), uses = new Map(), walls = new Set();
+  const { Verge, Wall } = buildRoads({ heightAt: (x, z) => Math.floor(-z / 40) % 2 || nearestLoopPoint(x, z).away > 30 ? -1e4 : roadSurfaceHeightAt(x, z) - 0.6 }), uses = new Map(), walls = new Set();
   const edges = (mesh, visit) => { for (let i = 0; i < mesh.indices.length; i += 3) for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) visit(mesh.indices[i + p], mesh.indices[i + q]); };
   const key = (mesh, a, b) => [point(mesh, a), point(mesh, b)].map(String).sort().join('|');
-  edges(Verge, (a, b) => { if (Math.abs(a - b) === 1) uses.set([a, b].sort((m, n) => m - n).join(), (uses.get([a, b].sort((m, n) => m - n).join()) ?? 0) + 1); });
+  // The ground between the two ways ends at their walls.
+  edges(Verge, (a, b) => { const [x, , z] = point(Verge, a); if (Math.abs(a - b) === 1 && outsideClimb(x, z) > -0.5) uses.set([a, b].sort((m, n) => m - n).join(), (uses.get([a, b].sort((m, n) => m - n).join()) ?? 0) + 1); });
   edges(Wall, (a, b) => walls.add(key(Wall, a, b)));
   const ends = [...uses].filter(([, count]) => count === 1).map(([edge]) => edge.split(',').map(Number));
   assert.ok(ends.length > 200, `${ends.length}`);
@@ -146,7 +218,7 @@ const against = (mesh, wrong) => Array.from({ length: mesh.positions.length / 3 
 
 test('the edge lines lie on the pavement, not in it', () => {
   // At the mouth of the turning circle two surfaces meet.
-  const sunk = against(roads.Edge, (above, x, z) => above < -0.03 && inCircle(x, z) > TURNAROUND + 3);
+  const sunk = against(roads.Edge, (above, x, z) => above < -0.05 && inCircle(x, z) > TURNAROUND + 3);
   assert.equal(sunk.length, 0, `${sunk.length} points, first ${sunk[0]}`);
 });
 

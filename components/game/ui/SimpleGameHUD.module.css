@@ -1,66 +1,57 @@
-.hud { position: absolute; inset: var(--safe); z-index: 10; pointer-events: none; color: #fff; font-family: Bahnschrift, "DIN Alternate", sans-serif; text-shadow: 0 1px 5px #0008; }
-.routeMessage { position: absolute; top: 30px; left: 30px; display: flex; align-items: center; gap: 6px; }
-.routeMessage > i { flex-shrink: 0; display: grid; place-items: center; width: 25px; height: 27px; background: #33dfe3; color: #07565b; }
-.routeMessage p { margin: 0; padding: 4px 8px 5px; border-radius: 4px; background: #0b1418a8; font-size: 15px; font-weight: 600; }
-.routeMessage p span { display: block; margin-top: 3px; font-size: 10px; font-weight: 400; }
-.routeMessage p .area { margin-top: 0; font-size: 15px; font-weight: 600; max-width: 24ch; line-height: 1.25; }
+.hud { position: absolute; inset: var(--safe); z-index: 10; pointer-events: none; color: #fff; text-shadow: 0 1px 5px #0008; }
+.routeMessage { position: absolute; top: 24px; left: 24px; }
+/* Nothing of the drive shows on the picture of the first load. The menu may. */
+[data-cover] ~ .hud > :not([role=dialog]):not(.pause) { visibility: hidden; }
+/* Slanted slabs, as in the menus. */
+.routeMessage p, .score, .toll p, .pause { isolation: isolate; }
+.routeMessage p::before, .score::before, .toll p::before, .pause::before { content: ""; position: absolute; z-index: -1; inset: 0; background: #0b2530e0; transform: skewX(var(--slant)); }
+.routeMessage p { position: relative; margin: 0; padding: 7px 20px 7px 18px; font-size: 18px; font-weight: 700; text-shadow: none; }
+.routeMessage p::before { border-left: 6px solid var(--sun); }
+.routeMessage p span { display: block; margin-top: 2px; font-size: 14px; font-weight: 600; color: var(--soft); }
+.routeMessage p .area { margin-top: 0; font-size: 18px; font-weight: 700; color: var(--text); max-width: 24ch; line-height: 1.2; }
 .routeMessage b, .routeMessage small { font: inherit; }
-.score { position: absolute; top: 32px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; flex-direction: column; }
+.score { position: absolute; top: 24px; padding: 6px 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; flex-direction: column; }
 .score svg { width: 55px; height: 55px; }
-.scoreNumber { color: #ffb13f; font-size: 27px; line-height: 1.1; font-weight: 700; }
-.scoreLabel { margin-top: 5px; font-size: 8px; letter-spacing: 1.7px; }
-.pause { position: absolute; top: 27px; right: 30px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #ffffff60; border-radius: 50%; background: #0b1418a8; color: white; pointer-events: auto; cursor: pointer; }
-.pause:hover { background: #0b1418e0; }
-.corner { position: absolute; top: 77px; right: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.fps { margin: 0; padding: 4px 7px; border-radius: 4px; background: #172830b0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.room { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: 4px; background: #0b1418a8; font-size: 12px; font-variant-numeric: tabular-nums; }
-.enableSound { display: flex; align-items: center; gap: 5px; color: white; font-size: 10px; background: #0b1418a8; border: 0; border-radius: 4px; padding: 7px; pointer-events: auto; cursor: pointer; }
+.scoreNumber { color: var(--pick); font: 400 28px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.scoreLabel { margin-top: 3px; font-size: 12px; font-weight: 600; }
+.toll { position: absolute; top: 152px; left: 50%; transform: translateX(-50%); }
+.toll p { position: relative; margin: 0; padding: 8px 20px; color: var(--ink); font-weight: 600; font-size: 15px; text-shadow: none; white-space: nowrap; }
+.toll p::before { background: var(--paper); box-shadow: 5px 5px 0 var(--sun); }
+.toll b { margin-right: 6px; font: 400 17px/1 var(--display); }
+.pause { position: absolute; top: 24px; right: 24px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: white; pointer-events: auto; cursor: pointer; }
+.pause:hover::before { background: #17404ef2; }
+.pause:active::before { background: var(--ink-deep); }
+.corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.fps { margin: 0; padding: 4px 7px; border-radius: 6px; background: #0b2530e0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.room { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: 6px; background: #0b2530e0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.enableSound { display: flex; align-items: center; gap: 5px; min-height: 32px; color: white; font: inherit; font-size: 13px; font-weight: 600; background: #0b2530e0; border: 0; border-radius: 6px; padding: 4px 10px; pointer-events: auto; cursor: pointer; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
 /* The whole route, above the map of the next bends. */
 .minimap .overview { width: 36%; margin: 0 0 6px 5%; overflow: visible; }
 .minimap svg { display: block; width: 100%; filter: drop-shadow(0 2px 7px #0003); }
-.minimap p { margin: -4px 0 0; text-align: center; font-size: 8px; letter-spacing: 2px; opacity: .8; }
 .gauge { position: absolute; right: 27px; bottom: 24px; width: clamp(170px, 20vw, 258px); filter: drop-shadow(0 2px 5px #0006); font-variant-numeric: tabular-nums; }
 .gauge > svg { display: block; width: 100%; overflow: visible; }
 .touchControls { display: none; position: absolute; bottom: 23px; left: 16px; right: 16px; justify-content: space-between; gap: 10px; }
 .touchControls > div { display: flex; gap: 6px; }
-.touchButton { width: 48px; height: 48px; border: 1px solid #ffffff70; border-radius: 50%; background: #10262e70; color: white; display: grid; place-items: center; font: inherit; font-size: 10px; pointer-events: auto; touch-action: none; user-select: none; }
-.touchButton:active { background: #34dedf; color: #112d32; }
-.mapCredits { position: absolute; left: 0; bottom: 0; display: flex; column-gap: 12px; margin: 0; padding: 0 8px; background: #0b1418c7; font: 10px/24px Arial, Helvetica, sans-serif; text-shadow: none; white-space: nowrap; }
+.touchButton { width: 48px; height: 48px; border: 1px solid #ffffff70; border-radius: 50%; background: #0b253099; color: white; display: grid; place-items: center; font: inherit; font-size: 13px; font-weight: 600; pointer-events: auto; touch-action: none; user-select: none; }
+.touchButton:active { background: var(--pick); color: var(--on-pick); text-shadow: none; }
+.mapCredits { position: absolute; left: 0; bottom: 0; display: flex; column-gap: 12px; margin: 0; padding: 0 8px; background: #0b1418c7; font-size: 11px; line-height: 24px; text-shadow: none; white-space: nowrap; }
 .mapCredits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
 .mapCredits a:hover { background: #ffffff25; }
-.dialog { position: fixed; inset: 0; margin: auto; width: min(470px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 30px; overflow: auto; border: 1px solid #ffffff25; border-radius: 10px; background: #122127f5; color: #f5f9fa; pointer-events: auto; text-shadow: none; }
-.dialog::backdrop { background: #061017aa; backdrop-filter: blur(7px); }
-.dialog h2 { margin: 6px 0 23px; font-size: 32px; font-weight: 500; }
-.eyebrow { margin: 0; font-size: 10px; letter-spacing: 2px; color: #38dce1; }
-.menuActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.menuActions button, .settings > button, .settingButton, .settings select { border: 1px solid #ffffff25; border-radius: 4px; padding: 11px; color: white; background: #ffffff08; font: inherit; font-size: 12px; cursor: pointer; }
-.menuActions .primary { background: #3fdcde; color: #102c32; border-color: #3fdcde; }
-.settings { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 9px; padding-top: 22px; margin-top: 22px; border-top: 1px solid #ffffff20; }
-.settings label { font-size: 11px; display: flex; gap: 8px; align-items: center; }
-.settings select { min-width: 0; padding: 9px 4px; background: #172d35; }
-.settings [data-audio-controls] label { background: transparent; padding: 0; }
-.settings [data-audio-controls] input { max-width: 95px; }
-.help { font-size: 11px; color: #b7c7cc; line-height: 1.8; margin: 22px 0; }
-.links { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
-.links a, .credits a { text-decoration: underline; text-underline-offset: 3px; }
-.credits { font-size: 9px; color: #93a9b0; line-height: 1.6; margin: 20px 0 0; }
-.hud button:focus-visible, .hud a:focus-visible, .hud select:focus-visible { outline: 2px solid #40dfe5; outline-offset: 4px; }
 @media (max-width: 600px) {
-  .routeMessage { top: 20px; left: 16px; max-width: calc(50% - 55px); align-items: start; }
-  .routeMessage p .area { font-size: 12px; }
-  .routeMessage p span { font-size: 10px; }
+  .routeMessage { top: 18px; left: 16px; max-width: calc(50% - 40px); }
+  .routeMessage p { padding: 6px 16px; }
+  .routeMessage p .area { font-size: 14px; }
+  .routeMessage p span { font-size: 12px; }
   .routeMessage small { display: none; }
   .score { top: 18px; }
   .score svg { width: 42px; height: 42px; }
   .scoreNumber { font-size: 22px; }
-  .scoreLabel { font-size: 7px; }
+  .scoreLabel { font-size: 11px; }
   .pause { right: 16px; top: 18px; }
   .corner { right: 12px; top: 67px; }
-  .enableSound { font-size: 9px; }
   .minimap { left: 8px; width: 130px; }
   .gauge { right: 8px; width: 170px; }
-  .dialog { padding: 22px; }
   .mapCreditsRest { display: none; }
 }
 @media (pointer: coarse) {
@@ -79,9 +70,17 @@
 @media (max-height: 480px) and (pointer: coarse) {
   /* The home bar of an iPhone pushes the maps up towards the place name. */
   .routeMessage { top: 12px; }
+  .routeMessage p { padding: 4px 16px; }
+  .routeMessage p .area { font-size: 13px; }
+  .routeMessage p span { font-size: 12px; }
+  .routeMessage small { display: none; }
+  .toll { top: 108px; }
+  .toll p { padding: 4px 10px; font-size: 13px; }
   .minimap .overview { width: 30%; }
   .minimap { width: 110px; bottom: 68px; }
   .gauge { width: 140px; bottom: 68px; }
-  .score { top: 12px; }
+  .score { top: 8px; padding-block: 3px; }
   .score svg { width: 35px; height: 35px; }
 }
+/* No room for the whole route under the place name. */
+@media (max-height: 345px) and (pointer: coarse) { .minimap .overview { display: none; } }

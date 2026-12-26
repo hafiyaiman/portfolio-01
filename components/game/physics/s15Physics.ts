@@ -1,9 +1,5 @@
-import { Quaternion, Vector3 } from "three";
-import type { RapierRigidBody, useRapier } from "@react-three/rapier";
-
-type Context = ReturnType<typeof useRapier>;
-const clamp = (v: number, lo: number, hi: number) =>
-  Math.max(lo, Math.min(hi, v));
+import type { RapierRigidBody } from "@react-three/rapier";
+import { clamp, mountsOf, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
 
 // Drift-spec S15: stripped interior, extended arms/spacers, coilover drop, chromoly flywheel.
 // CG, inertia, balance and suspension/tire parameters are game-calibration estimates.
@@ -27,20 +23,9 @@ export const S15 = {
   finalDrive: 4.08,
   reverseRatio: 3.437,
   wheelInertia: 0.9,
-};
-export const S15_WHEELS = [
-  [-S15.frontTrack / 2, S15.mountY, S15.wheelbase * (1 - S15.frontWeight)],
-  [S15.frontTrack / 2, S15.mountY, S15.wheelbase * (1 - S15.frontWeight)],
-  [-S15.rearTrack / 2, S15.mountY, -S15.wheelbase * S15.frontWeight],
-  [S15.rearTrack / 2, S15.mountY, -S15.wheelbase * S15.frontWeight],
-] as const;
+} satisfies CarSpec & Record<string, unknown>;
+export const S15_WHEELS = mountsOf(S15);
 export const S15_STATIC_LENGTH = S15.cgHeight + S15.mountY - S15.radius;
-export const S15_REST = S15.spring.map(
-  (k, axle) =>
-    S15_STATIC_LENGTH +
-    (S15.mass * 9.81 * (axle === 0 ? S15.frontWeight : 1 - S15.frontWeight)) /
-      (2 * k),
-);
 
 export function lateralGrip(angle: number, load: number, grip = 0.94) {
   // Pacejka Magic Formula: Fy = D · sin(C · atan(B·α − E·(B·α − atan(B·α))))
@@ -110,56 +95,16 @@ export function rpmForSpeed(
   );
 }
 
-export type VehicleInput = {
-  steer: number;
-  throttle: number;
-  direction: 1 | -1;
-  braking: boolean | number;
-  handbrake: boolean;
-  gear: number;
-  shifting: boolean;
-  assistLevel?: "arcade" | "sport" | "pro";
-};
-function wheelState() {
-  return {
-    length: S15_STATIC_LENGTH,
-    compression: 0,
-    load: 0,
-    omega: 0,
-    grip: 0.94,
-    contact: false,
-    slip: 0,
-    point: new Vector3(),
-    normal: new Vector3(),
-    velocity: new Vector3(),
-    forward: new Vector3(),
-    right: new Vector3(),
-  };
-}
-
 /** Shared by the game and headless Rapier tests; no React state or visual dependencies. */
-export class S15Vehicle {
-  wheels = Array.from({ length: 4 }, wheelState);
-  steer = 0;
-  speed = 0;
-  forwardSpeed = 0;
-  beta = 0;
-  grounded = 0;
-  tireSlip = 0;
-  rpm = 950;
-  boost = 0;
-  private p = new Vector3();
-  private q = new Quaternion();
-  private up = new Vector3();
-  private forward = new Vector3();
-  private right = new Vector3();
-  private velocity = new Vector3();
-  private angular = new Vector3();
-  private com = new Vector3();
-  private origin = new Vector3();
-  private down = new Vector3();
-  private arm = new Vector3();
-  private impulse = new Vector3();
+export class S15Vehicle extends Vehicle {
+  readonly driven = [2, 3];
+  constructor() {
+    super(S15);
+  }
+
+  nextGear(speed: number, current: number) {
+    return gearForSpeed(speed, current);
+  }
 
   step(
     body: RapierRigidBody,
@@ -168,20 +113,7 @@ export class S15Vehicle {
     input: VehicleInput,
     dt: number,
   ) {
-    this.p.copy(body.translation());
-    this.q.copy(body.rotation());
-    this.com.copy(body.worldCom());
-    this.velocity.copy(body.linvel());
-    this.angular.copy(body.angvel());
-    this.up.set(0, 1, 0).applyQuaternion(this.q);
-    this.forward.set(0, 0, 1).applyQuaternion(this.q);
-    this.right.set(1, 0, 0).applyQuaternion(this.q);
-    this.forwardSpeed = this.velocity.dot(this.forward);
-    this.speed = Math.hypot(this.velocity.x, this.velocity.z);
-    this.beta = Math.atan2(
-      this.velocity.dot(this.right),
-      Math.max(this.forwardSpeed, 0.1),
-    );
+    this.read(body);
     const level = input.assistLevel ?? "sport";
     const counter = input.steer * this.beta > 0 && this.forwardSpeed > 5;
 
@@ -250,77 +182,7 @@ export class S15Vehicle {
       -steerSpeed * dt,
       steerSpeed * dt,
     );
-    this.grounded = 0;
-    this.tireSlip = 0;
-
-    // Gather all contacts before applying axle-coupled anti-roll forces.
-    const RAY_HEADROOM = 0.35; // Start raycast 35cm above axle mount so dips/curbs/penetrations never cause ray origin to fall below road surface
-    this.wheels.forEach((wheel, i) => {
-      const axle = i < 2 ? 0 : 1;
-      const mount = S15_WHEELS[i];
-      this.origin
-        .set(mount[0], mount[1] + RAY_HEADROOM, mount[2])
-        .applyQuaternion(this.q)
-        .add(this.p);
-      this.down.copy(this.up).negate();
-      const hit = world.castRayAndGetNormal(
-        new rapier.Ray(this.origin, this.down),
-        RAY_HEADROOM + S15_REST[axle] + S15.radius,
-        true,
-        undefined,
-        undefined,
-        undefined,
-        body,
-      );
-      wheel.contact = !!hit && this.up.dot(hit.normal) > 0.55;
-      wheel.length = S15_REST[axle];
-      wheel.load = 0;
-      if (!hit || !wheel.contact) return;
-      this.grounded++;
-      const effectiveLength = hit.timeOfImpact - RAY_HEADROOM - S15.radius;
-      wheel.length = clamp(
-        effectiveLength,
-        S15.minLength * 0.25,
-        S15_REST[axle],
-      );
-      wheel.compression = S15_REST[axle] - effectiveLength;
-      wheel.point
-        .copy(this.origin)
-        .addScaledVector(this.down, hit.timeOfImpact);
-      wheel.normal.copy(hit.normal);
-      this.arm.copy(wheel.point).sub(this.com);
-      wheel.velocity.crossVectors(this.angular, this.arm).add(this.velocity);
-      const alignment = Math.max(0.55, this.up.dot(wheel.normal));
-      const travelVelocity = wheel.velocity.dot(wheel.normal) / alignment;
-      const damping =
-        travelVelocity < 0
-          ? S15.compressionDamping[axle]
-          : S15.reboundDamping[axle];
-      // Digressive damping limits sharp-impact forces. Bump stop ramps progressively.
-      const damperForce =
-        (damping * travelVelocity) / (1 + Math.abs(travelVelocity) / 1.5);
-      const bump = Math.max(0, S15.minLength - effectiveLength);
-      wheel.load = clamp(
-        (S15.spring[axle] * wheel.compression -
-          damperForce +
-          650000 * bump * bump) /
-          alignment,
-        0,
-        18000,
-      );
-    });
-    for (let axle = 0; axle < 2; axle++) {
-      const left = this.wheels[axle * 2],
-        right = this.wheels[axle * 2 + 1];
-      if (!left.contact || !right.contact) continue;
-      const force = clamp(
-        (left.compression - right.compression) * S15.antiRoll[axle],
-        -left.load,
-        right.load,
-      );
-      left.load = clamp(left.load + force, 0, 12000);
-      right.load = clamp(right.load - force, 0, 12000);
-    }
+    this.suspend(body, world, rapier);
 
     const ratio =
       input.gear === -1

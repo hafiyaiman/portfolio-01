@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
-import { ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
+import { drivingFrame, ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, roundMapPoint } from './routeMap.ts';
 
 const lines = path => path.split('M').slice(1).map(line => line.split('L').map(p => p.split(',').map(Number)));
@@ -20,7 +20,7 @@ test('the overview shows the climb and the loop inside its frame, with the car o
 });
 
 test('north is up and east is right', () => {
-  const [x, y] = overviewPoint(0, 0), [east] = overviewPoint(100, 0), [, north] = overviewPoint(0, 100);
+  const [x, y] = overviewPoint(0, 0), [east] = overviewPoint(100, 0), [, north] = overviewPoint(0, -100);
   assert.ok(east > x && north < y);
 });
 
@@ -35,10 +35,17 @@ test('the close map has every road around the car, across the join too', () => {
   }
 });
 
+test('the close map shows the way down where it lies apart from the climb', () => {
+  for (const d of [780, 1940, 2924, 3040, 6440, 8420]) {
+    const { x, z } = drivingFrame(d, -1).point;
+    assert.ok(away(nearbyPath(x, z, 330), x, z) < 7, `${d}: ${away(nearbyPath(x, z, 330), x, z)} m`);
+  }
+});
+
 test('a friend nearby is where the road under them is drawn, north up and east right', () => {
   assert.deepEqual(roundMapPoint(0, 0), [100, 100]);
   assert.deepEqual(roundMapPoint(100, 0), [128, 100]);
-  assert.deepEqual(roundMapPoint(0, 100), [100, 72]);
+  assert.deepEqual(roundMapPoint(0, -100), [100, 72]);
 });
 
 test('a friend far away stays on the rim, in their direction', () => {
@@ -46,6 +53,6 @@ test('a friend far away stays on the rim, in their direction', () => {
     const [x, y] = roundMapPoint(dx, dz), far = Math.hypot(x - 100, y - 100);
     assert.ok(far + FRIEND_DOT <= 89.001, `${far} is cut off`);
     assert.ok(far > 70);
-    assert.ok(Math.abs(Math.atan2(100 - y, x - 100) - Math.atan2(dz, dx)) < 1e-9);
+    assert.ok(Math.abs(Math.atan2(y - 100, x - 100) - Math.atan2(dz, dx)) < 1e-9);
   }
 });

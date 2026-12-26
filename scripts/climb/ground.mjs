@@ -1,8 +1,10 @@
 // The hill under both roads with their shelf cut into it: a 6 m grid, split into 2 m squares beside the road, where wider triangles would rise through drains and walls.
-import { CLIMB_LENGTH, CLIMB_WIDTH_HALF, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { clearLegs, CLIMB_LENGTH, CLIMB_WIDTH_HALF, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { plazaExtra } from '../../components/game/environment/toll.ts';
 import { loopLegs, nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { CELL_SIZE, cellKey } from '../../components/game/world/cells.ts';
 import { LOOP_AREA, readLand, STEP } from './land.mjs';
+import { cutUnderpass, UNDERPASS_LENGTH, underpassAt, underpassFrame } from './underpass.mjs';
 
 /** Grid of the cells farther from the climb. */
 export const COARSE = 24;
@@ -83,13 +85,13 @@ export async function readGround() {
   const ease = away => { const past = Math.max(0, away - LEVEL); return past * past / (past + 3); };
 
   function reshape(x, z, land) {
-    const beside = x > -900 && z > -500, loop = beside ? nearestLoopPoint(x, z).away : Infinity;
+    const beside = x > -900 && z < 500, loop = beside ? nearestLoopPoint(x, z).away : Infinity;
     // Around the climb the surveyed hill replaces the loop's invented one, but never beside the loop's own road.
     const survey = smooth((loop - 40) / 140) * (1 - smooth((climbAway(x, z) - 150) / 350));
     let height = land + (surveyAt(x, z) - land) * survey;
-    const legs = climbLegs(x, z, REACH), laps = loop < 26 ? loopLegs(x, z, 26) : [];
+    const legs = clearLegs(x, z, REACH), laps = loop < 26 ? loopLegs(x, z, 26) : [];
     const shelves = legs.map(leg => {
-      const away = leg.distance < TURNAROUND + 10 ? Math.min(leg.away, Math.hypot(x - start.x, z - start.z) - TURNAROUND + HALF) : leg.away;
+      const away = leg.distance < TURNAROUND + 10 ? Math.min(leg.away, Math.hypot(x - start.x, z - start.z) - TURNAROUND + HALF) : leg.clear;
       return { away, road: climbSurfaceAt(leg.distance, x, z) };
     }).sort((a, b) => b.away - a.away);
     if (shelves.length) {
@@ -110,16 +112,16 @@ export async function readGround() {
   // Between two legs the hill would climb to the upper road as a cliff. Settled, it leaves that height to the retaining wall.
   const raw = new Map(), places = [], limits = new Map();
   for (let d = 0; d <= CLIMB_LENGTH; d += 24) {
-    const { x, z } = climbFrame(d).point, reach = Math.ceil((WILD + 12) / STEP);
+    const { x, z } = climbFrame(d).point, wider = Math.max(plazaExtra(d, 1), plazaExtra(d, -1)), reach = Math.ceil((WILD + 12 + wider) / STEP);
     for (let i = Math.round(x / STEP) - reach; i <= x / STEP + reach; i++) for (let j = Math.round(z / STEP) - reach; j <= z / STEP + reach; j++) {
-      const px = i * STEP, pz = j * STEP, key = px * 1e5 + pz, away = Math.hypot(px - x, pz - z);
+      const px = i * STEP, pz = j * STEP, key = px * 1e5 + pz, away = Math.hypot(px - x, pz - z) - wider;
       if (away > WILD + 12) continue;
       if (!raw.has(key)) { raw.set(key, reshape(px, pz, landAt(px, pz))); places.push([px, pz]); }
       limits.set(key, Math.min(away, limits.get(key) ?? Infinity));
     }
   }
   for (const [x, z] of places) {
-    const key = x * 1e5 + z, away = limits.get(key), legs = away < 52 ? climbLegs(x, z, REACH).map(leg => ({ away: leg.away, p: climbFrame(leg.distance).point })).sort((a, b) => a.p.y - b.p.y) : [];
+    const key = x * 1e5 + z, away = limits.get(key), legs = away < 52 ? clearLegs(x, z, REACH).map(leg => ({ away: leg.clear, p: climbFrame(leg.distance).point })).sort((a, b) => a.p.y - b.p.y) : [];
     let limit = STEEPEST + 8 * smooth((away - CALM) / (WILD - CALM));
     if (legs.length > 1) {
       const low = legs[0], high = legs.at(-1), above = smooth((high.p.y - low.p.y - 6) / 6);
@@ -133,13 +135,14 @@ export async function readGround() {
   /** Metres taken off a vertex, nothing beside the loop's own road. */
   const taken = (x, z) => {
     const key = x * 1e5 + z, cut = (raw.get(key) ?? 0) - (settled.get(key) ?? 0);
-    return cut && cut * (x > -900 && z > -500 ? smooth((nearestLoopPoint(x, z).away - LEVEL) / 7) : 1);
+    return cut && cut * (x > -900 && z < 500 ? smooth((nearestLoopPoint(x, z).away - LEVEL) / 7) : 1);
   };
 
-  const heights = new Map();
-  const vertexAt = (x, z) => {
+  const heights = new Map(), hill = new Map();
+  /** The hill before the side road's cutting. */
+  const hillAt = (x, z) => {
     const key = x * 1e5 + z;
-    if (heights.has(key)) return heights.get(key);
+    if (hill.has(key)) return hill.get(key);
     let height = raw.get(key) ?? reshape(x, z, landAt(x, z));
     if (x % STEP === 0 && z % STEP === 0) height -= taken(x, z);
     else {
@@ -147,10 +150,16 @@ export async function readGround() {
       const px = Math.floor(x / STEP) * STEP, pz = Math.floor(z / STEP) * STEP, s = (x - px) / STEP, t = (z - pz) / STEP;
       const corners = s + t <= 1 ? [[px, pz, 1 - s - t], [px + STEP, pz, s], [px, pz + STEP, t]] : [[px + STEP, pz + STEP, s + t - 1], [px + STEP, pz, 1 - t], [px, pz + STEP, 1 - s]];
       const cut = Math.max(...corners.map(([cx, cz]) => taken(cx, cz)));
-      if (cut > 0) height += (Math.min(height, corners.reduce((sum, [cx, cz, share]) => sum + vertexAt(cx, cz) * share, 0)) - height) * smooth(cut);
+      if (cut > 0) height += (Math.min(height, corners.reduce((sum, [cx, cz, share]) => sum + hillAt(cx, cz) * share, 0)) - height) * smooth(cut);
     }
-    heights.set(key, height);
+    hill.set(key, height);
     return height;
+  };
+  const underpass = cutUnderpass((x, z) => hillAt(Math.round(x / STEP) * STEP, Math.round(z / STEP) * STEP));
+  const vertexAt = (x, z) => {
+    const key = x * 1e5 + z;
+    if (!heights.has(key)) heights.set(key, underpass.ground(x, z, hillAt(x, z)));
+    return heights.get(key);
   };
 
   // Which cells get ground, and how detailed.
@@ -173,7 +182,7 @@ export async function readGround() {
     const key = px * 1e5 + pz;
     if (!fine.has(key)) {
       const x = px + STEP / 2, z = pz + STEP / 2;
-      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || x > -900 && z > -500 && loopLegs(x, z, FINE_ROAD).length > 0));
+      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || underpassAt(x, z).away < 16 || x > -900 && z < 500 && loopLegs(x, z, FINE_ROAD).length > 0));
     }
     return fine.get(key);
   };
@@ -281,14 +290,20 @@ export async function readGround() {
   /** Places across both roads up to WALL_FOOT, with the greatest height the ground may have there. */
   function roadside() {
     const places = [], across = [0, 2, 4, HALF - 0.1, HALF + 0.6, HALF + 1.2, HALF + 1.8, HALF + 2.4, HALF + 3, WALL_FOOT, WALL_FOOT + 0.5];
-    const add = ({ point, right }, surface) => {
-      for (const side of [-1, 1]) for (const away of across) {
-        const x = point.x + right.x * side * away, z = point.z + right.z * side * away;
+    const add = ({ point, right }, surface, extra = () => 0) => {
+      const put = (offset, away) => {
+        const x = point.x + right.x * offset, z = point.z + right.z * offset;
         places.push({ x, z, most: surface(x, z) + groundLimit(away) });
+      };
+      for (const side of [-1, 1]) {
+        const more = extra(side);
+        for (const away of across) put(side * (away + more), away);
+        for (let inner = 0; inner < more; inner += 2) put(side * inner, 0);
       }
     };
-    for (let d = 0; d <= CLIMB_LENGTH; d += 0.5) add(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z));
+    for (let d = 0; d <= CLIMB_LENGTH; d += 0.5) add(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), side => plazaExtra(d, side));
     for (let d = 0; d < ROAD_LENGTH; d += 0.5) add(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt);
+    for (let s = 9; s < UNDERPASS_LENGTH - 9; s++) for (let o = -4; o <= 4; o++) { const { x, z, rx, rz } = underpassFrame(s); places.push({ x: x + rx * o, z: z + rz * o, most: underpass.floorAt(s) - 0.1 }); }
     return places;
   }
   /**
@@ -329,6 +344,8 @@ export async function readGround() {
     get cells() { return cells ??= makeCells(); },
     pressFar,
     outsideClimb,
+    /** Heights of the road that passes under the climb in Gohtong Jaya. */
+    underpass,
     /** New height of a vertex of the loop's old 6 m terrain. Between them the ground has small squares: use heightAt. */
     loopVertex: (x, y, z) => vertexAt(x, z),
     /** Height of the built triangles. */

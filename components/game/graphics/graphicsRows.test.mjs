@@ -24,9 +24,9 @@ test('rows follow the order of the design and are all cyclers with help', () => 
 });
 
 test('Preset names the level Auto is using, but not for a chosen preset', () => {
-  assert.equal(setup().row('Preset').value, 'AUTO (MEDIUM)');
-  assert.equal(setup({ preset: 'high' }).row('Preset').value, 'HIGH');
-  assert.equal(setup(custom({})).row('Preset').value, 'CUSTOM');
+  assert.equal(setup().row('Preset').value, 'Auto (medium)');
+  assert.equal(setup({ preset: 'high' }).row('Preset').value, 'High');
+  assert.equal(setup(custom({})).row('Preset').value, 'Custom');
 });
 
 test('Preset walks every option in both directions and never lands on Custom', () => {
@@ -45,7 +45,7 @@ test('Preset walks every option in both directions and never lands on Custom', (
 
 test('quality rows change one value, starting from what is on screen', () => {
   const { row, calls } = setup({}, 'low');
-  assert.equal(row('Shadows').value, 'BASIC');
+  assert.equal(row('Shadows').value, 'Basic');
   row('Shadows').next();
   row('Shadows').prev();
   row('View distance').next();
@@ -77,10 +77,10 @@ test('Resolution scale steps by 5 and stops at both ends', () => {
 
 test('Frame limit and the switches use options, not quality', () => {
   const { row, calls } = setup();
-  assert.equal(row('Frame limit').value, 'MATCH DISPLAY');
+  assert.equal(row('Frame limit').value, 'Match display');
   assert.equal(setup({ frameLimit: 60 }).row('Frame limit').value, '60 FPS');
-  assert.equal(row('Adaptive resolution').value, 'ON');
-  assert.equal(row('Show FPS').value, 'OFF');
+  assert.equal(row('Adaptive resolution').value, 'On');
+  assert.equal(row('Show FPS').value, 'Off');
   row('Frame limit').next();
   row('Frame limit').prev();
   row('Adaptive resolution').run();

@@ -16,7 +16,7 @@ test('the saved start is used from the first run', () => {
 
 test('the menu offers the starts of the route, Genting Sempah first', () => {
   assert.deepEqual([...START_ORDER], Object.keys(START_POINTS));
-  for (const start of START_ORDER) assert.equal(startPointRow(start, start, () => {}).value, START_POINTS[start].label.toUpperCase());
+  for (const start of START_ORDER) assert.equal(startPointRow(start, start, () => {}).value, START_POINTS[start].label);
 });
 
 test('the row steps through the starts and wraps round', () => {

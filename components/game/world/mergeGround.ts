@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry } from "three";
 
-export const RAILS = "Mat_Galvanized steel", ROADSIDE = "Mat_Roadside";
+export const RAILS = "Mat_Galvanized steel", ROADSIDE = "Mat_Roadside", TOLL_PLAZA = "Mat_Toll";
 
 /** How the shared ground material paints each part. */
 export const GROUND_KINDS: Record<string, number> = { Terrain_0: 0, Terrain_1: 0, Mat_Verge: 1, Pavement: 2, Flat: 3 };

@@ -5,12 +5,13 @@ import { Box3, Matrix4, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CATALOG, CATEGORIES, DEFAULT_BUILD } from '../garage/catalog.ts';
+import { CARS } from '../garage/cars.ts';
 import { S15, S15_WHEELS } from '../physics/s15Physics.ts';
 import { buildRemoteBody, createRemoteParts, wheelMatrix } from './remoteModel.ts';
 
 const bytes = await fs.readFile(new URL('../../../public/models/silvia-drive-low.glb', import.meta.url));
 const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
-const parts = createRemoteParts(scene);
+const parts = createRemoteParts(scene, CARS.s15);
 const withParts = change => ({ ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, ...change } });
 const triangles = meshes => meshes.reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0);
 const wheels = 4 * triangles(parts.wheels);
@@ -86,13 +87,13 @@ test('a see-through car swaps materials without changing them', () => {
 });
 
 test('wheels stand on the ground, steer to the left and roll forwards', () => {
-  const out = new Matrix4(), hub = index => new Vector3().setFromMatrixPosition(wheelMatrix(index, 0, 0, out));
+  const out = new Matrix4(), hub = index => new Vector3().setFromMatrixPosition(wheelMatrix(CARS.s15, index, 0, 0, out));
   for (let i = 0; i < 4; i++) {
     assert.ok(hub(i).distanceTo(new Vector3(S15_WHEELS[i][0], hub(i).y, S15_WHEELS[i][2])) < 1e-6);
     assert.ok(Math.abs(hub(i).y - S15.radius + S15.cgHeight) < 0.02, `${hub(i).y}`);
   }
-  const nose = new Vector3(0, 0, 1).transformDirection(wheelMatrix(1, 0.5, 0, out));
+  const nose = new Vector3(0, 0, 1).transformDirection(wheelMatrix(CARS.s15, 1, 0.5, 0, out));
   assert.ok(nose.x > 0.4, '+x is the left of the driver');
-  const top = new Vector3(0, 1, 0).transformDirection(wheelMatrix(1, 0, 0.3, out));
+  const top = new Vector3(0, 1, 0).transformDirection(wheelMatrix(CARS.s15, 1, 0, 0.3, out));
   assert.ok(top.z > 0.2, 'the top of the wheel moves forwards');
 });

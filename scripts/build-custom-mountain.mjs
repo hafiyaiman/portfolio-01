@@ -40,7 +40,7 @@ const yOffset = alignment.report.datumOffset - 1278.150680747309 + 12;
 function toGame(px, py, pz) {
   const x = (px * scale - origin[0]) * ratio;
   const n = northing - (pz * scale - origin[2]);
-  const z = (2 * Math.atan(Math.exp(n / 6378137)) - Math.PI / 2 - latRad) * 6371000;
+  const z = (latRad + Math.PI / 2 - 2 * Math.atan(Math.exp(n / 6378137))) * 6371000;
   return new Vector3(x, py * scale + yOffset, z);
 }
 
@@ -63,8 +63,8 @@ for (let i = 0; i < tinTriCount; i++) {
   const v1 = toGame(tinPos.getX(i1), tinPos.getY(i1), tinPos.getZ(i1));
   const v2 = toGame(tinPos.getX(i2), tinPos.getY(i2), tinPos.getZ(i2));
 
-  // Direct winding points upward for tinMesh in our coordinate space
-  tinVertices.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
+  // The source winds tinMesh downward
+  tinVertices.push(v0.x, v0.y, v0.z, v2.x, v2.y, v2.z, v1.x, v1.y, v1.z);
 }
 
 const tinGeom = new BufferGeometry();
@@ -133,7 +133,7 @@ gltf.scene.traverse((o) => {
       const v2 = toGame(pos.getX(i2), pos.getY(i2), pos.getZ(i2));
 
       // Swap v1 and v2 for upward facing road normal
-      roadCategories[cat].push(v0.x, v0.y, v0.z, v2.x, v2.y, v2.z, v1.x, v1.y, v1.z);
+      roadCategories[cat].push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
     }
   }
 });
@@ -170,8 +170,7 @@ gltf.scene.traverse((o) => {
       const v1 = toGame(pos.getX(i1), pos.getY(i1), pos.getZ(i1));
       const v2 = toGame(pos.getX(i2), pos.getY(i2), pos.getZ(i2));
 
-      // Invert winding for reflected z-axis
-      buildingVertices.push(v0.x, v0.y, v0.z, v2.x, v2.y, v2.z, v1.x, v1.y, v1.z);
+      buildingVertices.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z);
     }
   }
 });

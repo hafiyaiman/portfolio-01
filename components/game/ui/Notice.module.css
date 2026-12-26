@@ -1,0 +1,22 @@
+/* Notes that stand alone. */
+.loading { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 16px; pointer-events: none; }
+.loading p { position: relative; isolation: isolate; display: flex; align-items: center; gap: 16px; max-width: 26rem; margin: 0; padding: 14px 28px; font-size: var(--size-body); font-weight: 700; line-height: 1.3; }
+.loading p::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--ink); box-shadow: 6px 6px 0 var(--sun); transform: skewX(var(--slant)); }
+.full { place-items: end start; padding: 0 clamp(20px, 6vw, 88px) clamp(20px, 9vh, 80px); }
+.full p { font: 400 clamp(20px, 5.4vh, 38px)/1.15 var(--display); max-width: min(17em, 100%); color: var(--on-pick); }
+.full p::before { background: var(--pick); box-shadow: 8px 8px 0 var(--ink-deep); }
+/* Three posts of a bend, lighting up in turn. */
+.dots { display: flex; flex-shrink: 0; gap: 5px; }
+.dots i { width: 9px; height: 26px; background: var(--sun); transform: skewX(var(--slant)); }
+.cover { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: safe center; overflow-y: auto; padding: 16px; background: #ff5a36; outline: none; }
+.sign { width: min(460px, calc(100% - 12px)); }
+.text { display: grid; justify-items: start; gap: 16px; }
+.text p { margin: 0; font-size: var(--size-body); line-height: 1.45; }
+.turn { width: 64px; height: 64px; color: var(--pick); }
+@media (prefers-reduced-motion: no-preference) {
+  .dots i { animation: pulse 900ms ease-in-out infinite; }
+  .dots i:nth-child(2) { animation-delay: 150ms; } .dots i:nth-child(3) { animation-delay: 300ms; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .turn { animation: turn 2.4s var(--out) infinite; }
+  @keyframes turn { from { transform: rotate(-90deg); } 40%, to { transform: none; } }
+}

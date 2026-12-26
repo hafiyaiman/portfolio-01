@@ -31,7 +31,6 @@ import {
 } from "three";
 import { startFrame } from "../environment/route";
 import { carBody } from "../physics/carBody";
-import { S15 } from "../physics/s15Physics";
 import { useGameStore } from "../stores/useGameStore";
 import { carEnvironment } from "./carEnvironment";
 import {
@@ -224,13 +223,13 @@ function BlobShadow() {
     if (!car) return;
     const { ground, up, back, right, basis } = scratch.current;
     up.set(0, 1, 0).applyQuaternion(car.quaternion);
-    const opacity = placeBlob(ground, car.position, up, useGameStore.getState().grounded, pavementHeightAt, S15.cgHeight);
+    const opacity = placeBlob(ground, car.position, up, useGameStore.getState().grounded, pavementHeightAt, carBody.cgHeight);
     right.crossVectors(ground.normal, back.set(0, 0, 1).applyQuaternion(car.quaternion));
     if (opacity === 0 || right.lengthSq() < 0.01) return;
     right.normalize();
     back.crossVectors(ground.normal, right);
     mesh.quaternion.setFromRotationMatrix(basis.makeBasis(right, back, ground.normal));
-    mesh.position.copy(ground.point).addScaledVector(ground.normal, 0.05);
+    mesh.position.copy(ground.point).addScaledVector(ground.normal, 0.05).addScaledVector(back, -carBody.middle);
     (mesh.material as MeshBasicMaterial).opacity = opacity * 0.6;
     mesh.visible = true;
   }, PRIORITY);

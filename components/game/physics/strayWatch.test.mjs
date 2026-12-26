@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { CLIMB_LENGTH, climbFrame, outsideClimb, TURNAROUND } from '../environment/climb.ts';
+import { betweenWays, CLIMB_LENGTH, climbFrame, outsideClimb, TURNAROUND } from '../environment/climb.ts';
 import { ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
+import { bandAt, plazaExtra, SPLIT } from '../environment/toll.ts';
 import { nearestLoopPoint, ROAD_WIDTH } from '../environment/track.ts';
 import { RouteTracker } from './routeTracker.ts';
 import { StrayWatch } from './strayWatch.ts';
@@ -74,7 +75,7 @@ const beside = (d, offset, below = 0) => {
 
 test('a car lying still outside the barriers comes back after about four seconds', () => {
   let checked = 0;
-  for (const [d, sides] of [[11200, [1]], [13150, [-1, 1]], [18000, [-1, 1]]]) for (const side of sides) for (const away of [15, 20, 27, 33]) {
+  for (const [d, sides] of [[11200, [-1]], [13150, [-1, 1]], [18000, [-1, 1]]]) for (const side of sides) for (const away of [15, 20, 27, 33]) {
     const position = beside(d, side * away, 5);
     // Between two legs the other road may be the closer one.
     if (outside(position) < 4) continue;
@@ -85,9 +86,17 @@ test('a car lying still outside the barriers comes back after about four seconds
   assert.ok(checked >= 17, `${checked} places`);
 });
 
+test('a car lying on the ground between the two ways comes back too', () => {
+  const { point, right } = climbFrame(6440);
+  point.addScaledVector(right, -bandAt(6440) / 2);
+  assert.ok(wait(new RouteTracker(6440), point) < 4.5);
+});
+
 test('a car standing on any pavement or shoulder is left alone', () => {
   for (let d = 0; d < ROUTE_LENGTH; d += 60) for (const offset of [-HALF, 0, HALF]) {
     const position = beside(d, offset, -0.6), watch = new StrayWatch();
+    // The planted ground between the two ways is no pavement.
+    if (betweenWays(position.x, position.z) > 0) continue;
     // Even when the tracker holds a leg some metres away.
     for (let t = 0; t < 9; t += 0.5) assert.equal(watch.step(40, 0.5, position), false, `${d} ${offset}`);
   }
@@ -103,7 +112,8 @@ test('a car leaning on the barrier is left alone', () => {
 });
 
 test('a car lying against the outside of the barrier is brought back', () => {
-  for (const distance of [3000, 18000]) for (const side of [-7.5, 7.5, -8.2, 8.2]) assert.ok(wait(new RouteTracker(distance), beside(distance, side)) < 4.6, `${side} m beside ${distance}`);
+  // The divided climb is wider than the loop.
+  for (const [distance, wider] of [[3200, SPLIT], [18000, 0]]) for (const side of [-7.5, 7.5, -8.2, 8.2]) { const aside = side + Math.sign(side) * (wider && plazaExtra(distance, side)); assert.ok(wait(new RouteTracker(distance), beside(distance, aside)) < 4.6, `${aside} m beside ${distance}`); }
 });
 
 /** Whether a car moving beside the road at 18,000 m is ever brought back within 20 s. */
@@ -114,12 +124,12 @@ const moving = path => {
 };
 
 test('never while it is being driven back, however slowly, or while it falls', () => {
-  assert.equal(moving(t => beside(18000, 28 - 0.8 * t, 4)), null);
+  assert.equal(moving(t => beside(18000, -28 + 0.8 * t, 4)), null);
   // On the outer side of the bend; the inner side hardly moves.
-  assert.equal(moving(t => beside(18000 + 0.8 * t, -28, 4)), null);
+  assert.equal(moving(t => beside(18000 + 0.8 * t, 28, 4)), null);
   assert.equal(moving(t => beside(18000, 28, -30 + 4.9 * (t % 4) ** 2)), null, 'in the air');
   // It lies still for three seconds, then drives on.
-  assert.equal(moving(t => beside(18000 + 6 * Math.max(0, (t % 5) - 3), -28, 4)), null);
+  assert.equal(moving(t => beside(18000 + 6 * Math.max(0, (t % 5) - 3), 28, 4)), null);
 });
 
 test('spinning wheels and rocking on the spot do not count as driving', () => {
