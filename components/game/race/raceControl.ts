@@ -1,0 +1,147 @@
+import { carOf } from "../garage/cars.ts";
+import { useGarageStore } from "../garage/useGarageStore.ts";
+import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
+import { FINISH_METRES, START_METRES, type RaceKind } from "../multiplayer/raceMessages.ts";
+import { since } from "../multiplayer/serverClock.ts";
+import { useRoomStore } from "../multiplayer/useRoomStore.ts";
+import { carPlace } from "../physics/carBody.ts";
+import { useGameStore } from "../stores/useGameStore.ts";
+import { keepBest } from "./bests.ts";
+import type { RaceRun } from "./raceRun.ts";
+import { canStart, isRacing, SOLO, useRaceStore } from "./useRaceStore.ts";
+
+const REPORT_EVERY_MS = 2000;
+const SOLO_COUNTDOWN_MS = 3000;
+
+const set = useRaceStore.setState, get = useRaceStore.getState;
+
+/** The clock of a race driven alone. It stands still in the menu and while the page is hidden. */
+const solo: { gone: number; since: number | null; stop: (() => void) | null } = { gone: 0, since: null, stop: null };
+
+function endSolo() {
+  solo.stop?.();
+  solo.stop = null;
+  solo.since = null;
+}
+
+function startSolo(kind: RaceKind) {
+  endSolo();
+  solo.gone = -SOLO_COUNTDOWN_MS - 1;
+  const { name } = useRoomStore.getState();
+  set({
+    race: { id: SOLO, kind, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
+    own: 0, answered: true, resultOpen: false, newBest: false,
+  });
+}
+
+/** The road at the start line is there, so the countdown begins. */
+export function armSolo() {
+  if (get().race?.id !== SOLO || solo.stop) return;
+  solo.gone = -SOLO_COUNTDOWN_MS;
+  const follow = () => {
+    const driving = localStatus() === "driving";
+    if (driving === (solo.since !== null)) return;
+    if (driving) solo.since = net.now();
+    else {
+      solo.gone += net.now() - solo.since!;
+      solo.since = null;
+    }
+  };
+  const unsubscribe = useGameStore.subscribe(follow);
+  document.addEventListener("visibilitychange", follow);
+  solo.stop = () => {
+    unsubscribe();
+    document.removeEventListener("visibilitychange", follow);
+  };
+  follow();
+}
+
+/** Server time minus own time, kept while a new connection measures the clock again. */
+let ahead = 0;
+
+/** Milliseconds from Go, negative before it. */
+export function elapsed(): number {
+  const { race } = get(), now = net.now();
+  if (!race) return 0;
+  if (race.id === SOLO) return solo.gone + (solo.since === null ? 0 : now - solo.since);
+  if (serverClock.ready) ahead = since(serverClock.now(now), now);
+  return since(now + ahead, race.go);
+}
+
+/** "needs-s15": the car on the road cannot score drift points. */
+export function startRace(kind: RaceKind): "started" | "needs-s15" | "busy" | "offline" {
+  const { status } = useRoomStore.getState();
+  if (status === "connecting" || status === "reconnecting") return "offline";
+  if (!canStart()) return "busy";
+  if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
+  if (status === "joined") sendRace({ t: "race-start", kind });
+  else startSolo(kind);
+  return "started";
+}
+
+/** Puts the player in the S15 they last built, at the same place. */
+export function switchToS15() {
+  const { build, save } = useGarageStore.getState();
+  if (build.car === "s15") return;
+  save({ ...build, car: "s15" });
+  useGameStore.getState().rebuildCar(carPlace.read());
+}
+
+export function answerRace(join: boolean, switchCar = false) {
+  const { race } = get();
+  if (race?.phase !== "joining") return;
+  if (join && switchCar) switchToS15();
+  sendRace({ t: "race-answer", id: race.id, join });
+  set({ answered: true });
+}
+
+export function leaveRace() {
+  const { race } = get();
+  if (!race) return;
+  if (race.id === SOLO) {
+    endSolo();
+    set({ race: null, own: null, resultOpen: false });
+  } else {
+    if (get().own !== null) sendRace({ t: "race-leave", id: race.id });
+    set({ own: null, answered: true, resultOpen: false });
+  }
+}
+
+export const closeResult = () => set({ resultOpen: false });
+
+let reported: { run: RaceRun; at: number; sent: string; kept: boolean } | null = null;
+
+/** Tells how far this player is. Called often, and sends now and then. */
+export function report(run: RaceRun) {
+  const { race } = get();
+  if (!race || !isRacing()) return;
+  if (reported?.run !== run) reported = { run, at: -Infinity, sent: "", kept: false };
+  const points = Math.round(run.points), metres = Math.round(run.farthest * 10) / 10;
+  if (run.time !== null && !reported.kept) {
+    reported.kept = true;
+    reported.at = -Infinity;
+    set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.kind === "time" ? Math.round(run.time) : points) });
+  }
+  if (race.id === SOLO) return reportSolo(run, points, metres);
+  // Not stored as told while there is no connection, so it goes out with the next one.
+  if (net.now() - reported.at < REPORT_EVERY_MS || useRoomStore.getState().status !== "joined") return;
+  if (run.time !== null) sendRace({ t: "race-finish", id: race.id, time: Math.round(run.time), points });
+  else {
+    const news = `${metres} ${points}`;
+    if (elapsed() < 0 || news === reported.sent) return;
+    reported.sent = news;
+    sendRace({ t: "race-progress", id: race.id, metres: Math.min(metres, FINISH_METRES), points });
+  }
+  reported.at = net.now();
+}
+
+function reportSolo(run: RaceRun, points: number, progress: number) {
+  const { race } = get(), finished = run.time !== null;
+  if (!finished && (race!.phase === "racing" || elapsed() < 0)) return;
+  const [me] = race!.racers;
+  set({
+    race: { ...race!, phase: finished ? "finished" : "racing", racers: [{ ...me, progress, points, time: finished ? Math.round(run.time!) : null, outcome: finished ? "finished" : "racing" }] },
+    resultOpen: finished,
+  });
+  if (finished) endSolo();
+}

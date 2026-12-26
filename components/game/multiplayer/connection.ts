@@ -1,12 +1,14 @@
 import { Quaternion, Vector3 } from "three";
 import { decodeBuild, encodeBuild } from "../garage/buildCode.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
+import { raceToResume, receiveRace } from "../race/useRaceStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
   cleanName, CLOSE, decodeState, encodeState, isRoomCode, newRoomCode, parseServerMessage, PROTOCOL,
   type CarState, type ClientMessage, type Player, type ServerMessage, type Status,
 } from "./protocol.ts";
+import type { RaceRequest } from "./raceMessages.ts";
 import { newPose, RemoteTrack, type Pose } from "./remoteTrack.ts";
 import { ServerClock } from "./serverClock.ts";
 import { useRoomStore, type RoomStatus } from "./useRoomStore.ts";
@@ -96,6 +98,7 @@ const ownBuild = () => encodeBuild(useGarageStore.getState().build);
 function say(message: ClientMessage) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
 }
+export const sendRace = (message: RaceRequest) => say(message);
 const profile = () => ({ name: get().name, build: ownBuild() });
 
 function sendProfile() {
@@ -163,10 +166,11 @@ function receive(message: ServerMessage) {
     remotes.clear();
     message.players.forEach(addPlayer);
     set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room." });
+    receiveRace(message.race);
     sendProfile();
     showIfNew();
   } else if (message.t === "race") {
-    // Shown from the next change on.
+    receiveRace(message.race);
   } else if (message.t === "leave") {
     const gone = remotes.get(message.slot);
     remotes.delete(message.slot);
@@ -213,6 +217,7 @@ function end(status: RoomStatus) {
   failures = 0;
   wasJoined = false;
   set({ status, slot: null, players: [] });
+  receiveRace(null);
 }
 
 function lost() {
@@ -236,7 +241,7 @@ function connect() {
   opened.onopen = () => {
     serverClock.reset();
     told = JSON.stringify(profile());
-    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile() });
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume() });
     ping();
     pingBurst();
   };

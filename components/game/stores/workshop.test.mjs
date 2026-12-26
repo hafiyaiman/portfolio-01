@@ -71,3 +71,12 @@ test('a start chosen before the workshop does not end a run worth keeping', () =
   assert.deepEqual([store().resetId, store().runStart, store().resumeAt], [resetId + 1, 'resort', null]);
   assert.ok(START_POINTS.resort.distance > CLIMB_LENGTH);
 });
+
+test('another car takes over the run without a pause', () => {
+  useGameStore.setState({ score: 321, paused: false, routeDistance: 900 });
+  const { resetId } = store();
+  store().rebuildCar({ distance: 900, direction: 1 });
+  assert.deepEqual([store().paused, store().resetId, store().score, store().resumeAt], [false, resetId + 1, 321, { distance: 900, direction: 1, score: 321 }]);
+  store().rebuildCar(null);
+  assert.equal(store().resumeAt.distance, 900, 'an earlier place is kept while the car is not there');
+});
