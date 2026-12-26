@@ -256,7 +256,7 @@ export class Room extends DurableObject<Env> {
     const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
-    const returned = this.race.back(token, race ?? null, Date.now());
+    const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
     send(socket, { t: "welcome", slot: seat.slot, players, race: this.race.view() });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();

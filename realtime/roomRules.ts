@@ -7,10 +7,10 @@ export type Seat = Player & { token: string };
 export function takeSeat(seats: Seat[], token: string, held: { token: string; slot: number }[] = []): { slot: number; replaces: boolean } | null {
   const own = seats.find(seat => seat.token === token);
   if (own) return { slot: own.slot, replaces: true };
-  const waiting = held.find(seat => seat.token === token);
+  const waiting = held.find(seat => seat.token === token && !seats.some(({ slot }) => slot === seat.slot));
   if (waiting) return { slot: waiting.slot, replaces: false };
   for (let slot = 0; slot < MAX_PLAYERS; slot++)
-    if (![...seats, ...held].some(seat => seat.slot === slot)) return { slot, replaces: false };
+    if (![...seats, ...held.filter(seat => seat.token !== token)].some(seat => seat.slot === slot)) return { slot, replaces: false };
   return null;
 }
 

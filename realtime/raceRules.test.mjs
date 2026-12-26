@@ -179,7 +179,7 @@ test('a lost racer has 60 s, keeps the seat, and may finish on returning', () =>
   room.lost('t0', all.slice(1), go + 490_000);
   assert.deepEqual(room.held(go + 549_999), [{ token: 't0', slot: 0 }]);
   room.tick(all.slice(1), go + 549_999);
-  assert.equal(room.back('t0', id, go + 549_999), true);
+  assert.equal(room.back('t0', id, go + 549_999, 0), true);
   assert.deepEqual(room.held(go + 549_999), []);
   assert.equal(room.finish(id, 't0', 495_000, 0, go + 550_000), true);
   assert.equal(room.view().racers[0].time, 495_000);
@@ -191,13 +191,13 @@ test('a lost racer who stays away for 60 s is out', () => {
   room.tick(all.slice(1), go + 60_000);
   assert.deepEqual(outcomes(room), ['P1 racing', 'P0 out']);
   assert.deepEqual(room.held(go + 60_000), []);
-  assert.equal(room.back('t0', id, go + 61_000), false);
+  assert.equal(room.back('t0', id, go + 61_000, 0), false);
 });
 
 test('returning without the race id is out', () => {
   const { room, all, go } = racing(2);
   room.lost('t0', all.slice(1), go + 1000);
-  assert.equal(room.back('t0', null, go + 2000), true);
+  assert.equal(room.back('t0', null, go + 2000, 0), true);
   assert.deepEqual(outcomes(room), ['P1 racing', 'P0 out']);
 });
 
@@ -205,7 +205,7 @@ test('returning without the race id while joining asks again', () => {
   const all = seats(3), room = new RoomRace();
   room.start('time', all[0], all, 0);
   room.answer(room.race.id, all[1], true, all, 0);
-  room.back('t1', null, 1000);
+  room.back('t1', null, 1000, 1);
   assert.deepEqual(outcomes(room), ['P0 racing']);
   assert.equal(room.answer(room.race.id, all[1], true, all, 2000), true);
 });
@@ -287,4 +287,19 @@ test('the clock in the view is 32 bit', () => {
   const [me] = seats(1), room = new RoomRace(), now = 1_798_000_000_000;
   room.start('time', me, [me], now);
   assert.equal(room.view().go, (now + 8000) % 2 ** 32);
+});
+
+test('a newcomer who gets the seat of a racer is never taken for them', () => {
+  // The minute is over, but the room has not woken up for it yet.
+  const late = racing(2);
+  late.room.lost('t0', late.all.slice(1), late.go);
+  assert.equal(late.room.back('new', null, late.go + 60_000, 0), true);
+  assert.deepEqual(late.room.view().racers.map(({ name, slot, outcome }) => [name, slot, outcome]), [['P1', 1, 'racing'], ['P0', null, 'out']]);
+  // The server was restarted, so nobody was seen leaving.
+  const { room, id, go } = racing(2);
+  assert.equal(room.back('new', null, go + 1000, 0), true);
+  assert.deepEqual(room.view().racers.map(({ slot, outcome }) => [slot, outcome]), [[null, 'racing'], [1, 'racing']]);
+  assert.equal(room.back('t0', id, go + 2000, 2), true);
+  assert.deepEqual(room.view().racers.map(({ slot }) => slot), [2, 1]);
+  assert.equal(room.back('t0', id, go + 2000, 2), false);
 });

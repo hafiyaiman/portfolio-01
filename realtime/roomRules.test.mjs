@@ -85,3 +85,7 @@ test('closing is answered with a code that may be sent', () => {
   assert.equal(closeReply(4004), 4004);
   assert.equal(closeReply(1001), 1000);
 });
+
+test('a held seat that someone else sits in is not given twice', () => {
+  assert.deepEqual(takeSeat(seats(3), 'racer', [{ slot: 1, token: 'racer' }]), { slot: 3, replaces: false });
+});

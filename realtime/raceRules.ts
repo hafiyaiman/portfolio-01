@@ -25,6 +25,9 @@ export type Entrant = Racer & {
 export type Race = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
 type Seated = { token: string; slot: number; name: string };
 
+/** Has not come back in time. */
+const isGone = ({ outcome, lostAt }: Entrant, now: number) => outcome === "racing" && lostAt !== null && now >= lostAt + HELD_SEAT_MS;
+
 /** The race of one room. Every method returns whether something changed. */
 export class RoomRace {
   private current: Race | null;
@@ -104,13 +107,27 @@ export class RoomRace {
     return true;
   }
 
-  /** Someone has connected. `raceId` is the race their page is still in; a reloaded page knows of none. */
-  back(token: string, raceId: number | null, now: number): boolean {
-    const race = this.current, entrant = this.racing(token);
-    if (!race || !entrant) return false;
+  /** Someone has connected and has this seat now. `raceId` is the race their page is still in; a reloaded page knows of none. */
+  back(token: string, raceId: number | null, now: number, slot: number): boolean {
+    const race = this.current;
+    if (!race) return false;
+    let changed = false;
+    for (const other of race.entrants) {
+      if (isGone(other, now)) this.out(other);
+      // A restarted server has not seen anyone leave.
+      else if (other.token !== token && other.slot === slot) other.slot = null;
+      else continue;
+      changed = true;
+    }
+    const entrant = this.racing(token);
+    if (!entrant) {
+      this.closeRace(now);
+      return changed;
+    }
     if (raceId === race.id) {
-      if (entrant.lostAt === null) return false;
+      if (entrant.lostAt === null && entrant.slot === slot) return changed;
       entrant.lostAt = null;
+      entrant.slot = slot;
     } else if (race.phase === "joining") {
       race.entrants = race.entrants.filter(one => one !== entrant);
       if (!race.entrants.length) this.current = null;
@@ -131,8 +148,7 @@ export class RoomRace {
     }
     for (const entrant of race.entrants) {
       if (entrant.outcome !== "racing") continue;
-      const gone = entrant.lostAt !== null && now >= entrant.lostAt + HELD_SEAT_MS;
-      if (gone || (race.phase === "racing" && now >= entrant.markAt + MOVES_WITHIN_MS)) this.out(entrant);
+      if (isGone(entrant, now) || (race.phase === "racing" && now >= entrant.markAt + MOVES_WITHIN_MS)) this.out(entrant);
     }
     this.closeRace(now);
     this.dropIfEmpty(everyone, now);

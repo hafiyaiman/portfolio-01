@@ -166,7 +166,7 @@ function receive(message: ServerMessage) {
     remotes.clear();
     message.players.forEach(addPlayer);
     set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room." });
-    receiveRace(message.race);
+    receiveRace(message.race, true);
     sendProfile();
     showIfNew();
   } else if (message.t === "race") {

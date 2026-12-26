@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useGarageStore } from '../garage/useGarageStore.ts';
 import { useGameStore } from '../stores/useGameStore.ts';
+import { useRoomStore } from '../multiplayer/useRoomStore.ts';
 import { useRaceStore, viewOf } from './useRaceStore.ts';
 import { onRaceKey, raceKey } from './useRaceKeys.ts';
 
@@ -13,7 +14,7 @@ const press = (code, more = {}) => {
   onRaceKey({ code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault: () => { stopped = true; }, ...more });
   return stopped;
 };
-test.beforeEach(() => { useGameStore.setState({ paused: false }); show({}); });
+test.beforeEach(() => { useRoomStore.setState({ status: 'joined' }); useGameStore.setState({ paused: false }); show({}); });
 
 test('J joins and N declines while a popup is open', () => {
   for (const code of ['KeyJ', 'KeyN']) {
@@ -36,6 +37,7 @@ test('N closes the result, and J waits for the others', () => {
 });
 
 test('J after a race alone starts the next one of the same kind', () => {
+  useRoomStore.setState({ status: 'solo' });
   useGarageStore.setState({ build: { ...useGarageStore.getState().build, car: 's15' } });
   show({ race: { ...race('finished', 'drift'), id: -4 }, own: 0, resultOpen: true });
   raceKey('KeyJ');
@@ -60,4 +62,13 @@ test('what the screen shows', () => {
     [{ race: race('countdown'), own: 0 }, 'racing'], [{ race: race('racing') }, null], [{ race: mine('racing'), own: 0 }, 'racing'],
     [{ race: mine('out'), own: 0, resultOpen: true }, 'result'], [{ race: mine('out'), own: 0 }, null],
   ]) { show(more); assert.equal(viewOf(state()), view, JSON.stringify(more)); }
+});
+
+test('the car is not switched for a race that cannot start', () => {
+  const build = { ...useGarageStore.getState().build, car: 's70' };
+  useGarageStore.setState({ build });
+  show({ race: race('finished', 'drift'), own: 0, resultOpen: true });
+  useRoomStore.setState({ status: 'reconnecting' });
+  raceKey('KeyJ');
+  assert.equal(useGarageStore.getState().build.car, 's70');
 });

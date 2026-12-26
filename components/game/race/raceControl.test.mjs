@@ -236,3 +236,32 @@ test('joining a room ends a race that was driven alone', t => {
   inRoom(t);
   assert.equal(state().race, null);
 });
+
+test('an answer without a connection is not taken, so it can be given again', t => {
+  inRoom(t, race('joining', [racer(0, 0)]));
+  latest().readyState = 3; latest().onclose?.({ code: 1006 });
+  control.answerRace(true);
+  assert.equal(state().answered, false);
+  t.mock.timers.tick(5000);
+  latest().welcome(race('joining', [racer(0, 0)]));
+  control.answerRace(true);
+  assert.equal(latest().of('race-answer').length, 1);
+});
+
+test('an answer that was lost with the connection is asked for again', t => {
+  inRoom(t, race('joining', [racer(0, 0)]));
+  control.answerRace(true);
+  assert.equal(state().answered, true);
+  latest().readyState = 3; latest().onclose?.({ code: 1006 });
+  t.mock.timers.tick(5000);
+  latest().welcome(race('joining', [racer(0, 0)]));
+  assert.equal(state().answered, false);
+});
+
+test('joining from the menu keeps the score, whatever start was chosen there', t => {
+  inRoom(t, race('joining', [racer(0, 0)]));
+  useGameStore.setState({ score: 5000, runStart: 'sempah', startPoint: 'resort', paused: true });
+  control.answerRace(true);
+  useGameStore.getState().setPaused(false);
+  assert.equal(useGameStore.getState().score, 5000);
+});

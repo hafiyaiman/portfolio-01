@@ -92,8 +92,12 @@ export function switchToS15() {
 
 export function answerRace(join: boolean, switchCar = false) {
   const { race } = get();
-  if (race?.phase !== "joining") return;
-  if (join && switchCar) switchToS15();
+  if (race?.phase !== "joining" || useRoomStore.getState().status !== "joined") return;
+  if (join) {
+    // The race begins at Sempah, whatever start was chosen in the menu.
+    useGameStore.getState().keepRun();
+    if (switchCar) switchToS15();
+  }
   sendRace({ t: "race-answer", id: race.id, join });
   set({ answered: true });
 }

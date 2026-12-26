@@ -30,8 +30,8 @@ export const isRacing = () => racing(useRaceStore.getState());
 export const startable = ({ race }: RaceState) => !race || race.phase === "finished";
 export const canStart = () => startable(useRaceStore.getState());
 
-/** The race as the room server knows it now. */
-export function receiveRace(race: RaceView | null) {
+/** The race as the room server knows it now. On a new connection an answer may have been lost with the old one. */
+export function receiveRace(race: RaceView | null, connected = false) {
   const before = useRaceStore.getState();
   if (!race) return useRaceStore.setState({ race, own: null, answered: false, resultOpen: false, newBest: false });
   const same = before.race?.id === race.id;
@@ -39,7 +39,7 @@ export function receiveRace(race: RaceView | null) {
   const own = same && before.race!.phase !== "joining" ? before.own
     : race.racers.find(({ slot }) => slot !== null && slot === useRoomStore.getState().slot)?.grid ?? null;
   const wasRacing = racing(before);
-  useRaceStore.setState({ race, own, answered: own !== null || (same && before.answered), ...(!same && { resultOpen: false, newBest: false }) });
+  useRaceStore.setState({ race, own, answered: own !== null || (same && before.answered && !(connected && race.phase === "joining")), ...(!same && { resultOpen: false, newBest: false }) });
   if (same && wasRacing && !isRacing()) useRaceStore.setState({ resultOpen: true });
 }
 

@@ -1,4 +1,4 @@
-import { FINISH_METRES, type Racer, type RaceView } from "../multiplayer/raceMessages.ts";
+import { FINISH_METRES, type RaceKind, type Racer, type RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
 
 export const formatPoints = (points: number) => Math.round(points).toLocaleString("en-US");
@@ -16,9 +16,15 @@ export function popupText({ kind, by, closes }: RaceView, now: number, drifts: b
   const seconds = Math.max(0, Math.ceil(-since(now, closes) / 1000)), needsS15 = kind === "drift" && !drifts;
   return {
     title: `${by} wants to race: ${kind === "time" ? "Time attack" : "Drift"}`,
-    text: `${needsS15 ? "The S70 cannot score drift points." : "Sempah to the resort."} Starts in ${seconds} s`,
-    join: needsS15 ? "Switch to S15 and join" : "Join",
+    text: `${needsS15 ? "The S70 scores no points." : "Sempah to the resort."} Starts in ${seconds} s`,
+    join: needsS15 ? "Join in the S15" : "Join",
   };
+}
+
+/** The big and the small line of the clock. `time` is set from the finish line on, also while the room has not heard of it. */
+export function clockText(kind: RaceKind, { elapsed, time, points, farthest }: { elapsed: number; time: number | null; points: number; farthest: number }): [string, string] {
+  const clock = formatTime(time ?? elapsed), left = toGo(FINISH_METRES - farthest);
+  return kind === "time" ? [clock, time === null ? left : "Finished"] : [formatPoints(points), `${clock}, ${time === null ? left : "finished"}`];
 }
 
 type Row = { grid: number; name: string; detail: string; you: boolean };
@@ -41,7 +47,7 @@ export function listRows({ kind, racers }: RaceView, own: number, most: 4 | 8): 
 
 export function resultRows({ kind, racers }: RaceView, own: number | null): (Row & { place: number | null })[] {
   return racers.map(({ grid, name, outcome, time, points, progress }, i) => {
-    const out = outcome === "out";
+    const out = outcome === "out" || (kind === "time" && outcome === "late");
     const detail = out ? "Did not finish"
       : kind === "drift" ? `${formatPoints(points)}${outcome === "late" ? " (did not finish)" : ""}`
       : time !== null ? formatTime(time) : toGo(FINISH_METRES - progress);

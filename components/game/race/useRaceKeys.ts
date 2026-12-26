@@ -3,7 +3,7 @@ import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { answerRace, closeResult, startRace, switchToS15 } from "./raceControl.ts";
-import { canStart, useRaceStore, viewOf } from "./useRaceStore.ts";
+import { useRaceStore, viewOf } from "./useRaceStore.ts";
 
 /** This car would earn nothing in the race on the screen. */
 export const needsS15 = () => useRaceStore.getState().race?.kind === "drift" && !carOf(useGarageStore.getState().build).drifts;
@@ -12,8 +12,8 @@ export const joinRace = () => answerRace(true, needsS15());
 
 export function raceAgain() {
   const { race } = useRaceStore.getState();
-  if (!race || !canStart()) return;
-  if (needsS15()) switchToS15();
+  if (!race || startRace(race.kind) !== "needs-s15") return;
+  switchToS15();
   startRace(race.kind);
 }
 

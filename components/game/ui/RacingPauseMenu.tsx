@@ -269,7 +269,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     { label: "Keep current run", help: question.keepHelp, run: () => { useGameStore.getState().keepRun(); drive(); } },
     { label: question.start, help: question.startHelp, run: drive },
   ] : confirming === "s15" ? [
-    { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); switchToS15(); beginRace("drift"); } },
+    { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); if (startRace("drift") === "needs-s15") switchToS15(); beginRace("drift"); } },
     { label: "Keep the S70", help: "Go back without a race.", run: back },
   ] : confirming === "leave" ? [
     { label: "Keep racing", help: "Go back to the race.", run: drive },

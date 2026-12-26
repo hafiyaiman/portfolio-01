@@ -5,7 +5,8 @@ import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { net, serverClock } from "../multiplayer/connection";
-import { FINISH_METRES, type RaceView } from "../multiplayer/raceMessages";
+import { useRoomStore } from "../multiplayer/useRoomStore";
+import type { RaceView } from "../multiplayer/raceMessages";
 import { useGameStore } from "../stores/useGameStore";
 import { hudInterval, writeText } from "../ui/hudWrite";
 import { useTouch } from "../ui/useTouch";
@@ -13,7 +14,7 @@ import menu from "../ui/menu.module.css";
 import * as control from "./raceControl";
 import { activeRun } from "./raceRun";
 import { countdownSign } from "./raceSteps";
-import { formatPoints, formatTime, listRows, popupText, resultRows, resultTitle, toGo } from "./raceText";
+import { clockText, listRows, popupText, resultRows, resultTitle } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
 import { startable, useRaceStore, viewOf } from "./useRaceStore";
 import styles from "./RaceHud.module.css";
@@ -40,6 +41,9 @@ function useServerNow() {
   return now;
 }
 
+/** A race can be answered and started now: alone, or with the room connected. */
+const useConnected = () => useRoomStore(({ status }) => status !== "reconnecting" && status !== "connecting");
+
 // A button that keeps the focus would take the next press of Space, which is the handbrake.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
@@ -57,11 +61,11 @@ function useKeyHints(): [yes: string | null, no: string | null] {
 
 function Popup({ race }: { race: RaceView }) {
   const now = useServerNow(), { drifts } = carOf(useGarageStore(state => state.build)), [yes, no] = useKeyHints();
-  const { title, text, join } = popupText(race, now, drifts);
+  const connected = useConnected(), { title, text, join } = popupText(race, now, drifts);
   return <section className={styles.popup} aria-label="Invitation to race">
-    <div className={styles.words}><p className={styles.title}>{title}</p><p className={styles.small}>{text}</p></div>
+    <div className={styles.words}><p className={styles.title}>{title}</p><p className={styles.small}>{connected ? text : "Connection lost. Reconnecting."}</p></div>
     <div className={styles.choices}>
-      <Choice yes hint={yes} run={joinRace}>{join}</Choice>
+      <Choice yes unavailable={!connected} hint={yes} run={joinRace}>{join}</Choice>
       <Choice hint={no} run={() => control.answerRace(false)}>Not now</Choice>
     </div>
   </section>;
@@ -88,10 +92,11 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
       frame = requestAnimationFrame(write);
       if (now - writtenAt < interval - 4) return;
       writtenAt = now;
-      const elapsed = control.elapsed(), run = activeRun.current, left = toGo(FINISH_METRES - (run?.farthest ?? 0));
+      const elapsed = control.elapsed(), run = activeRun.current;
+      const [big, line] = elapsed < 0 ? ["", before] : clockText(kind, { elapsed, time: run?.time ?? null, points: run?.points ?? 0, farthest: run?.farthest ?? 0 });
       writeText(sign.current, countdownSign(elapsed) ?? "");
-      writeText(main.current, elapsed < 0 ? "" : kind === "time" ? formatTime(elapsed) : formatPoints(run?.points ?? 0));
-      writeText(detail.current, elapsed < 0 ? before : kind === "time" ? left : `${formatTime(elapsed)}, ${left}`);
+      writeText(main.current, big);
+      writeText(detail.current, line);
       setGone(elapsed >= 0);
       setMissed(!!run?.missed);
     };
@@ -111,7 +116,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
 }
 
 function Result({ race, own, newBest }: { race: RaceView; own: number; newBest: boolean }) {
-  const [yes, no] = useKeyHints(), free = useRaceStore(startable), { drifts } = carOf(useGarageStore(state => state.build));
+  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts } = carOf(useGarageStore(state => state.build));
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
     <p className={styles.small}>{EVENTS[race.kind]}, Sempah to the resort{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
@@ -121,7 +126,7 @@ function Result({ race, own, newBest }: { race: RaceView; own: number; newBest: 
       </li>)}
     </ol>
     <div className={styles.choices}>
-      <Choice yes unavailable={!free} hint={yes} run={raceAgain}>{!free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
+      <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
     </div>
   </section>;
