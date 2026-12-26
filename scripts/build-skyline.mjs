@@ -166,8 +166,11 @@ function podiumOf(wall, low, top) {
   return best;
 }
 
+/** First World's painted front: heights where it is cut, so that its bands of colour show from afar. */
+const PAINTED = /^Landmark_FirstWorld/, BANDS = 5;
+
 /** Extrudes a flat level down to where its own walls end, or to `floor`. */
-function extrude(model, faces, level, floor = -Infinity, smallest = 0) {
+function extrude(model, faces, level, floor = -Infinity, smallest = 0, painted = false) {
   const top = level.y + (floor === -Infinity ? PARAPET : 0), outers = [], holes = [];
   for (const loop of loopsOf(level)) {
     if (Math.abs(ShapeUtils.area(loop.map(p => ({ x: p.x, y: p.z })))) < smallest) continue;
@@ -178,6 +181,15 @@ function extrude(model, faces, level, floor = -Infinity, smallest = 0) {
       if (!wall.length) return;
       const b = edges[(i + 1) % edges.length].a, low = Math.max(floor, Math.min(...wall.flatMap(face => face.corners.map(p => p.y))));
       const side = (y0, y1, color) => model.polygon([a.clone().setY(y0), b.clone().setY(y0), b.clone().setY(y1), a.clone().setY(y1)], color);
+      if (painted) {
+        const front = wall.filter(face => face.area > 1.5), cuts = Array.from({ length: BANDS + 1 }, (_, k) => low + (top - low) * k / BANDS), length = Math.hypot(b.x - a.x, b.z - a.z), parts = Math.max(1, Math.round(length / 14)), point = t => a.clone().lerp(b, t);
+        for (let part = 0; part < parts; part++) for (let k = 0; k < BANDS; k++) {
+          const p = point(part / parts), q = point((part + 1) / parts), middle = p.clone().add(q).divideScalar(2);
+          const near = front.filter(face => Math.hypot(face.middle.x - middle.x, face.middle.z - middle.z) < length / parts / 2 + 1 && face.middle.y >= cuts[k] && face.middle.y < cuts[k + 1]);
+          model.polygon([p.clone().setY(cuts[k]), q.clone().setY(cuts[k]), q.clone().setY(cuts[k + 1]), p.clone().setY(cuts[k + 1])], mean(near) ?? mean(front) ?? mean(wall));
+        }
+        return;
+      }
       const podium = top - low > 60 ? podiumOf(wall, low, top) : null;
       if (podium) { side(low, podium.cut, podium.colors[0]); side(podium.cut, top, podium.colors[1]); } else side(low, top, mean(wall));
     });
@@ -229,7 +241,7 @@ export async function buildSkyline({ material, meshes }, heightAt) {
     else {
       const levels = levelsOf(faces), main = levels[0];
       if (!main || main.y - heightAt(main.faces[0].middle.x, main.faces[0].middle.z) < TALL) continue;
-      extrude(model, faces, main);
+      extrude(model, faces, main, -Infinity, 0, PAINTED.test(mesh.name));
       for (const level of levels) if (level.area >= ROOFTOP.area && level.y > main.y + ROOFTOP.rise) extrude(model, faces, level, main.y, ROOFTOP.area);
     }
     model.blocks.push({ name: mesh.name, first, count: model.triangles.length / 3 - first });

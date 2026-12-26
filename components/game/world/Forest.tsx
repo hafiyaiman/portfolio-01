@@ -11,8 +11,8 @@ import { ForestTiles, readClimbForest, type ClimbForest } from "./climbForest";
 import { binTrees, countInstances, fillInstances, ForestView, plantKind, prepareTrees, readPlants, roomFor, TREE_DETAILS, TREE_VARIANTS, VEGETATION, type PlantKind, type Tree, type TreeCell, type TreeDetail } from "./forestCells";
 
 const MODELS = "/maps/genting/scenery/rainforest.glb?v=1";
-const PLANTS = "/maps/genting/scenery/plants.bin?v=9";
-const CLIMB = "/maps/genting/scenery/climb-forest.bin?v=8";
+const PLANTS = "/maps/genting/scenery/plants.bin?v=10";
+const CLIMB = "/maps/genting/scenery/climb-forest.bin?v=9";
 const TREES = "/maps/genting/blender/forest.json?v=3";
 useLoader.preload(FileLoader, TREES);
 useLoader.preload(BytesLoader, [PLANTS, CLIMB]);

@@ -56,7 +56,7 @@ export function CarController({ route }: Props) {
   // The car only changes in the workshop, where this component is gone.
   const [{ car, first }] = useState(() => {
     const { build } = useGarageStore.getState(), car = carOf(build);
-    return { car, first: car.create(build.engine) };
+    return { car, first: car.create(build) };
   });
   const { spec } = first;
   const vehicle = useRef<Vehicle | null>(first);

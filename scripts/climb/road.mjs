@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbSurfaceAt, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, ISLANDS, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
-import { EDGE_LINE, isRoadsidePosition, LANE_MARK, loopFrames, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
+import { EDGE_LINE, edgeShift, isRoadsidePosition, LANE_MARK, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
 
 import { UNDERPASS, underpassAt } from './underpass.mjs';
 
@@ -71,14 +71,14 @@ for (const road of Object.values(ROADS)) {
   }
 }
 
-/** Lines beside both roads and round the turning circle, `offset` from the centrelines, all with the outside on the same hand. With `lanes` they pass the lay-bys instead of going round them. */
+/** Lines beside both roads and round the turning circle, `offset` from the centrelines, all with the outside on the same hand. With `lanes` they pass the lay-bys instead of going round them, and move out where the loop has a third lane. */
 function curves(offset, lanes) {
   const beside = (road, side) => {
     const { stops, closed } = ROADS[road], count = stops.length - 1;
     return { closed, count, at: step => {
       const k = closed ? (step + count) % count : step;
       const place = side > 0 ? k : count - k, i = Math.min(count - 1, Math.floor(place)), d = stops[i] + (stops[i + 1] - stops[i]) * (place - i), { x, z, rx, rz } = between(ROADS[road], d);
-      const reach = offset + (road === 'climb' ? plazaExtra(d, side) - (lanes ? laybyAt(d, side) : 0) : 0);
+      const reach = offset + (road === 'climb' ? plazaExtra(d, side) - (lanes ? laybyAt(d, side) : 0) : lanes ? edgeShift(d) : 0);
       return { x: x + rx * side * reach, z: z + rz * side * reach, ox: rx * side, oz: rz * side, road, d };
     } };
   };
@@ -90,8 +90,8 @@ function curves(offset, lanes) {
 }
 
 /** Whether a place at `offset` from its own centreline is that far from every road. */
-function isOutside({ x, z, road, d }, offset) {
-  const least = offset - 0.08;
+function isOutside({ x, z, road, d }, offset, lanes) {
+  const least = offset - 0.08 + (lanes && road === 'loop' ? edgeShift(d) : 0);
   if (road !== 'circle' && Math.hypot(x - start.point.x, z - start.point.z) < TURNAROUND - HALF + least) return false;
   // The climb bends too gently to fold over itself.
   if (road !== 'climb' && climbClearance(x, z) < least) return false;
@@ -105,9 +105,9 @@ function isOutside({ x, z, road, d }, offset) {
 export function outline(offset = HALF, nose = NOSE, lanes = false) {
   const far = offset + nose, runs = [], lines = [];
   for (const { closed, count, at } of curves(far, lanes)) {
-    const open = Array.from({ length: count * 2 + 1 }, (_, i) => isOutside(at(i / 2), far));
+    const open = Array.from({ length: count * 2 + 1 }, (_, i) => isOutside(at(i / 2), far, lanes));
     const cut = (inside, outside) => {
-      for (let i = 0; i < 16; i++) { const middle = (inside + outside) / 2; if (isOutside(at(middle), far)) outside = middle; else inside = middle; }
+      for (let i = 0; i < 16; i++) { const middle = (inside + outside) / 2; if (isOutside(at(middle), far, lanes)) outside = middle; else inside = middle; }
       return at(outside);
     };
     if (open.every(Boolean)) { lines.push({ places: Array.from({ length: count }, (_, i) => at(i)), noses: [] }); continue; }
@@ -230,9 +230,14 @@ function build({ heightAt, underpass }) {
     const wide = ACROSS.map(o => o + Math.sign(o) * (Math.abs(o) > 2 ? plazaExtra(d, o) - (Math.abs(o) < HALF ? laybyAt(d, o) : 0) : o ? beside : 0));
     return [...wide.slice(0, 3), Math.min(wide[3], downAt(d)), foot, top, ...wide.slice(4)];
   };
+  // The line between two lanes moves a lane to the left where a third begins.
+  const loopColumns = d => {
+    const third = thirdLaneAt(d), edge = edgeShift(d), dash = 2 + (NARROW_LANE / 2 - 2) * third;
+    return [-HALF, -EDGE_LINE - edge - 0.1, -EDGE_LINE - edge + 0.1, -dash, 0, dash, EDGE_LINE + edge - 0.1, EDGE_LINE + edge + 0.1, HALF];
+  };
   const GROUND = 4;
   for (const [name, { stops, length, height }] of Object.entries(ROADS)) {
-    const first = Pavement.positions.length / 3, covered = [], columnsAt = name === 'climb' ? climbColumns : () => ACROSS, COLUMNS = columnsAt(0).length - 1;
+    const first = Pavement.positions.length / 3, covered = [], columnsAt = name === 'climb' ? climbColumns : loopColumns, COLUMNS = columnsAt(0).length - 1;
     stops.forEach((d, i) => {
       const middle = between(ROADS[name], d), joins = name === 'climb' && d > CLIMB_LENGTH - 60;
       for (const o of columnsAt(d)) {
@@ -258,8 +263,11 @@ function build({ heightAt, underpass }) {
     for (let mark = 0; mark < marks; mark++) {
       const from = mark * length / marks, row = Array.from({ length: parts + 1 }, (_, i) => ({ d: from + LANE_MARK.length * i / parts, ...between(ROADS[name], from + LANE_MARK.length * i / parts) }));
       if (name === 'climb' && (from < TURNAROUND - 2 || splitAt(from) || splitAt(from + LANE_MARK.length) || row.some(({ d, x, z }) => d > CLIMB_LENGTH - 60 && nearestLoopPoint(x, z).away < 3))) continue;
-      const ids = row.map(({ d, x, z, rx, rz }) => [-LINE / 2, LINE / 2].map(o => meshes.Center.point(x + rx * o, height(d, x + rx * o, z + rz * o) + PAINT, z + rz * o)));
-      for (let i = 0; i < parts; i++) meshes.Center.quad(ids[i][0], ids[i + 1][0], ids[i][1], ids[i + 1][1], true);
+      const third = row.map(({ d }) => name === 'loop' ? thirdLaneAt(d) : 0), sides = Math.min(...third) > 0.9 ? [1, -1] : [1];
+      for (const side of sides) {
+        const ids = row.map(({ d, x, z, rx, rz }, i) => [-LINE / 2, LINE / 2].map(half => { const o = side * NARROW_LANE / 2 * third[i] + half; return meshes.Center.point(x + rx * o, height(d, x + rx * o, z + rz * o) + PAINT, z + rz * o); }));
+        for (let i = 0; i < parts; i++) meshes.Center.quad(ids[i][0], ids[i + 1][0], ids[i][1], ids[i + 1][1], true);
+      }
     }
   }
 

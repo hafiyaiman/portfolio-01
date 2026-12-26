@@ -40,11 +40,15 @@ export const PAINTS = [
   { name: "Racing red", color: "#af2029" }, { name: "Glacier", color: "#e4e9e6" },
   { name: "Petrol blue", color: "#17687c" }, { name: "Acid yellow", color: "#c9d63a" },
 ];
-/** How many engines each car has. The parts above fit the S15 only. */
-const ENGINES = { s15: 1, s70: 2 };
-export type CarId = keyof typeof ENGINES;
-export type Build = { car: CarId; engine: number; parts: Record<Category, number>; paint: string };
-export const DEFAULT_BUILD: Build = { car: "s15", engine: 0, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color };
+/** The parts above fit the S15 only. */
+export type CarId = "s15" | "s70";
+/** How a car is set up to drive. Each car keeps its own choice. The first one is what a new player gets.
+ *  Drift needs driven rear wheels, so a front-driven car never has it. */
+export type SetupId = "stock" | "modded" | "drift";
+export const SETUPS = { s15: ["drift", "stock", "modded"], s70: ["modded", "stock"] } satisfies Record<CarId, SetupId[]>;
+export type Setups = { [car in CarId]: (typeof SETUPS)[car][number] };
+export type Build = { car: CarId; setups: Setups; parts: Record<Category, number>; paint: string };
+export const DEFAULT_BUILD: Build = { car: "s15", setups: { s15: "drift", s70: "modded" }, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color };
 export function validateBuild(value: unknown): Build {
   const input = value as Partial<Build> | null;
   const parts = { ...DEFAULT_BUILD.parts };
@@ -52,9 +56,9 @@ export function validateBuild(value: unknown): Build {
     const option = input?.parts?.[category];
     if (typeof option === "number" && Number.isInteger(option) && option >= 0 && option < CATALOG[category].options.length) parts[category] = option;
   }
-  const car = input?.car && Object.hasOwn(ENGINES, input.car) ? input.car : DEFAULT_BUILD.car;
-  const engine = Number.isInteger(input?.engine) && input!.engine! >= 0 && input!.engine! < ENGINES[car] ? input!.engine! : 0;
-  return { car, engine, parts, paint: PAINTS.some(p => p.color === input?.paint) ? input!.paint! : DEFAULT_BUILD.paint };
+  const car = input?.car === "s70" ? "s70" : DEFAULT_BUILD.car;
+  const setupOf = <T extends CarId>(id: T) => (SETUPS[id] as Setups[T][]).find(setup => setup === input?.setups?.[id]) ?? DEFAULT_BUILD.setups[id];
+  return { car, setups: { s15: setupOf("s15"), s70: setupOf("s70") }, parts, paint: PAINTS.some(p => p.color === input?.paint) ? input!.paint! : DEFAULT_BUILD.paint };
 }
 export function selectedParts(build: Build) {
   const valid = validateBuild(build);

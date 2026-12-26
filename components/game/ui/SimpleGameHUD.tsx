@@ -7,7 +7,7 @@ import { clearDrivingInput, drivingInput, type DrivingAction } from "../physics/
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
 import { RacingPauseMenu } from "./RacingPauseMenu";
-import { carOf, engineOf } from "../garage/cars";
+import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useAudioStore } from "../audio/useAudioStore";
 import { useGraphicsStore, useQuality } from "../graphics/useGraphicsStore";
@@ -87,7 +87,7 @@ const AidLamp = ({ ref, name, x }: { ref: Ref<SVGGElement>; name: string; x: num
 </g>;
 
 function RacingTelemetry() {
-  const build = useGarageStore(state => state.build), { drifts, aids } = carOf(build), { turbo, redline } = engineOf(build);
+  const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   const accompanied = useRoomStore(state => state.players.length > 0);
   const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
@@ -141,7 +141,7 @@ function RacingTelemetry() {
       writeText(multiplier.current, state.drifting ? `Drift x${state.multiplier.toFixed(1)}` : "Drift score");
       writeAttribute(ring.current, "stroke-dasharray", `${Math.min(100, state.multiplier / 5 * 100).toFixed(1)} 100`);
       if (description.current && performance.now() - describedAt > 1000) {
-        description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM${turbo ? `, turbo boost ${boost.toFixed(2)} bar` : ""}${state.abs ? ", anti-lock brakes working" : ""}${state.stability ? ", stability control working" : ""}.`;
+        description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM, turbo boost ${boost.toFixed(2)} bar${state.abs ? ", anti-lock brakes working" : ""}${state.stability ? ", stability control working" : ""}.`;
         describedAt = performance.now();
       }
     };
@@ -163,7 +163,7 @@ function RacingTelemetry() {
       unsubscribe();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [turbo]);
+  }, []);
   return <>
     <div className={styles.routeMessage}><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small></span></p></div>
     {drifts && <div className={styles.score} aria-label="Drift score">
@@ -202,8 +202,8 @@ function RacingTelemetry() {
     </div>
     <div className={styles.gauge}>
       <svg viewBox="0 0 225 210" role="img" aria-label="Speedometer">
-        <desc ref={description}>Speed in kilometres per hour, gear and engine RPM{turbo && ", and turbo boost in bar"}.</desc>
-        {turbo && <g transform={boostTransform} aria-hidden="true">
+        <desc ref={description}>Speed in kilometres per hour, gear, engine RPM and turbo boost in bar.</desc>
+        <g transform={boostTransform} aria-hidden="true">
         <path d={boostArc(-1, 2)} fill="none" stroke="white" strokeOpacity=".4" strokeWidth="2" />
         <path d={boostArc(1.5, 2)} fill="none" stroke="#ef3154" strokeWidth="3" />
         {boostTicks.map(t => <g key={t.value}>
@@ -212,7 +212,7 @@ function RacingTelemetry() {
         </g>)}
         <g ref={boostNeedle} transform={`rotate(${boostAngle(0)} 50 47)`}><path d="M46 45.8 83 47 46 48.2Z" fill="white" /></g>
         <circle cx="50" cy="47" r="3" fill="var(--pick)" />
-        </g>}
+        </g>
         <path d={`${dialArc(91, dialStart, dialStart + dialSweep)} L110 110 Z`} fill="#15252c" fillOpacity=".08" />
         <path d={dialArc(96, dialStart, dialStart + dialSweep)} fill="none" stroke="white" strokeOpacity=".2" strokeWidth="5" />
         <path d={dialArc(96, rpmAngle(redline), rpmAngle(8000))} fill="none" stroke="#ef3154" strokeWidth="7" />

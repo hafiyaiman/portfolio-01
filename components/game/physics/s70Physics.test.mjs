@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import { S15Vehicle } from './s15Physics.ts';
-import { engineTorque, S70_ENGINES, S70Vehicle } from './s70Physics.ts';
+import { engineTorque, S70_ENGINE, S70_SETUPS, S70Vehicle } from './s70Physics.ts';
 
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
 await R.init();
@@ -41,44 +41,46 @@ function rig(vehicle, slope = 0) {
   run(2, { braking: 1 });
   return { world, body, vehicle, state, step, run, roll, up: () => new Vector3(0, 1, 0).applyQuaternion(new Quaternion().copy(body.rotation())).y };
 }
-const drive = (engine, work, slope) => { const r = rig(new S70Vehicle(engine), slope); try { return work(r); } finally { r.world.free(); } };
+const SETUPS = Object.keys(S70_SETUPS);
+const drive = (work, slope, setup) => { const r = rig(new S70Vehicle(setup), slope); try { return work(r); } finally { r.world.free(); } };
 /** Seconds to reach 100 km/h from rest. */
 const sprint = r => { let t = 0; while (r.vehicle.speed < 100 / 3.6 && t < 30) { r.step({ throttle: 1 }); t += dt; } return t; };
 
-test('both engines give Proton\'s power and torque', () => {
-  for (const [engine, ps, at, nm] of [[S70_ENGINES[0], 181, 5500, 290], [S70_ENGINES[1], 120, 6100, 150]]) {
-    assert.ok(Math.abs(engineTorque(engine, at) * at * Math.PI / 30 / 735.5 - ps) < 1, engine.name);
-    let most = 0, power = 0;
-    for (let rpm = 800; rpm < 6900; rpm += 20) { most = Math.max(most, engineTorque(engine, rpm)); power = Math.max(power, engineTorque(engine, rpm) * rpm * Math.PI / 30 / 735.5); }
-    assert.equal(most, nm);
-    assert.ok(power < ps + 2, `${engine.name}: ${power} PS`);
-  }
+test('the engine gives Proton\'s power and torque', () => {
+  const powerAt = rpm => engineTorque(S70_ENGINE, rpm) * rpm * Math.PI / 30 / 735.5;
+  assert.ok(Math.abs(powerAt(5500) - 181) < 1);
+  let most = 0, power = 0;
+  for (let rpm = 800; rpm < 6900; rpm += 20) { most = Math.max(most, engineTorque(S70_ENGINE, rpm)); power = Math.max(power, powerAt(rpm)); }
+  assert.equal(most, 290);
+  assert.ok(power < 183, `${power} PS`);
 });
 
-test('it stands level on four wheels at its own height', () => {
-  for (const engine of [0, 1]) drive(engine, r => {
+/** Runs a test with the car in each setup. */
+const both = (name, work) => SETUPS.forEach(setup => test(`${setup}: ${name}`, () => work((job, slope) => drive(job, slope, setup), setup)));
+
+both('it stands level on four wheels at its own height', drive => {
+  drive(r => {
     assert.ok(Math.abs(r.body.translation().y - r.vehicle.spec.cgHeight) < 0.02, `${r.body.translation().y}`);
     assert.equal(r.vehicle.grounded, 4);
     assert.ok(r.up() > 0.999);
   });
 });
 
-test('the turbo reaches 100 km/h in about 7.5 s and stops at 210 km/h; the other engine is slower', () => {
-  const turbo = drive(0, sprint), plain = drive(1, sprint);
-  assert.ok(Math.abs(turbo - 7.5) < 0.4, `turbo ${turbo.toFixed(2)} s`);
-  assert.ok(plain > turbo + 2.5 && plain < 13, `non-turbo ${plain.toFixed(2)} s`);
-  drive(0, r => { r.roll(52); r.run(40, { throttle: 1 }); assert.ok(Math.abs(r.vehicle.speed * 3.6 - 210) < 5, `${r.vehicle.speed * 3.6} km/h`); });
+both('it reaches 100 km/h in about 7.5 s and stops at 210 km/h', drive => {
+  const time = drive(sprint);
+  assert.ok(Math.abs(time - 7.5) < 0.4, `${time.toFixed(2)} s`);
+  drive(r => { r.roll(52); r.run(40, { throttle: 1 }); assert.ok(Math.abs(r.vehicle.speed * 3.6 - 210) < 5, `${r.vehicle.speed * 3.6} km/h`); });
 });
 
-test('only the front wheels drive', () => drive(0, r => {
+both('only the front wheels drive', drive => drive(r => {
   r.run(0.5, { throttle: 1, assistLevel: 'pro' });
   const [a, b, c, d] = r.vehicle.wheels.map(wheel => wheel.omega * r.vehicle.spec.radius - r.vehicle.forwardSpeed);
   assert.ok(Math.min(a, b) > 0.3, `front ${a} ${b}`);
   assert.ok(Math.max(Math.abs(c), Math.abs(d)) < 0.2, `rear ${c} ${d}`);
 }));
 
-test('full brakes from 100 km/h lock no wheel, stop within 45 m and leave the steering alive', () => {
-  for (const assistLevel of ['arcade', 'sport', 'pro']) drive(0, r => {
+both('full brakes from 100 km/h lock no wheel, stop within 45 m and leave the steering alive', drive => {
+  for (const assistLevel of ['arcade', 'sport', 'pro']) drive(r => {
     r.roll(100 / 3.6);
     const from = r.body.translation().z;
     let locked = 0;
@@ -91,21 +93,21 @@ test('full brakes from 100 km/h lock no wheel, stop within 45 m and leave the st
     assert.ok(far > 34 && far < 45, `${far} m`);
     assert.ok(r.state.abs > 20, 'the brakes worked at the limit');
   });
-  drive(0, r => {
+  drive(r => {
     r.roll(80 / 3.6);
     r.run(1.6, { braking: 1, steer: 1 });
     assert.ok(Math.abs(r.body.translation().x) > 2, `turned ${r.body.translation().x} m aside while braking`);
   });
 });
 
-test('it does not drift: whatever the driver tries, the tail stays behind', () => {
+both('it does not drift: whatever the driver tries, the tail stays behind', drive => {
   const tricks = {
     'power in a bend': () => ({ steer: 1, throttle: 1 }),
     handbrake: t => ({ steer: 1, throttle: 1, handbrake: t % 2 < 1 }),
     flick: t => ({ steer: t % 2 < 1 ? 1 : -1, throttle: t % 1 < 0.5 ? 1 : 0 }),
     'brake and turn': t => ({ steer: 1, braking: t % 3 < 1 ? 1 : 0, throttle: t % 3 < 1 ? 0 : 1 }),
   };
-  for (const engine of [0, 1]) for (const [name, trick] of Object.entries(tricks)) for (const speed of [12, 20, 30]) for (const [assistLevel, most] of [['arcade', 14], ['sport', 14], ['pro', 25]]) drive(engine, r => {
+  for (const [name, trick] of Object.entries(tricks)) for (const speed of [12, 20, 30]) for (const [assistLevel, most] of [['arcade', 14], ['sport', 14], ['pro', 25]]) drive(r => {
     r.roll(speed);
     for (let t = 0; t < 8; t += dt) r.step({ ...trick(t), assistLevel });
     assert.ok(r.state.worst < most, `${name} at ${speed} m/s, ${assistLevel}: ${r.state.worst.toFixed(1)} degrees`);
@@ -120,26 +122,28 @@ test('it does not drift: whatever the driver tries, the tail stays behind', () =
   } finally { silvia.world.free(); }
 });
 
-test('too fast into a bend it runs wide: the front tires slip more than the rear', () => drive(0, r => {
+both('too fast into a bend it runs wide: the front tires slip more than the rear', drive => drive(r => {
   r.roll(22);
   r.run(1.5, { steer: 1, throttle: 0.6 });
   const slip = r.vehicle.wheels.map(wheel => Math.abs(wheel.slip));
   assert.ok(slip[0] + slip[1] > 1.3 * (slip[2] + slip[3]), slip.join(' '));
 }));
 
-test('Sport and Arcade take a hairpin with the accelerator held down; Pro does not', () => {
+both('Sport and Arcade take a hairpin with the accelerator held down; Pro does not', (drive, setup) => {
   // The radius of its path after two seconds of full steering from 60 km/h.
-  const radius = assistLevel => drive(0, r => {
+  const radius = assistLevel => drive(r => {
     r.roll(60 / 3.6);
     r.run(2, { steer: 1, throttle: 1, assistLevel });
     return r.vehicle.speed / Math.abs(r.body.angvel().y);
   });
   const [arcade, sport, pro] = ['arcade', 'sport', 'pro'].map(radius);
-  assert.ok(arcade < 20 && sport < 22 && pro > 24, `${arcade.toFixed(1)}, ${sport.toFixed(1)}, ${pro.toFixed(1)} m`);
+  // The better tires carry more speed through it, on almost the same line.
+  const room = setup === 'modded' ? 1 : 0;
+  assert.ok(arcade < 20 + room && sport < 22 + room && pro > 24, `${arcade.toFixed(1)}, ${sport.toFixed(1)}, ${pro.toFixed(1)} m`);
 });
 
-test('short steering taps at speed cost no more of it than in Pro, which never eases off', () => {
-  const after = assistLevel => drive(0, r => {
+both('short steering taps at speed cost no more of it than in Pro, which never eases off', drive => {
+  const after = assistLevel => drive(r => {
     r.roll(22);
     for (let t = 0; t < 4; t += dt) r.step({ throttle: 1, assistLevel, steer: t % 0.8 < 0.12 ? 1 : t % 0.8 > 0.4 && t % 0.8 < 0.52 ? -1 : 0 });
     return r.vehicle.speed;
@@ -148,17 +152,34 @@ test('short steering taps at speed cost no more of it than in Pro, which never e
   assert.ok(sport > pro * 0.97, `${sport.toFixed(1)} of ${pro.toFixed(1)} m/s`);
 });
 
-test('stability control works in a swerve, and Pro leaves it off', () => {
-  const swerve = assistLevel => drive(0, r => {
-    r.roll(32);
-    for (let t = 0; t < 4; t += dt) r.step({ steer: t < 0.6 ? 1 : t < 1.4 ? -1 : 0, assistLevel });
-    return r.state.stability;
+both('stability control catches the tail after a knock, and Pro leaves it off', (drive, setup) => {
+  // The better tires catch a small knock by themselves.
+  const hit = setup === 'modded' ? 3 : 1.4;
+  const knocked = assistLevel => drive(r => {
+    r.roll(28);
+    r.run(0.2, { throttle: 0.3, assistLevel });
+    r.body.setAngvel({ x: 0, y: hit, z: 0 }, true);
+    r.run(3, { throttle: 0.3, assistLevel });
+    return { braked: r.state.stability, turning: Math.abs(r.body.angvel().y) };
   });
-  assert.ok(swerve('sport') > 5);
-  assert.equal(swerve('pro'), 0);
+  for (const level of ['arcade', 'sport']) {
+    const { braked, turning } = knocked(level);
+    assert.ok(braked > 5 && turning < 0.1, `${level}: ${braked} steps, still turning ${turning.toFixed(2)} rad/s`);
+  }
+  assert.equal(knocked('pro').braked, 0);
 });
 
-test('it waits on a hill for two seconds after the brakes, then starts without rolling back', () => drive(0, r => {
+both('full steering stays on while it reverses', drive => {
+  for (const assistLevel of ['arcade', 'sport']) drive(r => {
+    r.run(1.5, { throttle: 1, direction: -1, assistLevel });
+    for (let t = 0; t < 6; t += dt) {
+      r.step({ throttle: 1, direction: -1, steer: 1, assistLevel });
+      if (t > 1) assert.ok(r.vehicle.steer > 0.4, `${assistLevel}: ${r.vehicle.steer.toFixed(2)} rad after ${t.toFixed(1)} s`);
+    }
+  });
+});
+
+both('it waits on a hill for two seconds after the brakes, then starts without rolling back', drive => drive(r => {
   const from = r.body.translation().z;
   r.run(1.8);
   assert.ok(Math.abs(r.body.translation().z - from) < 0.1, `rolled ${r.body.translation().z - from} m`);
@@ -166,8 +187,8 @@ test('it waits on a hill for two seconds after the brakes, then starts without r
   assert.ok(r.body.translation().z > from + 1);
 }, 7));
 
-test('the hill also holds after the parking brake and after the brake key', () => {
-  for (const [name, stop] of Object.entries({ 'parking brake': [{ handbrake: true }], 'brake key': [{ braking: 1 }, { throttle: 0.6, direction: -1 }] })) for (const engine of [0, 1]) drive(engine, r => {
+both('the hill also holds after the parking brake and after the brake key', drive => {
+  for (const [name, stop] of Object.entries({ 'parking brake': [{ handbrake: true }], 'brake key': [{ braking: 1 }, { throttle: 0.6, direction: -1 }] })) drive(r => {
     r.run(1, { braking: 1 });
     stop.forEach((input, i) => r.run(i ? 0.15 : 1, input));
     r.state.gear = 1;
@@ -179,18 +200,47 @@ test('the hill also holds after the parking brake and after the brake key', () =
   }, 5.7);
 });
 
-test('traction control does not take steering for wheelspin', () => {
-  for (const engine of [0, 1]) for (const slope of [0, 3]) {
-    const after = assistLevel => drive(engine, r => {
+both('traction control does not take steering for wheelspin', drive => {
+  for (const slope of [0, 3]) {
+    const after = assistLevel => drive(r => {
       r.run(8, { throttle: 1, steer: 1, assistLevel });
       return r.vehicle.speed;
     }, slope);
     const free = after('pro');
-    for (const level of ['sport', 'arcade']) assert.ok(after(level) > free * 0.6, `${level}, engine ${engine}, ${slope} degrees: ${after(level)} of ${free} m/s`);
+    for (const level of ['sport', 'arcade']) assert.ok(after(level) > free * 0.6, `${level}, ${slope} degrees: ${after(level)} of ${free} m/s`);
   }
 });
 
-test('it reverses slowly and straight', () => drive(1, r => {
+both('steering left and right on a climb, it keeps pulling: a light front wheel that spins does not stop the other', drive => {
+  for (const assistLevel of ['arcade', 'sport']) drive(r => {
+    r.roll(20 / 3.6);
+    for (let t = 0; t < 8; t += dt) r.step({ throttle: 1, assistLevel, steer: t % 1.2 < 0.35 ? 1 : t % 1.2 > 0.6 && t % 1.2 < 0.95 ? -1 : 0 });
+    assert.ok(r.vehicle.speed * 3.6 > 45, `${assistLevel}: ${(r.vehicle.speed * 3.6).toFixed(0)} km/h`);
+  }, 5);
+});
+
+both('the front wheels stop turning where their tires hold best, and a short tap is a small correction', drive => {
+  for (const assistLevel of ['arcade', 'sport']) for (const kmh of [40, 70, 110]) drive(r => {
+    r.roll(kmh / 3.6);
+    r.run(0.1, { throttle: 0.5, steer: 1, assistLevel });
+    const tap = r.body.angvel().y;
+    let most = 0;
+    for (let t = 0; t < 2; t += dt) { r.step({ throttle: 0.5, steer: 1, assistLevel }); most = Math.max(most, Math.abs(r.vehicle.wheels[0].slip)); }
+    assert.ok(most < 0.27, `${assistLevel} at ${kmh} km/h: ${most.toFixed(2)} rad`);
+    assert.ok(tap < 0.3 * r.body.angvel().y, `${assistLevel} at ${kmh} km/h: ${tap.toFixed(2)} of ${r.body.angvel().y.toFixed(2)} rad/s after 0.1 s`);
+  });
+});
+
+both('it changes up well before the red zone, even with the accelerator held down on a climb', drive => {
+  for (const slope of [0, 5]) drive(r => {
+    let most = 0, high = 0, n = 0;
+    for (let t = 0; t < 14; t += dt) { r.step({ throttle: 1, steer: t % 3 > 2.2 ? 1 : 0 }); most = Math.max(most, r.vehicle.rpm); high += r.vehicle.rpm > 5000; n++; }
+    assert.ok(most < 5900, `${most.toFixed(0)} rpm`);
+    assert.ok(high / n < 0.25, `${(high / n * 100).toFixed(0)}% of the time above 5000 rpm`);
+  }, slope);
+});
+
+both('it reverses slowly and straight', drive => drive(r => {
   r.run(6, { throttle: 1, direction: -1 });
   assert.ok(r.vehicle.forwardSpeed < -3 && r.vehicle.forwardSpeed > -9, `${r.vehicle.forwardSpeed}`);
   assert.ok(Math.abs(r.body.translation().x) < 0.5);

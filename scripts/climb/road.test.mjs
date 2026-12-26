@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
-import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
+import { edgeShift, NARROW_LANE, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, THREE_LANES, thirdLaneAt } from '../../components/game/environment/track.ts';
 import { buildRoads, LEDGE, outline, RAIL, railPosts } from './road.mjs';
 
 // Level ground close below the road, so that only the road itself is under test.
@@ -33,14 +33,17 @@ function onSplit(x, z) {
   return { d: leg.distance, across: (x - point.x) * right.x + (z - point.z) * right.z };
 }
 
-test('4.5 m marks every 12 m run between the two lanes of each way, and down the middle where both share one road', () => {
+test('4.5 m marks every 12 m run between the two lanes of each way, down the middle where both share one road, and in two rows where the loop has three lanes', () => {
   const every = pieces(roads.Center).map(ids => {
     const p = ids.sort((a, b) => a - b).map(i => point(roads.Center, i)), mean = axis => p.reduce((sum, q) => sum + q[axis], 0) / p.length;
     const x = mean(0), z = mean(2), loop = nearestLoopPoint(x, z), rows = Array.from({ length: p.length / 2 }, (_, i) => [0, 2].map(axis => (p[2 * i][axis] + p[2 * i + 1][axis]) / 2));
     const length = rows.slice(1).reduce((sum, [px, pz], i) => sum + Math.hypot(px - rows[i][0], pz - rows[i][1]), 0);
     return { x, z, length, off: away(x, z), loop };
   });
-  const marks = every.filter(({ x, z }) => !onSplit(x, z)), split = every.filter(({ x, z }) => onSplit(x, z)).map(mark => ({ ...mark, ...onSplit(mark.x, mark.z) }));
+  // Metres left of the loop's middle; the climb's own marks run down its middle.
+  const beside = ({ x, z, loop }) => { const { point, right } = roadFrame(loop.distance / ROAD_LENGTH); return (x - point.x) * right.x + (z - point.z) * right.z; };
+  const undivided = every.filter(({ x, z }) => !onSplit(x, z)), onRight = mark => mark.loop.away < 3 && thirdLaneAt(mark.loop.distance) > 0.8 && beside(mark) < 0;
+  const marks = undivided.filter(mark => !onRight(mark)), third = undivided.filter(onRight), split = every.filter(({ x, z }) => onSplit(x, z)).map(mark => ({ ...mark, ...onSplit(mark.x, mark.z) }));
   const middle = d => { const { point, right } = climbFrame(d); return point.addScaledVector(right, downAt(d)); };
   let longer = 0;
   for (let d = WALL.from; d < WALL.to; d += 2) longer += middle(d).setY(0).distanceTo(middle(d + 2).setY(0)) - 2;
@@ -51,21 +54,27 @@ test('4.5 m marks every 12 m run between the two lanes of each way, and down the
   }
   const wanted = (CLIMB_LENGTH - WALL.to + ROAD_LENGTH) / 12;
   assert.ok(Math.abs(marks.length - wanted) < 6, `${marks.length} marks`);
-  // The loop's distance runs a little fast in its tightest bends.
-  assert.ok(marks.filter(({ length }) => length < 4.1).length < 12);
-  for (const { length, off, x, z } of marks) assert.ok(off < 0.6 && length > 3.5 && length < 4.6, `${length} m long, ${off} m beside the middle at ${x}, ${z}`);
+  const three = THREE_LANES.reduce((sum, [from, to]) => sum + to - from - 80, 0) / 12;
+  assert.ok(Math.abs(third.length - three) < 9, `${third.length} marks in the second row, not ${three}`);
+  // The loop's distance runs a little fast in its tightest bends, and a row beside the middle is shorter inside a bend and longer outside.
+  assert.ok(marks.filter(({ length, loop }) => length < 4.1 && !thirdLaneAt(loop.distance)).length < 12);
+  for (const mark of [...marks, ...third]) {
+    const { length, off, x, z, loop } = mark, wide = loop.away < 3 ? NARROW_LANE / 2 * thirdLaneAt(loop.distance) : 0;
+    assert.ok(Math.abs(off - wide) < 0.6 && length > (wide ? 2.8 : 3.5) && length < (wide ? 6 : 4.6), `${length} m long, ${off} m beside the middle at ${x}, ${z}`);
+  }
+  // Inside the sharpest corner a row beside the middle covers half the distance.
   // From the end of the wall into the loop each mark follows the last at the same distance.
-  let gaps = 0, open = 0;
+  let gaps = 0, open = 0; const broken = [];
   marks.slice(1).forEach((mark, i) => {
     const gap = Math.hypot(mark.x - marks[i].x, mark.z - marks[i].z);
-    if (gap > 1000) open++; else if (gap < 8.5 || gap > 12.1) gaps++;
+    if (gap > 1000) open++; else if (thirdLaneAt(mark.loop.distance) ? gap < 5.8 || gap > 15.5 : gap < 8.5 || gap > 12.1) { gaps++; broken.push(`${gap.toFixed(1)} m at ${mark.loop.distance.toFixed(0)}`); }
   });
   assert.ok(open <= 1, 'the line stops once, for the divided road');
-  assert.equal(gaps, 0, `${gaps} breaks in the rhythm`);
+  assert.equal(gaps, 0, `breaks in the rhythm: ${broken}`);
   for (let i = 0; i < marks.length; i++) for (let k = i + 1; k < marks.length; k++) assert.ok(Math.hypot(marks[i].x - marks[k].x, marks[i].z - marks[k].z) > 4.5, `two marks at ${marks[i].x}, ${marks[i].z}`);
 });
 
-test('solid lines at 3.55 m never double, cross a lane or end', () => {
+test('solid lines at 3.55 m, or 5.15 m with three lanes, never double, cross a lane or end', () => {
   const { Edge } = roads, uses = new Map();
   let beside = 0, passing = 0;
   for (let i = 0; i < Edge.indices.length; i += 3) {
@@ -77,7 +86,8 @@ test('solid lines at 3.55 m never double, cross a lane or end', () => {
     // Past a lay-by the line is broken and stays with its lane; in the car park short ones divide the bays.
     const wider = split ? laybyAt(split.d, split.across) : 0;
     if (wider > 0.05) { passing++; assert.ok(Math.abs(middle + wider - 3.55) < 0.25 || LAYBYS.some(({ bays, from, to }) => bays && split.d > from && split.d < to) && middle > 0.9 && middle < 5.6, `${split.d}: line ${middle + wider} m from the middle`); continue; }
-    assert.ok(middle > 3.35 && middle < 4.6, `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
+    const loop = nearestLoopPoint(x, z), out = loop.away < climbClearance(x, z) ? edgeShift(loop.distance) : 0;
+    assert.ok(middle - out > 3.35 && middle - out < 4.6, `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
     for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) { const key = [Edge.indices[i + p], Edge.indices[i + q]].sort((m, n) => m - n).join(); uses.set(key, (uses.get(key) ?? 0) + 1); }
   }
   assert.ok(beside > 40000 && passing > 300, `${beside} and ${passing} triangles`);

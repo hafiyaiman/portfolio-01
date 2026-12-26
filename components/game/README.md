@@ -13,6 +13,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 - The way down has its own line and heights. `environment/downRoute.mjs` is generated from OpenStreetMap's downhill road and Terrain Tiles: `bandAt` is the ground between the ways in metres, `dropAt` how much lower the way down lies. Gaps wider than about 26 m are drawn narrower. The survey has a point about every 30 m, so heights are estimates. A side road passes under the climb in `scripts/climb/underpass.mjs`.
 
 - `LAYBYS` in `environment/toll.ts` lists the places beside the road where cars can stop. Their places and sizes were measured by eye from aerial photos. The one with `bays` stands for a car park that OpenStreetMap maps behind a green strip; here it opens straight onto the road.
+- The two cable cars (`environment/CableCars.tsx`) follow OpenStreetMap's lines. A few towers and stations were moved by up to 28 m, listed in `scripts/scenery/cableCarPlaces.mjs`, to stand clear of the game's road and buildings. In a room everyone sees the cabins at the same place.
 
 - Kilometre posts count from 0 at Sempah through the join and round the loop.
 - A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
@@ -25,7 +26,7 @@ Pause, then **Graphics**, sets a preset (Auto, Potato, Low, Medium, High, Ultra)
 - `graphics/FrameDriver.tsx` draws every driving frame. The Canvas must stay on `frameloop="never"` while driving and `"demand"` while paused, with `dpr={0}`; anything else overrides the frame limit or the resolution.
 - `graphics/Lighting.tsx` owns fog, lights, shadows and reflections. Objects on layer 1 appear in the car's live reflections.
 - `world/StreamedWorld.tsx` loads the course in 192 m cells around the car, for drawing and collision. The car is held still (`physics/groundHold.ts`) while the ground under it is loading.
-- `scripts/climb/road.mjs` makes the pavement, lines, kerbs and rails of the climb and the loop from one code path. The loop is 12 m wide (`ROAD_WIDTH` in `environment/track.ts`): two 3.5 m lanes, one dashed lane line, solid edge lines and paved shoulders. The divided climb has 4.1 m more on each side (`SPLIT` in `environment/toll.ts`) and yellow and black kerbs above the toll. `course.glb` still holds the old 18 m road, which is not used.
+- `scripts/climb/road.mjs` makes the pavement, lines, kerbs and rails of the climb and the loop from one code path. The loop is 12 m wide (`ROAD_WIDTH` in `environment/track.ts`): three 3.4 m lanes, or two 3.5 m lanes with wide shoulders past the hotel at KM 17.7-17.9 and at KM 19.2-19.6 (`THREE_LANES`), with dashed lane lines and solid edge lines. The divided climb has 4.1 m more on each side (`SPLIT` in `environment/toll.ts`) and yellow and black kerbs above the toll. `course.glb` still holds the old 18 m road, which is not used.
 - `world/mergeGround.ts` joins the ground meshes of each drawn cell to save draw calls. Drawing keeps a cell for 40 m past its limit, collision for 100 m.
 - `world/Forest.tsx` draws every tree from a fixed set of instanced meshes. Distances per level are `VEGETATION` in `world/forestCells.ts`.
 - `models/mergeCar.ts` merges the selected parts into few meshes. The workshop still shows the full, unmerged car.
@@ -37,6 +38,7 @@ Regenerate the derived files after changing their source, in this order:
 | Source | Command | Output |
 | --- | --- | --- |
 | the loop's GPS file, once after importing it | `node scripts/level-loop.mjs`, then `node scripts/optimize-game-assets.mjs` | `environment/gentingRoute.mjs`, and the ground, buildings and trees around the loop. The file's heights made slopes of up to 47%; this limits them to about 14%. The real heights may differ by some metres. |
+| the levelled loop, once | `node --experimental-strip-types scripts/ease-junction.mjs` | `environment/gentingRoute.mjs`: one wide bend at KM 19.2, where the GPS file has a hook through a junction |
 | `scripts/data/climb-map.json`, `climb-heights.bin.br` | `node --experimental-strip-types scripts/climb/build-route.mjs` | `environment/climbRoute.mjs` |
 | `scripts/data/climb-map.json`, `climb-heights.bin.br`, climb route | `node --experimental-strip-types scripts/climb/build-downhill.mjs` | `environment/downRoute.mjs` |
 
@@ -45,6 +47,7 @@ Regenerate the derived files after changing their source, in this order:
 | the same | `node --experimental-strip-types scripts/build-climb-forest.mjs` | `scenery/climb-forest.bin` |
 | climb route and ground, `course.glb`, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-world-cells.mjs` | `public/maps/genting/world/` |
 | `build-ground-texture.mjs` | `node scripts/build-ground-texture.mjs` | `scenery/ground.webp` |
+| `scripts/data/cable-cars.json`, `scenery/cableCarPlaces.mjs`, world cells, forest | `node --experimental-strip-types scripts/build-cable-cars.mjs` | `environment/cableCarLines.mjs`: where the towers of both cable cars stand and how high they are |
 | `scripts/data/genting-heights.bin.br` | `node --experimental-strip-types scripts/build-ridgelines.mjs` | `scenery/ridges.bin`, `scenery/wisps.json` |
 | `scenery/resort.mjs`, `course.glb` | `node --experimental-strip-types scripts/build-skyline.mjs` | `scenery/skyline.bin` |
 | `tropical-trees.glb`, `course.glb` | `node scripts/optimize-game-assets.mjs` | laptop and low models, only for the older `BlenderMountain.tsx` |
@@ -233,10 +236,14 @@ API references: [Rapier scene-query filtering](https://rapier.rs/docs/user_guide
 
 ## The cars
 
-`garage/cars.ts` lists everything that differs from car to car: files, sizes, engines, physics class, HUD lamps and sound. Everything else reads from it.
+`garage/cars.ts` lists everything that differs from car to car: files, sizes, engine, physics class, HUD lamps and sound. Everything else reads from it.
 
-- **Nissan Silvia S15** (`physics/s15Physics.ts`): rear-wheel drive, made to slide.
-- **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears) or 1.5 non-turbo (120 PS, 150 Nm, CVT). It understeers and scores no drift points. Real tire grip felt stubborn on this road, so Sport and Arcade corner about 20 and 30 per cent harder and ease the engine off while the steering is held over at speed; Pro keeps the real grip. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
+- **Nissan Silvia S15** (`physics/s15Physics.ts`): rear-wheel drive. Setups: Drift (the usual one, made to slide), Stock (250 PS, road tires) and Modded (soft tires, stiff springs).
+- **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears). It understeers and scores no drift points. Setups: Modded for Genting (the usual one: soft tires, stiff springs, limited-slip differential) and Stock. The engine and aids are the same in both. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
+
+`SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `S70_SETUPS`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
+
+Real tire grip feels stubborn on this road, so in Sport and Arcade every setup except Drift corners 15 to 38 per cent harder, eases the engine off while the steering is held over at speed, never turns the front wheels further than their tires can use, and takes half a second to reach full steering. Pro keeps the real grip.
 
 Both share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) that starts with 1 for the S15 and 2 for the S70, which the room server passes on unread.
 
