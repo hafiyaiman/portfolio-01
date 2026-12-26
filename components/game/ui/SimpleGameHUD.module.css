@@ -1,53 +1,71 @@
-.hud { position: absolute; inset: var(--safe); z-index: 10; pointer-events: none; color: #fff; text-shadow: 0 1px 5px #0008; }
+/* Everything follows the dial and the maps: plain white on the road, no boxes, yellow for what is on, red for the limit. */
+.hud { --edge: 0 0 2px #0b1417, 0 0 4px #0b1417cc, 0 1px 8px #0b141799; --limit: #ff7890; position: absolute; inset: var(--safe); z-index: 10; pointer-events: none; color: #fff; text-shadow: 0 1px 5px #0008; }
 .routeMessage { position: absolute; top: 24px; left: 24px; }
 /* Nothing of the drive shows on the picture of the first load. The menu may. */
 [data-cover] ~ .hud > :not([role=dialog]):not(.pause) { visibility: hidden; }
-/* Slanted slabs, as in the menus. */
-.routeMessage p, .score, .toll p, .pause { isolation: isolate; }
-.routeMessage p::before, .score::before, .toll p::before, .pause::before { content: ""; position: absolute; z-index: -1; inset: 0; background: #0b2530e0; transform: skewX(var(--slant)); }
-.routeMessage p { position: relative; margin: 0; padding: 7px 20px 7px 18px; font-size: 18px; font-weight: 700; text-shadow: none; }
-.routeMessage p::before { border-left: 6px solid var(--sun); }
-.routeMessage p span { display: block; margin-top: 2px; font-size: 14px; font-weight: 600; color: var(--soft); }
-.routeMessage p .area { margin-top: 0; font-size: 18px; font-weight: 700; color: var(--text); max-width: 24ch; line-height: 1.2; }
+.routeMessage p, .score, .toll p { text-shadow: var(--edge); }
+.pause { isolation: isolate; }
+.pause::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: #15252ca3; }
+.routeMessage p { position: relative; margin: 0; padding: 0; }
+.routeMessage p span { display: block; margin-top: 3px; font-size: 13px; font-weight: 500; color: #e3e8eb; font-variant-numeric: tabular-nums; }
+.routeMessage p .area { margin-top: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; color: #fff; max-width: 24ch; line-height: 1.2; }
 .routeMessage b, .routeMessage small { font: inherit; }
-.score { position: absolute; top: 24px; padding: 6px 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; flex-direction: column; }
-.score svg { width: 55px; height: 55px; }
-.scoreNumber { color: var(--pick); font: 400 28px/1.1 var(--display); font-variant-numeric: tabular-nums; }
-.scoreLabel { margin-top: 3px; font-size: 12px; font-weight: 600; }
-.toll { position: absolute; top: 152px; left: 50%; transform: translateX(-50%); }
-.toll p { position: relative; margin: 0; padding: 8px 20px; color: var(--ink); font-weight: 600; font-size: 15px; text-shadow: none; white-space: nowrap; }
-.toll p::before { background: var(--paper); box-shadow: 5px 5px 0 var(--sun); }
-.toll b { margin-right: 6px; font: 400 17px/1 var(--display); }
+/* Appears with the first points. */
+.score { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; flex-direction: column; }
+.score[data-state=empty] { opacity: 0; }
+.scoreNumber { font-size: 34px; font-weight: 500; font-style: italic; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.scoreLabel { font-size: 12px; font-weight: 600; color: #e3e8eb; }
+.score[data-state=drifting] :is(.scoreNumber, .scoreLabel) { color: var(--pick); }
+.toll { position: absolute; top: 128px; left: 50%; transform: translateX(-50%); }
+.toll p { margin: 0; font-weight: 500; font-size: 14px; white-space: nowrap; }
+.toll b { margin-right: 8px; font-weight: 700; }
 .pause { position: absolute; top: 24px; right: 24px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: white; pointer-events: auto; cursor: pointer; }
-.pause:hover::before { background: #17404ef2; }
-.pause:active::before { background: var(--ink-deep); }
+.pause:hover::before { background: #15252ce6; }
+.pause:active::before { background: #0b1417e6; box-shadow: inset 0 0 0 2px var(--pick); }
 .corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.fps { margin: 0; padding: 4px 7px; border-radius: 6px; background: #0b2530e0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.room { display: flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: 6px; background: #0b2530e0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.enableSound { display: flex; align-items: center; gap: 5px; min-height: 32px; color: white; font: inherit; font-size: 13px; font-weight: 600; background: #0b2530e0; border: 0; border-radius: 6px; padding: 4px 10px; pointer-events: auto; cursor: pointer; }
+.room, .fps, .enableSound { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border-radius: 16px; background: #15252ca3; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.enableSound { min-height: 32px; color: white; font-family: inherit; border: 0; pointer-events: auto; cursor: pointer; }
+.enableSound:hover { background: #15252ce6; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
 /* The whole route, above the map of the next bends. */
 .minimap .overview { width: 36%; margin: 0 0 6px 5%; overflow: visible; }
 .minimap svg { display: block; width: 100%; filter: drop-shadow(0 2px 7px #0003); }
 .gauge { position: absolute; right: 27px; bottom: 24px; width: clamp(170px, 20vw, 258px); filter: drop-shadow(0 2px 5px #0006); font-variant-numeric: tabular-nums; }
 .gauge > svg { display: block; width: 100%; overflow: visible; }
-.touchControls { display: none; position: absolute; bottom: 23px; left: 16px; right: 16px; justify-content: space-between; gap: 10px; }
-.touchControls > div { display: flex; gap: 6px; }
-.touchButton { width: 48px; height: 48px; border: 1px solid #ffffff70; border-radius: 50%; background: #0b253099; color: white; display: grid; place-items: center; font: inherit; font-size: 13px; font-weight: 600; pointer-events: auto; touch-action: none; user-select: none; }
-.touchButton:active { background: var(--pick); color: var(--on-pick); text-shadow: none; }
+/* Touch pads. The group reaches a little past its pads, so that a thumb landing beside one still presses it. */
+.pads { display: none; position: absolute; bottom: 0; padding: 20px 14px 14px; gap: 8px; pointer-events: auto; touch-action: none; }
+.steering { left: 0; align-items: end; }
+.pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
+.pad { display: block; padding: 0; border: 0; background: none; color: #fff; touch-action: none; }
+.pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pad text { fill: currentColor; stroke: #0b1417; stroke-width: 2.5; paint-order: stroke; font-size: 15px; font-weight: 600; font-style: italic; text-anchor: middle; text-shadow: none; }
+.shape { fill: #15252c; fill-opacity: .4; stroke: #fff; stroke-opacity: .55; stroke-width: 1.5; }
+.icon { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.steering .icon { stroke-width: 4; }
+.handbrake { grid-area: handbrake; }
+.brake { grid-area: brake; }
+.throttle { grid-area: gas; }
+.steering .pad { width: var(--steer-width); height: var(--low); }
+.handbrake { width: var(--gas-width); height: var(--lever); }
+.brake { width: var(--brake-width); height: var(--low); }
+.throttle { width: var(--gas-width); height: var(--gas); }
+.pad svg { transition: transform 110ms cubic-bezier(.2, .9, .25, 1); }
+.score { transition: opacity 200ms ease-out; }
+.pad[data-held] svg { transform: scale(.94); }
+.pad[data-held] { color: var(--pick); }
+.pad[data-held]:is(.brake, .handbrake) { color: var(--limit); }
+.pad[data-held] .shape { fill-opacity: .75; stroke: currentColor; stroke-opacity: 1; stroke-width: 2.5; }
+@media (prefers-reduced-motion: reduce) { .pad svg, .score { transition: none; } }
 .mapCredits { position: absolute; left: 0; bottom: 0; display: flex; column-gap: 12px; margin: 0; padding: 0 8px; background: #0b1418c7; font-size: 11px; line-height: 24px; text-shadow: none; white-space: nowrap; }
 .mapCredits a { color: inherit; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; }
 .mapCredits a:hover { background: #ffffff25; }
 @media (max-width: 600px) {
   .routeMessage { top: 18px; left: 16px; max-width: calc(50% - 40px); }
-  .routeMessage p { padding: 6px 16px; }
   .routeMessage p .area { font-size: 14px; }
   .routeMessage p span { font-size: 12px; }
   .routeMessage small { display: none; }
-  .score { top: 18px; }
-  .score svg { width: 42px; height: 42px; }
-  .scoreNumber { font-size: 22px; }
-  .scoreLabel { font-size: 11px; }
+  .score { top: 16px; }
+  .scoreNumber { font-size: 24px; }
   .pause { right: 16px; top: 18px; }
   .corner { right: 12px; top: 67px; }
   .minimap { left: 8px; width: 130px; }
@@ -55,32 +73,36 @@
   .mapCreditsRest { display: none; }
 }
 @media (pointer: coarse) {
-  .touchControls { display: flex; bottom: 14px; }
-  .minimap, .gauge { bottom: 80px; }
+  .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
+  .steering { display: flex; }
+  .pedals { display: grid; }
+  /* The map stands on the steering, the dial on the brake, beside the gas and the handbrake. */
+  .minimap { left: 14px; bottom: calc(var(--low) + 24px); display: flex; align-items: flex-end; gap: 6px; }
+  .minimap .overview { order: 1; margin: 0; }
+  .gauge { right: calc(var(--gas-width) + 26px); bottom: calc(var(--low) + 20px); }
   /* One small line between the thumbs, not tappable by accident. The pause menu has every source and link. */
   .mapCredits { left: 50%; transform: translateX(-50%); padding: 0; background: none; font-size: 9px; line-height: 14px; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
   .mapCredits > :not(:first-child), .mapCreditsRest { display: none; }
   .mapCredits a { pointer-events: none; text-decoration: none; }
 }
-/* Five round buttons and their gaps on the narrowest phones. */
-@media (max-width: 310px) {
-  .touchControls { left: 10px; right: 10px; }
-  .touchButton { width: 46px; height: 46px; }
-}
 @media (max-height: 480px) and (pointer: coarse) {
   /* The home bar of an iPhone pushes the maps up towards the place name. */
   .routeMessage { top: 12px; }
-  .routeMessage p { padding: 4px 16px; }
-  .routeMessage p .area { font-size: 13px; }
-  .routeMessage p span { font-size: 12px; }
+  .routeMessage p .area { font-size: 14px; }
+  .routeMessage p span { margin-top: 1px; font-size: 12px; }
   .routeMessage small { display: none; }
-  .toll { top: 108px; }
-  .toll p { padding: 4px 10px; font-size: 13px; }
-  .minimap .overview { width: 30%; }
-  .minimap { width: 110px; bottom: 68px; }
-  .gauge { width: 140px; bottom: 68px; }
-  .score { top: 8px; padding-block: 3px; }
-  .score svg { width: 35px; height: 35px; }
+  /* Beside the pause button, out of reach of the thumb on the handbrake. */
+  .corner { top: 18px; right: 78px; }
+  /* Under the place name, clear of the dial. */
+  .toll { top: 64px; left: 20px; transform: none; }
+  .toll p { font-size: 12px; line-height: 1.3; text-wrap: balance; max-width: 170px; white-space: normal; }
+  .minimap { width: 149px; }
+  .minimap .overview { width: 33px; }
+  .gauge { width: 140px; }
+  .score { top: 10px; }
+  .scoreNumber { font-size: 22px; }
+  }
+/* The shortest phones. */
+@media (max-height: 350px) and (pointer: coarse) {
+  .hud { --low: 68px; --steer-width: 68px; --brake-width: 68px; --gas-width: 64px; --gas: 96px; --lever: 48px; }
 }
-/* No room for the whole route under the place name. */
-@media (max-height: 345px) and (pointer: coarse) { .minimap .overview { display: none; } }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inputHints } from './inputHints.ts';
+import { PAD_REACH, padUnder } from './padUnder.ts';
 
 const css = readFileSync(new URL('./SimpleGameHUD.module.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const RULES = [];
@@ -25,17 +26,47 @@ function style(selector, width, height = 800, coarse = true) {
 }
 const px = value => { assert.match(value ?? '', /^\d+px$/); return parseInt(value, 10); };
 
-test('all touch buttons fit from 280 px on, at least 8 px from the edges and 44 px large', () => {
-  for (let width = 280; width <= 900; width += 2) for (const height of [360, 640]) {
-    const row = style('.touchControls', width, height), group = style('.touchControls > div', width, height), button = style('.touchButton', width, height);
-    const size = px(button.width);
-    assert.ok(size >= 44 && px(button.height) >= 44, `${width}`);
-    assert.ok(px(row.left) >= 8 && px(row.right) >= 8 && px(row.bottom) >= 8, `${width}`);
-    const used = px(row.left) + px(row.right) + 5 * size + 3 * px(group.gap) + px(row.gap);
-    assert.ok(used <= width, `${used} px on a screen of ${width} px`);
+test('the touch pads are thumb sized, stay apart and leave the car free on every phone held sideways', () => {
+  for (let width = 480; width <= 1400; width += 4) for (const height of [280, 320, 360, 390, 430, 768, 1024]) {
+    if (width < 600 && height > 350) continue; // No screen has this shape sideways.
+    const size = style('.hud', width, height), pads = style('.pads', width, height), [, side, bottom] = pads.padding.split(' ').map(px), gap = px(pads.gap);
+    const gas = px(size['--gas']), lever = px(size['--lever']);
+    for (const name of ['--low', '--steer-width', '--brake-width', '--gas-width', '--gas']) assert.ok(px(size[name]) >= 64, name);
+    assert.ok(lever >= 48 && side >= 8 && bottom >= 8);
+    assert.equal(style('.steering', width, height).display, 'flex');
+    assert.equal(style('.pedals', width, height).display, 'grid');
+    const left = side + 2 * px(size['--steer-width']) + gap, right = side + px(size['--brake-width']) + gap + px(size['--gas-width']);
+    assert.ok(left + right + 70 <= width, `${left} + ${right} px on a screen of ${width} px`);
+    // The handbrake stays below the pause button.
     const pause = style('.pause', width, height);
+    assert.ok(bottom + gas + gap + lever + px(pause.top) + px(pause.height) + 8 <= height, `${height}`);
     assert.ok(px(pause.width) >= 44 && px(pause.height) >= 44 && px(pause.right) >= 8);
   }
+  assert.equal(style('.pads', 1280, 720, false).display, 'none');
+});
+
+test('words without a box have a dark edge, on which they stay readable over a white scene', () => {
+  const dark = luminance(channels('#0b1417'));
+  assert.equal(style('.pad text', 844, 390).stroke, '#0b1417');
+  for (const selector of ['.routeMessage p', '.score', '.toll p']) assert.equal(style(selector, 844, 390)['text-shadow'], 'var(--edge)');
+  assert.match(style('.hud', 844, 390)['--edge'], /^0 0 2px #0b1417,/);
+  for (const color of ['#ffffff', '#e3e8eb', '#ffcf33', style('.hud', 844, 390)['--limit']]) assert.ok((luminance(channels(color)) + 0.05) / (dark + 0.05) >= 4.5, color);
+});
+
+test('a held finger opens no menu and selects no words, but the name can still be edited', () => {
+  const menu = readFileSync(new URL('./menu.module.css', import.meta.url), 'utf8');
+  assert.match(menu, /\(pointer: coarse\) \{\s*\.theme \{ user-select: none; -webkit-touch-callout: none; \}/);
+  assert.match(menu, /\.theme :is\(input, textarea\) \{ user-select: text;/);
+});
+
+test('a thumb keeps its pad until it slides onto another one', () => {
+  const pads = [{ left: 0, top: 0, right: 90, bottom: 90 }, { left: 98, top: 0, right: 188, bottom: 90 }];
+  assert.equal(padUnder(pads, 45, 45), 0);
+  assert.equal(padUnder(pads, 45, 100), 0, 'lands just below');
+  assert.equal(padUnder(pads, 45, 90 + PAD_REACH + 1), -1, 'lands too far away');
+  assert.equal(padUnder(pads, 45, 400, 0), 0, 'drifts off');
+  assert.equal(padUnder(pads, 97, 45, 0), 0, 'over the gap');
+  assert.equal(padUnder(pads, 100, 45, 0), 1, 'slides across');
 });
 
 const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -49,7 +80,6 @@ function overWhite(backing) {
 
 test('the kilometre line and the pause button stay readable over a white scene', () => {
   for (const width of [280, 1280]) {
-    assert.ok(overWhite(style('.routeMessage p::before', width).background) >= 4.5);
     for (const selector of ['.routeMessage p span', '.routeMessage p .area', '.routeMessage p']) assert.equal(Number(style(selector, width).opacity ?? 1), 1, selector);
     for (const selector of ['.pause::before', '.pause:hover::before']) assert.ok(overWhite(style(selector, width).background) >= 3, selector);
     assert.ok(overWhite(style('.enableSound', width).background) >= 4.5);

@@ -189,7 +189,7 @@ Chassis slip is signed yaw relative to momentum: `beta = atan2(dot(v,right), dot
 
 Physics calls `useGameStore.setState` directly. The HUD uses an imperative subscription to update text, while React subscribes only to pause/reset. This avoids rerendering the scene or HUD on every physics tick. Score is session-only.
 
-The active HUD follows the supplied racing-game reference: compact route information at top-left, an orange drift score at top-center, a transparent north-up GPX minimap at bottom-left and a white RPM dial with cyan gear indicator and km/h speed at bottom-right. Physics publishes car position and heading for the map. Garage, handling, audio, camera and controller tools are in the native pause dialog. Touch driving buttons appear only for coarse-pointer devices; the centre of the screen stays clear on desktop.
+The active HUD follows the supplied racing-game reference: compact route information at top-left, drift points at top-center from the first points on, a transparent north-up GPX minimap at bottom-left and a white RPM dial with cyan gear indicator and km/h speed at bottom-right. Physics publishes car position and heading for the map. Garage, handling, audio, camera and controller tools are in the native pause dialog. Touch pads (`ui/TouchPads.tsx`, drawn with the thin lines, yellow and red of the dial: steering for the left thumb; gas, brake and handbrake for the right) appear only for coarse-pointer devices. A thumb can slide from one pad to the next and keeps its pad when it drifts off the edge (`ui/padUnder.ts`). Long presses open no browser menu there; the centre of the screen stays clear on desktop.
 
 ## Visuals and controls
 

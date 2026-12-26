@@ -75,5 +75,5 @@ for (const { name, points } of lines) {
   result.push({ name, stops: at.map((p, i) => ({ x: round(p.x), z: round(p.z), foot: round(foot[i]), rope: round(rope[i]), ...(p.station && { station: true }) })) });
 }
 const text = `// Made by scripts/build-cable-cars.mjs from OpenStreetMap data (ODbL).\n/** @type {import('./cableCar').CableLine[]} */\nexport const CABLE_LINES = [\n${result.map(({ name, stops }) => `  { name: ${JSON.stringify(name)}, stops: [\n${stops.map(s => `    ${JSON.stringify(s)},`).join('\n')}\n  ] },`).join('\n')}\n];\n`;
-if (process.argv.includes('--check')) { if (await fs.readFile(OUTPUT, 'utf8') !== text) throw new Error('The cable car lines are out of date'); }
+if (process.argv.includes('--check')) { if ((await fs.readFile(OUTPUT, 'utf8')).replaceAll('\r\n', '\n') !== text) throw new Error('The cable car lines are out of date'); }
 else await fs.writeFile(OUTPUT, text);
