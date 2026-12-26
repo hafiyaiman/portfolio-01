@@ -2,6 +2,7 @@
 // It takes about three quarters of a minute, because the times are the real ones.
 import assert from 'node:assert/strict';
 import { newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
+import { since } from '../components/game/multiplayer/serverClock.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787';
 const code = newRoomCode();
@@ -45,8 +46,8 @@ console.log('three answers, one countdown');
 const d = await join('D');
 assert.equal(d.race.phase, 'countdown');
 await everyone(({ race }) => race.phase === 'racing', 'Go', 12);
-const late = (Date.now() - d.race.go) % 2 ** 32;
-assert.ok(Math.abs(late < -(2 ** 31) ? late + 2 ** 32 : late) < 1500, `Go came ${late} ms late`);
+const late = since(Date.now(), d.race.go);
+assert.ok(Math.abs(late) < 1500, `Go came ${late} ms late`);
 console.log('the room wakes up for Go, and someone who came late sees the race');
 
 const { racers } = a.race;
