@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { drivingInput, type DrivingAction } from "../physics/useDrivingInput";
+import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 import { padUnder } from "./padUnder";
 import styles from "./SimpleGameHUD.module.css";
 
@@ -49,13 +50,19 @@ function Pad({ action, name, width, height, children }: { action: DrivingAction;
   </button>;
 }
 
-/** Steering for the left thumb, pedals and the handbrake for the right one. Plain shapes, filled like the round map. Touch screens only. */
+/** Steering for the left thumb, pedals and the handbrake for the right one. Plain shapes, filled like the round map. Touch screens only.
+ * The horn is there for friends, so only in a room. */
 export function TouchPads() {
+  const together = useRoomStore(state => inRoom(state.status));
   return <>
     <PadGroup className={styles.steering}>
       <Pad action="left" name="Steer left" width={76} height={76}><circle className={styles.shape} cx="38" cy="38" r="35" /><path className={styles.icon} d="M43 25 30 38 43 51" /></Pad>
       <Pad action="right" name="Steer right" width={76} height={76}><circle className={styles.shape} cx="38" cy="38" r="35" /><path className={styles.icon} d="M33 25 46 38 33 51" /></Pad>
     </PadGroup>
+    {/* A group of its own, so that a thumb sliding off the steering never sounds it. */}
+    {together && <PadGroup className={styles.signals}>
+      <Pad action="horn" name="Horn" width={52} height={52}><circle className={styles.shape} cx="26" cy="26" r="24.5" /><text x="26" y="31">Horn</text></Pad>
+    </PadGroup>}
     <PadGroup className={styles.pedals}>
       {/* The parking brake lamp of a real dashboard. */}
       <Pad action="handbrake" name="Handbrake" width={64} height={52}>

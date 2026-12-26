@@ -91,6 +91,7 @@ components/game/
     silvia.test.mjs               Asset scale, wheel pivot and credit validation
   audio/
     GameAudio.tsx                 Gesture unlock, pause/visibility and cleanup
+    RoomSound.ts, hearing.ts      Own horn; friends' horns, engines and tires by distance, side and speed
     VehicleSound.ts               Layered procedural Web Audio mixer
     AudioControls.tsx             Sound toggle and master volume
     useAudioStore.ts              Audio status and session preferences
@@ -197,6 +198,7 @@ Exponential distance fog approximates altitude mist; Drei spotlight cones add vi
 
 - W/up: drive forward; hold S/down to brake, then reverse once stopped; A/D or left/right: steer.
 - Opposite-pedal direction changes require speed below 0.65 m/s for 0.3 seconds. W brakes when reversing, then selects forward. Both pedals together brake. Reverse drive tapers to zero at 8 m/s; downhill rolling can exceed this drive limit.
+- H (LB on a controller, a pad on touch screens in a room): horn.
 - Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first.
 - Pointer controls support simultaneous steering and throttle.
 - Follow mode (default) smoothly turns behind the car with a small speed-dependent distance increase. Free View keeps a user-selected orbit while following the car's position. V or the Follow / Free View HUD button switches modes. In Free View, drag/swipe for 360-degree horizontal rotation and scroll/pinch to zoom (4-18 metres). C recenters behind the car. Vertical orbit stays above the car's ground plane; neither mode provides scenery collision avoidance.

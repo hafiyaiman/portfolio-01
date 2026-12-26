@@ -44,6 +44,10 @@ function makeTireFrictionCurve(samples = 256): Float32Array<ArrayBuffer> {
  */
 export class VehicleSound {
   readonly context: AudioContext;
+  /** Everything joined here follows the volume, mute and pause. */
+  readonly output: AudioNode;
+  /** The recorded slide without a seam, once it has loaded. */
+  tireLoop?: AudioBuffer;
   private master: GainNode;
   private engineBus: GainNode;
   private driveNode: WaveShaperNode;
@@ -102,6 +106,7 @@ export class VehicleSound {
     highpass.type = "highpass";
     highpass.frequency.value = 24;
     highpass.connect(compressor);
+    this.output = highpass;
 
     // 4-second noise buffer for textures
     this.noiseBuffer = context.createBuffer(1, context.sampleRate * 4, context.sampleRate);
@@ -244,7 +249,8 @@ export class VehicleSound {
         this.buffers[key] = audioBuf;
 
         if (key === "tireSlide") {
-          this.initLoopNode(this.seamlessTireBuffer(audioBuf), (src, gn) => {
+          this.tireLoop = this.seamlessTireBuffer(audioBuf);
+          this.initLoopNode(this.tireLoop, (src, gn) => {
             gn.gain.value = 0;
             const lowpass = this.track(this.context.createBiquadFilter());
             lowpass.type = "lowpass";

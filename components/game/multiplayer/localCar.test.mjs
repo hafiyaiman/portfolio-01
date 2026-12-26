@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localCar, SendClock, stopLocalCar } from './localCar.ts';
+import { honk, localCar, SendClock, stopLocalCar } from './localCar.ts';
 import { decodeState, encodeState } from './protocol.ts';
 
 const moving = (change = {}) => ({ ...localCar.state, status: 'driving', velocity: [0, 0, 20], throttle: 0.5, steer: 0, teleport: 0, ...change });
@@ -54,4 +54,27 @@ test('a stopped car carries no motion', () => {
   stopLocalCar();
   const got = decodeState(encodeState({ ...localCar.state, status: 'paused' }));
   assert.deepEqual([got.velocity, got.spin, got.throttle, got.rearOmega, got.contacts, got.position], [[0, 0, 0], [0, 0, 0], 0, 0, 0, [1, 2, 3]]);
+});
+
+test('the horn is sent at once, and a quick tap still sounds', () => {
+  const clock = new SendClock();
+  assert.ok(clock.due(0, parked()));
+  assert.equal(clock.due(50, parked()), false);
+  assert.ok(clock.due(66, parked({ horn: true })));
+  assert.equal(clock.due(116, parked({ horn: true })), false);
+  assert.ok(clock.due(132, parked({ horn: false })), 'and its end');
+
+  honk(true, 1000);
+  assert.equal(localCar.state.horn, true);
+  honk(false, 1016);
+  assert.equal(localCar.state.horn, true, 'a tap of one frame');
+  honk(false, 1151);
+  assert.equal(localCar.state.horn, false);
+  honk(true, 2000);
+  honk(true, 5000);
+  honk(false, 5016);
+  assert.equal(localCar.state.horn, false, 'a long one ends with the finger');
+  honk(true, 6000);
+  stopLocalCar();
+  assert.equal(localCar.state.horn, false, 'pausing ends it');
 });

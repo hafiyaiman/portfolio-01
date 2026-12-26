@@ -28,7 +28,7 @@ export function botState(index: number, start: number, time: number): CarState {
   };
   const rotation = facing(here), slide = Math.cos(here.phase);
   return {
-    slot: index, status: "driving", braking: Math.abs(slide) < 0.25, reversing: false, handbrake: false, teleport: 0, time,
+    slot: index, status: "driving", braking: Math.abs(slide) < 0.25, reversing: false, handbrake: false, horn: index === 1 && time % 5000 < 600, teleport: 0, time,
     position: here.point.toArray(), rotation: [rotation.x, rotation.y, rotation.z, rotation.w], velocity: velocity.toArray(),
     spin: [0, -0.6 * 0.9 * Math.sin(here.phase), 0], steer: -0.6 * slide, contacts: 15,
     rpm: 4500 + 1500 * slide, throttle: 0.8, rearOmega: SPEED / CARS[carAt(index)].spec.radius + 15 * Math.abs(slide), routeDistance: here.distance,

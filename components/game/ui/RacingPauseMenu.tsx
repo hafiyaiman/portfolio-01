@@ -122,6 +122,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
   const audioMuted = useAudioStore((s) => s.muted);
   const audioVolume = useAudioStore((s) => s.volume);
   const audioStatus = useAudioStore((s) => s.status);
+  const friendsHeard = useAudioStore((s) => s.friends);
 
   const graphicsSettings = useGraphicsStore((s) => s.settings);
   const autoLevel = useGraphicsStore((s) => s.autoLevel);
@@ -189,10 +190,10 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     const steer = () => useControllerSettings.setState({ dpadSteering: !dpad });
     const rumble = () => useControllerSettings.setState({ vibration: !vibration });
     return [
-      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, R recover the car, Esc pause." }]),
+      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, R recover the car, Esc pause." }]),
       {
         label: "Controller", note: hints.status, run: () => setDiagnostics(true),
-        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer. Press to test it.` : hints.help,
+        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn. Press to test it.` : hints.help,
       },
       { label: "D-pad steering", value: onOff(dpad), isCycler: true, help: "Steer with the D-pad as well as the left stick.", run: steer, prev: steer, next: steer },
       { label: "Vibration", value: onOff(vibration), isCycler: true, help: "The controller shakes on kerbs, bumps and slides.", run: rumble, prev: rumble, next: rumble },
@@ -211,7 +212,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     const locked = audioStatus === "locked" && !onClose;
     return [
       {
-        label: "Sound", value: locked ? "Turn on" : onOff(!audioMuted), isCycler: true, help: locked ? hints.audio : "Engine, turbo and tyres.",
+        label: "Sound", value: locked ? "Turn on" : onOff(!audioMuted), isCycler: true, help: locked ? hints.audio : "Engine, turbo, tyres and horns.",
         run: () => {
           if (!locked && audioStatus !== "unavailable") return useAudioStore.getState().toggleMuted();
           useAudioStore.setState({ muted: false });
@@ -222,8 +223,12 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
         label: "Volume", value: `${Math.round(audioVolume * 100)}%`, isCycler: true, help: "How loud the game is.",
         run: () => adjustVolume(0.1), prev: () => adjustVolume(-0.05), next: () => adjustVolume(0.05),
       },
+      {
+        label: "Friends' sound", value: onOff(friendsHeard), isCycler: true, help: "Horns, engines and tyres of the others in your room.",
+        run: useAudioStore.getState().toggleFriends, prev: useAudioStore.getState().toggleFriends, next: useAudioStore.getState().toggleFriends,
+      },
     ];
-  }, [adjustVolume, audioMuted, audioStatus, audioVolume, hints, onClose]);
+  }, [adjustVolume, audioMuted, audioStatus, audioVolume, friendsHeard, hints, onClose]);
 
   const graphicsRows = useMemo(
     () => buildGraphicsRows({ settings: graphicsSettings, autoLevel }, useGraphicsStore.getState()),
