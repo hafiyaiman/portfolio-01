@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
+import type { RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
+import { RoomRace, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
 
 type Env = { ROOMS: DurableObjectNamespace<Room>; LOBBY: DurableObjectNamespace<Lobby>; MOST_ONLINE: string; VISITORS: RateLimit; ALLOWED_ORIGINS: string };
@@ -8,6 +10,8 @@ type Env = { ROOMS: DurableObjectNamespace<Room>; LOBBY: DurableObjectNamespace<
 const MOST_SOCKETS = 24;
 const HELLO_WITHIN_MS = 10_000;
 const RECOUNT_AFTER_MS = 30_000;
+/** Progress in a race is stored and passed on no more often. */
+const PROGRESS_EVERY_MS = 2000;
 const NEAR_PLAYERS = { locationHint: "apac-se" } as const;
 
 export default {
@@ -95,11 +99,15 @@ export class Lobby extends DurableObject<Env> {
   }
 }
 
-/** One room. It keeps nothing but the sockets, so it can sleep whenever nobody sends. */
+/** One room. It keeps nothing but the sockets and the race, so it can sleep whenever nobody sends. */
 export class Room extends DurableObject<Env> {
   private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
+  private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"));
+  private raceTold = -Infinity;
+  /** When the room wakes for the race. Unknown after it slept, and then set again. */
+  private wakes: number | null = null;
   private id = this.ctx.id.toString();
   // Calls on one stub arrive in the order they were made.
   private lobby = this.findLobby();
@@ -152,6 +160,49 @@ export class Room extends DurableObject<Env> {
     for (const { socket } of this.seated()) if (socket !== from) send(socket, message);
   }
 
+  private everyone() {
+    return this.seated().map(({ seat }) => seat);
+  }
+
+  /** The race has changed. */
+  private raceChanged() {
+    const { race } = this.race;
+    if (race) this.ctx.storage.kv.put("race", race);
+    else this.ctx.storage.kv.delete("race");
+    this.raceTold = Date.now();
+    const message: ServerMessage = { t: "race", race: this.race.view() };
+    for (const { socket } of this.seated()) send(socket, message);
+    this.wakeForRace();
+  }
+
+  /** An alarm that comes too early only looks and sets the next one. That costs less than moving it each time. */
+  private wakeForRace() {
+    const next = this.race.next();
+    if (next === null || (this.wakes !== null && this.wakes <= next)) return;
+    this.wakes = next;
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(next));
+  }
+
+  async alarm() {
+    this.wakes = null;
+    if (this.race.tick(this.everyone(), Date.now())) this.raceChanged();
+    else this.wakeForRace();
+  }
+
+  /** Messages about another race or at the wrong moment were on their way when it changed, so they are passed over. */
+  private hearRace(seat: Seat, message: RaceRequest) {
+    const now = Date.now(), { token } = seat;
+    if (message.t === "race-progress") {
+      if (this.race.progress(message.id, token, message.metres, message.points, now) && now - this.raceTold >= PROGRESS_EVERY_MS) this.raceChanged();
+      return;
+    }
+    const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now)
+      : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now)
+      : message.t === "race-leave" ? this.race.leave(message.id, token, now)
+      : this.race.finish(message.id, token, message.time, message.points, now);
+    if (changed) this.raceChanged();
+  }
+
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer) {
     if (attached(socket) === REFUSED) return;
     let limit = this.limits.get(socket);
@@ -177,15 +228,17 @@ export class Room extends DurableObject<Env> {
       await this.join(socket, message);
     } else {
       if (!seat) return this.refuse(socket, CLOSE.invalid, "invalid");
-      if (!limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
+      const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
+      if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
+      if (message.t !== "profile") return this.hearRace(seat, message);
       const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build };
       socket.serializeAttachment(changed);
       this.tellOthers(socket, { t: "profile", player: playerOf(changed) });
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build }: { token: string; name: string; build: string }) {
-    const find = () => takeSeat(this.seated().map(({ seat }) => seat), token);
+  private async join(socket: WebSocket, { token, name, build, race }: { token: string; name: string; build: string; race?: number }) {
+    const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
       const admitted = await this.admit(socket);
@@ -203,8 +256,10 @@ export class Room extends DurableObject<Env> {
     const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
-    send(socket, { t: "welcome", slot: seat.slot, players });
+    const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
+    send(socket, { t: "welcome", slot: seat.slot, players, race: this.race.view() });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
+    if (returned) this.raceChanged();
     // Nothing else would ever close them, since a sleeping room has no timers.
     for (const other of this.ctx.getWebSockets()) if (isSilent(other)) this.refuse(other, CLOSE.invalid, "no hello");
   }
@@ -225,7 +280,9 @@ export class Room extends DurableObject<Env> {
     if (!seat) return;
     socket.serializeAttachment(null);
     this.report();
-    if (announce) this.tellOthers(socket, { t: "leave", slot: seat.slot });
+    if (!announce) return;
+    this.tellOthers(socket, { t: "leave", slot: seat.slot });
+    if (this.race.lost(seat.token, this.everyone(), Date.now())) this.raceChanged();
   }
 
   async webSocketClose(socket: WebSocket, code: number, reason: string) {

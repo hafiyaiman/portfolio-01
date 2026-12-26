@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore.ts";
 import { drivingInput } from "./useDrivingInput.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
+import { raceKey } from "../race/useRaceKeys.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 
 const STICK_DEADZONE = 0.08;
@@ -161,7 +162,7 @@ export function useGamepad() {
 
 export function pollGamepad() {
   let lastHapticTime = 0;
-  const previous = { pause: false, reset: false, camera: false };
+  const previous = { pause: false, reset: false, camera: false, yes: false, no: false };
   let animId: number;
 
   const onConnect = (e: GamepadEvent) => {
@@ -238,6 +239,8 @@ export function pollGamepad() {
       drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
       previous.reset = !!gp.buttons[8]?.pressed;
       previous.camera = !!gp.buttons[3]?.pressed;
+      previous.yes = !!gp.buttons[11]?.pressed;
+      previous.no = !!gp.buttons[10]?.pressed;
       animId = requestAnimationFrame(poll);
       return;
     }
@@ -324,6 +327,13 @@ export function pollGamepad() {
       useCameraStore.getState().toggleMode();
     }
     previous.camera = cameraPressed;
+
+    // Pressing a stick answers what a race asks: R3 (11) yes, L3 (10) no.
+    const yesPressed = !!gp.buttons[11]?.pressed, noPressed = !!gp.buttons[10]?.pressed;
+    if (yesPressed && !previous.yes) raceKey("KeyJ");
+    else if (noPressed && !previous.no) raceKey("KeyN");
+    previous.yes = yesPressed;
+    previous.no = noPressed;
 
     // --- 6. Adaptive Trigger & Haptic Feedback ---
     if (

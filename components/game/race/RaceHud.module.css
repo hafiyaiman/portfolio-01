@@ -1,0 +1,71 @@
+/* Part of the driving screen, whose variables and edge around words it uses. The map, the dial and the pads stay free. */
+.popup, .result { position: absolute; left: 50%; translate: -50%; background: #0b2530f2; border-radius: 10px; text-shadow: none; pointer-events: auto; animation: appear 150ms ease-out; }
+.popup { top: 14px; display: flex; align-items: center; gap: 18px; padding: 10px 16px 10px 18px; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box; }
+.words { min-width: 0; }
+.words p, .result p { margin: 0; }
+.title { font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.small { font-size: 14px; line-height: 1.35; color: var(--soft); font-variant-numeric: tabular-nums; }
+.choices { display: flex; flex-shrink: 0; gap: 14px; }
+.choices .choice { min-height: 44px; padding: 6px 18px; font-size: 16px; line-height: 1.1; }
+.choice[aria-disabled] { color: var(--soft); cursor: default; }
+.choice[aria-disabled]::before, .choice[aria-disabled]:hover::before, .choice[aria-disabled]:active::before { border-style: dashed; border-color: var(--line); background: none; }
+.hint { font: 700 13px/1 var(--font-text), Arial, sans-serif; padding: 3px 6px; border: 1px solid currentColor; border-radius: 4px; }
+
+.clock { position: absolute; top: 22px; left: 50%; translate: -50%; display: flex; flex-direction: column; align-items: center; text-shadow: var(--edge); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clock strong { font-size: 34px; font-weight: 500; font-style: italic; line-height: 1.1; letter-spacing: -.02em; }
+.clock strong:empty { display: none; }
+.clock span { font-size: 15px; font-weight: 600; line-height: 1.3; }
+.sign { position: absolute; top: 64px; left: 50%; translate: -50%; font: 400 min(104px, 24vh, 12vw)/1 var(--display); color: var(--pick); text-shadow: var(--edge); }
+
+.list, .places { list-style: none; margin: 0; padding: 0; font-variant-numeric: tabular-nums; }
+.list { position: absolute; top: 80px; left: 24px; width: 210px; font-size: 15px; font-weight: 600; line-height: 21px; text-shadow: var(--edge); }
+.list li, .places li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 6px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.you { color: var(--pick); }
+.missed { position: absolute; top: 128px; left: 50%; translate: -50%; width: max-content; max-width: 340px; text-align: center; text-wrap: balance; text-shadow: var(--edge); }
+.missed p { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.25; color: var(--pick); }
+
+.result { top: 50%; translate: -50% -50%; width: min(430px, 100% - 24px); max-height: calc(100% - 48px); box-sizing: border-box; display: flex; flex-direction: column; padding: 20px 24px; }
+.result h2 { margin: 0 0 4px; font: 400 28px/1.1 var(--display); color: var(--paper); }
+.places { min-height: 0; margin: 12px 0 16px; padding-right: 10px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sun) transparent; touch-action: pan-y; }
+.places:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.places li { column-gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.25; }
+.places li:first-child { font-size: 20px; font-weight: 700; }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .popup, .result { animation: none; } }
+
+@media (max-height: 480px) and (pointer: coarse) {
+  /* Left of the pause button. */
+  .popup { top: 6px; left: 12px; right: 76px; translate: none; margin: 0 auto; max-width: calc(100% - 88px); gap: 14px; padding: 8px 14px; }
+  .title { font-size: 16px; line-height: 1.2; }
+  .small { font-size: 13px; line-height: 1.25; }
+  .popup .choices { gap: 12px; }
+  .choices .choice { padding: 4px 12px; font-size: 15px; }
+  .clock { top: 10px; }
+  .clock strong { font-size: 24px; }
+  .clock span { font-size: 13px; line-height: 1.2; }
+  .sign { top: 40px; }
+  .list { top: 50px; left: 20px; width: 150px; font-size: 13px; line-height: 15px; }
+  /* Under the clock, above the dial. */
+  .missed { top: 56px; max-width: 176px; }
+  .missed p { font-size: 13px; line-height: 1.2; }
+  /* Between the map and the dial, and above the line with the map's source. */
+  .result { top: 10px; translate: -50%; max-height: calc(100% - 30px); width: min(412px, 100% - 464px); padding: 14px 16px 12px; }
+  .result h2 { font-size: 22px; }
+  .places { margin: 8px 0 10px; }
+  .places li { padding: 4px 0; font-size: 15px; }
+  .places li:first-child { font-size: 17px; }
+}
+/* The map reaches up to the place name, which the list replaces. */
+@media (max-height: 385px) and (pointer: coarse) {
+  .list { top: 8px; line-height: 13px; font-size: 12px; }
+}
+/* No room between the two, which make way until the card is closed. The pads stay. */
+@media (max-width: 720px) and (max-height: 480px) and (pointer: coarse) {
+  .result { width: calc(100% - 4 * var(--steer-width) - 52px); }
+}
+/* A narrow window. */
+@media (max-width: 720px) and (min-height: 481px) {
+  .popup { flex-direction: column; align-items: stretch; gap: 8px; }
+  .choices .choice { flex: 1; padding: 4px 10px; }
+}

@@ -1,3 +1,5 @@
+import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
+
 export const PROTOCOL = 2, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
 
@@ -106,11 +108,13 @@ export type Player = { slot: number; name: string; build: string };
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string }
+  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number }
+  | RaceRequest
   | { t: "profile"; name: string; build: string }
   | { t: "ping"; at: number };
 export type ServerMessage =
-  | { t: "welcome"; slot: number; players: Player[] }
+  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null }
+  | { t: "race"; race: RaceView | null }
   | { t: "join" | "profile"; player: Player }
   | { t: "leave"; slot: number }
   | { t: "pong"; at: number; server: number };
@@ -153,6 +157,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   const value = readObject(text, 512);
   if (!value) return null;
   if (value.t === "ping") return isNumber(value.at) ? { t: "ping", at: value.at } : null;
+  if (typeof value.t === "string" && value.t.startsWith("race-")) return parseRaceRequest(value);
   if (value.t !== "hello" && value.t !== "profile") return null;
   // Other versions may send other fields, and still have to be told to update.
   if (value.t === "hello" && isNumber(value.v) && value.v !== PROTOCOL) return { t: "hello", v: value.v, token: "", name: "", build: "" };
@@ -160,7 +165,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (!profile) return null;
   if (value.t === "profile") return { t: "profile", ...profile };
   if (value.v !== PROTOCOL || typeof value.token !== "string" || !/^[\w-]{8,64}$/.test(value.token)) return null;
-  return { t: "hello", v: PROTOCOL, token: value.token, ...profile };
+  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }) };
 }
 
 export function parseServerMessage(text: string): ServerMessage | null {
@@ -172,9 +177,13 @@ export function parseServerMessage(text: string): ServerMessage | null {
     const player = readPlayer(value.player);
     return player && { t: value.t, player };
   }
+  if (value.t === "race") {
+    const race = parseRace(value.race);
+    return race || value.race === null ? { t: "race", race } : null;
+  }
   if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
   const players = value.players.map(readPlayer);
-  return players.every(player => player !== null) ? { t: "welcome", slot: value.slot, players } : null;
+  return players.every(player => player !== null) ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race) } : null;
 }
 
 const CODE_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";

@@ -5,6 +5,7 @@ import { useGameStore } from "../stores/useGameStore";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useAudioStore } from "./useAudioStore";
+import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
 import { VehicleSound } from "./VehicleSound";
 
@@ -12,6 +13,7 @@ export function GameAudio() {
   useEffect(() => {
     let sound: VehicleSound | undefined;
     let room: RoomSound | undefined;
+    let race: RaceSound | undefined;
     let frame = 0;
     let disposed = false;
     useAudioStore.setState({ status: "locked" });
@@ -21,6 +23,7 @@ export function GameAudio() {
       const { id, quiet, drifts } = carOf(useGarageStore.getState().build);
       sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts);
       room?.update(id, settings.friends, sound?.tireLoop);
+      race?.update();
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
     const unlock = () => {
@@ -31,6 +34,7 @@ export function GameAudio() {
           context = new AudioContext({ latencyHint: "interactive" });
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
+          race = new RaceSound(context, sound.output);
           sound.context.onstatechange = () => {
             if (!disposed && sound) useAudioStore.setState({ status: sound.context.state === "running" ? "ready" : "locked" });
           };

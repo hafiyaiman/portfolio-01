@@ -111,3 +111,20 @@ test('a friend who cannot be reached says why', () => {
   assert.deepEqual(calls, []);
   assert.ok(friendsRows(room('joined', [player(4)]), null, actions, {})[2].unavailable, 'not looked up yet');
 });
+
+test('nobody goes to a friend during a race', () => {
+  const near = { 1: { metres: 200 } };
+  const row = locked => friendsRows(room('joined', [player(1)]), null, actions, near, locked).find(({ id }) => id === 'player-1');
+  assert.ok(!row(false).unavailable);
+  assert.deepEqual([row(true).unavailable, row(true).help], [true, 'Finish or leave the race first.']);
+  calls.length = 0;
+  row(true).run();
+  assert.deepEqual(calls, []);
+});
+
+test('the badge tells the others of a race', () => {
+  assert.equal(roomBadge(room('joined', [player(1), player(2)]), true), '3 drivers, race running');
+  assert.equal(roomBadge(room('joined', [player(1), player(2)])), '3 drivers');
+  assert.equal(roomBadge(room('reconnecting'), true), 'Reconnecting');
+  assert.equal(roomBadge(room('solo'), true), null);
+});

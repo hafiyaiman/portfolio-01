@@ -3,12 +3,14 @@ import { MAX_PLAYERS, type Player } from "../components/game/multiplayer/protoco
 /** What a socket that has joined remembers, also while the room sleeps. */
 export type Seat = Player & { token: string };
 
-/** Null when the room is full. A token that is already seated takes its own seat over. */
-export function takeSeat(seats: Seat[], token: string): { slot: number; replaces: boolean } | null {
+/** Null when the room is full. A token that is already seated takes its own seat over. Held seats wait for their players. */
+export function takeSeat(seats: Seat[], token: string, held: { token: string; slot: number }[] = []): { slot: number; replaces: boolean } | null {
   const own = seats.find(seat => seat.token === token);
   if (own) return { slot: own.slot, replaces: true };
+  const waiting = held.find(seat => seat.token === token && !seats.some(({ slot }) => slot === seat.slot));
+  if (waiting) return { slot: waiting.slot, replaces: false };
   for (let slot = 0; slot < MAX_PLAYERS; slot++)
-    if (!seats.some(seat => seat.slot === slot)) return { slot, replaces: false };
+    if (![...seats, ...held.filter(seat => seat.token !== token)].some(seat => seat.slot === slot)) return { slot, replaces: false };
   return null;
 }
 

@@ -121,6 +121,8 @@ type GameState = Telemetry & {
   keepRun: () => void;
   /** Pauses and remembers the car's place. Without one, an earlier place is kept. */
   park: (place: RoutePlace | null) => void;
+  /** Builds the car again, for another one, and drives on. Without a place, an earlier one is kept. */
+  rebuildCar: (place: RoutePlace | null) => void;
   /** Continues the parked run. */
   leaveWorkshop: () => void;
 };
@@ -204,6 +206,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       paused: true,
       resumeAt: place ? { ...place, score: state.score } : state.resumeAt,
     })),
+  rebuildCar: (place) => {
+    const { paused } = get();
+    get().park(place);
+    set((state) => ({ paused, resetId: state.resetId + 1 }));
+  },
   leaveWorkshop: () => {
     if (losesRun(get())) get().keepRun();
     get().setPaused(false);

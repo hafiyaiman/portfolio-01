@@ -24,6 +24,8 @@ import { useGamepad } from "./physics/useGamepad";
 import { carPlace } from "./physics/carBody";
 import { initialTelemetry, useGameStore } from "./stores/useGameStore";
 import { disconnect, loadName, openInvite } from "./multiplayer/connection";
+import { leaveRace } from "./race/raceControl";
+import { canStart, useRaceStore } from "./race/useRaceStore";
 import { GameAudio } from "./audio/GameAudio";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
@@ -79,6 +81,8 @@ export function GentingDriftGame() {
   const garageOpen = useGarageStore(state => state.open);
   const openGarage = () => {
     clearDrivingInput();
+    // The menu has asked. Someone who joined and is not back in time would start from the workshop.
+    if (useRaceStore.getState().own !== null && !canStart()) leaveRace();
     // From the start screen there is no run to keep.
     if (stage === "drive") useGameStore.getState().park(carPlace.read());
     useGarageStore.getState().setOpen(true);

@@ -13,7 +13,7 @@ import {
 } from "@react-three/rapier";
 import { Group, Quaternion, Vector3 } from "three";
 import type { DrivingRoute } from "../environment/importedWorld";
-import { areaAt, startFrame } from "../environment/route";
+import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
 import { countJump, honk, localCar, stopLocalCar } from "../multiplayer/localCar";
@@ -21,6 +21,7 @@ import { carBody, carPlace, movedCar } from "./carBody";
 import { GroundHold } from "./groundHold";
 import { ParkingBrake } from "./parkingBrake";
 import { RouteTracker } from "./routeTracker";
+import { StartHold, startHold } from "./startHold";
 import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput } from "./useDrivingInput";
@@ -28,6 +29,8 @@ import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
+import { elapsed } from "../race/raceControl";
+import { activeRun, SHORT_CUT } from "../race/raceRun";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
@@ -76,6 +79,7 @@ export function CarController({ route }: Props) {
   });
   const [parking] = useState(() => new ParkingBrake());
   const [stray] = useState(() => new StrayWatch());
+  const [startLine] = useState(() => new StartHold());
   const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
   // The last place where the car stood on something, for when it has fallen.
   const lastStood = useRef(SPAWN.clone());
@@ -150,8 +154,13 @@ export function CarController({ route }: Props) {
     telemetry.current?.clear();
     const rb = body.current;
     if (!rb) return;
-    const from = standingAt(rb);
-    const frame = tracker?.recover(from) ?? nearestRoadFrame(from);
+    const from = standingAt(rb), run = activeRun.current;
+    let frame = tracker?.recover(from) ?? nearestRoadFrame(from);
+    // A racer who left out a part of the road goes back to where they left it.
+    if (tracker && run && (run.missed || tracker.distance > run.farthest + SHORT_CUT)) {
+      tracker.place(run.farthest);
+      frame = drivingFrame(run.farthest, 1);
+    }
     const yaw = Math.atan2(frame.tangent.x, frame.tangent.z);
     const upright = new Quaternion().setFromAxisAngle(
       new Vector3(0, 1, 0),
@@ -216,6 +225,7 @@ export function CarController({ route }: Props) {
       const { x, z } = rb.linvel();
       parking.set(Math.hypot(x, z) < 0.5);
       stray.clear();
+      startLine.release();
     }
     if (tracker && sim.current.routeStep++ % ROUTE_STEPS === 0) {
       const at = new Vector3().copy(position);
@@ -226,6 +236,7 @@ export function CarController({ route }: Props) {
         ROUTE_STEPS * PHYSICS_DT,
       );
       const { distance } = tracker;
+      activeRun.current?.follow(distance, v.forwardSpeed, elapsed());
       telemetry.current?.write({
         routeDistance: distance,
         area: areaAt(distance),
@@ -247,6 +258,7 @@ export function CarController({ route }: Props) {
     }
     const dt = PHYSICS_DT;
     const state = sim.current;
+    const waiting = startHold.on;
 
     // Throttle input: analog triggers (gamepad) are directly mapped with progressive curves.
     // Digital keys (W / Up Arrow) and UI touch/click buttons ramp progressively so quick clicks ("clicking a lil bit")
@@ -279,6 +291,7 @@ export function CarController({ route }: Props) {
         state.digitalBrake > 0.01 ? Math.pow(state.digitalBrake, 1.3) : 0;
     }
 
+    if (waiting) rawBrake = 0;
     const drive = resolveDrive(
       direction.current,
       rawThrottle,
@@ -298,7 +311,7 @@ export function CarController({ route }: Props) {
       state.shiftCooldown = v.shift.wait;
     }
     if (drive.direction === 1 && state.shiftCooldown === 0 && v.grounded >= 3) {
-      const gear = v.nextGear(v.speed, state.gear, drive.throttle);
+      const gear = waiting ? 1 : v.nextGear(v.speed, state.gear, drive.throttle);
       if (gear !== state.gear) {
         state.gear = gear;
         state.shiftCooldown = v.shift.wait;
@@ -335,6 +348,8 @@ export function CarController({ route }: Props) {
       },
       dt,
     );
+    if (waiting) startLine.step(rb);
+    else startLine.release();
     state.absLamp = v.aids.abs ? LAMP_TIME : Math.max(0, state.absLamp - dt);
     state.stabilityLamp = v.aids.stability ? LAMP_TIME : Math.max(0, state.stabilityLamp - dt);
     const score = driftScore(
@@ -346,7 +361,9 @@ export function CarController({ route }: Props) {
       v.forwardSpeed,
     );
     state.duration = score.active ? state.duration + dt : 0;
-    state.score += score.points;
+    // The score of free driving waits while a race is on.
+    if (activeRun.current) activeRun.current.slide(score.points, v.speed * dt);
+    else state.score += score.points;
     const mapPosition = rb.translation();
     const mapRotation = rb.rotation();
     telemetry.current?.write({

@@ -18,6 +18,11 @@ import { newStartQuestion, startPointRow } from "./startPointRow";
 import { isComposing, PAUSE_TABS, PauseMenuView, type PauseQuestion, type PauseRow, type PauseTab } from "./PauseMenuView";
 import { friendsRows, keepSelection, roomMessage, roomNews, rowId, type Copying, type Places, type Selection } from "./friendsRows";
 import { createRoom, inviteLink, joinRoom, leaveRoom, setName } from "../multiplayer/connection";
+import { readBests } from "../race/bests";
+import { leaveRace, startRace, switchToS15 } from "../race/raceControl";
+import { raceRows } from "../race/raceRows";
+import { joinRace } from "../race/useRaceKeys";
+import { racing, startable, useRaceStore, viewOf } from "../race/useRaceStore";
 import { teleportTo, whereabouts } from "../multiplayer/teleport";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 
@@ -29,6 +34,8 @@ const RESTART: PauseQuestion = {
   text: "Your drift score will be cleared. Return to the start point?",
   cancel: "Cancel restart",
 };
+const SWITCH: PauseQuestion = { title: "Switch to the S15?", text: "The S70 cannot score drift points.", cancel: "Keep the S70" };
+const LEAVE: PauseQuestion = { title: "Leave the race?", text: "You will not finish it.", cancel: "Keep racing" };
 const RESTART_UNSCORED = { ...RESTART, text: "Return to the start point?" };
 
 const ROAD_CAR_HELP = {
@@ -50,10 +57,11 @@ const nothing = () => {};
 /** The pause menu. With `onClose` it is the settings of the start screen, without a run to go back to. */
 export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: () => void; onClose?: () => void }) {
   const tabs: readonly PauseTab[] = onClose ? SETTINGS_TABS : PAUSE_TABS;
-  const { drifts } = carOf(useGarageStore(state => state.build));
+  const { drifts, id: carId } = carOf(useGarageStore(state => state.build));
+  const raceNow = useRaceStore(), raceShown = viewOf(raceNow), inRace = raceShown === "racing" || raceShown === "waiting";
   const containerRef = useRef<HTMLDivElement>(null);
   const room = useRoomStore();
-  const [tab, setTab] = useState<PauseTab>(onClose ? "Graphics" : room.status === "solo" ? "Drive" : "Friends");
+  const [tab, setTab] = useState<PauseTab>(onClose ? "Graphics" : room.status === "solo" || raceShown === "asking" || inRace ? "Drive" : "Friends");
   const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
   const setActive = useCallback((index: number) => setSelection({ id: null, index }), []);
   const [copying, setCopying] = useState<Copying | null>(null);
@@ -63,7 +71,9 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
   const statusChangedAt = useRef(-Infinity);
   const [diagnostics, setDiagnostics] = useState(false);
   const [notice, setNotice] = useState("");
-  const [confirming, setConfirming] = useState<"restart" | "start" | null>(null);
+  const [confirming, setConfirming] = useState<"restart" | "start" | "s15" | "leave" | null>(null);
+  /** What leaving the race was asked for. */
+  const afterRace = useRef<() => void>(nothing);
   // A newly chosen start begins another run, so ask when this one is worth keeping.
   const resume = useCallback(() => {
     if (onClose) return onClose();
@@ -159,21 +169,40 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     [audioVolume],
   );
 
+  const ask = useCallback((about: "restart" | "s15" | "leave") => {
+    setConfirming(about);
+    setActive(0);
+    setNotice("");
+  }, [setActive]);
+  const askToLeave = useCallback((then: () => void) => {
+    afterRace.current = then;
+    ask("leave");
+  }, [ask]);
+  const beginRace = useCallback((kind: "time" | "drift") => {
+    const answer = startRace(kind);
+    if (answer === "needs-s15") return ask("s15");
+    if (answer === "offline") return setNotice("Not connected to the room yet. Try again in a moment.");
+    if (answer === "busy") return setNotice("Wait for the race to end.");
+    // The race begins at Sempah, whatever start was chosen here.
+    useGameStore.getState().keepRun();
+    drive();
+  }, [ask]);
+
   const driveRows: PauseRow[] = useMemo(() => {
+    const { first, events } = raceRows({
+      view: raceShown, startable: startable(raceNow), kind: raceNow.race?.kind ?? null, together: inRoom(room.status), drifts, bests: readBests(carId),
+    }, { start: beginRace, join: () => { joinRace(); drive(); }, leave: () => askToLeave(nothing) });
     const turnCamera = () => useCameraStore.getState().toggleMode();
     return [
+      ...first,
       { label: "Resume driving", help: "Continue your run.", run: resume },
-      { label: "Workshop", help: "Change the car, its engine, paint and body parts.", run: onGarage },
+      { label: "Workshop", help: "Change the car, its engine, paint and body parts.", run: inRace ? () => askToLeave(onGarage) : onGarage },
       { label: "Recover car", help: `Put the car back on the nearest road.${scored ? " Keep your score." : ""}`, run: () => useGameStore.getState().resetInPlace() },
-      {
-        label: "Restart run", help: `Return to the chosen start point${scored ? " and clear your score" : ""}.`,
-        run: () => {
-          setConfirming("restart");
-          setActive(0);
-          setNotice("");
-        },
-      },
-      startPointRow(startPoint, runStart, useGameStore.getState().setStartPoint),
+      ...events,
+      ...(inRace ? [] : [
+        { label: "Restart run", help: `Return to the chosen start point${scored ? " and clear your score" : ""}.`, run: () => ask("restart") },
+        startPointRow(startPoint, runStart, useGameStore.getState().setStartPoint),
+      ]),
       {
         label: "Handling", value: HANDLING[assist], isCycler: true, help: (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assist],
         run: () => cycleAssist(1), prev: () => cycleAssist(-1), next: () => cycleAssist(1),
@@ -184,16 +213,16 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
         run: turnCamera, prev: turnCamera, next: turnCamera,
       },
     ];
-  }, [assist, camera, cycleAssist, drifts, onGarage, resume, runStart, scored, setActive, startPoint]);
+  }, [ask, askToLeave, assist, beginRace, camera, carId, cycleAssist, drifts, inRace, onGarage, raceNow, raceShown, resume, room.status, runStart, scored, startPoint]);
 
   const controlsRows: PauseRow[] = useMemo(() => {
     const steer = () => useControllerSettings.setState({ dpadSteering: !dpad });
     const rumble = () => useControllerSettings.setState({ vibration: !vibration });
     return [
-      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, R recover the car, Esc pause." }]),
+      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, R recover the car, Esc pause. J and N answer when a race asks." }]),
       {
         label: "Controller", note: hints.status, run: () => setDiagnostics(true),
-        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn. Press to test it.` : hints.help,
+        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn. Press the right stick to join a race. Press this row to test it.` : hints.help,
       },
       { label: "D-pad steering", value: onOff(dpad), isCycler: true, help: "Steer with the D-pad as well as the left stick.", run: steer, prev: steer, next: steer },
       { label: "Vibration", value: onOff(vibration), isCycler: true, help: "The controller shakes on kerbs, bumps and slides.", run: rumble, prev: rumble, next: rumble },
@@ -239,10 +268,16 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
   const confirmationRows: PauseRow[] = useMemo(() => confirming === "start" ? [
     { label: "Keep current run", help: question.keepHelp, run: () => { useGameStore.getState().keepRun(); drive(); } },
     { label: question.start, help: question.startHelp, run: drive },
+  ] : confirming === "s15" ? [
+    { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); if (startRace("drift") === "needs-s15") switchToS15(); beginRace("drift"); } },
+    { label: "Keep the S70", help: "Go back without a race.", run: back },
+  ] : confirming === "leave" ? [
+    { label: "Keep racing", help: "Go back to the race.", run: drive },
+    { label: "Leave race", help: "You drive on freely.", run: () => { setConfirming(null); setActive(0); leaveRace(); afterRace.current(); } },
   ] : [
     { label: "Keep current run", help: `Cancel and keep your current run${scored ? " and score" : ""}.`, run: () => { setConfirming(null); setActive(0); } },
     { label: "Restart from the beginning", help: scored ? "Clear this run’s score and return to the start." : "Return to the start.", run: () => useGameStore.getState().reset() },
-  ], [confirming, question, scored, setActive]);
+  ], [back, beginRace, confirming, question, scored, setActive]);
   const roomRows = useMemo(() => {
     const once = (run: () => void) => () => {
       if (performance.now() - statusChangedAt.current > DOUBLE_CLICK_MS) run();
@@ -254,7 +289,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
       join: once(() => { driveOnceJoined.current = true; enter(); }),
       retry: once(enter),
       cancel: once(quit),
-      leave: once(quit),
+      leave: once(inRace ? () => askToLeave(quit) : quit),
       driveAlone: once(() => { quit(); resume(); }),
       teleport: slot => once(() => { if (!teleportTo(slot)) setNotice("Your friend cannot be reached right now."); })(),
       reload: () => window.location.reload(),
@@ -273,8 +308,8 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
           setNotice("The browser did not allow copying. Select the link and copy it yourself.");
         }
       },
-    }, places);
-  }, [room, copying, places, resume]);
+    }, places, racing(raceNow));
+  }, [room, copying, places, resume, inRace, askToLeave, raceNow]);
   const currentRows: PauseRow[] = confirming ? confirmationRows : tab === "Drive" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : tab === "Friends" ? roomRows : graphicsRows;
   const kept = keepSelection(selection, currentRows.map(rowId));
   if (kept.id !== selection.id || kept.index !== selection.index) setSelection(kept);
@@ -519,7 +554,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     settingsOnly={!!onClose} tabs={tabs} tab={tab} setTab={handleTabChange} active={active} setActive={selectRow}
     message={tab === "Friends" ? roomMessage(room) : ""} news={roomNews(room)}
     rows={currentRows} notice={notice} score={scored ? score : null} controllerConnected={controllerConnected}
-    resume={back} question={confirming === "start" ? { ...question, cancel: "Cancel new run" } : confirming ? (scored ? RESTART : RESTART_UNSCORED) : null}>
+    resume={back} question={confirming === "start" ? { ...question, cancel: "Cancel new run" } : confirming === "s15" ? SWITCH : confirming === "leave" ? LEAVE : confirming ? (scored ? RESTART : RESTART_UNSCORED) : null}>
     {diagnostics && <ControllerTest onClose={() => setDiagnostics(false)} />}
   </PauseMenuView>;
 }

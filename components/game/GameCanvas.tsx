@@ -16,6 +16,8 @@ import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
+import { FinishLine } from "./race/FinishLine";
+import { RaceDirector } from "./race/RaceDirector";
 import { useGameStore } from "./stores/useGameStore";
 import { FrameDriver } from "./graphics/FrameDriver";
 import { Lighting } from "./graphics/Lighting";
@@ -62,8 +64,10 @@ export default function GameCanvas() {
           <Forest />
           <TollGates />
           <CableCars />
+          <FinishLine />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
+        <RaceDirector />
         <StateSender />
         <RemoteCars />
       </Physics>

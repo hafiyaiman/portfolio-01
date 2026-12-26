@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FINISH_METRES } from '../multiplayer/raceMessages.ts';
+import { formatTime, listRows, popupText, clockText, resultRows, resultTitle, toGo } from './raceText.ts';
+
+const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
+const race = (racers, more = {}) => ({ id: 7, kind: 'time', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
+
+test('times are cut off, not rounded', () => {
+  assert.deepEqual([0, 59_999, 252_690, 3_600_000].map(formatTime), ['00:00.0', '00:59.9', '04:12.6', '60:00.0']);
+});
+
+test('the way to go', () => assert.deepEqual([7400, 1000, 999.6, 850.4, 0].map(toGo), ['7.4 km to go', '1.0 km to go', '1.0 km to go', '850 m to go', '0 m to go']));
+
+test('the popup says who, what, where and when', () => {
+  assert.deepEqual(popupText(race([]), 0, true), { title: 'Ali wants to race: Time attack', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(race([], { kind: 'drift' }), 500, true).title, 'Ali wants to race: Drift');
+  assert.deepEqual(popupText(race([], { kind: 'drift' }), 0, false), { title: 'Ali wants to race: Drift', text: 'The S70 scores no points. Starts in 12 s', join: 'Join in the S15' });
+  assert.equal(popupText(race([]), 0, false).join, 'Join', 'any car can race the clock');
+  assert.match(popupText(race([]), 13_000, true).text, /Starts in 0 s$/);
+  assert.match(popupText(race([], { closes: 2000 }), 2 ** 32 - 3000, true).text, /Starts in 5 s$/, 'the clock starts again at 0');
+});
+
+test('the list says how far the others are', () => {
+  const rows = listRows(race([racer(3, { outcome: 'finished', time: 252_690, progress: FINISH_METRES }), racer(0, { progress: 5180.4 }), racer(1), racer(2, { progress: 4910 }), racer(4, { outcome: 'out' })]), 1, 8);
+  assert.deepEqual(rows.map(row => [row.place, row.grid, row.detail, row.you]), [[1, 3, '04:12.6', false], [2, 0, '+180 m', false], [3, 1, '', true], [4, 2, '-90 m', false], [5, 4, 'Out', false]]);
+  assert.equal(listRows(race([racer(0), racer(1)]), 1, 8)[0].detail, '+0 m');
+  const drift = listRows(race([racer(0, { points: 12_480 }), racer(1, { points: 900 }), racer(2, { outcome: 'out', points: 5 })], { kind: 'drift' }), 1, 8);
+  assert.deepEqual(drift.map(row => row.detail), ['12,480', '900', 'Out']);
+});
+
+test('on a small screen the first and those around you are listed', () => {
+  const eight = race(Array.from({ length: 8 }, (_, grid) => racer(grid)));
+  const places = own => listRows(eight, own, 4).map(row => row.place);
+  assert.deepEqual([5, 0, 1, 7].map(places), [[1, 5, 6, 7], [1, 2, 3, 4], [1, 2, 3, 4], [1, 6, 7, 8]]);
+  assert.equal(listRows(race([racer(0), racer(1)]), 1, 4).length, 2);
+});
+
+test('the result of each kind', () => {
+  const racers = [racer(0, { outcome: 'finished', time: 521_200, points: 9000 }), racer(1, { outcome: 'late', progress: FINISH_METRES - 1200, points: 3100 }), racer(2, { outcome: 'out', points: 50 })];
+  const rows = kind => resultRows(race(racers, { kind, phase: 'finished' }), 0).map(row => [row.place, row.detail, row.you]);
+  assert.deepEqual(rows('time'), [[1, '08:41.2', true], [null, 'Did not finish', false], [null, 'Did not finish', false]]);
+  const onTheRoad = resultRows(race([racers[0], racer(1, { progress: FINISH_METRES - 1200 })]), 0)[1];
+  assert.deepEqual([onTheRoad.place, onTheRoad.detail], [2, '1.2 km to go']);
+  assert.deepEqual(rows('drift'), [[1, '9,000', true], [2, '3,100 (did not finish)', false], [null, 'Did not finish', false]]);
+});
+
+test('the title of the result', () => {
+  const done = grid => racer(grid, { outcome: 'finished', time: 1000 + grid });
+  const three = race([done(0), done(1), done(2), racer(3, { outcome: 'out' })]);
+  assert.deepEqual([0, 1, 2, 3].map(own => resultTitle(three, own)), ['You won', 'You came 2nd', 'You came 3rd', 'You did not finish']);
+  assert.equal(resultTitle(race([done(0), racer(1, { outcome: 'late' })]), 1), 'You did not finish');
+  assert.equal(resultTitle(race([done(0)]), 0), 'Finished');
+  assert.equal(resultTitle(race([done(0)]), 0, true), 'New best time');
+  assert.equal(resultTitle(race([done(0)], { kind: 'drift' }), 0, true), 'New best score');
+  // Someone still driving can score more, so nobody has won yet.
+  assert.equal(resultTitle(race([done(0), racer(1)], { kind: 'drift' }), 0), 'Finished');
+  assert.equal(resultTitle(race([done(0), racer(1)]), 0), 'You won');
+});
+
+test('the clock stops at the finish line, before the room has heard of it', () => {
+  assert.deepEqual(clockText('time', { elapsed: 65_000, time: null, points: 0, farthest: FINISH_METRES - 1200 }), ['01:05.0', '1.2 km to go']);
+  assert.deepEqual(clockText('time', { elapsed: 70_000, time: 65_000, points: 0, farthest: FINISH_METRES }), ['01:05.0', 'Finished']);
+  assert.deepEqual(clockText('drift', { elapsed: 65_000, time: null, points: 1200, farthest: FINISH_METRES - 1200 }), ['1,200', '01:05.0, 1.2 km to go']);
+  assert.deepEqual(clockText('drift', { elapsed: 70_000, time: 65_000, points: 1200, farthest: FINISH_METRES }), ['1,200', '01:05.0, finished']);
+});

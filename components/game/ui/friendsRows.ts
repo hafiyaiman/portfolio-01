@@ -43,9 +43,10 @@ export function roomNews(room: RoomState): string {
   return room.status === "solo" || room.status === "invited" ? "" : room.news;
 }
 
-export function roomBadge({ status, players }: RoomState): string | null {
+/** `raceOn`: others are racing, and this player is not. */
+export function roomBadge({ status, players }: RoomState, raceOn = false): string | null {
   if (status === "solo" || status === "invited" || status === "badlink") return null;
-  if (status === "joined") return players.length ? `${players.length + 1} drivers` : "1 driver";
+  if (status === "joined") return `${players.length ? `${players.length + 1} drivers` : "1 driver"}${raceOn ? ", race running" : ""}`;
   if (status === "connecting") return "Connecting";
   return status === "reconnecting" ? "Reconnecting" : "Not connected";
 }
@@ -63,12 +64,13 @@ const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => s
 
 const inWords = (metres: number) => (metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`);
 
-function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions["teleport"]): PauseRow {
+function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions["teleport"], locked: boolean): PauseRow {
   const { slot, name } = player, row = { id: `player-${slot}`, label: numberedName(player) };
   if ("reason" in place) {
     const { note, help } = UNREACHABLE[place.reason];
     return { ...row, note, help: help(name), unavailable: true, run: () => {} };
   }
+  if (locked) return { ...row, note: inWords(place.metres), help: "Finish or leave the race first.", unavailable: true, run: () => {} };
   // The help is read aloud whenever it changes, so the distance stays out of it.
   return { ...row, note: inWords(place.metres), help: `Go to ${name}. You start just behind them and keep your score.`, run: () => teleport(slot) };
 }
@@ -76,7 +78,7 @@ function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions[
 /** Where each friend is, by slot. */
 export type Places = Partial<Record<number, Whereabouts>>;
 
-export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places): PauseRow[] {
+export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places, locked = false): PauseRow[] {
   const name: PauseRow = {
     id: "name", label: "Name", help: "Friends see this name above your car.", run: () => actions.edit("name"),
     input: { value: room.name, maxLength: MAX_NAME, onCommit: actions.rename },
@@ -100,7 +102,7 @@ export function friendsRows(room: RoomState, copying: Copying | null, actions: F
         ...(copying?.link && { input: { value: copying.link, readOnly: true } }),
       },
       name,
-      ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport)),
+      ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport, locked)),
       { id: "leave", label: "Leave room", help: "Your friends stay. You drive on alone.", run: actions.leave },
     ];
   }
