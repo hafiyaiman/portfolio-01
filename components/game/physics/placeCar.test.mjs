@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { drivingFrame } from '../environment/route.ts';
 import { carBody, movedCar } from './carBody.ts';
-import { placeCar } from './placeCar.ts';
+import { climbFrame, climbSurfaceAt } from '../environment/climb.ts';
+import { gridPlace, placeCar } from './placeCar.ts';
 
 const calls = {};
 const rb = { setTranslation: v => { calls.at = v; }, setRotation: q => { calls.turn = q; }, setLinvel: v => { calls.speed = v; }, setAngvel: v => { calls.spin = v; } };
@@ -30,6 +31,22 @@ test('before the start the car stands at the start', () => {
   placeCar(-50, 10, 1, true);
   assert.equal(movedCar.place.distance, 0);
   assert.equal(Math.hypot(calls.speed.x, calls.speed.z), 0);
+});
+
+test('eight cars stand on the way up, clear of each other and of the edges', () => {
+  const placed = Array.from({ length: 8 }, (_, grid) => {
+    const { distance, aside } = gridPlace(grid);
+    placeCar(distance, 0, 1, true, aside);
+    assert.equal(movedCar.place.distance, distance);
+    const { point, right } = climbFrame(distance), lane = drivingFrame(distance, 1).point;
+    const across = (calls.at.x - point.x) * right.x + (calls.at.z - point.z) * right.z, middle = (lane.x - point.x) * right.x + (lane.z - point.z) * right.z;
+    // The wall is at 0, and the pavement ends 4.25 m beyond the middle of the way up.
+    assert.ok(across > 1 + 0.9 && across < middle + 4.25 - 1 - 0.9, `${grid}: ${across}`);
+    assert.ok(Math.abs(calls.at.y - carBody.cgHeight - 0.25 - climbSurfaceAt(distance, calls.at.x, calls.at.z)) < 0.05, `${grid}`);
+    return calls.at;
+  });
+  placed.forEach((a, i) => placed.slice(i + 1).forEach(b => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3)));
+  assert.deepEqual([gridPlace(0).distance, gridPlace(7).distance], [84, 60]);
 });
 
 test('impossible places are refused', () => {
