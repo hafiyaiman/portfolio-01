@@ -245,3 +245,25 @@ both('it reverses slowly and straight', drive => drive(r => {
   assert.ok(r.vehicle.forwardSpeed < -3 && r.vehicle.forwardSpeed > -9, `${r.vehicle.forwardSpeed}`);
   assert.ok(Math.abs(r.body.translation().x) < 0.5);
 }));
+
+both('lifting off keeps the gear', work => {
+  const lift = (speed, release) => work(r => {
+    r.roll(speed);
+    r.run(1, { throttle: 1 });
+    const { gear } = r.state, seen = new Set();
+    for (let t = 0; t < 4; t += dt) { r.step({ throttle: Math.max(0, 1 - t / Math.max(release, dt)) }); seen.add(r.state.gear); }
+    return [Math.max(...seen), gear];
+  });
+  // Let go at once, as on a keyboard, and eased off, as with a trigger.
+  for (const release of [0, 0.4]) for (const speed of [10, 16, 24]) {
+    const [highest, before] = lift(speed, release);
+    assert.equal(highest, before, `${speed} m/s, ${release} s`);
+  }
+});
+
+both('it still changes up when driven lightly, and before the engine turns too fast downhill', work => {
+  const gear = work(r => { r.roll(15); r.state.gear = 3; r.run(6, { throttle: 0.2 }); return r.state.gear; });
+  assert.ok(gear >= 4, `gear ${gear}`);
+  const [low, rpm] = work(r => { r.roll(16); r.state.gear = 2; let most = 0; for (let t = 0; t < 12; t += dt) { r.step(); most = Math.max(most, r.vehicle.rpm); } return [r.state.gear, most]; }, -10);
+  assert.ok(rpm < 5600, `${rpm} rpm in gear ${low}`);
+});
