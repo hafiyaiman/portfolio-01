@@ -1,0 +1,76 @@
+/** Metres from Genting Sempah, repeated here so the room server does not bundle the road. */
+export const START_METRES = 60, FINISH_METRES = 13176.95;
+export const JOIN_MS = 15_000, COUNTDOWN_MS = 8000, HELD_SEAT_MS = 60_000;
+const MOST_RACERS = 8, CLOCK_WRAP = 2 ** 32;
+
+const KINDS = ["time", "drift"] as const;
+const PHASES = ["joining", "countdown", "racing", "finished"] as const;
+const OUTCOMES = ["racing", "finished", "late", "out"] as const;
+export type RaceKind = (typeof KINDS)[number];
+export type RacePhase = (typeof PHASES)[number];
+/** "late": still driving when the race ended. "out": left, stood still or lost the connection. */
+export type Outcome = (typeof OUTCOMES)[number];
+export type Racer = {
+  /** Place on the start line. Tells racers apart for the whole race. */
+  grid: number;
+  /** Null once the seat may belong to someone else. */
+  slot: number | null;
+  name: string;
+  /** Farthest metre of the route reached properly. */
+  progress: number;
+  points: number;
+  /** Milliseconds from Go. */
+  time: number | null;
+  outcome: Outcome;
+};
+/** `closes` and `go` are server clock in ms, unsigned 32 bit. `racers` are in order, best first. */
+export type RaceView = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
+export type RaceRequest =
+  | { t: "race-start"; kind: RaceKind }
+  | { t: "race-answer"; id: number; join: boolean }
+  | { t: "race-leave"; id: number }
+  | { t: "race-progress"; id: number; metres: number; points: number }
+  | { t: "race-finish"; id: number; time: number; points: number };
+
+export function inOrder<T extends Racer>(kind: RaceKind, racers: T[]): T[] {
+  const group = ({ outcome }: T) => outcome === "out" ? 2 : kind === "time" && outcome !== "finished" ? 1 : 0;
+  const slower = (a: T, b: T) => (a.time ?? Number.MAX_VALUE) - (b.time ?? Number.MAX_VALUE);
+  return [...racers].sort((a, b) =>
+    group(a) - group(b) || (kind === "drift" ? b.points - a.points || slower(a, b) : slower(a, b)) || b.progress - a.progress || a.grid - b.grid);
+}
+
+/** More than anyone can score up to a place, in case a game was changed. */
+export const mostPoints = (metres: number) => 60 * (1.5 * metres + 60);
+
+type Fields = Record<string, unknown>;
+const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const isCount = (value: unknown, below = Infinity): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < below;
+const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => (list as readonly unknown[]).includes(value);
+
+export function parseRaceRequest(value: Fields): RaceRequest | null {
+  const { t, id, kind, join, metres, points, time } = value;
+  if (t === "race-start") return isOneOf(KINDS, kind) ? { t, kind } : null;
+  if (!isCount(id)) return null;
+  if (t === "race-answer") return typeof join === "boolean" ? { t, id, join } : null;
+  if (t === "race-leave") return { t, id };
+  if (!isPositive(points)) return null;
+  if (t === "race-progress") return isPositive(metres) ? { t, id, metres, points } : null;
+  return t === "race-finish" && isPositive(time) ? { t, id, time, points } : null;
+}
+
+function readRacer(value: unknown): Racer | null {
+  if (!value || typeof value !== "object") return null;
+  const { grid, slot, name, progress, points, time, outcome } = value as Fields;
+  if (!isCount(grid, MOST_RACERS) || !(slot === null || isCount(slot, MOST_RACERS)) || typeof name !== "string") return null;
+  if (!isPositive(progress) || !isPositive(points) || !(time === null || isPositive(time)) || !isOneOf(OUTCOMES, outcome)) return null;
+  return { grid, slot, name, progress, points, time, outcome };
+}
+
+export function parseRace(value: unknown): RaceView | null {
+  if (!value || typeof value !== "object") return null;
+  const { id, kind, phase, by, closes, go, racers } = value as Fields;
+  if (!isCount(id) || !isOneOf(KINDS, kind) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
+  if (!isCount(closes, CLOCK_WRAP) || !isCount(go, CLOCK_WRAP) || !Array.isArray(racers) || racers.length > MOST_RACERS) return null;
+  const read = racers.map(readRacer);
+  return read.every(racer => racer !== null) ? { id, kind, phase, by, closes, go, racers: read } : null;
+}

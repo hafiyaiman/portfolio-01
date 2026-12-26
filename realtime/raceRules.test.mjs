@@ -1,0 +1,290 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
+import { RoomRace } from './raceRules.ts';
+
+const seats = count => Array.from({ length: count }, (_, i) => ({ token: `t${i}`, slot: i, name: `P${i}` }));
+const MINUTE = 60_000;
+
+/** A race under way with this many racers. Go was at `go`. */
+function racing(count, kind = 'time') {
+  const all = seats(count), room = new RoomRace();
+  room.start(kind, all[0], all, 0);
+  const { id } = room.race;
+  all.slice(1).forEach(seat => room.answer(id, seat, true, all, 0));
+  assert.equal(room.race.phase, 'countdown');
+  const { go } = room.race;
+  room.tick(all, go);
+  return { room, all, id, go };
+}
+const outcomes = room => room.view().racers.map(({ name, outcome }) => `${name} ${outcome}`);
+
+test('a race closes joining after 15 s and goes 8 s later', () => {
+  const all = seats(2), room = new RoomRace();
+  assert.equal(room.start('time', all[0], all, 0), true);
+  assert.equal(room.race.phase, 'joining');
+  assert.equal(room.tick(all, 14_999), false);
+  assert.equal(room.tick(all, 15_000), true);
+  assert.deepEqual([room.race.phase, room.race.go], ['countdown', 23_000]);
+  assert.equal(room.tick(all, 22_999), false);
+  room.tick(all, 23_000);
+  assert.equal(room.race.phase, 'racing');
+});
+
+test('joining closes at once when everyone has answered', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('drift', all[0], all, 0);
+  room.answer(room.race.id, all[1], true, all, 1000);
+  assert.equal(room.race.phase, 'joining');
+  room.answer(room.race.id, all[2], false, all, 4000);
+  assert.deepEqual([room.race.phase, room.race.go], ['countdown', 12_000]);
+  assert.deepEqual(outcomes(room), ['P0 racing', 'P1 racing']);
+});
+
+test('alone in a room it does not wait', () => {
+  const [me] = seats(1), room = new RoomRace();
+  room.start('time', me, [me], 0);
+  assert.deepEqual([room.race.phase, room.race.go], ['countdown', 8000]);
+});
+
+test('the first of two starters counts', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('time', all[0], all, 0);
+  assert.equal(room.start('drift', all[1], all, 1), false);
+  assert.deepEqual([room.race.by, room.race.kind], ['P0', 'time']);
+});
+
+test('a new race needs the old one to be finished', () => {
+  const { room, all, id, go } = racing(2);
+  assert.equal(room.start('time', all[1], all, go + 1), false);
+  room.leave(id, 't0', go + 2);
+  room.leave(id, 't1', go + 3);
+  assert.equal(room.race.phase, 'finished');
+  assert.equal(room.start('drift', all[1], all, go + 4), true);
+  assert.equal(room.race.id, id + 1);
+});
+
+test('a room that was empty in between does not give the same id again', () => {
+  const [me] = seats(1), room = new RoomRace();
+  room.start('time', me, [me], 1_000_000);
+  const { id } = room.race;
+  room.lost('t0', [], 1_001_000);
+  room.tick([], 1_070_000);
+  assert.equal(room.race, null);
+  room.start('time', me, [me], 1_080_000);
+  assert.notEqual(room.race.id, id);
+});
+
+test('a newcomer keeps joining open, and one who leaves does not', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('time', all[0], all.slice(0, 2), 0);
+  room.answer(room.race.id, all[1], true, all, 1000);
+  assert.equal(room.race.phase, 'joining');
+  room.lost('t2', all.slice(0, 2), 2000);
+  assert.equal(room.race.phase, 'countdown');
+});
+
+test('nobody joins twice or after joining has closed', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('time', all[0], all, 0);
+  room.answer(room.race.id, all[1], true, all, 0);
+  assert.equal(room.answer(room.race.id, all[1], true, all, 1), false);
+  room.tick(all, 15_000);
+  assert.equal(room.answer(room.race.id, all[2], true, all, 15_001), false);
+  assert.equal(room.race.entrants.length, 2);
+});
+
+test('joining with nobody left in it is dropped', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('time', all[0], all, 0);
+  room.leave(room.race.id, 't0', 1000);
+  assert.equal(room.race, null);
+});
+
+test('time attack is ordered by time, then late by distance, then out', () => {
+  const { room, all, id, go } = racing(5);
+  room.finish(id, 't1', 500_000, 0, go + 500_000);
+  room.finish(id, 't0', 490_000, 0, go + 500_100);
+  room.progress(id, 't2', 8000, 0, go + 500_200);
+  room.progress(id, 't3', 9000, 0, go + 500_200);
+  room.progress(id, 't4', 12_000, 0, go + 500_200);
+  room.leave(id, 't4', go + 500_300);
+  assert.equal(room.race.phase, 'racing');
+  // They stood still before that, so the clock of each is fresh from the progress above.
+  for (let at = 60_000; at < 3 * MINUTE; at += 60_000) for (const token of ['t2', 't3']) room.progress(id, token, (token === 't2' ? 8000 : 9000) + at / 1000, 0, go + 500_200 + at);
+  room.tick(all, go + 500_000 + 3 * MINUTE);
+  assert.deepEqual(outcomes(room), ['P0 finished', 'P1 finished', 'P3 late', 'P2 late', 'P4 out']);
+});
+
+test('drift is ordered by points, a late driver among finishers, out last', () => {
+  const { room, all, id, go } = racing(4, 'drift');
+  room.progress(id, 't3', 10_000, 90_000, go + 400_000);
+  room.leave(id, 't3', go + 400_001);
+  room.progress(id, 't2', 12_000, 5000, go + 599_000);
+  room.finish(id, 't0', 600_000, 4000, go + 600_000);
+  room.finish(id, 't1', 601_000, 6000, go + 601_000);
+  for (let at = 1; at <= 4; at++) room.progress(id, 't2', 12_000 + at * 60, 5000, go + 599_000 + at * MINUTE);
+  room.tick(all, go + 600_000 + 5 * MINUTE);
+  assert.deepEqual(outcomes(room), ['P1 finished', 'P2 late', 'P0 finished', 'P3 out']);
+});
+
+test('equal drift points: the earlier finisher is first', () => {
+  const { room, id, go } = racing(2, 'drift');
+  room.finish(id, 't0', 610_000, 700, go + 610_000);
+  room.finish(id, 't1', 600_000, 700, go + 610_000);
+  assert.deepEqual(outcomes(room), ['P1 finished', 'P0 finished']);
+});
+
+for (const [kind, minutes] of [['time', 3], ['drift', 5]]) test(`ends ${minutes} min after the first finisher in ${kind}`, () => {
+  const { room, all, id, go } = racing(2, kind), first = go + 500_000;
+  room.finish(id, 't0', 500_000, 0, first);
+  for (let at = 0; at < minutes; at++) room.progress(id, 't1', 5000 + at * 60, 0, first + at * MINUTE);
+  room.tick(all, first + minutes * MINUTE - 1);
+  assert.equal(room.race.phase, 'racing');
+  room.tick(all, first + minutes * MINUTE);
+  assert.equal(room.race.phase, 'finished');
+});
+
+test('ends 40 min after Go when everyone keeps moving', () => {
+  const { room, all, id, go } = racing(1);
+  for (let at = 1; at < 40; at++) { room.progress(id, 't0', 100 + at * 60, 0, go + at * MINUTE); room.tick(all, go + at * MINUTE); }
+  assert.equal(room.race.phase, 'racing');
+  room.tick(all, go + 40 * MINUTE);
+  assert.deepEqual([room.race.phase, ...outcomes(room)], ['finished', 'P0 late']);
+});
+
+test('ends as soon as nobody is racing', () => {
+  const { room, id, go } = racing(2);
+  room.finish(id, 't0', 500_000, 0, go + 500_000);
+  room.leave(id, 't1', go + 500_001);
+  assert.equal(room.race.phase, 'finished');
+});
+
+test('less than 50 m of new road in 90 s is out, 50 m starts the 90 s again', () => {
+  const { room, all, id, go } = racing(2);
+  room.progress(id, 't0', 109, 0, go + 80_000);
+  room.progress(id, 't1', 110, 0, go + 80_000);
+  room.tick(all, go + 90_000);
+  assert.deepEqual(outcomes(room), ['P1 racing', 'P0 out']);
+  room.tick(all, go + 169_999);
+  assert.equal(room.race.phase, 'racing');
+  room.tick(all, go + 170_000);
+  assert.equal(room.race.phase, 'finished');
+});
+
+test('a lost racer has 60 s, keeps the seat, and may finish on returning', () => {
+  const { room, all, id, go } = racing(2);
+  room.progress(id, 't0', 13_000, 0, go + 480_000);
+  room.progress(id, 't1', 12_000, 0, go + 480_000);
+  room.lost('t0', all.slice(1), go + 490_000);
+  assert.deepEqual(room.held(go + 549_999), [{ token: 't0', slot: 0 }]);
+  room.tick(all.slice(1), go + 549_999);
+  assert.equal(room.back('t0', id, go + 549_999), true);
+  assert.deepEqual(room.held(go + 549_999), []);
+  assert.equal(room.finish(id, 't0', 495_000, 0, go + 550_000), true);
+  assert.equal(room.view().racers[0].time, 495_000);
+});
+
+test('a lost racer who stays away for 60 s is out', () => {
+  const { room, all, id, go } = racing(2);
+  room.lost('t0', all.slice(1), go);
+  room.tick(all.slice(1), go + 60_000);
+  assert.deepEqual(outcomes(room), ['P1 racing', 'P0 out']);
+  assert.deepEqual(room.held(go + 60_000), []);
+  assert.equal(room.back('t0', id, go + 61_000), false);
+});
+
+test('returning without the race id is out', () => {
+  const { room, all, go } = racing(2);
+  room.lost('t0', all.slice(1), go + 1000);
+  assert.equal(room.back('t0', null, go + 2000), true);
+  assert.deepEqual(outcomes(room), ['P1 racing', 'P0 out']);
+});
+
+test('returning without the race id while joining asks again', () => {
+  const all = seats(3), room = new RoomRace();
+  room.start('time', all[0], all, 0);
+  room.answer(room.race.id, all[1], true, all, 0);
+  room.back('t1', null, 1000);
+  assert.deepEqual(outcomes(room), ['P0 racing']);
+  assert.equal(room.answer(room.race.id, all[1], true, all, 2000), true);
+});
+
+test('a racer who is out, or finished and gone, has no slot', () => {
+  const { room, all, id, go } = racing(3);
+  room.leave(id, 't0', go + 1);
+  room.finish(id, 't1', 500_000, 0, go + 500_000);
+  room.lost('t1', [all[0], all[2]], go + 500_001);
+  const slots = Object.fromEntries(room.view().racers.map(({ name, slot }) => [name, slot]));
+  assert.deepEqual(slots, { P0: null, P1: null, P2: 2 });
+});
+
+test('impossible numbers change nothing', () => {
+  const { room, id, go } = racing(1, 'drift'), now = go + 200_000;
+  const refused = [
+    () => room.finish(id, 't0', 130_000, 0, now),
+    () => room.finish(id, 't0', 202_001, 0, now),
+    () => room.finish(id, 't0', 190_000, mostPoints(FINISH_METRES) + 1, now),
+    () => room.progress(id, 't0', FINISH_METRES + 1, 0, now),
+    () => room.progress(id, 't0', 1000, mostPoints(1000) + 1, now),
+    () => room.progress(id + 1, 't0', 1000, 0, now),
+  ];
+  refused.forEach((call, i) => assert.equal(call(), false, `${i}`));
+  assert.equal(room.progress(id, 't0', 1000, 500, now), true);
+  assert.equal(room.progress(id, 't0', 900, 400, now), false);
+  assert.deepEqual([room.view().racers[0].progress, room.view().racers[0].points], [1000, 500]);
+});
+
+test('progress before Go, and from someone who did not join, changes nothing', () => {
+  const all = seats(2), room = new RoomRace();
+  room.start('time', all[0], all, 0);
+  room.tick(all, 15_000);
+  assert.equal(room.progress(room.race.id, 't0', 100, 0, 16_000), false);
+  room.tick(all, 23_000);
+  assert.equal(room.progress(room.race.id, 't1', 100, 0, 24_000), false);
+  assert.equal(room.finish(room.race.id, 't1', 500_000, 0, 600_000), false);
+});
+
+test('dropped when nobody is connected and no seat is held', () => {
+  const { room, go } = racing(1);
+  room.lost('t0', [], go);
+  assert.ok(room.race);
+  room.tick([], go + 60_000);
+  assert.equal(room.race, null);
+});
+
+test('a finished race goes with the last player', () => {
+  const { room, id, go } = racing(1);
+  room.finish(id, 't0', 500_000, 0, go + 500_000);
+  assert.equal(room.race.phase, 'finished');
+  room.lost('t0', [], go + 500_001);
+  assert.equal(room.race, null);
+});
+
+test('next() names the earliest deadline', () => {
+  const all = seats(2), room = new RoomRace();
+  assert.equal(room.next(), null);
+  room.start('time', all[0], all, 0);
+  assert.equal(room.next(), 15_000);
+  room.tick(all, 15_000);
+  assert.equal(room.next(), 23_000);
+  room.tick(all, 23_000);
+  assert.equal(room.next(), 23_000 + 90_000);
+  room.lost('t0', [all[1]], 30_000);
+  assert.equal(room.next(), 90_000);
+  room.leave(room.race.id, 't0', 31_000);
+  assert.equal(room.next(), null);
+});
+
+test('it goes on from what was stored', () => {
+  const { room, id, go } = racing(2);
+  const again = new RoomRace(JSON.parse(JSON.stringify(room.race)));
+  assert.equal(again.finish(id, 't0', 500_000, 0, go + 500_000), true);
+  assert.equal(room.view().racers[0].outcome, 'racing');
+});
+
+test('the clock in the view is 32 bit', () => {
+  const [me] = seats(1), room = new RoomRace(), now = 1_798_000_000_000;
+  room.start('time', me, [me], now);
+  assert.equal(room.view().go, (now + 8000) % 2 ** 32);
+});

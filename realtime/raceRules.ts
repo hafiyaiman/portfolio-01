@@ -1,0 +1,213 @@
+import {
+  COUNTDOWN_MS, FINISH_METRES, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints, START_METRES,
+  type RaceKind, type RacePhase, type Racer, type RaceView,
+} from "../components/game/multiplayer/raceMessages.ts";
+
+const MINUTE = 60_000;
+/** Without this much new road in this time a racer is out, so nobody blocks the next race. */
+const MOVES_METRES = 50, MOVES_WITHIN_MS = 90_000;
+const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE };
+const LONGEST_MS = 40 * MINUTE;
+/** From the front of the grid at 100 m/s. */
+const QUICKEST_MS = ((FINISH_METRES - 84) / 100) * 1000;
+/** Clocks in games run a little ahead or behind. */
+const CLOCK_ERROR_MS = 2000;
+const WRAP = 2 ** 32;
+
+export type Entrant = Racer & {
+  token: string;
+  /** Progress and moment from which the next 50 m count. */
+  mark: number;
+  markAt: number;
+  lostAt: number | null;
+};
+/** All moments are Date.now(). */
+export type Race = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
+type Seated = { token: string; slot: number; name: string };
+
+/** The race of one room. Every method returns whether something changed. */
+export class RoomRace {
+  private current: Race | null;
+
+  constructor(race: Race | null = null) {
+    this.current = race;
+  }
+
+  get race() { return this.current; }
+
+  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number): boolean {
+    const last = this.current;
+    if (last && last.phase !== "finished") return false;
+    // An emptied room forgets its races, but a page that was away may still remember one.
+    const id = last ? last.id + 1 : 1 + Math.floor(now / 1000);
+    this.current = { id, kind, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
+    this.enter(this.current, by, now);
+    this.closeJoining(this.current, everyone, now);
+    return true;
+  }
+
+  answer(id: number, who: Seated, join: boolean, everyone: Seated[], now: number): boolean {
+    const race = this.current;
+    if (race?.id !== id || race.phase !== "joining") return false;
+    const entered = race.entrants.some(({ token }) => token === who.token);
+    if (join ? entered : !entered && race.declined.includes(who.token)) return false;
+    race.declined = race.declined.filter(token => token !== who.token);
+    if (join) this.enter(race, who, now);
+    else this.decline(race, who.token);
+    this.closeJoining(race, everyone, now);
+    return true;
+  }
+
+  leave(id: number, token: string, now: number): boolean {
+    const race = this.current, entrant = this.racing(token);
+    if (!race || race.id !== id || !entrant) return false;
+    if (race.phase === "joining") {
+      this.decline(race, token);
+      if (!race.entrants.length) this.current = null;
+    } else this.out(entrant);
+    this.closeRace(now);
+    return true;
+  }
+
+  progress(id: number, token: string, metres: number, points: number, now: number): boolean {
+    const race = this.current, entrant = this.racing(token);
+    if (race?.id !== id || race.phase !== "racing" || !entrant || metres > FINISH_METRES || points > mostPoints(metres)) return false;
+    if (metres <= entrant.progress && points <= entrant.points) return false;
+    entrant.progress = Math.max(entrant.progress, metres);
+    entrant.points = Math.max(entrant.points, points);
+    if (entrant.progress - entrant.mark >= MOVES_METRES) {
+      entrant.mark = entrant.progress;
+      entrant.markAt = now;
+    }
+    return true;
+  }
+
+  finish(id: number, token: string, time: number, points: number, now: number): boolean {
+    const race = this.current, entrant = this.racing(token);
+    if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
+    if (time < QUICKEST_MS || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(FINISH_METRES)) return false;
+    if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
+    Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: FINISH_METRES, outcome: "finished" });
+    this.closeRace(now);
+    return true;
+  }
+
+  /** The connection of someone in the room has closed. `everyone` is who is left. */
+  lost(token: string, everyone: Seated[], now: number): boolean {
+    const race = this.current;
+    if (!race) return false;
+    const entrant = race.entrants.find(one => one.token === token);
+    if (entrant?.outcome === "racing") entrant.lostAt = now;
+    else if (entrant) entrant.slot = null;
+    this.closeJoining(race, everyone, now);
+    this.dropIfEmpty(everyone, now);
+    return true;
+  }
+
+  /** Someone has connected. `raceId` is the race their page is still in; a reloaded page knows of none. */
+  back(token: string, raceId: number | null, now: number): boolean {
+    const race = this.current, entrant = this.racing(token);
+    if (!race || !entrant) return false;
+    if (raceId === race.id) {
+      if (entrant.lostAt === null) return false;
+      entrant.lostAt = null;
+    } else if (race.phase === "joining") {
+      race.entrants = race.entrants.filter(one => one !== entrant);
+      if (!race.entrants.length) this.current = null;
+    } else this.out(entrant);
+    this.closeRace(now);
+    return true;
+  }
+
+  /** Does whatever is due. */
+  tick(everyone: Seated[], now: number): boolean {
+    const race = this.current;
+    if (!race) return false;
+    const before = this.summary();
+    if (race.phase === "joining" && now >= race.closes) this.countDown(race, now);
+    if (race.phase === "countdown" && now >= race.go) {
+      race.phase = "racing";
+      for (const entrant of race.entrants) entrant.markAt = race.go;
+    }
+    for (const entrant of race.entrants) {
+      if (entrant.outcome !== "racing") continue;
+      const gone = entrant.lostAt !== null && now >= entrant.lostAt + HELD_SEAT_MS;
+      if (gone || (race.phase === "racing" && now >= entrant.markAt + MOVES_WITHIN_MS)) this.out(entrant);
+    }
+    this.closeRace(now);
+    this.dropIfEmpty(everyone, now);
+    return this.summary() !== before;
+  }
+
+  /** Seats that wait for a racer whose connection was lost. */
+  held(now: number): { token: string; slot: number }[] {
+    return (this.current?.entrants ?? []).flatMap(({ token, slot, outcome, lostAt }) =>
+      outcome === "racing" && slot !== null && lostAt !== null && now < lostAt + HELD_SEAT_MS ? [{ token, slot }] : []);
+  }
+
+  /** The next moment tick() has something to do. */
+  next(): number | null {
+    const race = this.current;
+    if (!race || race.phase === "finished") return null;
+    if (race.phase === "joining") return race.closes;
+    if (race.phase === "countdown") return race.go;
+    return Math.min(race.ends, ...race.entrants.filter(({ outcome }) => outcome === "racing")
+      .map(({ markAt, lostAt }) => Math.min(markAt + MOVES_WITHIN_MS, lostAt === null ? Infinity : lostAt + HELD_SEAT_MS)));
+  }
+
+  view(): RaceView | null {
+    if (!this.current) return null;
+    const { id, kind, phase, by, closes, go, entrants } = this.current;
+    const racers = inOrder(kind, entrants).map(({ grid, slot, name, progress, points, time, outcome }): Racer => ({ grid, slot, name, progress, points, time, outcome }));
+    return { id, kind, phase, by, closes: closes % WRAP, go: go % WRAP, racers };
+  }
+
+  private racing(token: string) {
+    return this.current?.entrants.find(entrant => entrant.token === token && entrant.outcome === "racing");
+  }
+
+  private enter(race: Race, { token, slot, name }: Seated, now: number) {
+    race.entrants.push({ token, slot, name, grid: race.entrants.length, progress: START_METRES, points: 0, time: null, outcome: "racing", mark: START_METRES, markAt: now, lostAt: null });
+  }
+
+  private decline(race: Race, token: string) {
+    race.entrants = race.entrants.filter(entrant => entrant.token !== token);
+    race.declined.push(token);
+  }
+
+  private out(entrant: Entrant) {
+    entrant.outcome = "out";
+    entrant.slot = null;
+  }
+
+  private closeJoining(race: Race, everyone: Seated[], now: number) {
+    if (this.current !== race || race.phase !== "joining") return;
+    if (!race.entrants.length) this.current = null;
+    else if (everyone.every(({ token }) => race.declined.includes(token) || race.entrants.some(entrant => entrant.token === token))) this.countDown(race, now);
+  }
+
+  private countDown(race: Race, now: number) {
+    race.phase = "countdown";
+    race.go = now + COUNTDOWN_MS;
+    race.ends = race.go + LONGEST_MS;
+    // Someone may have changed their mind and left a gap.
+    race.entrants.forEach((entrant, i) => { entrant.grid = i; });
+  }
+
+  private closeRace(now: number) {
+    const race = this.current;
+    if (!race || race.phase === "joining" || race.phase === "finished") return;
+    const driving = race.entrants.filter(({ outcome }) => outcome === "racing");
+    if (driving.length && now < race.ends) return;
+    for (const entrant of driving) entrant.outcome = "late";
+    race.phase = "finished";
+  }
+
+  private dropIfEmpty(everyone: Seated[], now: number) {
+    if (!everyone.length && !this.held(now).length) this.current = null;
+  }
+
+  private summary() {
+    return this.current && `${this.current.phase} ${this.current.entrants.map(({ outcome }) => outcome).join()}`;
+  }
+}
