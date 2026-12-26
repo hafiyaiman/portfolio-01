@@ -1,0 +1,90 @@
+// Runs a race on a running room server: node smoke-race.mjs ws://localhost:8787
+// It takes about three quarters of a minute, because the times are the real ones.
+import assert from 'node:assert/strict';
+import { newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
+
+const base = process.argv[2] ?? 'ws://localhost:8787';
+const code = newRoomCode();
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, what, seconds = 5) {
+  for (let i = 0; i < seconds * 20; i++) { if (check()) return; await wait(50); }
+  throw new Error(`Waited too long for ${what}`);
+}
+
+const clients = new Set();
+async function join(name, race) {
+  const socket = new WebSocket(`${base}/room/${code}`), client = { socket, race: null, slot: null, closed: null };
+  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `token-of-${name}`, name, build: '1', ...(race && { race }) }));
+  socket.onmessage = ({ data }) => {
+    const message = parseServerMessage(data);
+    assert.ok(message, data);
+    if (message.t === 'welcome') client.slot = message.slot;
+    if (message.t === 'welcome' || message.t === 'race') client.race = message.race;
+  };
+  socket.onclose = ({ code: reason }) => { client.closed = reason; clients.delete(client); };
+  client.say = message => socket.send(JSON.stringify(message));
+  await until(() => client.slot !== null, `${name} to be welcomed`);
+  clients.add(client);
+  return client;
+}
+const everyone = (check, what, seconds) => until(() => [...clients].every(check), what, seconds);
+const outcomeOf = (client, name) => client.race.racers.find(racer => racer.name === name)?.outcome;
+
+const a = await join('A'), b = await join('B'), c = await join('C');
+a.say({ t: 'race-start', kind: 'time' });
+await everyone(({ race }) => race?.phase === 'joining', 'the invitation');
+const { id } = a.race;
+c.say({ t: 'race-start', kind: 'drift' });
+b.say({ t: 'race-answer', id, join: true });
+c.say({ t: 'race-answer', id, join: false });
+await everyone(({ race }) => race.phase === 'countdown', 'the countdown');
+assert.equal(new Set([...clients].map(({ race }) => race.go)).size, 1);
+assert.deepEqual([a.race.kind, a.race.racers.map(({ name }) => name)], ['time', ['A', 'B']]);
+console.log('three answers, one countdown');
+
+const d = await join('D');
+assert.equal(d.race.phase, 'countdown');
+await everyone(({ race }) => race.phase === 'racing', 'Go', 12);
+const late = (Date.now() - d.race.go) % 2 ** 32;
+assert.ok(Math.abs(late < -(2 ** 31) ? late + 2 ** 32 : late) < 1500, `Go came ${late} ms late`);
+console.log('the room wakes up for Go, and someone who came late sees the race');
+
+const { racers } = a.race;
+b.say({ t: 'race-progress', id, metres: 500, points: 0 });
+await wait(300);
+assert.equal(a.race.racers, racers, 'progress right after other news waits');
+await wait(1800);
+b.say({ t: 'race-progress', id, metres: 560, points: 0 });
+await everyone(({ race }) => race.racers[0].progress === 560, 'progress');
+b.socket.close(1000);
+await until(() => b.closed, 'B to leave');
+await wait(300);
+const e = await join('E');
+assert.equal(e.slot, 4, 'the seat of a racer is kept');
+const again = await join('B', id);
+assert.equal(again.slot, b.slot);
+assert.equal(outcomeOf(again, 'B'), 'racing');
+console.log('a racer comes back to the same seat');
+
+a.say({ t: 'race-leave', id });
+await everyone(client => outcomeOf(client, 'A') === 'out', 'A to be out');
+assert.equal(d.race.phase, 'racing', 'the race goes on without the one who started it');
+again.say({ t: 'race-finish', id, time: 200_000, points: 0 });
+await wait(300);
+assert.equal(outcomeOf(d, 'B'), 'racing', 'nobody finishes before they can');
+again.socket.close(1000);
+await until(() => again.closed, 'B to leave again');
+await join('B');
+await everyone(({ race }) => race.phase === 'finished', 'the end');
+assert.deepEqual(d.race.racers.map(({ name, outcome }) => `${name} ${outcome}`), ['B out', 'A out']);
+console.log('a reloaded racer is out, and the race ends');
+
+d.say({ t: 'race-start', kind: 'drift' });
+await everyone(({ race }) => race.phase === 'joining' && race.id === id + 1, 'another race');
+await everyone(({ race }) => race.phase === 'countdown', 'joining to close by itself', 17);
+assert.deepEqual(a.race.racers.map(({ name }) => name), ['D']);
+console.log('joining closes after 15 s');
+for (const { socket } of clients) socket.close(1000);
+await wait(500);
+console.log('all race checks passed');
+process.exit(0);

@@ -165,6 +165,8 @@ function receive(message: ServerMessage) {
     set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room." });
     sendProfile();
     showIfNew();
+  } else if (message.t === "race") {
+    // Shown from the next change on.
   } else if (message.t === "leave") {
     const gone = remotes.get(message.slot);
     remotes.delete(message.slot);

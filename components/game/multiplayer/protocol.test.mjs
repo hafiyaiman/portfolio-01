@@ -84,10 +84,26 @@ test('client messages are checked', () => {
 test('server messages are checked', () => {
   const player = { slot: 7, name: 'Ali', build: '1000000000' };
   const full = { t: 'welcome', slot: 0, players: Array.from({ length: 7 }, (_, i) => ({ slot: i + 1, name: '\u{20BB7}'.repeat(16), build: '1000000000' })) };
-  assert.deepEqual(parseServerMessage(JSON.stringify(full)), full);
+  assert.deepEqual(parseServerMessage(JSON.stringify(full)), { ...full, race: null });
   assert.deepEqual(parseServerMessage(JSON.stringify({ t: 'join', player })), { t: 'join', player });
   assert.deepEqual(parseServerMessage('{"t":"leave","slot":2}'), { t: 'leave', slot: 2 });
   assert.deepEqual(parseServerMessage('{"t":"pong","at":1,"server":2}'), { t: 'pong', at: 1, server: 2 });
   for (const bad of [{ t: 'leave', slot: 8 }, { t: 'leave', slot: 1.5 }, { t: 'join', player: { ...player, slot: -1 } }, { t: 'join' }, { t: 'welcome', slot: 0 }, { t: 'other' }])
     assert.equal(parseServerMessage(JSON.stringify(bad)), null, JSON.stringify(bad));
+});
+
+test('race messages pass both ways, and older sides are understood', () => {
+  const race = { id: 5, kind: 'time', phase: 'countdown', by: 'Ali', closes: 1, go: 8001, racers: [{ grid: 0, slot: 1, name: 'Ali', progress: 60, points: 0, time: null, outcome: 'racing' }] };
+  const read = value => parseServerMessage(JSON.stringify(value));
+  assert.deepEqual(read({ t: 'race', race }), { t: 'race', race });
+  assert.deepEqual(read({ t: 'race', race: null }), { t: 'race', race: null });
+  assert.equal(read({ t: 'race', race: { ...race, go: 'x' } }), null);
+  assert.deepEqual(read({ t: 'welcome', slot: 0, players: [], race }).race, race);
+  assert.equal(read({ t: 'welcome', slot: 0, players: [] }).race, null, 'the server before races');
+  assert.equal(read({ t: 'welcome', slot: 0, players: [], race: 5 }).race, null, 'the room matters more than the race');
+  assert.deepEqual(parseClientMessage('{"t":"race-start","kind":"drift"}'), { t: 'race-start', kind: 'drift' });
+  assert.equal(parseClientMessage('{"t":"race-start","kind":"x"}'), null);
+  const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, race: 5 })).race, 5);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, race: 'x' })), hello);
 });

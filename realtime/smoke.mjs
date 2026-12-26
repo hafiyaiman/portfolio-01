@@ -32,6 +32,7 @@ for (let i = 0; i < 8; i++) {
   await until(() => client.got('welcome').length, `welcome ${i}`);
   assert.equal(client.got('welcome')[0].slot, i);
   assert.equal(client.got('welcome')[0].players.length, i);
+  assert.equal(client.got('welcome')[0].race, null);
   players.push(client);
 }
 await until(() => players[0].got('join').length === 7, 'seven joins');

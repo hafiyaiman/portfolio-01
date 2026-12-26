@@ -14,6 +14,14 @@ test('a ninth player finds the room full, a reload does not', () => {
   assert.deepEqual(takeSeat(seats(8), 'token-5'), { slot: 5, replaces: true });
 });
 
+test('a held seat waits for its own player and nobody else', () => {
+  const held = [{ slot: 2, token: 'racer' }], some = seats(8).filter(({ slot }) => slot !== 2);
+  assert.deepEqual(takeSeat(some, 'racer', held), { slot: 2, replaces: false });
+  assert.equal(takeSeat(some, 'new', held), null);
+  assert.deepEqual(takeSeat([], 'racer', held), { slot: 2, replaces: false });
+  assert.deepEqual(takeSeat(seats(2), 'new', held), { slot: 3, replaces: false });
+});
+
 test('packets held back by a stall are accepted, a flood is not', () => {
   const honest = new RateLimit();
   for (let i = 0; i < 100; i++) assert.ok(honest.take(i * 67));
