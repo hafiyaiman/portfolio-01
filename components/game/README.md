@@ -168,6 +168,20 @@ The start screen and the workshop show the player's own car live (`garage/CarSta
 
 `realtime/` is a Cloudflare Worker, deployed on its own with `npx wrangler deploy`. A room holds eight people. `MOST_ONLINE` in `realtime/wrangler.jsonc` limits everyone in all rooms together, to protect the free daily allowance; further players are told the servers are busy and can drive alone. `realtime/smoke.mjs` and `realtime/smoke-cap.mjs` check a running server.
 
+## Races
+
+From Genting Sempah to the resort loop, 13.1 km, as a time attack or for drift points. Alone the pause menu starts one at once. In a room it asks everyone first: 15 s to answer, 8 s to load the start line and count down, then Go. Those who decline or come later drive on freely.
+
+- **The room server runs the race** (`realtime/raceRules.ts`, kept in the room's storage and woken by its alarm). Each game measures its own time and points and reports them every 2 s; the server checks them, orders the drivers and ends the race: when everyone is done, 3 minutes after the first finisher (5 in a drift race), or after 40 minutes.
+- Out of the race: who leaves, covers less than 50 m of new road in 90 s, or stays disconnected for 60 s. The seat is kept for that minute. In a drift race those still driving at the end keep their points.
+- `race/raceRun.ts` follows one car. A jump of more than 60 m ahead is a missed part of the road: nothing counts until the car is recovered to where it left it. Drift points count on new road only, so circling earns nothing.
+- `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car (`race/bests.ts`).
+- The S70 cannot score drift points, so its driver is offered the S15.
+- J or R3 joins and races again; N or L3 declines and closes the result.
+- With `?perf`, `window.__RACE__` starts and inspects races.
+
+`node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
+
 Four suspension rays originate at chassis-local wheel mounts and exclude the chassis collider. The wheel visuals follow suspension travel and have no rigid colliders. The 1,240 kg chassis remains fully dynamic, with explicit mass properties and chassis/roof impact colliders. No roll or pitch locks are used.
 
 At each fixed 1/120-second physics step, `physics/s15Physics.ts` runs the shared game/test simulation:

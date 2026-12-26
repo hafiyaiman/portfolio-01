@@ -50,9 +50,9 @@
   .missed { top: 56px; max-width: 176px; }
   .missed p { font-size: 13px; line-height: 1.2; }
   /* Between the map and the dial, and above the line with the map's source. */
-  .result { top: 10px; bottom: 20px; translate: -50%; max-height: none; width: min(412px, 100% - 464px); padding: 14px 16px 12px; }
+  .result { top: 10px; translate: -50%; max-height: calc(100% - 30px); width: min(412px, 100% - 464px); padding: 14px 16px 12px; }
   .result h2 { font-size: 22px; }
-  .places { flex: 1; margin: 8px 0 10px; }
+  .places { margin: 8px 0 10px; }
   .places li { padding: 4px 0; font-size: 15px; }
   .places li:first-child { font-size: 17px; }
 }
