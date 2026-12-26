@@ -1,5 +1,6 @@
 import type { Telemetry } from "../stores/useGameStore";
 import { tireMix } from "./tireMix";
+import { turboMix } from "./turboMix";
 
 type Voice = { source: OscillatorNode; gain: GainNode };
 type Noise = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode };
@@ -503,7 +504,7 @@ export class VehicleSound {
     }
   }
 
-  /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine. */
+  /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine and turbo. */
   update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false) {
     const now = this.context.currentTime;
     const active = !state.paused && !muted && volume > 0;
@@ -605,16 +606,15 @@ export class VehicleSound {
 
     // Turbo spool whistle & induction sound
     const boost = Math.max(0, Math.min(1, state.boost));
-    const whistleFreq = 1600 + boost * 3200;
-    this.smooth(this.turboWhistle.source.frequency, whistleFreq, 0.12);
-    this.smooth(this.turboWhistle2.source.frequency, whistleFreq * 1.018, 0.12);
-    const whistleVol = Math.pow(boost, 1.3) * (0.05 + load * 0.07) * (quiet ? 0.3 : 1);
-    this.smooth(this.turboWhistle.gain.gain, whistleVol, 0.08);
-    this.smooth(this.turboWhistle2.gain.gain, whistleVol * 0.75, 0.08);
+    const { whistle, whistleTone, intake, intakeTone } = turboMix({ boost, load, rpm, cut }, quiet);
+    this.smooth(this.turboWhistle.source.frequency, whistleTone, 0.12);
+    this.smooth(this.turboWhistle2.source.frequency, whistleTone * 1.018, 0.12);
+    this.smooth(this.turboWhistle.gain.gain, whistle, 0.08);
+    this.smooth(this.turboWhistle2.gain.gain, whistle * 0.75, 0.08);
 
     // Induction air rushing into the intercooler
-    this.smooth(this.intakeWhoosh.filter.frequency, 400 + rpm * 0.22 + boost * 1400);
-    this.smooth(this.intakeWhoosh.gain.gain, (0.01 + load * 0.16 + boost * 0.12) * cut);
+    this.smooth(this.intakeWhoosh.filter.frequency, intakeTone);
+    this.smooth(this.intakeWhoosh.gain.gain, intake);
 
     // ─── Real Recorded Asphalt Drift Sliding ───────────────────────────
     const { slip, speed, intensity: driftIntensity, playbackRate } = tireMix(state, active && !reset, pushes);
