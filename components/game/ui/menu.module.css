@@ -13,6 +13,11 @@
   color: var(--text); font-family: var(--font-text), "Arial Narrow", Arial, sans-serif; font-weight: 500;
 }
 .theme button, .theme a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* A held finger drives. On a phone it may not select words or open the menu with Copy and Share. */
+@media (pointer: coarse) {
+  .theme { user-select: none; -webkit-touch-callout: none; }
+  .theme :is(input, textarea) { user-select: text; -webkit-touch-callout: default; }
+}
 
 /* Every surface is a slab behind the words, so that only the slab leans and the words stay easy to read. */
 .board, .title, .section, .row, .button, .strip { position: relative; isolation: isolate; }

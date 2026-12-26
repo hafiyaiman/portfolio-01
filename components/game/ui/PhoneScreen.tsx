@@ -32,9 +32,13 @@ export function PhoneScreen({ children }: { children: ReactNode }) {
     const tap = ({ target }: MouseEvent) => {
       if (isPhone() && mayFill(target instanceof Element ? target : null)) void fillScreen();
     };
+    // The driving pads send no clicks.
+    const lift = (event: PointerEvent) => { if (event.target instanceof Element && event.target.closest("[data-pads]")) tap(event); };
     document.addEventListener("click", tap, true);
+    document.addEventListener("pointerup", lift, true);
     return () => {
       document.removeEventListener("click", tap, true);
+      document.removeEventListener("pointerup", lift, true);
       void leaveScreen();
     };
   }, []);

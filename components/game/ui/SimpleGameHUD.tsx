@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, type Ref } from "react";
-import { Pause, ArrowLeft, ArrowRight, Users, Volume2 } from "lucide-react";
+import { Pause, Users, Volume2 } from "lucide-react";
 import { useGameStore, initAssistFromStorage, type Telemetry } from "../stores/useGameStore";
-import { clearDrivingInput, drivingInput, type DrivingAction } from "../physics/useDrivingInput";
+import { clearDrivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
 import { RacingPauseMenu } from "./RacingPauseMenu";
@@ -17,6 +17,7 @@ import { useRoomStore } from "../multiplayer/useRoomStore";
 import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
 import { TollNotice } from "./TollNotice";
+import { TouchPads } from "./TouchPads";
 import { hudInterval, writeAttribute, writeText } from "./hudWrite";
 import styles from "./SimpleGameHUD.module.css";
 
@@ -98,7 +99,7 @@ function RacingTelemetry() {
   const speed = useRef<SVGTextElement>(null), gear = useRef<SVGTextElement>(null);
   const needle = useRef<SVGGElement>(null), description = useRef<SVGDescElement>(null);
   const score = useRef<HTMLSpanElement>(null), multiplier = useRef<HTMLSpanElement>(null);
-  const ring = useRef<SVGCircleElement>(null);
+  const scoreBox = useRef<HTMLDivElement>(null);
   const boostNeedle = useRef<SVGGElement>(null);
   const interval = useRef(0);
   const { effects } = useQuality();
@@ -138,8 +139,8 @@ function RacingTelemetry() {
       // Right after a reset the car's place on the route is not known yet.
       if (state.area) updateRoute(state);
       writeText(score.current, Math.floor(state.score).toLocaleString());
-      writeText(multiplier.current, state.drifting ? `Drift x${state.multiplier.toFixed(1)}` : "Drift score");
-      writeAttribute(ring.current, "stroke-dasharray", `${Math.min(100, state.multiplier / 5 * 100).toFixed(1)} 100`);
+      writeText(multiplier.current, state.drifting ? `Drift x${state.multiplier.toFixed(1)}` : "Drift points");
+      if (scoreBox.current) scoreBox.current.dataset.state = state.drifting ? "drifting" : state.score >= 1 ? "kept" : "empty";
       if (description.current && performance.now() - describedAt > 1000) {
         description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM, turbo boost ${boost.toFixed(2)} bar${state.abs ? ", anti-lock brakes working" : ""}${state.stability ? ", stability control working" : ""}.`;
         describedAt = performance.now();
@@ -166,15 +167,9 @@ function RacingTelemetry() {
   }, []);
   return <>
     <div className={styles.routeMessage}><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small></span></p></div>
-    {drifts && <div className={styles.score} aria-label="Drift score">
-      <svg viewBox="0 0 60 60" aria-hidden="true">
-        <circle cx="30" cy="30" r="24" fill="none" stroke="white" strokeOpacity=".2" strokeWidth="5" />
-        <circle ref={ring} cx="30" cy="30" r="24" fill="none" stroke="var(--pick)" strokeWidth="5" pathLength="100" strokeDasharray="20 100" transform="rotate(-90 30 30)" />
-        <circle cx="30" cy="30" r="16" fill="#1a363e" fillOpacity=".35" stroke="white" strokeWidth="1.5" />
-        <path d="m30 18 3.3 8.2 8.7.7-6.7 5.7 2.1 8.5-7.4-4.6-7.4 4.6 2.1-8.5-6.7-5.7 8.7-.7Z" fill="white" transform="translate(5 5) scale(.83)" />
-      </svg>
+    {drifts && <div ref={scoreBox} className={styles.score} data-state="empty" aria-label="Drift points">
       <span ref={score} className={styles.scoreNumber}>0</span>
-      <span ref={multiplier} className={styles.scoreLabel}>Drift score</span>
+      <span ref={multiplier} className={styles.scoreLabel}>Drift points</span>
     </div>}
     <div className={styles.minimap}>
       <svg className={styles.overview} viewBox={`0 0 ${OVERVIEW.width} ${OVERVIEW.height}`} role="img" aria-label={`Whole route from Genting Sempah at the bottom to the resort loop at the top. Your car is the cyan dot.${accompanied ? " Friends are the numbered dots." : ""}`}>
@@ -232,16 +227,8 @@ function RacingTelemetry() {
   </>;
 }
 
-function TouchControl({ action, children }: { action: DrivingAction; children: React.ReactNode }) {
-  const release = () => { drivingInput[action] = false; };
-  return <button className={styles.touchButton} aria-label={action} onPointerDown={event => {
-    event.currentTarget.setPointerCapture(event.pointerId); drivingInput[action] = true;
-  }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>{children}</button>;
-}
-
 export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
   const paused = useGameStore(state => state.paused);
-  const { drifts } = carOf(useGarageStore(state => state.build));
   const audioStatus = useAudioStore(state => state.status);
   const badge = useRoomStore(roomBadge);
   const news = useRoomStore(roomNews);
@@ -260,10 +247,7 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>
-      <div className={styles.touchControls}>
-        <div><TouchControl action="left"><ArrowLeft size={20} /></TouchControl><TouchControl action="right"><ArrowRight size={20} /></TouchControl></div>
-        <div><TouchControl action="brake">Brake</TouchControl><TouchControl action="handbrake">{drifts ? "Drift" : "Park"}</TouchControl><TouchControl action="throttle">Gas</TouchControl></div>
-      </div>
+      <TouchPads />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
     {/* The menu hides this one from screen readers and has its own. */}

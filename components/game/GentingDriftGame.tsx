@@ -6,6 +6,7 @@ import {
   Component,
   useEffect,
   type CSSProperties,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { PhoneScreen } from "./ui/PhoneScreen";
@@ -67,6 +68,12 @@ class GameBoundary extends Component<
   }
 }
 
+/** Android opens a menu with Share under a held finger. Fields keep theirs, for pasting. */
+function blockHoldMenu(event: MouseEvent) {
+  const touched = (event.nativeEvent as globalThis.PointerEvent).pointerType === "touch" || window.matchMedia("(pointer: coarse)").matches;
+  if (touched && !(event.target as Element).closest("input, textarea")) event.preventDefault();
+}
+
 export function GentingDriftGame() {
   const stage = useStage(state => state.stage);
   const garageOpen = useGarageStore(state => state.open);
@@ -110,6 +117,7 @@ export function GentingDriftGame() {
     <main
       data-driving-game
       aria-label="Genting Highlands drift game"
+      onContextMenu={blockHoldMenu}
       className={`${menu.theme} ${menuFonts} relative h-dvh w-full overflow-hidden bg-(--night)`}
       style={
         {
