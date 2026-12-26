@@ -22,7 +22,7 @@ const GRIDS = [{ reach: 7000, step: 70 }, { reach: 42000, step: 200 }];
 const sideOf = ({ reach, step }) => 2 * reach / step + 1;
 
 /** Grid of the horizon mesh: 1024 steps a side around both roads. */
-export const GRID = { left: -38912, bottom: -41312, step: 76, size: 1025 };
+export const GRID = { left: -38912, bottom: -36512, step: 76, size: 1025 };
 // Largest height error of the mesh, as an angle seen from the nearest road, and the distance below which it stops shrinking.
 const ANGLE = 0.0062, NEAREST = 550;
 // The same for the lighter copy that short view distances draw.
@@ -72,7 +72,7 @@ export async function readHeights() {
   const grids = [{ ...GRIDS[0], values: values.subarray(0, first) }, { ...GRIDS[1], values: values.subarray(first) }];
   return (x, z) => {
     const { reach, step, values } = Math.max(Math.abs(x), Math.abs(z)) < GRIDS[0].reach ? grids[0] : grids[1];
-    return bilinear(values, sideOf({ reach, step }), (x + reach) / step, (z + reach) / step) - ROUTE_INFO.elevationBaseline;
+    return bilinear(values, sideOf({ reach, step }), (x + reach) / step, (reach - z) / step) - ROUTE_INFO.elevationBaseline;
   };
 }
 

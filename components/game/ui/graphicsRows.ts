@@ -23,6 +23,8 @@ const SHADOWS: readonly Quality["shadows"][] = ["off", "basic", "medium", "high"
 const REFLECTIONS: readonly Quality["reflections"][] = ["static", "basic", "medium", "high"];
 const EFFECTS: readonly Quality["effects"][] = ["low", "medium", "high"];
 
+const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
+
 function step<T>(options: readonly T[], current: T, direction: 1 | -1): T {
   const index = options.indexOf(current);
   // Custom is not in the list: next starts at the first option, previous at the last.
@@ -36,12 +38,12 @@ function cycler<T>(label: string, help: string, value: string, options: readonly
 }
 
 function toggle(label: string, help: string, on: boolean, set: (on: boolean) => void): PauseRow {
-  return cycler(label, help, on ? "ON" : "OFF", [true, false], on, set);
+  return cycler(label, help, on ? "On" : "Off", [true, false], on, set);
 }
 
 function frameLimitName(limit: FrameLimit) {
-  if (limit === "display") return "MATCH DISPLAY";
-  return limit === "unlimited" ? "UNLIMITED" : `${limit} FPS`;
+  if (limit === "display") return "Match display";
+  return limit === "unlimited" ? "Unlimited" : `${limit} FPS`;
 }
 
 export function buildGraphicsRows(
@@ -49,7 +51,7 @@ export function buildGraphicsRows(
   { setPreset, setQuality, setOption }: Actions,
 ): PauseRow[] {
   const quality = resolveQuality(settings, autoLevel);
-  const preset = settings.preset === "auto" ? `AUTO (${autoLevel.toUpperCase()})` : settings.preset.toUpperCase();
+  const preset = settings.preset === "auto" ? `Auto (${autoLevel})` : capital(settings.preset);
   const scale = (change: number) => () => {
     const resolutionScale = Math.max(50, Math.min(110, quality.resolutionScale + change));
     if (resolutionScale !== quality.resolutionScale) setQuality({ resolutionScale });
@@ -69,13 +71,13 @@ export function buildGraphicsRows(
     cycler("View distance", "How far you can see before the mist.",
       `${quality.viewDistance} m`, VIEW_DISTANCES, quality.viewDistance, viewDistance => setQuality({ viewDistance })),
     cycler("Vegetation", "Tree detail and density.",
-      quality.vegetation.toUpperCase(), LEVELS, quality.vegetation, vegetation => setQuality({ vegetation })),
+      capital(quality.vegetation), LEVELS, quality.vegetation, vegetation => setQuality({ vegetation })),
     cycler("Shadows", "Basic draws a soft shadow under the car only.",
-      quality.shadows.toUpperCase(), SHADOWS, quality.shadows, shadows => setQuality({ shadows })),
+      capital(quality.shadows), SHADOWS, quality.shadows, shadows => setQuality({ shadows })),
     cycler("Reflections", "Static uses a fixed sky. Higher settings reflect the road around you.",
-      quality.reflections.toUpperCase(), REFLECTIONS, quality.reflections, reflections => setQuality({ reflections })),
+      capital(quality.reflections), REFLECTIONS, quality.reflections, reflections => setQuality({ reflections })),
     cycler("Effects", "Amount of tyre smoke and mist.",
-      quality.effects.toUpperCase(), EFFECTS, quality.effects, effects => setQuality({ effects })),
+      capital(quality.effects), EFFECTS, quality.effects, effects => setQuality({ effects })),
     toggle("Show FPS", "Shows the frame rate while driving.",
       settings.showFps, showFps => setOption({ showFps })),
   ];

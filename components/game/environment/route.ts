@@ -1,6 +1,9 @@
-import type { Vector3 } from "three";
-import { CLIMB_LENGTH, climbFrame, nearestClimb, outsideClimb, type RoadFrame } from "./climb.ts";
+import { Vector3 } from "three";
+import { CLIMB_LENGTH, climbFrame, climbSurfaceAt, nearestClimb, outsideClimb, type RoadFrame } from "./climb.ts";
+import { drivingOffset, hasWall, lowerWallAt, medianAt } from "./toll.ts";
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, SPAWN_DISTANCE } from "./track.ts";
+
+const UP = new Vector3(0, 1, 0);
 
 /** One climb and one lap. */
 export const ROUTE_LENGTH = CLIMB_LENGTH + ROAD_LENGTH;
@@ -8,6 +11,26 @@ export const ROUTE_LENGTH = CLIMB_LENGTH + ROAD_LENGTH;
 /** Road at a distance from Genting Sempah. Past the first lap it keeps lapping the loop. */
 export function routeFrame(distance: number): RoadFrame {
   return distance < CLIMB_LENGTH ? climbFrame(distance) : roadFrame(((distance - CLIMB_LENGTH) / ROAD_LENGTH) % 1);
+}
+
+/** Where a car is put on the road and the way it faces: on its own side of the wall, and on the centreline where there is none. */
+export function drivingFrame(distance: number, direction: 1 | -1) {
+  const { point, tangent, right } = routeFrame(distance), offset = drivingOffset(distance, direction);
+  if (offset) {
+    const ahead = Math.atan2(drivingOffset(distance + 0.5, direction) - drivingOffset(distance - 0.5, direction), 1);
+    point.addScaledVector(right, offset);
+    point.y = climbSurfaceAt(distance, point.x, point.z);
+    tangent.applyAxisAngle(UP, ahead);
+  }
+  return { point, tangent: tangent.multiplyScalar(direction) };
+}
+
+/** The way a car belongs to at a place on the route: that of its side of the dividing wall, and the way it faces where nothing divides the road. */
+export function wayAt(distance: number, { x, z }: { x: number; z: number }, facing: 1 | -1): 1 | -1 {
+  if (!hasWall(distance)) return facing;
+  const { point, right } = climbFrame(distance), aside = (x - point.x) * right.x + (z - point.z) * right.z - (medianAt(distance) + lowerWallAt(distance)) / 2;
+  // Right on the wall either side will do.
+  return Math.abs(aside) < 0.5 ? facing : aside > 0 ? 1 : -1;
 }
 
 /** Road nearest to a position. Height counts, so a car recovers to the leg it was on. */
@@ -26,7 +49,7 @@ export const START_POINTS: Record<StartPoint, { label: string; distance: number 
 };
 
 export function startFrame(start: StartPoint) {
-  const { point, tangent } = routeFrame(START_POINTS[start].distance);
+  const { point, tangent } = drivingFrame(START_POINTS[start].distance, 1);
   return { spawn: point, yaw: Math.atan2(tangent.x, tangent.z) };
 }
 

@@ -4,17 +4,19 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../../../scripts/lib/glb.mjs';
-import { climbClearance, CLIMB_LENGTH, climbFrame, TURNAROUND } from '../environment/climb.ts';
-import { routeFrame, START_POINTS } from '../environment/route.ts';
+import { climbClearance, CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
+import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
+import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH } from '../environment/track.ts';
 import { cellDistance } from '../world/cells.ts';
 import { resolveDrive } from './driveDirection.ts';
 import { ParkingBrake } from './parkingBrake.ts';
 import { RouteTracker } from './routeTracker.ts';
-import { gearForSpeed, S15, S15Vehicle } from './s15Physics.ts';
+import { S15, S15Vehicle } from './s15Physics.ts';
+import { S70Vehicle } from './s70Physics.ts';
 import { StrayWatch } from './strayWatch.ts';
 
-// The real vehicle on the shipped collision cells, driven along the centreline.
+// The real vehicle on the shipped collision cells, driven where a car belongs: on its own side of the wall.
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
 await R.init();
 const dt = 1 / 120, root = process.env.WORLD_CELLS ?? 'public/maps/genting/world/';
@@ -39,18 +41,18 @@ async function course(from, to, margin = 60) {
 }
 
 /** The car as CarController builds it. `along` is 1 facing away from Sempah, -1 towards it. */
-function car(world, distance, along = 1, speed = 0) {
-  const { point, tangent } = routeFrame(distance);
-  tangent.multiplyScalar(along);
+function car(world, distance, along = 1, speed = 0, vehicle = new S15Vehicle()) {
+  const { spec } = vehicle;
+  const { point, tangent } = drivingFrame(distance, along);
   const yaw = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(tangent.x, tangent.z));
-  const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(point.x, point.y + S15.cgHeight + 0.25, point.z)
+  const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(point.x, point.y + spec.cgHeight + 0.25, point.z)
     .setRotation(yaw).setLinvel(tangent.x * speed, tangent.y * speed, tangent.z * speed).setAngularDamping(0.15).setCanSleep(false));
   world.createCollider(R.ColliderDesc.roundCuboid(0.78, 0.12, 2.05, 0.05).setTranslation(0, -0.07, 0).setFriction(0.2).setRestitution(0.02)
-    .setMassProperties(S15.mass, { x: 0, y: 0.1, z: 0 }, S15.inertia, { x: 0, y: 0, z: 0, w: 1 }), body);
+    .setMassProperties(spec.mass, { x: 0, y: 0.1, z: 0 }, spec.inertia, { x: 0, y: 0, z: 0, w: 1 }), body);
   world.createCollider(R.ColliderDesc.cuboid(0.63, 0.2, 1).setTranslation(0, 0.42, -0.1).setMass(0).setFriction(0.25), body);
-  const vehicle = new S15Vehicle(), tracker = new RouteTracker(distance), stray = new StrayWatch();
-  vehicle.wheels.forEach(wheel => { wheel.omega = speed / S15.radius; });
-  let selector = { direction: 1, stoppedFor: 0 }, gear = gearForSpeed(speed, 1), cooldown = 0, time = 0;
+  const tracker = new RouteTracker(distance), stray = new StrayWatch();
+  vehicle.wheels.forEach(wheel => { wheel.omega = speed / spec.radius; });
+  let selector = { direction: 1, stoppedFor: 0 }, gear = vehicle.nextGear(speed, 1, 1), cooldown = 0, time = 0;
   const state = {
     body, vehicle, tracker,
     /** Set to hold the car as after a spawn. */
@@ -68,8 +70,8 @@ function car(world, distance, along = 1, speed = 0) {
       if (drive.direction === -1) gear = -1;
       else if (gear === -1) gear = 1;
       else if (!cooldown && vehicle.grounded >= 3) {
-        const next = gearForSpeed(vehicle.speed, gear);
-        if (next !== gear) { gear = next; cooldown = 0.45; }
+        const next = vehicle.nextGear(vehicle.speed, gear, drive.throttle);
+        if (next !== gear) { gear = next; cooldown = vehicle.shift.wait; }
       }
       const own = drive.braking ? drive.brakeAmount || 1 : 0;
       vehicle.step(body, world, R, { steer, throttle: drive.throttle, direction: drive.direction,
@@ -99,8 +101,8 @@ function car(world, distance, along = 1, speed = 0) {
 function paceAt(distance, along, limit) {
   let pace = limit;
   for (let ahead = 0; ahead <= 50; ahead += 10) {
-    const [a, b] = [0, 12].map(d => routeFrame(Math.max(0, distance + along * (ahead + d))).tangent);
-    const turn = Math.acos(Math.min(1, (a.x * b.x + a.z * b.z) / (Math.hypot(a.x, a.z) * Math.hypot(b.x, b.z)))) / 12;
+    const [p, q] = [0, 12].map(d => drivingFrame(Math.max(0, distance + along * (ahead + d)), along)), a = p.tangent, b = q.tangent;
+    const turn = Math.acos(Math.min(1, (a.x * b.x + a.z * b.z) / (Math.hypot(a.x, a.z) * Math.hypot(b.x, b.z)))) / Math.max(1, p.point.distanceTo(q.point));
     pace = Math.min(pace, Math.sqrt((3.2 / Math.max(turn, 1e-4)) + 2 * 3 * ahead));
   }
   return pace;
@@ -116,8 +118,8 @@ function follow(driver, along, limit, until, seconds) {
     if (until(distance, driver)) { result.time = i * dt; return result; }
     if (i % 12 === 0) pace = paceAt(distance, along, limit);
     const reach = 7 + driver.vehicle.speed * 0.45;
-    driver.towards(routeFrame(Math.max(0, distance + along * reach)).point, pace);
-    const { position, up, forward, vehicle } = driver, road = routeFrame(driver.tracker.distance);
+    driver.towards(drivingFrame(Math.max(0, distance + along * reach), along).point, pace);
+    const { position, up, forward, vehicle } = driver, road = drivingFrame(driver.tracker.distance, along);
     assert.equal(driver.strayedAt, null, 'brought back while on the road');
     window.push([driver.body.linvel().y, Math.asin(forward.y)]);
     if (window.length > 12) {
@@ -222,20 +224,31 @@ test('it pulls away from standstill on the steepest stretch', () => {
   driver.remove();
 });
 
-test('the join is no rougher than the loop itself, both ways', () => {
+test('every car climbs away from a standstill at KM 21.7, up the mountain and down', () => {
+  const places = [];
+  for (let d = 21400; d <= 21900; d += 10) places.push([Math.abs(routeFrame(d + 15).point.y - routeFrame(d - 15).point.y) / 30, d]);
+  for (const at of [21700, places.sort((a, b) => b[0] - a[0])[0][1]]) for (const [name, make] of Object.entries({ S15: () => new S15Vehicle(), 'S70 turbo': () => new S70Vehicle(0), 'S70 non-turbo': () => new S70Vehicle(1) })) for (const way of [1, -1]) {
+    const driver = car(loop, at, way, 0, make());
+    for (let i = 0; i < 0.5 / dt; i++) driver.step({ brake: 1 });
+    const result = follow(driver, way, 12, distance => way * (distance - at) > 100, 30);
+    assert.ok(result.time < 25 && result.off < 5, `${name} ${way > 0 ? 'down' : 'up'} from ${at} m: ${JSON.stringify(result)}`);
+    driver.remove();
+  }
+});
+
+test('the join is smooth, both ways', () => {
   const rough = (world, from, to) => {
     const along = Math.sign(to - from), driver = car(world, from, along);
     const result = follow(driver, along, 17, distance => along * (distance - to) > 0, 120);
     driver.remove();
     return result;
   };
-  const own = rough(loop, CLIMB_LENGTH + 8200, CLIMB_LENGTH + 8900);
-  console.log('loop', brief(own));
+  console.log('loop', brief(rough(loop, CLIMB_LENGTH + 8200, CLIMB_LENGTH + 8900)));
   for (const [from, to] of [[-300, 250], [250, -300]]) {
     const join = rough(climb, CLIMB_LENGTH + from, CLIMB_LENGTH + to);
     console.log(from < to ? 'join uphill' : 'join downhill', brief(join));
-    assert.ok(join.heave < own.heave && join.heave < 0.5, `vertical speed changes ${join.heave.toFixed(2)} m/s in 0.1 s at ${join.heaveAt} m`);
-    assert.ok(join.pitch < own.pitch && join.pitch < 0.04, `pitch changes ${join.pitch.toFixed(3)} rad in 0.1 s at ${join.pitchAt} m`);
+    assert.ok(join.heave < 0.3, `vertical speed changes ${join.heave.toFixed(2)} m/s in 0.1 s at ${join.heaveAt} m`);
+    assert.ok(join.pitch < 0.04, `pitch changes ${join.pitch.toFixed(3)} rad in 0.1 s at ${join.pitchAt} m`);
     assert.ok(join.off < 4 && join.slowest > 5 && join.upright > 0.9, 'no barrier or edge in the way');
   }
 });
@@ -248,7 +261,8 @@ function along(world, points, limit, seconds = 60) {
   driver.body.setLinvel(ahead.clone().multiplyScalar(6), true);
   driver.vehicle.wheels.forEach(wheel => { wheel.omega = 6 / S15.radius; });
   let at = 0, air = 0;
-  const speeds = [], turnAt = i => { const [a, b, c] = [i, i + 3, i + 6].map(k => points[Math.min(points.length - 1, k)]), u = b.clone().sub(a), v = c.clone().sub(b); return Math.abs(Math.atan2(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z)) / Math.max(1, u.length()); };
+  // At the last points v is nothing; adding 0 keeps atan2 from reading a minus zero as a turn by half a circle.
+  const speeds = [], turnAt = i => { const [a, b, c] = [i, i + 3, i + 6].map(k => points[Math.min(points.length - 1, k)]), u = b.clone().sub(a), v = c.clone().sub(b); return Math.abs(Math.atan2(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z + 0)) / Math.max(1, u.length()); };
   for (let i = 0; i < seconds / dt; i++) {
     const { position } = driver, flat = k => Math.hypot(points[k].x - position.x, points[k].z - position.z);
     while (at < points.length - 1 && flat(at + 1) <= flat(at)) at++;
@@ -303,17 +317,18 @@ test('the whole climb drives up, and its upper legs down, without a snag', () =>
   }
 });
 
-// Several minutes: FULL_ROUTE=-4,0,4 drives those lines of the climb and the loop, both ways.
+// Several minutes: FULL_ROUTE=-4,0,4 drives those lines of the loop, both ways, and lines a quarter as far beside the driving lane on the climb.
 const lines = process.env.FULL_ROUTE?.split(',').map(Number) ?? [];
 test('the whole route drives both ways on every line without a snag', { skip: !lines.length }, async () => {
   const whole = await open(0, CLIMB_LENGTH + ROAD_LENGTH);
   for (const [name, start, end] of [['climb', 60, CLIMB_LENGTH - 60], ['loop', CLIMB_LENGTH + 60, CLIMB_LENGTH + ROAD_LENGTH - 60]].filter(([name]) => (process.env.ROADS ?? 'climb,loop').includes(name))) for (const side of lines) for (const way of [1, -1]) {
     const points = [];
     for (let d = start; d <= end; d++) {
-      const { point, right } = routeFrame(d), p = point.clone().addScaledVector(right, side);
+      const offset = name === 'loop' ? side : drivingOffset(d, way) + side / 4;
+      const { point, right } = routeFrame(d), p = point.clone().addScaledVector(right, offset);
       // Inside a kink tighter than the line's offset, the line cuts the corner instead of folding back.
       const near = name === 'loop' ? nearestLoopPoint(p.x, p.z).away : climbClearance(p.x, p.z);
-      if (near > Math.abs(side) - 0.05 && !(points.length && p.distanceTo(points.at(-1)) < 0.4)) points.push(p);
+      if (near > Math.abs(offset) - 0.05 && !(points.length && p.distanceTo(points.at(-1)) < 0.4)) points.push(p);
     }
     // The loop has kinks of 2.5 m radius, sharper than any car can turn. There the line is rounded as a driver would, on the pavement.
     if (name === 'loop') for (let pass = 0; pass < 600; pass++) {
@@ -335,8 +350,9 @@ test('the whole route drives both ways on every line without a snag', { skip: !l
 test('the barrier at the lower end holds at 60 km/h', () => {
   const { point, tangent, right } = climbFrame(0);
   let farthest = 0;
+  const middle = climbFrame(50).point;
   for (const offset of [-4, 0, 4]) for (const aside of [-10, 0, 10]) {
-    const driver = car(climb, 50, -1, 60 / 3.6), start = driver.position.addScaledVector(climbFrame(50).right, offset);
+    const driver = car(climb, 50, -1, 60 / 3.6), start = middle.clone().setY(driver.position.y).addScaledVector(climbFrame(50).right, offset);
     driver.body.setTranslation(start, true);
     const aim = point.clone().addScaledVector(tangent, -60).addScaledVector(right, aside * 3);
     let hit = 0;
@@ -373,19 +389,47 @@ test('it turns round at the lower end without reversing', () => {
   driver.remove();
 });
 
-test('the rails hold a car thrown at them at up to 250 km/h, without continuous collision', async () => {
-  for (const at of [3000, 9000]) {
+test('the rails and the wall hold a car thrown at them at up to 250 km/h, without continuous collision', async () => {
+  for (const at of [3200, 9000]) {
     const world = await course(at - 60, at + 60);
-    for (const kmh of [80, 140, 200, 250]) for (const angle of [0.3, 0.8, Math.PI / 2]) for (const way of [1, -1]) {
-      const it = car(world, at), { point, tangent, right } = routeFrame(at), v = kmh / 3.6;
-      it.body.setLinvel(new Vector3().addScaledVector(tangent, Math.cos(angle) * v).addScaledVector(right, way * Math.sin(angle) * v), true);
-      let far = 0;
+    for (const kmh of [80, 140, 200, 250]) for (const angle of [0.3, 0.8, Math.PI / 2]) for (const way of [1, -1]) for (const direction of [1, -1]) {
+      const it = car(world, at, direction), { tangent, right } = routeFrame(at), v = kmh / 3.6;
+      it.body.setLinvel(new Vector3().addScaledVector(tangent, direction * Math.cos(angle) * v).addScaledVector(right, way * Math.sin(angle) * v), true);
+      let far = 0, near = Infinity;
       for (let i = 0; i < 60; i++) {
         it.step({});
-        far = Math.max(far, Math.abs(it.position.sub(point).dot(right)));
+        const [{ distance: d }] = climbLegs(it.position.x, it.position.z, 64), here = climbFrame(d), across = direction * it.position.sub(here.point).dot(here.right);
+        far = Math.max(far, across);
+        near = Math.min(near, across);
       }
       it.remove();
-      assert.ok(far < 9, `${kmh} km/h at ${angle.toFixed(1)}: ${far.toFixed(1)} m from the middle`);
+      assert.ok(far < 9 + SPLIT + (direction < 0 ? bandAt(at) + 1 : 0) && near > 0, `${kmh} km/h at ${angle.toFixed(1)}: from ${near.toFixed(1)} to ${far.toFixed(1)} m on its side of the wall`);
     }
+  }
+});
+
+test('at the toll the wall, the islands and the outer rails hold a car, and both ways are free to drive', async () => {
+  const world = await course(TOLL.distance - 170, TOLL.distance + 220);
+  const throwAt = (distance, direction, kmh, angle, way) => {
+    const it = car(world, distance), { point, tangent } = drivingFrame(distance, direction), v = kmh / 3.6, aside = new Vector3(tangent.z, 0, -tangent.x).normalize();
+    it.body.setTranslation(point.clone().setY(point.y + S15.cgHeight + 0.25), true);
+    it.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(tangent.x, tangent.z)), true);
+    it.body.setLinvel(tangent.clone().multiplyScalar(Math.cos(angle) * v).addScaledVector(aside, way * Math.sin(angle) * v), true);
+    for (let i = 0; i < 90; i++) {
+      it.step({});
+      const [{ distance: d }] = climbLegs(it.position.x, it.position.z, 64), { point: middle, right } = climbFrame(d), across = (it.position.x - middle.x) * right.x + (it.position.z - middle.z) * right.z, along = d - TOLL.distance;
+      const label = `${direction > 0 ? 'up' : 'down'} from ${(distance - TOLL.distance).toFixed(0)}, ${kmh} km/h at ${(way * angle).toFixed(1)}: ${across.toFixed(1)} m across at ${along.toFixed(0)}`;
+      if (along > MEDIAN.from + 2 && along < MEDIAN.to - 2) assert.ok(direction > 0 ? across > medianAt(d) : across < medianAt(d), label);
+      assert.ok(across < 9 + plazaExtra(d, 1) && across > -9 - plazaExtra(d, -1), label);
+    }
+    it.remove();
+  };
+  for (const from of [-45, -30, 0, 30, 60]) for (const direction of [1, -1]) for (const kmh of [60, 140, 200]) for (const angle of [0.3, 0.8, Math.PI / 2]) for (const way of [1, -1]) throwAt(TOLL.distance + from, direction, kmh, angle, way);
+  // Along the lines a car is put back on, up through its lane and down past the plaza.
+  const path = (from, to, direction) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => drivingFrame(TOLL.distance + from + Math.sign(to - from) * i, direction).point);
+  for (const [from, to, direction] of [[-150, 200, 1], [200, -150, -1]]) {
+    const result = along(world, path(from, to, direction), 20);
+    console.log(direction > 0 ? 'up' : 'down', brief(result));
+    assert.ok(result.jolt < 1.6 && result.slowest > 5 && result.upright > 0.9 && result.off < 1.5, brief(result));
   }
 });

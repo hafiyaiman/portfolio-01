@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { useGameStore } from "../stores/useGameStore";
+import { carOf } from "../garage/cars";
+import { useGarageStore } from "../garage/useGarageStore";
 import { useAudioStore } from "./useAudioStore";
 import { VehicleSound } from "./VehicleSound";
 
@@ -14,7 +16,8 @@ export function GameAudio() {
 
     const update = () => {
       const settings = useAudioStore.getState();
-      sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted);
+      const { quiet, drifts } = carOf(useGarageStore.getState().build);
+      sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts);
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
     const unlock = () => {

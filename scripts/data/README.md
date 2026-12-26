@@ -10,6 +10,6 @@
 
 `climb-map.json` and `climb-heights.bin.br` describe the climb from Genting Sempah. `scripts/climb/sources.mjs` reads them.
 
-- `climb-map.json`: the uphill carriageway and nearby building outlines as [latitude, longitude], from OpenStreetMap contributors, downloaded 2026-12-24 and 2026-12-25. Licence: Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright.
+- `climb-map.json`: the uphill carriageway (`road`), the downhill carriageway with its roundabout ways (`down`) and nearby building outlines as [latitude, longitude], from OpenStreetMap contributors, downloaded 2026-12-24 and 2026-12-25. Licence: Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright.
 - `climb-heights.bin.br`: Terrain Tiles on AWS (as above), Terrarium format, zoom 13, tiles x 6410-6413 and y 4017-4021. Brotli-compressed little-endian Int16 decimetres above sea level, each stored as the difference from the value before it: 251 x 351 values, 24 m apart, starting at x -3600, z -8400 in game metres, rows from south to north.
 - To renew: `node scripts/climb/import-sources.mjs <roads.json> <buildings.json> <folder of x_y.png tiles>`.

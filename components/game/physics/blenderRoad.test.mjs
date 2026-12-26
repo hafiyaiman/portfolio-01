@@ -3,22 +3,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { Mesh, Raycaster, Vector3, DoubleSide } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
-import { SOURCE_ROAD_WIDTH, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt, createRoadStrip } from '../environment/track.ts';
+import { SOURCE_ROAD_WIDTH, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt, nearestLoopPoint } from '../environment/track.ts';
 
 test('Blender pavement preserves its 18 m source surface and clears terrain', async () => {
   const { scene } = await loadGeometryGLB(await fs.readFile('public/maps/genting/blender/course.glb'));
   scene.updateMatrixWorld(true);
   const road=scene.getObjectByName('Pavement'), terrain=scene.getObjectByName('Terrain');
   assert.ok(road instanceof Mesh); assert.ok(terrain instanceof Mesh);
-  const source=createRoadStrip(SOURCE_ROAD_WIDTH);
-  // Compare world-space exported vertices, allowing Blender/glTF to reorder them.
-  const expected=new Set();
-  const key=p=>p.toArray().map(n=>n.toFixed(2)).join(':');
-  for(let i=0;i<source.attributes.position.count;i++) expected.add(key(new Vector3().fromBufferAttribute(source.attributes.position,i)));
+  // level-loop.mjs moved the exported road up and down with the route, so its corners lie on the surface that the game drives on.
+  let highest=0;
   for(let i=0;i<road.geometry.attributes.position.count;i++) {
     const p=new Vector3().fromBufferAttribute(road.geometry.attributes.position,i).applyMatrix4(road.matrixWorld);
-    assert.ok(expected.has(key(p)),`Export altered pavement at ${p.toArray()}`);
+    highest=Math.max(highest,Math.abs(p.y-roadSurfaceHeightAt(p.x,p.z)));
+    assert.ok(nearestLoopPoint(p.x,p.z).away<SOURCE_ROAD_WIDTH/2+.3,`Export altered pavement at ${p.toArray()}`);
   }
+  assert.ok(highest<.02,`Pavement ${highest} m off the surface`);
   road.material.side=DoubleSide; terrain.material.side=DoubleSide;
   const ray=new Raycaster();
   let checks=0;
@@ -40,6 +39,5 @@ test('Blender pavement preserves its 18 m source surface and clears terrain', as
     assert.ok(rail instanceof Mesh); assert.ok(wall instanceof Mesh);
     assert.equal(rail.geometry.attributes.position.count>0,true);
   }
-  source.dispose();
   console.log(`Verified ${checks} wide-course ground contacts against exported Blender meshes.`);
 });

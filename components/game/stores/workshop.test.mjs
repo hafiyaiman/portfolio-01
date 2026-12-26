@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
-import { ROUTE_LENGTH, routeFrame, START_POINTS, startFrame } from '../environment/route.ts';
+import { drivingFrame, ROUTE_LENGTH, routeFrame, START_POINTS, startFrame } from '../environment/route.ts';
 import { RouteTracker } from '../physics/routeTracker.ts';
 import { spawnFrame } from '../physics/spawnFrame.ts';
 
@@ -21,12 +21,12 @@ test('a new run spawns at its start point', () => {
 
 test('the car comes back from the workshop where it was, facing the same way, along the whole route', () => {
   for (let distance = 30; distance < ROUTE_LENGTH; distance += 370) for (const direction of [1, -1]) {
-    const { point, tangent, right } = routeFrame(distance), tracker = new RouteTracker(distance);
+    const { tangent, right } = routeFrame(distance), tracker = new RouteTracker(distance), own = drivingFrame(distance, direction).point;
     // It may just have turned round, which the tracker notices later.
-    store().park(tracker.placeOf(point.clone().addScaledVector(right, 3), tangent.clone().multiplyScalar(direction)));
+    store().park(tracker.placeOf(own.clone().addScaledVector(right, 1.5), tangent.clone().multiplyScalar(direction)));
     store().leaveWorkshop();
     const frame = spawn();
-    assert.ok(Math.hypot(frame.spawn.x - point.x, frame.spawn.z - point.z) < 4, `${distance}`);
+    assert.ok(Math.hypot(frame.spawn.x - own.x, frame.spawn.z - own.z) < 4, `${distance}`);
     assert.ok(new Vector3(Math.sin(frame.spawnYaw), 0, Math.cos(frame.spawnYaw)).dot(tangent) * direction > 0.9, `${distance}`);
   }
 });

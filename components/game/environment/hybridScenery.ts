@@ -34,7 +34,7 @@ export function prepareHybridScenery(source: Group, alignment: Alignment, road: 
   function toGame(point: Vector3) {
     const x = (point.x * scale - origin[0]) * ratio;
     const n = northing - (point.z * scale - origin[2]);
-    const z = (2 * Math.atan(Math.exp(n / 6378137)) - Math.PI / 2 - latitude) * 6371000;
+    const z = (latitude + Math.PI / 2 - 2 * Math.atan(Math.exp(n / 6378137))) * 6371000;
     return new Vector3(x, point.y * scale + yOffset, z);
   }
   function groundY(x: number, y: number, z: number) {
@@ -80,8 +80,7 @@ export function prepareHybridScenery(source: Group, alignment: Alignment, road: 
         if (edge === 2) { const m = midpoint(c, a); triangle(a, b, m, depth + 1); triangle(m, b, c, depth + 1); }
         return;
       }
-      // North changes sign between the map and game, so reverse triangle winding.
-      for (const v of [a, c, b]) {
+      for (const v of [a, b, c]) {
         output.push(v.p.x, building ? v.p.y + rigidOffset : groundY(v.p.x, v.p.y, v.p.z), v.p.z);
         if (uv) texcoords.push(v.u, v.v);
       }

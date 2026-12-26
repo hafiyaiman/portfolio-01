@@ -49,25 +49,23 @@ function overWhite(backing) {
 
 test('the kilometre line and the pause button stay readable over a white scene', () => {
   for (const width of [280, 1280]) {
-    assert.ok(overWhite(style('.routeMessage p', width).background) >= 4.5);
+    assert.ok(overWhite(style('.routeMessage p::before', width).background) >= 4.5);
     for (const selector of ['.routeMessage p span', '.routeMessage p .area', '.routeMessage p']) assert.equal(Number(style(selector, width).opacity ?? 1), 1, selector);
-    for (const selector of ['.pause', '.pause:hover']) assert.ok(overWhite(style(selector, width).background) >= 3, selector);
+    for (const selector of ['.pause::before', '.pause:hover::before']) assert.ok(overWhite(style(selector, width).background) >= 3, selector);
     assert.ok(overWhite(style('.enableSound', width).background) >= 4.5);
   }
 });
 
 test('touch players see no keys or clicks in the pause menu', () => {
-  const { device, keys, status, help, audio } = inputHints(false, true);
-  assert.equal(device, 'TOUCH');
+  const { keys, status, help, audio } = inputHints(false, true);
   assert.equal(keys, null);
-  assert.doesNotMatch([device, status, help, audio].join(' '), /keyboard|wasd|arrows|esc\b|enter|click/i);
+  assert.doesNotMatch([status, help, audio].join(' '), /keyboard|wasd|arrows|esc\b|enter|click/i);
 });
 
 test('a keyboard or a connected controller keeps its own hints, on a touch screen too', () => {
-  assert.equal(inputHints(false, false).device, 'KEYBOARD');
-  assert.deepEqual(inputHints(false, false).keys, { select: '↑ ↓', confirm: 'ENTER', sections: 'Q / E', back: 'ESC' });
+  assert.deepEqual(inputHints(false, false).keys, { select: '↑ ↓', confirm: 'Enter', sections: 'Q / E', back: 'Esc' });
   for (const touch of [false, true]) {
-    assert.equal(inputHints(true, touch).device, 'CONTROLLER');
+    assert.equal(inputHints(true, touch).status, 'Connected');
     assert.equal(inputHints(true, touch).keys?.sections, 'LB / RB');
   }
 });

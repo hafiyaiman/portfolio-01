@@ -8,6 +8,10 @@ import { loadGeometryGLB } from './load-gltf-geometry.mjs';
 import { CELL_SIZE, cellKey } from '../components/game/world/cells.ts';
 import { readGround } from './climb/ground.mjs';
 import { buildRoads } from './climb/road.mjs';
+import { buildUnderpass } from './climb/underpass.mjs';
+import { buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
+import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
+import { TOLL } from '../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 
 const root = process.env.WORLD_CELLS ?? 'public/maps/genting/world/';
@@ -35,10 +39,10 @@ const cells = [];
 for (const entry of manifest.cells) cells.push({ entry, meshes: (await readMeshes(root + entry.file)).list });
 const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
-const ground = await readGround(), roads = buildRoads(ground);
+const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
-const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbDark: 'dark' };
-const KERBS = { light: [0.62, 0.62, 0.57], dark: [0.03, 0.032, 0.034] };
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark' };
+const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], weathered: [0.2, 0.2, 0.175], dark: [0.03, 0.032, 0.034] };
 const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
 const drawn = cell => cell.meshes.filter(m => !m.node.startsWith('Col_'));
 const all = name => cells.flatMap(c => c.meshes.filter(m => m.node === name));
@@ -80,9 +84,9 @@ test('collision holds every triangle of both roads and their ground', () => {
   let closing = 0;
   for (let i = 0; i < terrain.indices.length; i += 3) if ([0, 1, 2].some(k => terrain.positions[terrain.indices[i + k] * 3 + 1] === bottom)) closing++;
   assert.equal(triangles(all('Col_Pavement')), count('Pavement'));
-  assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall'));
+  assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall', 'CollisionGround'));
   assert.equal(triangles(all('Col_Terrain')), closing + ground.cells.reduce((sum, c) => sum + c.mesh.indices.length / 3, 0));
-  assert.equal(triangles(all('Col_Rail')), count('CollisionRail'));
+  assert.equal(triangles(all('Col_Rail')), count('CollisionRail', 'CollisionMedian') + toll.solid.indices.length / 3);
   assert.equal(triangles(all('Pavement')), triangles(all('Col_Pavement')));
 });
 
@@ -98,7 +102,7 @@ test('the loop keeps its old terrain except beside its road and near the climb',
     found.add(`${x},${z}`);
     if (Math.abs(was - y) < 1e-3) { same++; continue; }
     moved++;
-    assert.ok(x < 1000 && z < 520 || nearestLoopPoint(x, z).away < 22, `Terrain moved at ${x}, ${z}`);
+    assert.ok(x < 1000 && z > -520 || nearestLoopPoint(x, z).away < 22, `Terrain moved at ${x}, ${z}`);
   }
   console.log(`${same} loop terrain vertices unchanged, ${moved} moved`);
   assert.equal(found.size, heights.size, 'no hole in the ground');
@@ -115,7 +119,7 @@ test('the ground has no crack: every edge inside a cell belongs to two triangles
     for (const [key, count] of edges) if (count !== 2) {
       const [[ax, az], [bx, bz]] = key.split('|').map(p => p.split(',').map(Number));
       const onCell = (a, b) => a === b && a % CELL_SIZE === 0, outer = (a, b, sides) => a === b && sides.includes(a);
-      assert.ok(count === 1 && (onCell(ax, bx) || onCell(az, bz) || outer(ax, bx, [-948, 2250]) || outer(az, bz, [-690, 2430])), `${key} in ${count}`);
+      assert.ok(count === 1 && (onCell(ax, bx) || onCell(az, bz) || outer(ax, bx, [-948, 2250]) || outer(az, bz, [690, -2430])), `${key} in ${count}`);
     }
   }
 });
@@ -126,10 +130,13 @@ test('every triangle of the roads and of what is kept of the course appears once
   const expected = new Map(), actual = new Map();
   for (const m of source) if (m.node !== 'Terrain' && !replaced(m.node)) countTriangles(expected, m, () => m.material.name);
   for (const [name, label] of Object.entries(PARTS)) countTriangles(expected, roads[name], () => label);
+  const underpass = buildUnderpass(ground);
+  countTriangles(expected, underpass.built, () => undefined);
+  countTriangles(expected, underpass.turf, () => 'Verge');
   const flat = source.map(m => m.material).filter(m => m.pbrMetallicRoughness.baseColorFactor), key = color => color.map(c => Math.round(c * 65535)).join();
   const byColor = new Map([...flat.map(m => [key(m.pbrMetallicRoughness.baseColorFactor.slice(0, 3)), m.name]), ...Object.entries(KERBS).map(([name, color]) => [key(color), name])]);
   for (const cell of cells) for (const m of drawn(cell)) {
-    if (/^(Terrain_|Mat_Roadside|Mat_Resort)/.test(m.node)) continue;
+    if (/^(Terrain_|Mat_Roadside|Mat_Resort|Mat_Toll)/.test(m.node)) continue;
     countTriangles(actual, m, i => m.node === 'Flat' ? byColor.get([...m.colors.subarray(i * 4, i * 4 + 3)].join()) : m.node.replace('Mat_', ''));
   }
   // Rumble strips are rebuilt, so they are not in the source.
@@ -140,13 +147,16 @@ test('every triangle of the roads and of what is kept of the course appears once
   for (const [key, count] of expected) if (actual.get(key) !== count) assert.fail(`${key}: ${actual.get(key)} instead of ${count}`);
 });
 
-test('kerbs alternate black and white in even shares', () => {
-  const [a, b] = [roads.KerbLight, roads.KerbDark].map(m => m.indices.length);
+test('kerbs alternate black with white, and with yellow above the toll, in even shares', () => {
+  const [light, yellow, b] = [roads.KerbLight, roads.KerbYellow, roads.KerbDark].map(m => m.indices.length), a = light + yellow;
+  // The climb above the toll has yellow; the climb below it and the whole loop have white.
+  const share = yellow / a, wanted = (CLIMB_LENGTH - TOLL.distance) / (CLIMB_LENGTH + ROAD_LENGTH);
+  assert.ok(Math.abs(share - wanted) < 0.03, `${share} yellow, not ${wanted}`);
   assert.ok(a / b > 0.9 && a / b < 1.1, `${a} and ${b}`);
 });
 
 test('authored roadside and resort replace the old details', () => {
-  for (const name of ['Mat_Roadside', 'Mat_Resort']) {
+  for (const name of ['Mat_Roadside', 'Mat_Resort', 'Mat_Toll']) {
     assert.ok(triangles(all(name)) > 1000, name);
     for (const m of all(name)) assert.ok(m.colors);
   }
@@ -267,6 +277,8 @@ test('rumble strips lie on the pavement', async () => {
       const corners = [...m.indices.subarray(i, i + 3)];
       if ([...m.colors.subarray(corners[0] * 4, corners[0] * 4 + 3)].join() !== yellow) continue;
       const [x, y, z] = [0, 1, 2].map(axis => corners.reduce((sum, c) => sum + m.positions[c * 3 + axis], 0) / 3);
+      // The striped blocks of the dividing wall have the same yellow.
+      if (outsideClimb(x, z) < 0) continue;
       const hit = world.castRay(new RAPIER.Ray({ x, y: y + 5, z }, { x: 0, y: -1, z: 0 }), 100, true);
       assert.ok(hit, `no pavement at ${x}, ${z}`);
       const above = hit.timeOfImpact - 5;
@@ -280,4 +292,14 @@ test('rumble strips lie on the pavement', async () => {
 test('the unused asphalt picture is not shipped', async () => {
   const { gltf } = await readGlb(root + 'materials.glb');
   assert.ok(!gltf.materials.find(m => m.name === 'Pavement').pbrMetallicRoughness.baseColorTexture);
+});
+
+test('every lamp planned on the dividing wall is in the world', () => {
+  const tall = all('Mat_Roadside').flatMap(({ positions: p }) => Array.from({ length: p.length / 3 }, (_, i) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]])), bins = new Map();
+  for (const v of tall) { const key = `${Math.round(v[0] / 4)}:${Math.round(v[2] / 4)}`; if (!bins.has(key)) bins.set(key, []); bins.get(key).push(v); }
+  assert.ok(lamps.length > 200);
+  for (const { d, p } of lamps) {
+    const around = [-1, 0, 1].flatMap(i => [-1, 0, 1].flatMap(j => bins.get(`${Math.round(p.x / 4) + i}:${Math.round(p.z / 4) + j}`) ?? []));
+    assert.ok(around.some(([x, y, z]) => Math.hypot(x - p.x, z - p.z) < 3 && y - p.y > 7), `no lamp at ${Math.round(d)} m`);
+  }
 });

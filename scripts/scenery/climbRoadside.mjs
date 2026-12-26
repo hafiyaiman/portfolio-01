@@ -1,21 +1,26 @@
 // Everything that stands beside the climb from Genting Sempah to the loop, in the loop's shapes and material.
 // Distances are metres from Sempah. Whatever faces drivers going down is planned on the same road read backwards.
 import { CLIMB_LENGTH, climbFrame, climbSurfaceAt } from '../../components/game/environment/climb.ts';
+import { bandAt, laybyAt, dropAt, hasWall, lowerWallAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, WALL } from '../../components/game/environment/toll.ts';
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { LEDGE } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
-import { beside, buildMeshes, DIAMOND, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planLamps, planRailPosts, planRoadside, planSlopes, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
-import { createAtlas } from './signs.mjs';
+import { beside, buildMeshes, buildSigns, DIAMOND, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
+import { createAtlas, createTollAtlas } from './signs.mjs';
+import { buildToll } from './toll.mjs';
 import { townFootprints } from './towns.mjs';
 
-export const CLIMB = { length: CLIMB_LENGTH, closed: false, at: climbFrame };
-export const DOWN = { length: CLIMB_LENGTH, closed: false, at: d => {
+const split = d => SPLIT * splitAt(d) * (1 - plazaOpen(d));
+export const CLIMB = { length: CLIMB_LENGTH, closed: false, at: climbFrame, extra: plazaExtra, split, fall: (d, side) => side < 0 ? dropAt(d) : 0, ground: (d, side) => (side < 0 ? bandAt(d) : 0) + laybyAt(d, side) };
+export const DOWN = { length: CLIMB_LENGTH, closed: false, split: d => split(CLIMB_LENGTH - d) + bandAt(CLIMB_LENGTH - d), fall: (d, side) => side > 0 ? dropAt(CLIMB_LENGTH - d) : 0, ground: (d, side) => (side > 0 ? bandAt(CLIMB_LENGTH - d) : 0) + laybyAt(CLIMB_LENGTH - d, -side), extra: (d, side) => plazaExtra(CLIMB_LENGTH - d, -side), at: d => {
   const { point, tangent, right } = climbFrame(CLIMB_LENGTH - d);
   return { point, tangent: tangent.negate(), right: right.negate() };
 } };
-/** Stretches with street lamps and lower speeds. */
+/** Stretches with lower speeds. */
 export const TOWNS = { sempah: [40, 1000], gohtong: [7130, 9230] };
 const HALF = ROAD_WIDTH / 2;
+/** Ground between the two ways that is too wide for one lamp to light both. */
+export const OWN_LAMPS = 3;
 const inTown = d => Object.values(TOWNS).some(([from, to]) => d >= from && d <= to);
 
 /** Distance from a closed outline of [x, z] corners, 0 inside it. */
@@ -73,7 +78,7 @@ function planWalls(course) {
 }
 
 // The cable car station beside the highway, mapped as Sky Sentral, marks Awana.
-const AWANA_STATION = { x: -99, z: -641 };
+const AWANA_STATION = { x: -99, z: 641 };
 
 function planSigns(course, slopes, zones, taken, lamps, loopPlaces) {
   const up = signPlacer(course, CLIMB, slopes, taken, lamps), down = signPlacer(course, DOWN, slopes, taken, lamps);
@@ -100,6 +105,11 @@ function planSigns(course, slopes, zones, taken, lamps, loopPlaces) {
   down.guide('downMiddle', back(3900), to(3900, sempah), wide);
   down.put({ name: 'townSempah', d: back(1060), panels: NAME('townSempah'), range: 160 });
   down.guide('downEnd', back(420), ahead('Kuala Lumpur'), wide);
+
+  up.put({ name: 'tollRates', d: TOLL.distance - 170, panels: board('tollRates', 2.4, 3), range: 60 });
+
+  // Two billboards stand on the left after the toll, as in films of the road, with pictures of our own.
+  for (const [name, past] of [['billboardDrift', 230], ['billboardCare', 262]]) up.put({ name, d: TOLL.distance + past, panels: board(name, 6, 3.4), range: 140, bottom: 2.4 });
 
   const MIST = -260;
   for (const [{ put }, road, uphill] of [[up, CLIMB, d => d], [down, DOWN, back]]) {
@@ -132,11 +142,23 @@ function planSigns(course, slopes, zones, taken, lamps, loopPlaces) {
 /** planClimb(loop) -> { course, slopes, signs, guides, lamps, chevrons, railPosts, kilometrePosts, walls, zones }: where everything stands. `loop` is the plan of the loop. */
 export async function planClimb(loop) {
   const open = await readBuildings(loop.course.ground), course = { ...loop.course, built: (x, z) => loop.course.built(x, z) || !open(x, z) };
-  const zones = planGridZones(course);
+  const zones = planGridZones(course).filter(({ side, from, to }) => side !== LEFT || to < PLAZA_REACH.from || from > PLAZA_REACH.to);
+  // The cutting beside the real toll is the highest on the road.
+  zones.push({ side: LEFT, from: TOLL.distance - 30, to: PLAZA_REACH.to + 10, rows: 6 });
   const limit = (side, d) => Math.max(0, ...zones.filter(zone => zone.side === side && d >= zone.from && d <= zone.to).map(zone => zone.rows));
   const slopes = planSlopes(course, CLIMB, { limit, free: (x, z) => !course.built(x, z) });
-  const kilometrePosts = planKilometrePosts(course, CLIMB, 0, 0, Math.floor(CLIMB_LENGTH / 1000));
-  const lamps = Object.values(TOWNS).flatMap(([from, to]) => planLamps(CLIMB, from, to)).filter(({ d, p }) => !course.built(p.x, p.z) && course.top(p.x, p.z) > climbFrame(d).point.y - 1.5);
+  const toll = climbFrame(TOLL.distance).point;
+  for (const slope of slopes) slope.rock = slope.side === LEFT && slope.nodes.some(({ toe }) => Math.hypot(toe.x - toll.x, toe.z - toll.z) < 60);
+  const kilometrePosts = planKilometrePosts(course, CLIMB, 0, 0, Math.floor(CLIMB_LENGTH / 1000), LEFT);
+  // The toll has lamps of its own.
+  const twins = planTwinLamps(CLIMB, WALL.from + 12, WALL.to, d => hasWall(d - 2) && hasWall(d + 2) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to));
+  // Where the ways lie apart each has lamps of its own, on its own wall and at its own height.
+  const lamps = twins.flatMap(lamp => {
+    if (bandAt(lamp.d) < OWN_LAMPS) return [lamp];
+    const p = lamp.p.clone().addScaledVector(lamp.twin.right, lowerWallAt(lamp.d));
+    p.y -= dropAt(lamp.d);
+    return [{ ...lamp, twin: { ...lamp.twin, arms: [1] } }, { d: lamp.d, p, twin: { ...lamp.twin, arms: [-1] } }];
+  });
   const away = kilometrePosts.map(({ p }) => ({ p })), chevrons = planChevrons(course, CLIMB, { taken: away });
   // Half a step between the boards for drivers going up.
   const downwards = planChevrons(course, DOWN, { from: 25 + (CLIMB_LENGTH - 46) % 8, taken: [...away, ...chevrons], gap: 2.6 }).map(c => ({ ...c, d: CLIMB_LENGTH - c.d, heading: -1 }));
@@ -181,6 +203,9 @@ function buildWalls(mesh, walls) {
   });
 }
 
+/** Boards painted in the toll's own picture. */
+export const TOLL_BOARDS = ['tollRates', 'billboardDrift', 'billboardCare'];
+
 let planned;
 /** Loop and climb planned together, once per process. */
 export function planRoute(ground) {
@@ -190,12 +215,20 @@ export function planRoute(ground) {
 
 /** buildRouteRoadside(ground) -> { material, meshes }: loop and climb around one texture, the input of build-world-cells.mjs. */
 export async function buildRouteRoadside(ground) {
-  const { loop, climb } = await planRoute(ground);
+  const { loop, climb: whole } = await planRoute(ground);
+  const climb = { ...whole, signs: whole.signs.filter(s => !TOLL_BOARDS.includes(s.name)) };
   const atlas = await createAtlas({ ...loop.guides, ...climb.guides }, [...climb.kilometrePosts, ...loop.kilometrePosts], [...new Set(climb.signs.flatMap(s => s.panels.map(p => p[0])))]);
   const walls = new Mesh(atlas.uv);
   buildWalls(walls, climb.walls);
-  const own = [...buildMeshes(climb, atlas.uv), { name: 'Walls', ...walls.data() }].map(mesh => ({ ...mesh, name: `Climb${mesh.name}` }));
+  const own = [...buildMeshes(climb, atlas.uv), { name: 'Walls', ...walls.data() }].map(mesh => ({ ...mesh, name: `Climb${mesh.name}`, onRoad: mesh.name === 'Lamps' }));
   return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own], atlas };
+}
+
+/** buildTollPlaza(ground) -> { material, meshes, solid, atlas }. Its meshes stand on the pavement; `solid` is what cars run into there. */
+export async function buildTollPlaza(ground) {
+  const { climb } = await planRoute(ground), atlas = await createTollAtlas(), { drawn, solid } = buildToll(atlas.uv), rates = new Mesh(atlas.uv);
+  buildSigns(rates, climb.signs.filter(s => TOLL_BOARDS.includes(s.name)), climb.course);
+  return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }], solid, atlas };
 }
 
 /** plantStop(plan) -> (x, z) => whether no plant may stand there: ground too steep to hold one, a concrete slope, or the foot of a retaining wall. */

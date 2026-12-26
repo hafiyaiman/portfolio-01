@@ -86,7 +86,7 @@ export async function readCourse() {
     }
     return height;
   };
-  return { nearBuilding, roadDistance, roadHeight, bounds: [-945, -687, 2247, 2427] };
+  return { nearBuilding, roadDistance, roadHeight, bounds: [-945, -2427, 2247, 687] };
 }
 
 /** Signs, lamps, chevrons and posts of the loop with the drivers' view of them, and the concrete slopes. */
@@ -142,13 +142,14 @@ async function blockedTrees(site, { nearBuilding, roadDistance }) {
  * Ferns, shrubs, bananas and verge plants that lean in from the forest edge, in groups with gaps between them.
  * `site` answers for one road: length, frameAt(distance), distance(x, z), roadHeight(x, z), groundAt(x, z), viewLimit(x, y, z),
  * mix(y) with the patch level where ferns start and the shares of tall ferns and bananas,
+ * wider(distance, side): metres its pavement reaches beyond a plain road's, if it does,
  * footing(x, z): height or NaN where nothing can grow, clear(x, z, radius) for bushes, clearVerge(x, z), hidesCorner and sink of readSite().
  */
 export function plantRoadside(site, { random, lowCover, add }) {
   const roadside = (step, from, to, place) => {
     for (let d = 0; d < site.length; d += step) for (const side of [-1, 1]) {
-      const { point, right } = site.frameAt(Math.min(site.length, d + random() * step));
-      const offset = side * (from + random() * (to - from));
+      const at = Math.min(site.length, d + random() * step), { point, right } = site.frameAt(at);
+      const offset = side * (from + random() * (to - from) + (site.wider?.(at, side) ?? 0));
       const x = snap(point.x + right.x * offset), z = snap(point.z + right.z * offset);
       place(x, z, site.distance(x, z), random());
     }
@@ -175,7 +176,7 @@ export function plantRoadside(site, { random, lowCover, add }) {
   });
   const verge = (x, z, distance, roll) => {
     const thick = patches(x, z, 9, 41);
-    if (thick < 0.18) return;
+    if (thick < 0.18 || distance < RAIL + 0.96) return;
     const scale = Math.min(0.55 + thick * 0.75 + roll * 0.3, (distance - RAIL - 0.2) / crownRadius(VERGE));
     if (scale < 0.5) return;
     const y = site.footing(x, z);

@@ -5,8 +5,8 @@ export const GENTING_ASSETS = {
   preview: `/maps/genting/game-scenery.glb?v=${revision}`,
   alignment: `/maps/genting/alignment.json?v=${revision}`,
   trees: `/maps/genting/trees.json?v=${revision}`,
-  hybridScenery: `/maps/genting/hybrid-scenery.glb?v=${revision}-hybrid1`,
-  hybridTrees: `/maps/genting/hybrid-trees.json?v=${revision}-hybrid1`,
-  customScenery: `/maps/genting/custom-scenery.glb?v=${revision}-custom1`,
-  customTrees: `/maps/genting/custom-trees.json?v=${revision}-custom1`,
+  hybridScenery: `/maps/genting/hybrid-scenery.glb?v=${revision}-hybrid2`,
+  hybridTrees: `/maps/genting/hybrid-trees.json?v=${revision}-hybrid2`,
+  customScenery: `/maps/genting/custom-scenery.glb?v=${revision}-custom2`,
+  customTrees: `/maps/genting/custom-trees.json?v=${revision}-custom2`,
 };

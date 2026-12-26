@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbSurfaceAt, nearestClimb } from './climb.ts';
-import { ROUTE_LENGTH, START_POINTS, areaAt, nearestRoute, routeFrame, startFrame } from './route.ts';
+import { drivingFrame, ROUTE_LENGTH, START_POINTS, areaAt, nearestRoute, routeFrame, startFrame } from './route.ts';
 import { ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from './track.ts';
 import { readMap } from '../../../scripts/climb/sources.mjs';
 
@@ -44,6 +44,15 @@ test('grades are drivable and change gently', () => {
   }
   assert.ok(steepest <= 0.12, `${(steepest * 100).toFixed(1)}%`);
   assert.ok(bend <= 0.015, `${(bend * 100).toFixed(2)}% per ${STEP} m`);
+});
+
+test('the resort loop is no steeper than a real mountain road, KM 21.7 included', () => {
+  let steepest = 0, at = 0;
+  for (let d = CLIMB_LENGTH - 60; d < ROUTE_LENGTH - 10; d += 5) {
+    const [a, b] = [routeFrame(d - 5).point, routeFrame(d + 5).point], grade = Math.abs(b.y - a.y) / flat(a, b);
+    if (grade > steepest) { steepest = grade; at = d; }
+  }
+  assert.ok(steepest < 0.15, `${(steepest * 100).toFixed(1)}% at ${at} m`);
 });
 
 test('bends stay wide enough for the 12 m road', () => {
@@ -94,7 +103,7 @@ test('one distance runs from Sempah through the join and round the loop', () => 
     const { point } = routeFrame(d), found = nearestRoute(point);
     assert.ok(found.point.distanceTo(point) < 6, `${d}: ${found.point.distanceTo(point)} m`);
   }
-  assert.ok(nearestRoute(new Vector3(0, -5000, -6400)).distance < CLIMB_LENGTH);
+  assert.ok(nearestRoute(new Vector3(0, -5000, 6400)).distance < CLIMB_LENGTH);
 });
 
 test('start points stand on the right parts of the road', () => {
@@ -103,7 +112,7 @@ test('start points stand on the right parts of the road', () => {
   assert.equal(areaAt(START_POINTS.gohtong.distance), 'Gohtong Jaya');
   assert.ok(START_POINTS.resort.distance > CLIMB_LENGTH);
   for (const start of Object.keys(START_POINTS)) {
-    const { spawn, yaw } = startFrame(start), { point, tangent } = routeFrame(START_POINTS[start].distance);
+    const { spawn, yaw } = startFrame(start), { point, tangent } = drivingFrame(START_POINTS[start].distance, 1);
     assert.ok(spawn.distanceTo(point) < 0.01);
     assert.ok(Math.abs(Math.sin(yaw) - tangent.x) < 0.02);
   }

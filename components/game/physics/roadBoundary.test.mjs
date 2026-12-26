@@ -61,8 +61,9 @@ test('shoulder paint does not fold into the driving lane',()=>{
 
 test('exported roadside sign and lamp placements avoid overlapping pavement',async()=>{
   const data=JSON.parse(await fs.readFile('tmp/genting-blender/course.json','utf8'));
+  // Blender's working file still counts z towards the north.
   for(const item of [...data.signs,...data.lamps,...data.chevrons])
-    assert.ok(clearance(new Vector3(...item.p))>SOURCE_ROAD_WIDTH/2+0.4,`Roadside decoration obstructs pavement at ${item.p}`);
+    assert.ok(clearance(new Vector3(item.p[0],item.p[1],-item.p[2]))>SOURCE_ROAD_WIDTH/2+0.4,`Roadside decoration obstructs pavement at ${item.p}`);
 });
 
 test('shipped Blender rails, collision walls and shoulder paint leave lanes clear',async()=>{

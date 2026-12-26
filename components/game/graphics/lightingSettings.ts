@@ -1,5 +1,5 @@
 import { Color, MathUtils, Vector3 } from "three";
-import { CLIMB_WIDTH_HALF, climbLegs, climbSurfaceAt } from "../environment/climb.ts";
+import { clearLegs, CLIMB_WIDTH_HALF, climbSurfaceAt } from "../environment/climb.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
 import type { Quality } from "./quality";
 
@@ -14,7 +14,7 @@ export const SKY = {
 };
 export const SKY_LIGHT = "#cfe2ee";
 export const GROUND_LIGHT = "#84906a";
-export const SUN_DIRECTION = new Vector3(150, 350, -200).normalize();
+export const SUN_DIRECTION = new Vector3(150, 350, 200).normalize();
 
 export type SunShadow = { method: "sun"; mapSize: number; radius: number };
 
@@ -236,7 +236,7 @@ export function createFaceSchedule(everyFrames: number) {
 
 /** Height of the pavement at a position on the climb or the loop, NaN beside them. */
 export function pavementHeightAt(x: number, z: number) {
-  const leg = climbLegs(x, z, CLIMB_WIDTH_HALF + 1)[0];
+  const leg = clearLegs(x, z, CLIMB_WIDTH_HALF + 1)[0];
   return leg ? climbSurfaceAt(leg.distance, x, z) : roadSurfaceHeightAt(x, z);
 }
 

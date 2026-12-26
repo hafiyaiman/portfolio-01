@@ -14,7 +14,7 @@ import { EFFECTS } from "../graphics/lightingSettings";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { useGameStore } from "../stores/useGameStore";
 import { localCar } from "../multiplayer/localCar";
-import type { S15Vehicle } from "../physics/s15Physics";
+import type { Vehicle } from "../physics/vehicle";
 
 // Buffers hold the largest option, so changing the setting only changes the count.
 const MAX_SMOKE = Math.max(...Object.values(EFFECTS).map(effect => effect.smokeParticles));
@@ -80,7 +80,7 @@ function createParticles(): Particle[] {
 export function TireSmoke({
   vehicle,
 }: {
-  vehicle: S15Vehicle | RefObject<S15Vehicle | null>;
+  vehicle: Vehicle | RefObject<Vehicle | null>;
 }) {
   const limit = EFFECTS[useQuality().effects].smokeParticles;
   const meshRef = useRef<InstancedMesh>(null);
@@ -126,11 +126,10 @@ export function TireSmoke({
     const moving = !useGameStore.getState().paused && !localCar.held;
     if (canEmit && moving && v.grounded >= 2) {
       v.wheels.forEach((wheel, index) => {
-        const isRear = index >= 2;
         const slipVal = Math.abs(wheel.slip);
         const isSlipping = slipVal > 0.16;
         const isSpinning =
-          isRear && Math.abs(wheel.omega * 0.316 - v.forwardSpeed) > 3.0;
+          v.driven.includes(index) && Math.abs(wheel.omega * v.spec.radius - v.forwardSpeed) > 3.0;
 
         if (wheel.contact && (isSlipping || isSpinning)) {
           const p = particles.current[nextIndex.current];

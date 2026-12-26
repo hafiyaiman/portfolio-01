@@ -3,6 +3,7 @@ import {
   NoColorSpace, RepeatWrapping, RGBAFormat, Vector2, Vector3, Vector4, type Material, type Side, type Texture,
 } from "three";
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from "../environment/climb.ts";
+import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "../environment/toll.ts";
 import { LANE_WIDTH, ROAD_LENGTH, ROAD_WIDTH, roadCurve } from "../environment/track.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
@@ -19,7 +20,7 @@ export function configureGroundTexture(texture: Texture) {
   return texture;
 }
 
-/** Metres from the centreline that the road map covers. */
+/** Metres from the centreline that the road map covers, and as many from the edge of the wide pavement at the toll. */
 export const ROAD_REACH = 24;
 const STEP = 3;
 // Metres driven until the along-road value turns back, so that it stays precise and continuous.
@@ -31,6 +32,9 @@ const STRAIGHT_WEAR = 0.44;
 // Texels along the loop's longer side, which gives about 2 m each. The climb uses the same grid.
 const LOOP_TEXELS = 1024;
 const TILE_BITS = 4, TILE = 1 << TILE_BITS, STORED = TILE + 2, ATLAS_WIDTH = 32 * STORED;
+
+// How far from the centreline an extra lane counts as being: beside the wheel tracks, but not yet where dirt gathers.
+const PLAIN = 3.6;
 
 type RoadLine = { points: Vector3[]; closed: boolean; along: (index: number) => number };
 
@@ -45,13 +49,14 @@ function roadLines(): RoadLine[] {
 
 /** Corners and tightness (0-0.9) of every 3 m piece of a road. */
 function roadPieces({ points, closed, along }: RoadLine) {
+  const own = (i: number, of: (distance: number) => number) => closed ? 0 : of(along(i + 0.5) + CLIMB_LENGTH);
   const count = points.length;
   const at = (i: number) => points[closed ? (i + count) % count : Math.min(count - 1, Math.max(0, i))];
   return Array.from({ length: closed ? count : count - 1 }, (_, i) => {
     const a = at(i), b = at(i + 1), before = at(i - 3), after = at(i + 4);
     const turn = Math.abs(Math.atan2(after.z - b.z, after.x - b.x) - Math.atan2(a.z - before.z, a.x - before.x));
     const bend = 0.9 * Math.min(1, Math.max(0, (Math.min(turn, 2 * Math.PI - turn) / (4 * STEP) - 0.01) / 0.03));
-    return { a, b, bend, from: along(i), to: along(i + 1) };
+    return { a, b, bend, from: along(i), to: along(i + 1), plus: own(i, d => plazaExtra(d, 1)), minus: own(i, d => plazaExtra(d, -1)), wall: own(i, medianAt), lower: own(i, lowerWallAt), dashes: SPLIT * own(i, splitAt), booths: own(i, plazaOpen) };
   });
 }
 
@@ -75,7 +80,7 @@ function wearNearJoin(owner: Uint16Array, nearest: Float32Array, width: number, 
   return wear;
 }
 
-/** A top-down map of both roads, made once. Per texel: metres right of the centreline; metres along the road, folding
+/** A top-down map of both roads, made once. Per texel: metres right of the line between two lanes, with the extra lanes of the toll left out; metres along the road, folding
  * at ±50; number of the fold plus strength of the wear (0-0.9, more in tight bends); metres from the centreline.
  * Only tiles near a road are stored, each with a border of one texel so that filtering has no seams. The first rows
  * hold the place of every tile, or -1. `area` is x, z and texels per metre; `grid` is the size in tiles. */
@@ -94,17 +99,18 @@ export function getRoadMap(): RoadMap {
   const rows = Math.ceil((Math.max(high(loop.points, "z"), high(climb.points, "z")) - top) / texel / TILE);
   const width = columns * TILE, height = rows * TILE;
 
-  const nearest = new Float32Array(width * height).fill(ROAD_REACH ** 2), owner = new Uint16Array(width * height);
+  const nearest = new Float32Array(width * height).fill(Infinity), owner = new Uint16Array(width * height);
   const used = new Uint8Array(columns * rows);
-  pieces.forEach(({ a, b }, i) => {
-    const dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz;
-    const u0 = Math.ceil((Math.min(a.x, b.x) - ROAD_REACH - left) / texel - 0.5), u1 = (Math.max(a.x, b.x) + ROAD_REACH - left) / texel - 0.5;
-    const v0 = Math.ceil((Math.min(a.z, b.z) - ROAD_REACH - top) / texel - 0.5), v1 = (Math.max(a.z, b.z) + ROAD_REACH - top) / texel - 0.5;
+  pieces.forEach(({ a, b, plus, minus }, i) => {
+    const dx = b.x - a.x, dz = b.z - a.z, squared = dx * dx + dz * dz, far = ROAD_REACH + Math.max(plus, minus);
+    const u0 = Math.ceil((Math.min(a.x, b.x) - far - left) / texel - 0.5), u1 = (Math.max(a.x, b.x) + far - left) / texel - 0.5;
+    const v0 = Math.ceil((Math.min(a.z, b.z) - far - top) / texel - 0.5), v1 = (Math.max(a.z, b.z) + far - top) / texel - 0.5;
     for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) {
       const x = left + (u + 0.5) * texel - a.x, z = top + (v + 0.5) * texel - a.z;
       const t = Math.min(1, Math.max(0, (x * dx + z * dz) / squared)), px = x - t * dx, pz = z - t * dz;
       const distance = px * px + pz * pz, index = v * width + u;
-      if (distance >= nearest[index]) continue;
+      const own = ROAD_REACH + (x * dz - z * dx > 0 ? plus : minus);
+      if (distance >= nearest[index] || distance >= own * own) continue;
       // The loop's pavement carries on through the join.
       if (i >= loopPieces && owner[index] && owner[index] <= loopPieces && nearest[index] < (ROAD_WIDTH / 2) ** 2) continue;
       nearest[index] = distance;
@@ -127,14 +133,23 @@ export function getRoadMap(): RoadMap {
       data[to] = data[to + 3] = reach;
       return;
     }
-    const { a, b, bend, from, to: until } = pieces[i], dx = b.x - a.x, dz = b.z - a.z;
+    const { a, b, bend, from, to: until, plus, minus, wall, lower, dashes, booths } = pieces[i], dx = b.x - a.x, dz = b.z - a.z;
     const worldX = left + (u + 0.5) * texel, worldZ = top + (v + 0.5) * texel, x = worldX - a.x, z = worldZ - a.z;
     const t = Math.min(1, Math.max(0, (x * dx + z * dz) / (dx * dx + dz * dz)));
     let distance = Math.sqrt(nearest[index]);
+    const positive = x * dz - z * dx > 0, extra = positive ? plus : minus;
+    // On a divided road the line runs between the two lanes of each way, so both sides count from there: down to minus `dashes` at the wall.
+    let across = positive ? distance : -distance;
+    if (extra) {
+      const lane = (across > (wall + lower) / 2 ? Math.abs(across - wall) : Math.abs(across - lower)) - dashes, plain = across > wall ? booths : 0;
+      across = Math.min(ROAD_REACH, Math.max(Math.min(lane + (PLAIN - lane) * plain, PLAIN), distance - extra));
+      distance = Math.abs(across);
+    }
     // The turning circle at the lower end has its edge farther out.
     if (i >= loopPieces) distance = Math.min(distance, Math.max(0, Math.hypot(worldX - end.x, worldZ - end.z) - TURNAROUND + ROAD_WIDTH / 2));
+    across = Math.sign(across) * Math.min(Math.abs(across), distance);
     const along = from + t * (until - from), fold = Math.floor(along / FOLD), rest = along - fold * FOLD - FOLD / 2;
-    data[to] = half(x * dz - z * dx > 0 ? distance : -distance);
+    data[to] = half(across);
     data[to + 1] = half(fold % 2 ? -rest : rest);
     // The number only seeds the repairs. Small numbers keep the wear precise.
     data[to + 2] = half((fold < 0 ? fold + 2 * FOLD : fold) % 32 + (0.9 * STRAIGHT_WEAR + (1 - STRAIGHT_WEAR) * bend) * (wear.get(index) ?? 1));
@@ -446,7 +461,7 @@ export function createWorldMaterials(library: Record<string, Material>, ground: 
   // Kerbs and verges are open sheets, so everything joined with them is drawn from both sides.
   if (library.Terrain) materials.Ground = groundMaterial("Ground", DoubleSide, ground);
   // Signs and facades are mostly seen at a flat angle.
-  for (const name of ["Roadside", "Resort"]) {
+  for (const name of ["Roadside", "Toll", "Resort"]) {
     const map = (library[name] as MeshStandardMaterial | undefined)?.map;
     if (map) map.anisotropy = 8;
   }

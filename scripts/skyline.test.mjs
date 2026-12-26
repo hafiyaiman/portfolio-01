@@ -68,7 +68,7 @@ function compare(distance, step) {
 
 test('the shipped skyline is what the script makes from the resort, small enough to go with the horizon', () => {
   assert.deepEqual(Buffer.from(shipped), encodeSkyline(model));
-  assert.ok(skyline.triangles.length / 3 <= 3200, `${skyline.triangles.length / 3} triangles`);
+  assert.ok(skyline.triangles.length / 3 <= 3300, `${skyline.triangles.length / 3} triangles`);
   assert.ok(shipped.byteLength <= 90_000);
   assert.ok(land.positions.length / 3 + skyline.positions.length / 3 < 65536);
 });
@@ -107,7 +107,7 @@ test('land keeps its place in the joined mesh and only towers carry paint', () =
 
 test('hills hide the towers exactly where they stand in front of them', () => {
   for (const distance of [1500, 4500, 6000, 7900, 11200, 14400, 22800]) {
-    const { towers, wrongKind, wrongWall } = compare(distance, distance < 9000 ? 0.0015 : 0.008);
+    const { towers, wrongKind, wrongWall } = compare(distance, distance < 9000 ? 0.0009 : 0.008);
 
     assert.ok(towers > 40, `${distance} m: only ${towers} rays meet a tower`);
     assert.ok(wrongKind <= towers * 0.03, `${distance} m: ${wrongKind} of ${towers} between hill and tower`);

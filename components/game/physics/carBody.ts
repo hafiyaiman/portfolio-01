@@ -1,8 +1,15 @@
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { RoutePlace } from "./routeTracker";
+import { S15 } from "./s15Physics.ts";
 
 /** The car's live rigid body, set and cleared by CarController. */
-export const carBody: { current: RapierRigidBody | null } = { current: null };
+export const carBody: {
+  current: RapierRigidBody | null;
+  /** Height of the middle of its mass above the ground. */
+  cgHeight: number;
+  /** Middle of its length, from the middle of its mass. */
+  middle: number;
+} = { current: null, cgHeight: S15.cgHeight, middle: 0 };
 
 /** Set when something outside CarController puts the car on the route, so a large
  * move downhill is not mistaken for falling off the mountain. Distance is from Sempah.

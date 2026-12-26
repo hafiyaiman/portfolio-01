@@ -18,7 +18,7 @@ export class WarmCars {
   constructor(parts: RemoteParts, solidWheels: InstancedMesh[], ghostWheels: InstancedMesh[], blobs: InstancedMesh, compile: (group: Object3D) => void) {
     this.compile = compile;
     for (const [group, meshes] of [[this.solid, [...solidWheels, blobs]], [this.ghost, ghostWheels]] as const) {
-      const body = buildRemoteBody(parts, DEFAULT_BUILD);
+      const body = buildRemoteBody(parts, { ...DEFAULT_BUILD, car: parts.car.id });
       body.setGhost(group === this.ghost);
       this.bodies.push(body);
       group.add(body.group);

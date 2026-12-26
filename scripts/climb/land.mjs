@@ -5,7 +5,7 @@ import { readSurvey } from './sources.mjs';
 /** Terrain vertices of loop and climb stand on one grid of this many metres. */
 export const STEP = 6;
 /** The loop's terrain rectangle. */
-export const LOOP_AREA = { minX: -948, minZ: -690, maxX: 2250, maxZ: 2430 };
+export const LOOP_AREA = { minX: -948, minZ: -2430, maxX: 2250, maxZ: 690 };
 // The loop's outer ground is up to 140 m off the survey, so the difference fades out over this distance.
 const FADE = 700;
 

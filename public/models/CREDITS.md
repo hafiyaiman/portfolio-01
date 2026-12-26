@@ -19,6 +19,10 @@ Changes for this game: assembled selected components from the exploded parts kit
 
 `silvia-drive-medium.glb` and `silvia-drive-low.glb` are simplified copies of the two files above, made by `scripts/build-car-lods.mjs` from the same Silvia S15 kit by ZapupaNekra (CC BY 4.0).
 
+# Proton S70 R3
+
+`s70-full.glb`, `s70-medium.glb` and `s70-low.glb` are converted by `scripts/build-s70.mjs` from a third-party car model, used with permission. Only the outside is used, without the original textures, and the number plates are our own. The permission is for this game only; the model is not free to reuse.
+
 # Buildings Along the Climb
 
 The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/scenery/towns.mjs`. Their walls, signs and textures are drawn in `scripts/scenery/resort.mjs`; no photograph, logo or other model was used.

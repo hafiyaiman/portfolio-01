@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
-import { routeFrame } from '../environment/route.ts';
+import { drivingFrame } from '../environment/route.ts';
 import { carBody, movedCar } from './carBody.ts';
 import { placeCar } from './placeCar.ts';
 
@@ -12,10 +12,10 @@ test.beforeEach(() => { carBody.current = rb; movedCar.place = null; });
 test('a jump puts the car on the road, facing along it', () => {
   for (const direction of [1, -1]) {
     placeCar(5000, 0, direction, true);
-    const { point, tangent } = routeFrame(5000);
+    const { point, tangent } = drivingFrame(5000, direction);
     assert.ok(Math.hypot(calls.at.x - point.x, calls.at.z - point.z) < 1e-6);
     assert.ok(calls.at.y > point.y + 0.4 && calls.at.y < point.y + 1);
-    assert.ok(new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(calls.turn)).dot(tangent) * direction > 0.9);
+    assert.ok(new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(calls.turn)).dot(tangent) > 0.9);
     assert.deepEqual(movedCar.place, { distance: 5000, direction, jump: true });
   }
 });

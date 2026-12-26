@@ -10,7 +10,7 @@ test('a test driver moves the way its speed says and stands on the road', () => 
     const moved = new Vector3().fromArray(b.position).sub(new Vector3().fromArray(a.position)).divideScalar(0.01);
     assert.ok(moved.distanceTo(new Vector3().fromArray(a.velocity)) < 0.5, `${time}`);
     const road = routeFrame(a.routeDistance).point;
-    assert.ok(new Vector3().fromArray(a.position).distanceTo(road) < 5);
+    assert.ok(new Vector3().fromArray(a.position).distanceTo(road) < 9);
     assert.ok(Math.abs(a.position[1] - road.y - 0.47) < 0.6);
   }
 });

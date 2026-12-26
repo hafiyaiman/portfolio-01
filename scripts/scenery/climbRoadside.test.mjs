@@ -3,17 +3,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
 import { Vector3 } from 'three';
-import { CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, outsideClimb } from '../../components/game/environment/climb.ts';
+import { clearLegs, CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, legClearance, outsideClimb } from '../../components/game/environment/climb.ts';
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { isRoadsidePosition, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
+import { downAt, hasWall, lowerWallAt, MEDIAN_HALF, PLAZA_REACH, plazaExtra, WALL } from '../../components/game/environment/toll.ts';
 import { WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE } from '../climb/road.mjs';
 import { readSite } from '../climb/site.mjs';
-import { buildRouteRoadside, outlineDistance, planRoute, plantStop, TOWNS } from './climbRoadside.mjs';
-import { LEFT, RIGHT } from './roadside.mjs';
+import { UNDERPASS, underpassAt } from '../climb/underpass.mjs';
+import { buildRouteRoadside, buildTollPlaza, CLIMB, DOWN, outlineDistance, planRoute, plantStop, TOLL_BOARDS } from './climbRoadside.mjs';
+import { LEFT, planBends, RIGHT } from './roadside.mjs';
 import { drawGuide } from './signs.mjs';
 
-const { loop, climb } = await planRoute(), source = await buildRouteRoadside(), { uv, height } = source.atlas;
+const { loop, climb } = await planRoute(), source = await buildRouteRoadside(), toll = await buildTollPlaza(), { uv, height } = source.atlas;
 const { course, signs, slopes, chevrons, lamps, railPosts, kilometrePosts, walls } = climb;
 const own = source.meshes.filter(m => m.name.startsWith('Climb')), meshOf = name => own.find(m => m.name === `Climb${name}`);
 const UP = new Vector3(0, 1, 0), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -39,7 +41,8 @@ test('loop and climb share one material and one picture', async () => {
 test('nothing stands or hangs within 0.4 m of either pavement', () => {
   for (const mesh of source.meshes) {
     let bad = 0, first;
-    for (const t of triangles(mesh)) {
+    // The lamps on the dividing wall have a test of their own.
+    if (mesh.name !== 'ClimbLamps') for (const t of triangles(mesh)) {
       const p = t.map(i => vertex(mesh, i));
       p.push(p[0].clone().lerp(p[1], 0.5), p[1].clone().lerp(p[2], 0.5), p[2].clone().lerp(p[0], 0.5));
       if (p.some(q => outsideClimb(q.x, q.z) < 0.4 || !isRoadsidePosition(q, ROAD_WIDTH / 2 + 0.4))) { bad++; first ??= p[0].toArray(); }
@@ -116,10 +119,25 @@ test('kilometre posts stand exactly every 1000 m from Sempah round the loop', ()
   for (const { km, p, normal } of posts) {
     const { point, right, tangent } = routeFrame(km * 1000), offset = p.clone().sub(point).setY(0);
     assert.ok(Math.abs(offset.dot(tangent.setY(0).normalize())) < 1e-3, `post ${km} is ${offset.dot(tangent)} m off`);
-    const behind = -offset.dot(right) - RAIL_OFFSET;
+    // On the climb they stand on the left, beside the drivers they face: the right edge belongs to the way down.
+    const climb = km && km * 1000 < CLIMB_LENGTH, behind = (climb ? 1 : -1) * offset.dot(right) - RAIL_OFFSET - (climb ? plazaExtra(km * 1000, LEFT) : 0);
     assert.ok(km ? behind > 0.5 && behind < 1 : behind > 10, `post ${km} is ${behind} m behind the rail`);
     assert.ok(normal.dot(tangent) < -0.9, `post ${km} faces traffic`);
     assert.ok(uv[`km${km}`]);
+  }
+});
+
+test('warnings stand well before their bend, also beside lay-bys', () => {
+  for (const [road, heading] of [[CLIMB, 1], [DOWN, -1]]) {
+    const bends = planBends(road).map(b => ({ ...b, at: heading > 0 ? b.start : CLIMB_LENGTH - b.start }));
+    const own = signs.filter(s => /^(bend|hairpin|winding)/.test(s.name) && (s.heading ?? 1) * heading > 0);
+    assert.ok(own.length > 5, `${own.length} warnings`);
+    for (const { name, d } of own) {
+      // Only the bend it names: winding roads and bends too gentle for a warning lie between.
+      const named = bends.filter(b => b.side === (name.endsWith('Left') ? LEFT : RIGHT) && (name.startsWith('winding') || b.angle > 42));
+      const next = Math.min(...named.map(({ at }) => heading * (at - d)).filter(gap => gap > -5));
+      assert.ok(next > 20, `${name} at ${d} stands ${next} m before its bend`);
+    }
   }
 });
 
@@ -131,20 +149,19 @@ test('everything reaches into the ground or the concrete edge', () => {
   };
   for (const { name, d, p, width, across } of signs) for (const s of width > 2.5 ? [-1, 1] : [0]) {
     const foot = p.clone().addScaledVector(across, s * width * 0.34);
-    assert.ok(low(meshOf('Signs'), foot, 0.4) < course.bottom(foot.x, foot.z), `${name} at ${d}`);
+    assert.ok(low(TOLL_BOARDS.includes(name) ? toll.meshes[1] : meshOf('Signs'), foot, 0.4) < course.bottom(foot.x, foot.z), `${name} at ${d}`);
   }
-  const carried = p => { const [leg] = climbLegs(p.x, p.z, 16); return leg.away < ROAD_WIDTH / 2 + 1.2 ? climbSurfaceAt(leg.distance, p.x, p.z) - 0.05 : course.bottom(p.x, p.z); };
+  const carried = p => { const [leg] = clearLegs(p.x, p.z, 16); return legClearance(leg, p.x, p.z) < ROAD_WIDTH / 2 + 1.2 ? climbSurfaceAt(leg.distance, p.x, p.z) - 0.05 : course.bottom(p.x, p.z); };
   for (const { p, d } of chevrons) assert.ok(low(meshOf('Chevrons'), p, 0.3) < carried(p), `chevron ${d}`);
-  for (const { p, d } of lamps) assert.ok(low(meshOf('Lamps'), p, 0.4) < course.bottom(p.x, p.z), `lamp ${d}`);
   for (const { p, km } of kilometrePosts) assert.ok(low(meshOf('KilometrePosts'), p, 0.7) < course.bottom(p.x, p.z), `post ${km}`);
 });
 
 test('rail posts follow the rail on both sides and round the lower end', () => {
   assert.ok(railPosts.filter(p => !p.d).length > 8);
   for (const { d, p } of railPosts) if (d) {
-    const [leg] = climbLegs(p.x, p.z, 16);
+    const [leg] = climbLegs(p.x, p.z, 64);
     // Where two edges meet, the rail runs round the corner between them.
-    const away = Math.min(leg.away, nearestLoopPoint(p.x, p.z).away);
+    const away = Math.min(legClearance(leg, p.x, p.z), nearestLoopPoint(p.x, p.z).away);
     if (d > CLIMB_LENGTH - 60 && away > RAIL_OFFSET + 0.35) continue;
     assert.ok(Math.abs(away - RAIL_OFFSET) < 0.35, `post at ${d} is ${leg.away} m out`);
     assert.ok(Math.abs(p.y - climbSurfaceAt(leg.distance, p.x, p.z)) < 0.35, `height at ${d}`);
@@ -168,13 +185,13 @@ test('every rail post touches the rail that is drawn', () => {
 
 test('signs, lamps and chevrons stand 1 to 2 m behind the rail', () => {
   for (const [name, { signs, lamps, chevrons }, frame] of [['climb', climb, climbFrame], ['loop', loop, d => roadFrame(d / ROAD_LENGTH)]]) {
-    const behind = ({ d, p }) => { const { point, right } = frame(d); return Math.abs(p.clone().sub(point).dot(right)) - RAIL_OFFSET; };
+    const behind = ({ d, p }) => { const { point, right } = frame(d); const across = p.clone().sub(point).dot(right); return Math.abs(across) - RAIL_OFFSET - (name === 'climb' ? plazaExtra(d, Math.sign(across)) : 0); };
     for (const sign of signs) {
       const post = behind(sign) - (sign.width > 2.5 ? sign.width * 0.34 : 0);
       assert.ok(post > 0.95 && post < 2, `${name}: ${sign.name} at ${sign.d}, ${post} m`);
       assert.ok(behind(sign) - sign.width / 2 > 0.3, `${name}: ${sign.name} at ${sign.d} reaches over the rail`);
     }
-    for (const lamp of lamps) assert.ok(Math.abs(behind(lamp) - 1.05) < 0.01, `${name}: lamp at ${lamp.d}`);
+    if (name === 'loop') for (const lamp of lamps) assert.ok(Math.abs(behind(lamp) - 1.05) < 0.01, `${name}: lamp at ${lamp.d}`);
     // On a deep drop a chevron stands on the concrete ledge instead.
     for (const c of chevrons) assert.ok(c.foot === undefined ? behind(c) > 1 && behind(c) < 2 : behind(c) > 0.2 && behind(c) + RAIL_OFFSET < LEDGE, `${name}: chevron at ${c.d}`);
   }
@@ -182,7 +199,7 @@ test('signs, lamps and chevrons stand 1 to 2 m behind the rail', () => {
 
 test('walls and grids begin right behind the drain where the hill comes that close', () => {
   for (const [name, { slopes }, frame] of [['climb', climb, climbFrame], ['loop', loop, d => roadFrame(d / ROAD_LENGTH)]]) {
-    const away = slopes.flatMap(({ side, nodes }) => nodes.map(({ d, toe }) => toe.clone().sub(frame(d).point).dot(frame(d).right) * side));
+    const away = slopes.flatMap(({ side, nodes }) => nodes.map(({ d, toe }) => toe.clone().sub(frame(d).point).dot(frame(d).right) * side - (name === 'climb' ? plazaExtra(d, side) : 0)));
     assert.ok(Math.min(...away) > WALL_FOOT - 0.05, `${name}: ${Math.min(...away)}`);
     assert.ok(away.filter(v => v < WALL_FOOT + 0.3).length > away.length / 3, `${name}: ${away.filter(v => v < WALL_FOOT + 0.3).length} of ${away.length}`);
   }
@@ -196,7 +213,7 @@ test('no lamp post crosses a sign as its drivers come closer', () => {
     for (let away = 15; away <= 70; away += 2.5) for (const lane of [-1.75, 0, 1.75]) {
       const from = d - heading * away;
       if (from < 0 && length !== Infinity || from > length) continue;
-      const { point, right } = frame(from), eye = point.addScaledVector(right, lane);
+      const { point, right } = frame(from), eye = point.addScaledVector(right, lane + (road === 'climb' ? (heading > 0 ? CLIMB.split(from) : downAt(from)) : 0));
       for (let k = -4; k <= 4; k++) {
         const text = p.clone().addScaledVector(across, k / 8 * width), dx = text.x - eye.x, dz = text.z - eye.z, reach = Math.hypot(dx, dz);
         // From behind or along its face nobody reads a sign.
@@ -234,9 +251,14 @@ test('cut slopes run into the ground at both ends and have no upright earth face
   }
 });
 
-test('lamps stand in the towns only', () => {
-  for (const { d } of lamps) assert.ok(Object.values(TOWNS).some(([from, to]) => d >= from && d <= to + 55), `${d}`);
-  for (const [from, to] of Object.values(TOWNS)) assert.ok(lamps.some(({ d }) => d >= from && d <= to));
+test('twin lamps stand on the dividing wall all the way, with their arms high over both ways', () => {
+  assert.ok(lamps.length > 0.9 * (WALL.to - WALL.from - (PLAZA_REACH.to - PLAZA_REACH.from)) / 55, `${lamps.length}`);
+  for (const { d } of lamps) assert.ok(hasWall(d) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to), `${d}`);
+  const mesh = meshOf('Lamps');
+  for (let i = 0; i < mesh.positions.length / 3; i++) {
+    const { x, y, z } = vertex(mesh, i), [leg] = clearLegs(x, z, 16), { point, right } = climbFrame(leg.distance), wall = (x - point.x) * right.x + (z - point.z) * right.z, up = y - climbSurfaceAt(leg.distance, x, z);
+    if (up < 5) assert.ok(up > 0.3 && Math.min(Math.abs(wall), Math.abs(wall - lowerWallAt(leg.distance))) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
+  }
 });
 
 test('cut slopes start below ground, end in the hill and carry a drain in front', () => {
@@ -260,7 +282,7 @@ test('relief covers the tall wall between the stacked legs', () => {
 test('no ground beside the climb is steeper than about 60 degrees unless concrete covers it', () => {
   const { heightAt } = course.ground, STEP = 6, seen = new Set(), nodes = slopes.flatMap(slope => slope.nodes);
   // Behind the edge of a road above, its retaining wall hides the ground.
-  const covered = (x, z) => outsideClimb(x, z) < 1.3 || nodes.some(({ toe, out, rows, fill }) => {
+  const covered = (x, z) => outsideClimb(x, z) < 1.3 || underpassAt(x, z).away < UNDERPASS.top || nodes.some(({ toe, out, rows, fill }) => {
     const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z;
     return rows > 0 && back > -0.5 && back < fill[0][0] && Math.abs(dx * out.z - dz * out.x) < 1.5;
   });
@@ -281,7 +303,7 @@ test('no ground beside the climb is steeper than about 60 degrees unless concret
 });
 
 test('one unbroken wall carries the upper of the stacked legs', () => {
-  const run = walls.find(nodes => nodes[0].side === RIGHT && nodes.some(n => n.d > 11190 && n.d < 11210));
+  const run = walls.find(nodes => nodes[0].side === LEFT && nodes.some(n => n.d > 11190 && n.d < 11210));
   assert.ok(run && run[0].d < 11145 && run.at(-1).d > 11270, `${run?.[0].d} to ${run?.at(-1).d}`);
 });
 
@@ -336,26 +358,25 @@ test('every line of a guide sign keeps its name, number and border apart', async
 test('a sign before the fork shows each approach where the roads go', () => {
   const heading = tangent => Math.atan2(tangent.x, tangent.z) * 180 / Math.PI, wrap = a => ((a % 360) + 540) % 360 - 180;
   const start = heading(roadFrame(0).tangent), climbs = heading(climbFrame(CLIMB_LENGTH).tangent);
-  // Positive turns go to the right. Away from the fork, the loop's end and the climb run backwards.
-  const out = { start, end: start + 180, climb: climbs + 180 }, turn = (from, to) => wrap(from - out[to]);
+  // Positive turns go to the right. Away from the fork the climb runs backwards.
+  const out = { start, climb: climbs + 180 }, turn = (from, to) => wrap(from - out[to]);
   const wanted = {
     forkLap: [loop, start, { 'Gohtong Jaya': 'climb', 'Kuala Lumpur': 'climb', 'Chin Swee': 'start' }],
-    forkDown: [loop, start + 180, { 'Gohtong Jaya': 'climb', 'Kuala Lumpur': 'climb', 'Genting Highlands': 'end' }],
     forkUp: [climb, climbs, { 'Chin Swee': 'start', 'Genting Highlands': 'start' }],
   };
   for (const [name, [road, from, places]] of Object.entries(wanted)) {
     const sign = road.signs.find(s => s.name === name);
     assert.ok(sign, name);
-    const away = name === 'forkDown' ? sign.d : (road === loop ? ROAD_LENGTH : CLIMB_LENGTH) - sign.d;
+    const away = (road === loop ? ROAD_LENGTH : CLIMB_LENGTH) - sign.d;
     assert.ok(away > 45 && away < 200, `${name} stands ${away} m before the fork`);
-    assert.equal(sign.heading, name === 'forkDown' ? -1 : 1);
+    assert.equal(sign.heading, 1);
     assert.deepEqual(road.guides[name].map(r => r.place).sort(), Object.keys(places).sort());
     for (const { place, direction } of road.guides[name]) {
       const angle = direction === 'ahead' ? 0 : direction, real = turn(from, places[place]);
       assert.ok(Math.abs(wrap(angle - real)) < 25, `${name}: ${place} points ${angle}, the road goes ${real}`);
     }
   }
-  assert.ok(turn(start, 'climb') > 150);
+  assert.ok(turn(start, 'climb') < -150, 'a sharp turn to the left');
   for (const { place, direction } of loop.guides.guideExit) assert.ok(!direction, `${place} is not ahead at the fork`);
 });
 

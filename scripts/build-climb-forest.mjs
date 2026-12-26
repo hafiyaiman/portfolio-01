@@ -3,11 +3,12 @@
 // Run: node --experimental-strip-types scripts/build-climb-forest.mjs [output file]
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { CLIMB_LENGTH, climbFrame, climbLegs } from '../components/game/environment/climb.ts';
+import { betweenWays, clearLegs, CLIMB_LENGTH, CLIMB_WIDEST, climbFrame, climbLegs, climbSurfaceAt } from '../components/game/environment/climb.ts';
 import { packClimbForest } from '../components/game/world/climbForest.ts';
+import { bandAt, lowerWallAt, medianAt, plazaExtra, WALL } from '../components/game/environment/toll.ts';
 import { CLUMPS, crownRadius, plantKind, readPlants, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { BEHIND_RAIL, CLUMP_LINE, createCover, patches, plantRoadside, seeded, snap, TREE_LINE } from './build-plants.mjs';
-import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite } from './climb/site.mjs';
+import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite, TRUNK } from './climb/site.mjs';
 
 const OUTPUT = 'public/maps/genting/scenery/climb-forest.bin';
 const LOOP_PLANTS = process.env.LOOP_PLANTS ?? 'public/maps/genting/scenery/plants.bin';
@@ -59,7 +60,7 @@ export async function placeClimbForest(site, loopPlants) {
   };
   for (let d = 8; d < CLIMB_LENGTH; d += 52) for (const side of [-1, 1]) {
     const { point, right } = climbFrame(d + random() * 12), more = random() * 1.5;
-    single(radius => [point.x + right.x * side * (BEHIND_RAIL + 0.2 + radius + more), point.z + right.z * side * (BEHIND_RAIL + 0.2 + radius + more)]);
+    single(radius => { const aside = side * (BEHIND_RAIL + 0.2 + radius + more + plazaExtra(d, side)); return [point.x + right.x * aside, point.z + right.z * aside]; });
   }
   for (const { x, z } of spots(30, CLUMP_LINE, 75)) single(() => [x, z]);
 
@@ -105,9 +106,48 @@ export async function placeClimbForest(site, loopPlants) {
     if (Number.isFinite(y)) add(x, y - 0.04, z, 0.6 + thick * 0.6 + roll * 0.3, VERGE);
   }
 
+  // The ground between the two ways: a hedge where it is narrow, trees above bushes on a wide slope, grass under both.
+  const inBand = (x, z, scale, variant, reach) => {
+    const room = betweenWays(x, z), radius = crownRadius(variant) * scale;
+    if (room < 0.35 || radius > room + reach || furniture(x, z, 1.2) || signView(x, z, Math.min(radius, 1))) return false;
+    const [leg] = clearLegs(x, z, 0);
+    // The paving of a crossing between the ways reaches a little past its opening.
+    if (WALL.gaps.some(at => Math.abs(leg.distance - at) < WALL.gap / 2 + 3 + radius)) return false;
+    const y = climbSurfaceAt(leg.distance, x, z), stem = Math.max(0.35, (TRUNK[variant] ?? 0) * scale);
+    // Its foot goes in as deep as the slope falls away under it.
+    const foot = Math.min(...Array.from({ length: 8 }, (_, i) => climbSurfaceAt(leg.distance, x + Math.cos(i * Math.PI / 4) * stem, z + Math.sin(i * Math.PI / 4) * stem)));
+    if (variant !== VERGE && foot + treeTop(variant) * scale > Math.min(limitAt(x, y, z), frontLimit(x, z, radius))) return false;
+    if (hidesCorner(x, y, z, scale, variant)) return false;
+    add(x, foot - 0.05, z, scale, variant);
+    return true;
+  };
+  const across = (d, share) => { const { point, right } = climbFrame(d), o = medianAt(d) + (lowerWallAt(d) - medianAt(d)) * share; return [snap(point.x + right.x * o), snap(point.z + right.z * o)]; };
+  const middles = createCover(bounds);
+  for (let d = 80; d < CLIMB_LENGTH - 80; d += 7) {
+    const at = d + random() * 4, wide = bandAt(at);
+    if (wide < 8 || patches(...across(at, 0.5), 46, 57) < 0.3) continue;
+    const [x, z] = across(at, 0.3 + random() * 0.4), variant = [0, 2, 3][Math.floor(random() * 3)], scale = Math.min(0.62 + random() * 0.4, (betweenWays(x, z) + 1.2) / crownRadius(variant));
+    if (scale > 0.42 && middles.share(x, z, crownRadius(variant) * scale * 0.6) < 0.2 && inBand(x, z, scale, variant, 1.3)) middles.add(x, z, crownRadius(variant) * scale);
+  }
+  const low = createCover(bounds);
+  for (let d = 80; d < CLIMB_LENGTH - 80; d += 3) {
+    const at = d + random() * 3, wide = bandAt(at);
+    for (let row = 0; row < Math.max(1, Math.round(wide / 3.2)); row++) {
+      if (wide < 2) continue;
+      const [x, z] = across(at, wide < 5 ? 0.5 : (row + 0.2 + random() * 0.6) / Math.round(wide / 3.2)), roll = random(), room = betweenWays(x, z);
+      const variant = wide < 6 || roll < 0.55 ? 6 : roll < 0.75 ? 4 : roll < 0.88 ? 5 : 7, scale = Math.min(0.55 + random() * 0.55, (room + 0.1) / crownRadius(variant));
+      if (scale > 0.4 && low.share(x, z, crownRadius(variant) * scale) < 0.45 && inBand(x, z, scale, variant, 0.15)) low.add(x, z, crownRadius(variant) * scale);
+    }
+  }
+  for (let d = 80; d < CLIMB_LENGTH - 80; d += 4) for (let row = 0; row < bandAt(d) / 4.5; row++) {
+    if (bandAt(d) < 1.6) continue;
+    const [x, z] = across(d + random() * 4, random()), room = betweenWays(x, z), scale = Math.min(0.5 + random() * 0.5, room / crownRadius(VERGE));
+    if (scale > 0.4) inBand(x, z, scale, VERGE, 0);
+  }
+
   plantRoadside({
-    length: CLIMB_LENGTH, frameAt: climbFrame, distance: climbDistance, groundAt: heightAt, hidesCorner, sink, viewLimit: (x, y, z) => Math.min(limitAt(x, y, z), frontLimit(x, z, 1.5)), footing: site.footing,
-    roadHeight: (x, z) => { const [leg] = climbLegs(x, z, 64); return leg ? climbFrame(leg.distance).point.y : NaN; },
+    length: CLIMB_LENGTH, frameAt: climbFrame, wider: plazaExtra, distance: climbDistance, groundAt: heightAt, hidesCorner, sink, viewLimit: (x, y, z) => Math.min(limitAt(x, y, z), frontLimit(x, z, 1.5)), footing: site.footing,
+    roadHeight: (x, z) => { const [leg] = climbLegs(x, z, 64 + CLIMB_WIDEST); return leg ? climbSurfaceAt(leg.distance, x, z) : NaN; },
     // Tree ferns like the cool upper slopes, bananas the warm lower ones.
     mix: y => ({ fern: y < -300 ? 0.6 : 0.5, tall: 0.4, banana: y < -300 ? 0.42 : 0.25 }),
     // In front of a building only a few low hedges grow.

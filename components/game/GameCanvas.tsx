@@ -1,10 +1,14 @@
 "use client";
 // @refresh reset
 
+import { LoadingSign } from "./ui/LoadingSign";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
+import { carOf } from "./garage/cars";
+import { useGarageStore } from "./garage/useGarageStore";
+import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
 import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
@@ -18,12 +22,11 @@ import { PerfProbe } from "./graphics/PerfProbe";
 import { Forest } from "./world/Forest";
 import { StreamedWorld } from "./world/StreamedWorld";
 
-function LoadingWorld() {
+function LoadingWorld({ full }: { full: boolean }) {
+  const { name } = carOf(useGarageStore(state => state.build));
   // LoadingManager can publish synchronously during useGLTF's render. Keep this
   // message independent of its progress store to avoid cross-render updates.
-  return <div className="pointer-events-none absolute inset-0 grid place-items-center">
-    <div role="status" className="w-60 border-2 border-white/70 bg-zinc-900 p-5 text-center font-mono text-sm text-white">Loading mountain pass and Silvia S15...</div>
-  </div>;
+  return <LoadingSign full={full}>Loading the mountain and the {name}...</LoadingSign>;
 }
 
 export default function GameCanvas() {
@@ -35,6 +38,8 @@ export default function GameCanvas() {
   const route = useMemo(() => ({ ...spawnFrame(start, resumeAt), nearestFrame: nearestRoute }), [start, resumeAt]);
   const [hidden, setHidden] = useState(false);
   const [groundReady, setGroundReady] = useState(false);
+  const [seen, setSeen] = useState(false);
+  if (groundReady && !seen) setSeen(true);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
     update();
@@ -54,6 +59,7 @@ export default function GameCanvas() {
         <Lighting />
         <StreamedWorld start={route.spawn} onReadyChange={setGroundReady}>
           <Forest />
+          <TollGates />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <StateSender />
@@ -62,6 +68,6 @@ export default function GameCanvas() {
     </Suspense>
   </Canvas>
     {/* Also shown when the road ahead loads too slowly and the car has to wait. */}
-    {!groundReady && <LoadingWorld />}
+    {!groundReady && <LoadingWorld full={!seen} />}
   </>;
 }

@@ -10,6 +10,12 @@ import {
 } from "react";
 import { PhoneScreen } from "./ui/PhoneScreen";
 import { StartScreen } from "./ui/StartScreen";
+import { Board } from "./ui/Board";
+import { Poster } from "./ui/Poster";
+import { LoadingSign } from "./ui/LoadingSign";
+import { menuFonts } from "./ui/fonts";
+import menu from "./ui/menu.module.css";
+import notice from "./ui/Notice.module.css";
 import { openStage, useStage } from "./ui/stage";
 import { SimpleGameHUD } from "./ui/SimpleGameHUD";
 import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
@@ -21,7 +27,7 @@ import { GameAudio } from "./audio/GameAudio";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
 
-const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: () => <p className="p-10 text-white">Opening workshop...</p> });
+const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: () => <LoadingSign>Opening the workshop...</LoadingSign> });
 
 function DrivingControls() {
   useDrivingInput();
@@ -32,14 +38,7 @@ function DrivingControls() {
 const loadCanvas = () => import("./GameCanvas");
 const GameCanvas = dynamic(loadCanvas, {
   ssr: false,
-  loading: () => (
-    <p
-      className="grid h-full place-items-center font-mono text-sm text-white"
-      role="status"
-    >
-      Loading mountain pass...
-    </p>
-  ),
+  loading: () => <LoadingSign>Loading the mountain...</LoadingSign>,
 });
 
 class GameBoundary extends Component<
@@ -52,13 +51,15 @@ class GameBoundary extends Component<
   }
   render() {
     return this.state.failed ? (
-      <div className="absolute inset-0 z-30 grid place-content-center gap-4 bg-zinc-950 p-8 text-white">
-        <h1 className="text-2xl">The mountain could not load.</h1>
-        <p>Check WebGL support and your connection, then try again.</p>
-        <button className="border p-3" onClick={() => window.location.reload()}>
-          Reload game
-        </button>
-        <Link href="/">Back to portfolio</Link>
+      <div className={notice.cover}>
+        <Poster />
+        <Board className={notice.sign} title="The mountain could not load">
+          <div className={notice.text}>
+            <p>Check your connection, then try again. The game also needs a browser with WebGL.</p>
+            <button type="button" className={`${menu.button} ${menu.primary}`} onClick={() => window.location.reload()}>Reload game</button>
+            <Link href="/" className={menu.link}>Exit to portfolio</Link>
+          </div>
+        </Board>
       </div>
     ) : (
       this.props.children
@@ -71,12 +72,13 @@ export function GentingDriftGame() {
   const garageOpen = useGarageStore(state => state.open);
   const openGarage = () => {
     clearDrivingInput();
-    useGameStore.getState().park(carPlace.read());
+    // From the start screen there is no run to keep.
+    if (stage === "drive") useGameStore.getState().park(carPlace.read());
     useGarageStore.getState().setOpen(true);
   };
   const closeGarage = () => {
     clearDrivingInput();
-    useGameStore.getState().leaveWorkshop();
+    if (stage === "drive") useGameStore.getState().leaveWorkshop();
     useGarageStore.getState().setOpen(false);
   };
   useEffect(() => {
@@ -108,14 +110,9 @@ export function GentingDriftGame() {
     <main
       data-driving-game
       aria-label="Genting Highlands drift game"
-      className="relative h-dvh w-full overflow-hidden bg-[var(--panel)]"
+      className={`${menu.theme} ${menuFonts} relative h-dvh w-full overflow-hidden bg-(--night)`}
       style={
         {
-          "--panel": "oklch(0.19 0.006 286)",
-          "--ink": "oklch(0.97 0.003 286)",
-          "--muted": "oklch(0.72 0.014 286)",
-          "--line": "oklch(0.82 0.008 286)",
-          "--accent": "oklch(0.9 0.17 112)",
           // Keeps controls clear of a phone's notch and home bar, as an inset or a padding.
           "--safe": "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
         } as CSSProperties
@@ -123,7 +120,7 @@ export function GentingDriftGame() {
     >
       <GameBoundary>
         <PhoneScreen>
-          {stage === "start" ? <StartScreen /> : stage === "drive" && (garageOpen ? <Garage onClose={closeGarage} /> : <>
+          {stage !== "opening" && (garageOpen ? <Garage onClose={closeGarage} driving={stage === "drive"} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
             <DrivingControls />
             <GameCanvas />
             <GameAudio />

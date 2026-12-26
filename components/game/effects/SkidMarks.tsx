@@ -4,14 +4,14 @@ import { useEffect, useState, type RefObject } from "react";
 import { createPortal, useThree } from "@react-three/fiber";
 import { useAfterPhysicsStep } from "@react-three/rapier";
 import { DoubleSide } from "three";
-import { S15, type S15Vehicle } from "../physics/s15Physics";
+import type { Vehicle } from "../physics/vehicle";
 import { useGameStore } from "../stores/useGameStore";
 import { SkidTrail } from "./skidTrail";
 
 export function SkidMarks({
   vehicle,
 }: {
-  vehicle: S15Vehicle | RefObject<S15Vehicle | null>;
+  vehicle: Vehicle | RefObject<Vehicle | null>;
 }) {
   const scene = useThree((state) => state.scene);
   const [trail] = useState(() => new SkidTrail());
@@ -24,7 +24,7 @@ export function SkidMarks({
     v.wheels.forEach((wheel, index) => {
       const longitudinal = wheel.velocity.dot(wheel.forward);
       const lateral = Math.abs(wheel.velocity.dot(wheel.right));
-      const wheelspin = Math.abs(wheel.omega * S15.radius - longitudinal);
+      const wheelspin = Math.abs(wheel.omega * v.spec.radius - longitudinal);
       // Actual per-tire slip, not chassis velocity or ordinary brake-pedal input.
       const slipping =
         (lateral > 0.8 && Math.abs(wheel.slip) > 0.12) || wheelspin > 2.5;

@@ -8,9 +8,10 @@ import { CELL_SIZE, cellKey } from '../components/game/world/cells.ts';
 import { createYellowRumbleStrips, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { buildResort } from './scenery/resort.mjs';
 import { buildTowns } from './scenery/towns.mjs';
-import { buildRouteRoadside } from './scenery/climbRoadside.mjs';
+import { buildRouteRoadside, buildTollPlaza } from './scenery/climbRoadside.mjs';
 import { readGround } from './climb/ground.mjs';
 import { buildRoads } from './climb/road.mjs';
+import { buildUnderpass } from './climb/underpass.mjs';
 
 const input = 'public/maps/genting/blender/course.glb', output = process.argv[2] ?? 'public/maps/genting/world/';
 // Roads, ground, roadside details and buildings are built by the climb and scenery scripts instead.
@@ -18,7 +19,9 @@ const REPLACED = /^(Detail_|building_|Landmark_|Pavement|Shoulder|Verge|Rail|Col
 // Closed, outward-facing geometry. Flat and the guardrails contain open or
 // inward-facing sheets, so those stay double-sided.
 const SINGLE_SIDED = ['Pavement', 'Terrain'];
-const KERB_COLORS = [[0.62, 0.62, 0.57], [0.03, 0.032, 0.034]];
+/** The dividing wall, dark with rain and moss. */
+const WEATHERED = [0.2, 0.2, 0.175];
+const KERB_COLORS = { KerbLight: [0.62, 0.62, 0.57], KerbYellow: [0.7, 0.4, 0.02], KerbDark: [0.03, 0.032, 0.034] };
 // The error is relative to a cell, so at most about 2 m. Locked borders keep neighbours at different detail joined.
 const FAR_TERRAIN = { ratio: 0.25, error: 0.01, lockBorder: true };
 
@@ -119,9 +122,17 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   distribute(roads.Verge, () => 'Mat_Verge');
   distribute(roads.Rail, () => 'Mat_Galvanized steel');
   for (const name of ['Edge', 'Center']) distribute(roads[name], () => 'Flat', colorOf('White paint'));
-  ['KerbLight', 'KerbDark'].forEach((name, i) => distribute(roads[name], () => 'Flat', KERB_COLORS[i]));
+  for (const [name, color] of Object.entries(KERB_COLORS)) distribute(roads[name], () => 'Flat', color);
+  distribute(roads.Median, () => 'Flat', WEATHERED);
+  distribute(roads.MedianLight, () => 'Flat', colorOf('Hazard yellow'));
+  distribute(roads.MedianDark, () => 'Flat', KERB_COLORS.KerbDark);
+  distribute(roads.CollisionMedian, () => 'Col_Rail');
+  distribute(roads.CollisionGround, () => 'Col_Shoulder');
   for (const name of ['Shoulder', 'Wall']) { distribute(roads[name], () => 'Flat', colorOf('Concrete')); distribute(roads[name], () => 'Col_Shoulder'); }
   distribute(roads.CollisionRail, () => 'Col_Rail');
+  const { built, turf } = buildUnderpass(ground);
+  distribute(built, () => 'Flat');
+  distribute(turf, () => 'Mat_Verge');
   const typed = ({ positions, normals, indices }) => ({ positions: Float32Array.from(positions), normals: Float32Array.from(normals), indices: Uint32Array.from(indices) });
   for (const { mesh, far, corners } of ground.cells) for (const [name, part] of Object.entries({ Terrain_0: mesh, Terrain_far: far, Terrain_corners: corners })) distribute(typed(part), () => name);
 }
@@ -141,11 +152,12 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
 }
 
 const resort = await buildResort({ gltf, views, readPrimitive });
-const authored = [await buildRouteRoadside(ground), resort, await buildTowns(ground, resort.material)];
+const authored = [await buildRouteRoadside(ground), await buildTollPlaza(ground), resort, await buildTowns(ground, resort.material)];
 for (const { material, meshes } of authored) for (const mesh of meshes) {
   distribute({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals),
-    colors: Float32Array.from(mesh.colors) }, () => `Mat_${material.name}`, null, true, CLEAR);
+    colors: Float32Array.from(mesh.colors) }, () => `Mat_${material.name}`, null, true, mesh.onRoad ? 0 : CLEAR);
 }
+for (const { solid } of authored) if (solid) distribute(solid, () => 'Col_Rail');
 
 /** Two terrain meshes as one, sharing the vertices where they meet. */
 function join(a, b) {

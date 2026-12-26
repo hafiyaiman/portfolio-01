@@ -14,8 +14,8 @@ if (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= all.length 
 const sourcePoints = all.slice(startIndex);
 const origin = sourcePoints[0];
 const radius = 6371000, radians = Math.PI / 180;
-// Local tangent approximation: +X east, +Z north, +Y elevation relative to start.
-const raw = sourcePoints.map(p => [(p.lon - origin.lon) * radians * radius * Math.cos(origin.lat * radians), p.elevation, (p.lat - origin.lat) * radians * radius]);
+// Local tangent approximation: +X east, -Z north, +Y elevation relative to start.
+const raw = sourcePoints.map(p => [(p.lon - origin.lon) * radians * radius * Math.cos(origin.lat * radians), p.elevation, (origin.lat - p.lat) * radians * radius]);
 const endpointGap = Math.hypot(raw.at(-1)[0] - raw[0][0], raw.at(-1)[2] - raw[0][2]);
 const closed = endpointGap < 25;
 if (closed) {

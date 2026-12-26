@@ -5,7 +5,7 @@ import { Quaternion, Vector3 } from 'three';
 let recentred = 0;
 globalThis.window = { dispatchEvent: () => { recentred++; } };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
-const { ROUTE_LENGTH, routeFrame } = await import('../environment/route.ts');
+const { drivingFrame, ROUTE_LENGTH, routeFrame } = await import('../environment/route.ts');
 const { carBody, movedCar } = await import('../physics/carBody.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { localCar } = await import('./localCar.ts');
@@ -40,13 +40,23 @@ test.beforeEach(() => {
 
 test('you arrive 12 m behind the friend, facing the same way', () => {
   for (const direction of [1, -1]) for (const drift of [0, 0.9, -0.9]) {
-    ali(5000, direction, {}, drift);
+    ali(5000, direction, { position: drivingFrame(5000, direction).point.toArray() }, drift);
     assert.ok(teleportTo(3));
     assert.deepEqual(movedCar.place, { distance: 5000 - 12 * direction, direction, jump: true });
-    assert.ok(Math.hypot(at.x - routeFrame(5000).point.x, at.z - routeFrame(5000).point.z) < 12.5);
+    const friend = drivingFrame(5000, direction).point;
+    assert.ok(Math.hypot(at.x - friend.x, at.z - friend.z) < 12.5, 'on the same side of the wall');
   }
   assert.equal(recentred, 6);
   assert.equal(useGameStore.getState().paused, false);
+});
+
+test('a friend standing the wrong way round is joined on their own side of the wall', () => {
+  for (const [d, side] of [[5120, 1], [6440, 1], [6440, -1]]) {
+    ali(d, -side, { position: drivingFrame(d, side).point.toArray() });
+    assert.ok(teleportTo(3));
+    const own = drivingFrame(d - side * 12, side).point;
+    assert.ok(Math.hypot(at.x - own.x, at.z - own.z) < 0.1, `${d}: ${Math.hypot(at.x - own.x, at.z - own.z)} m away`);
+  }
 });
 
 test('at both ends of the route you still arrive on the road', () => {

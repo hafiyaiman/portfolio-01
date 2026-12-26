@@ -4,6 +4,7 @@ import { Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { CLIMB_LENGTH, climbFrame, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { ROUTE_LENGTH } from '../../components/game/environment/route.ts';
+import { SPLIT } from '../../components/game/environment/toll.ts';
 import { isRoadsidePosition, LANE_WIDTH, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, SPAWN_DISTANCE } from '../../components/game/environment/track.ts';
 import { readGround, WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE, railPosts } from '../climb/road.mjs';
@@ -13,10 +14,18 @@ const COURSE = 'public/maps/genting/blender/course.glb';
 export const LEFT = 1, RIGHT = -1;
 const CLEARANCE = ROAD_WIDTH / 2 + 0.6;
 export const UP = new Vector3(0, 1, 0), WHITE = [1, 1, 1];
-/** A road to furnish. `at(d)` gives its frame; a closed road starts again at its end. */
+/** A road to furnish. `at(d)` gives its frame; a closed road starts again at its end. `extra(d, side)` is the pavement added by a wall or a toll, `split(d)` the metres from the frame to the middle of the way its drivers use, `ground(d, side)` the part of it that is open ground between two ways, and `fall(d, side)` the metres the edge on that side lies below the frame. */
 export const LOOP = { length: ROAD_LENGTH, closed: true, at: d => roadFrame((((d % ROAD_LENGTH) + ROAD_LENGTH) % ROAD_LENGTH) / ROAD_LENGTH) };
 const at = LOOP.at;
-export const beside = (road, d, offset) => { const { point, right } = road.at(d); return point.addScaledVector(right, offset); };
+const extraOf = (road, d, side) => road.extra?.(d, side) ?? 0;
+/** Height of the pavement's edge on one side of a road. */
+const levelOf = (road, d, side) => road.at(d).point.y - (road.fall?.(d, side) ?? 0);
+/** A place `offset` metres from the centreline. Beyond the lanes it moves out with the edge of the pavement. */
+export const beside = (road, d, offset) => {
+  const { point, right } = road.at(d), side = Math.sign(offset);
+  if (Math.abs(offset) >= ROAD_WIDTH / 2) point.y = levelOf(road, d, side);
+  return point.addScaledVector(right, Math.abs(offset) < ROAD_WIDTH / 2 ? offset : offset + side * extraOf(road, d, side));
+};
 export const plan = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Whether a place keeps `clearance` metres from the centreline of the loop and of the climb. */
 export const isClear = (p, clearance) => isRoadsidePosition(p, clearance) && outsideClimb(p.x, p.z) >= clearance - ROAD_WIDTH / 2;
@@ -107,15 +116,16 @@ function fillFor({ hill, base, bank, reach }, rows) {
 const TAPER = 6, SUNK = 0.12;
 /** Height of a point of the slope, `x` behind the toe: as planned, or towards the ends of the wall closer to the hill. */
 const settle = (node, x, y) => node.stand === 1 ? y : y * node.stand + (node.hill(x) - SUNK) * (1 - node.stand);
-const isMapped = (side, d) => side === LEFT && d >= RETAINING[0] && d <= RETAINING[1];
+const isMapped = (side, d) => side === RIGHT && d >= RETAINING[0] && d <= RETAINING[1];
 
-/** Distance from the centreline to the foot of the hill, for each 5 m of the road; undefined where there is no cutting. */
+/** Distance to the foot of the hill, from the centreline of a road without extra pavement, for each 5 m of the road; undefined where there is no cutting. */
 function planToes(course, road, side, mapped) {
   const raw = Array.from({ length: Math.ceil(road.length / 5) }, (_, i) => {
     if (mapped(side, i * 5)) return GRID.offset;
     const { point, right } = road.at(i * 5);
+    point.y = levelOf(road, i * 5, side);
     for (let offset = GRID.offset; offset <= 20; offset += 0.8) {
-      const hill = x => { const p = point.clone().addScaledVector(right, side * (offset + x)); return course.top(p.x, p.z); };
+      const hill = x => { const p = point.clone().addScaledVector(right, side * (offset + x + extraOf(road, i * 5, side))); return course.top(p.x, p.z); };
       if (Math.abs(hill(0) - point.y) < 5 && fitRows(hill, hill(0) + GRID.toeWall) >= 3) return offset;
     }
   });
@@ -142,7 +152,7 @@ export function planSlopes(course, road = LOOP, { mapped = () => false, limit = 
     for (let d = 0; d < road.length; d += 0.3) {
       const k = Math.floor(d / 5), from = toes[k], to = road.closed ? toes[(k + 1) % toes.length] : toes[k + 1];
       if (from === undefined || to === undefined) { previous = undefined; continue; }
-      const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), start = from + (to - from) * (d / 5 - k);
+      const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), level = levelOf(road, d, side), start = from + (to - from) * (d / 5 - k) + extraOf(road, d, side);
       let offset = start;
       const toe = new Vector3();
       do toe.copy(point).addScaledVector(out, offset); while (!isClear(toe, GRID.offset - 0.08) && (offset += 0.3) < start + 4);
@@ -152,7 +162,7 @@ export function planSlopes(course, road = LOOP, { mapped = () => false, limit = 
         // Inside a tight bend the offset line folds back on itself.
         if (move.dot(tangent) <= 0 || move.length() < GRID.width * 0.98) continue;
       }
-      nodes.push({ d, toe, out, road: point.y, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
+      nodes.push({ d, toe, out, road: level, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
       previous = toe;
     }
     for (const node of nodes) {
@@ -243,7 +253,11 @@ const readersOf = (road, d, heading) => {
   const eyes = [];
   for (let away = READ[1]; away <= READ[0]; away += 2.5) {
     const at = d - heading * away;
-    if (road.closed || at >= 0 && at <= road.length) for (const lane of [-LANE_WIDTH / 2, 0, LANE_WIDTH / 2]) eyes.push(beside(road, at, lane));
+    if (road.closed || at >= 0 && at <= road.length) {
+      // Not `beside`: where the ways lie apart the lane is farther out than half a road, but it is no roadside.
+      const { point, right } = road.at(at);
+      for (const lane of [-LANE_WIDTH / 2, 0, LANE_WIDTH / 2]) eyes.push(point.clone().addScaledVector(right, lane + heading * (road.split?.(at) ?? 0)));
+    }
   }
   return eyes;
 };
@@ -254,15 +268,20 @@ const readersOf = (road, d, heading) => {
  */
 export function signPlacer(course, road, slopes, taken, lamps, gap = 20) {
   const signs = [], guides = {}, dropped = new Set(), slopeToes = slopes.flatMap(s => s.nodes.map(n => n.toe));
-  function put({ d, side = LEFT, heading = 1, panels, range = 40, exact = false, bottom = 1.95, name }) {
+  function put({ d, side = LEFT, heading = 1, panels, range = 40, exact = false, late = Infinity, bottom = 1.95, name }) {
     const width = Math.max(...panels.map(p => p[1])), half = width / 2, height = panels.reduce((sum, p) => sum + p[2] + 0.06, 0);
-    for (const yields of [false, true]) for (let shift = 0; shift <= range; shift = shift > 0 ? -shift : 4 - shift) {
+    // Beside the wide pavement of a toll nobody would see it: it moves to the nearest place before or after. `ground` is width that hides nothing, such as a lay-by's.
+    const atToll = d => extraOf(road, d, side) - (road.ground?.(d, side) ?? 0) > SPLIT + 1, reach = atToll(d) ? Math.max(range, late < range ? 160 : 100) : range;
+    for (const yields of [false, true]) for (let shift = 0; shift <= reach; shift = shift > 0 ? -shift : 4 - shift) {
       const distance = d + shift * -1;
-      if (!road.closed && (distance < 0 || distance > road.length)) continue;
+      // A warning moves back rather than up to what it warns of.
+      if (-shift * heading > late) continue;
+      if (!road.closed && (distance < 0 || distance > road.length) || atToll(distance)) continue;
       const { point, right, tangent } = road.at(distance);
+      point.y = levelOf(road, distance, side);
       // The nearest post stands 1 m behind the rail, and the board does not reach over it.
       const offset = side * (RAIL_OFFSET + Math.max(half + 0.35, (width > WIDE ? width * SPREAD : 0) + 1));
-      const p = point.clone().addScaledVector(right, offset);
+      const p = point.clone().addScaledVector(right, offset + side * extraOf(road, distance, side));
       const normal = tangent.clone().setY(0).multiplyScalar(-heading).addScaledVector(right, -side * 0.08).normalize();
       const across = UP.clone().cross(normal);
       const fits = [-half, 0, half].every(x => {
@@ -292,11 +311,11 @@ export const remaining = metres => metres < 950 ? `${Math.round(metres / 100) * 
 
 /** Metres from Sempah to the middle of Gohtong Jaya. */
 export const GOHTONG = 8400;
-/** Where climb and loop meet: degrees to the right from one road into another. The loop's start, its end driven backwards, and the climb driven down lead away. */
+/** Where climb and loop meet: degrees to the right from one road into another. The loop's start and the climb driven down lead away. */
 export function forkTurn(from, into) {
   const heading = (road, d, way) => { const { x, z } = road(d).tangent; return Math.atan2(x * way, z * way) * 180 / Math.PI; };
-  const NEAR = 5, arriving = { lap: heading(at, 0, 1), loopStart: heading(at, 0, -1), climb: heading(climbFrame, CLIMB_LENGTH, 1) };
-  const leaving = { loopStart: heading(at, NEAR, 1), loopEnd: heading(at, -NEAR, -1), climb: heading(climbFrame, CLIMB_LENGTH - NEAR, -1) };
+  const NEAR = 5, arriving = { lap: heading(at, 0, 1), climb: heading(climbFrame, CLIMB_LENGTH, 1) };
+  const leaving = { loopStart: heading(at, NEAR, 1), climb: heading(climbFrame, CLIMB_LENGTH - NEAR, -1) };
   const turn = Math.round((((arriving[from] - leaving[into]) % 360) + 540) % 360 - 180);
   return Math.abs(turn) < 20 ? 'ahead' : turn;
 }
@@ -310,10 +329,10 @@ export function putBendSigns(put, bends, from) {
     const hand = bend.side === LEFT ? 'Left' : 'Right', hairpin = hairpins.includes(bend), following = [bend];
     for (const next of bends.slice(i + 1)) if (next.start - following.at(-1).end < 90 && next.side !== following.at(-1).side) following.push(next); else break;
     if (!hairpin && following.length >= 3) {
-      put({ name: `winding${hand}`, d: bend.start - 60, panels: [DIAMOND(`winding${hand}`)] });
+      put({ late: 16, name: `winding${hand}`, d: bend.start - 60, panels: [DIAMOND(`winding${hand}`)] });
       covered = hairpins.find(h => following.includes(h))?.start ?? following.at(-1).end;
     } else if (hairpin || bend.angle > 42) {
-      put({ name: hairpin ? `hairpin${hand}` : `bend${hand}`, d: bend.start - 60, panels: [DIAMOND(hairpin ? `hairpin${hand}` : `bend${hand}`), PLATE('sharpBend')] });
+      put({ late: 16, name: hairpin ? `hairpin${hand}` : `bend${hand}`, d: bend.start - 60, panels: [DIAMOND(hairpin ? `hairpin${hand}` : `bend${hand}`), PLATE('sharpBend')] });
       covered = bend.end;
     }
   });
@@ -343,11 +362,12 @@ function planSigns(course, slopes, taken, lamps) {
   guide('guideExit', 9350, distances(9350, ['Gohtong Jaya', ROAD_LENGTH + CLIMB_LENGTH - GOHTONG], ['Genting Sempah', ROAD_LENGTH + CLIMB_LENGTH]));
   const down = from => ['Gohtong Jaya', 'Kuala Lumpur'].map(place => ({ place, direction: forkTurn(from, 'climb') }));
   guide('forkLap', ROAD_LENGTH - 90, [{ place: 'Chin Swee', direction: forkTurn('lap', 'loopStart') }, ...down('lap')], { range: 40 });
+  // The real loop is one-way: up one road and down the other. Whoever turns round meets these.
   const back = { side: RIGHT, heading: -1 };
-  guide('forkDown', 95, [{ place: 'Genting Highlands', direction: forkTurn('loopStart', 'loopEnd') }, ...down('loopStart')], { ...back, range: 45 });
-  guide('backKualaLumpur', 1010, ahead('Gohtong Jaya', 'Kuala Lumpur'), back);
-  guide('backResort', 5620, ahead('First World', 'Genting Highlands'), back);
-  guide('backChinSwee', 9640, ahead('Genting Highlands', 'Chin Swee'), back);
+  for (const d of [330, 1700, 3000, 4300, 5600, 6900, 8200, 9400, ROAD_LENGTH - 45]) {
+    if (!put({ name: 'noEntry', d, panels: [ROUND('noEntry'), PLATE('noEntryText')], range: 200, ...back })) throw new Error(`No room for the no-entry sign at ${d}`);
+  }
+  if (!put({ name: 'oneWay', d: 150, panels: [['oneWay', 3.4, 1.38]], range: 120, bottom: 2.1 })) throw new Error('No room for the one-way sign');
   put({ name: 'parking', d: tower - 180, panels: [SERVICE('parking')], range: 80 });
   put({ name: 'cableCar', d: tower + 130, panels: [SERVICE('cableCar')], range: 80 });
   put({ name: 'fuel', d: 9120, panels: [SERVICE('fuel')], range: 120 });
@@ -357,7 +377,7 @@ function planSigns(course, slopes, taken, lamps) {
     for (let d = SPAWN_DISTANCE + 60, last = -Infinity; d < ROAD_LENGTH; d += 10) if (d - last >= gap && test(d)) { place(d); last = d; }
   };
   const grade = d => (heightAt(d + 160) - heightAt(d)) / 160;
-  spaced(1500, d => d > 560 && grade(d) > 0.13, d => put({ name: 'climb', d: d - 30, panels: [DIAMOND('climb')] }));
+  spaced(1500, d => d > 560 && grade(d) > 0.11, d => put({ name: 'climb', d: d - 30, panels: [DIAMOND('climb')] }));
   spaced(900, d => grade(d) < -0.115, d => put({ name: 'descent', d: d - 30, panels: [DIAMOND('descent'), PLATE('lowGear')] }));
   const turning = d => bends.reduce((sum, b) => sum + (b.start > d && b.start < d + 260 ? b.angle : 0), 0);
   spaced(1500, d => grade(d) < -0.05 && turning(d) > 150, d => put({ name: 'slippery', d: d - 40, panels: [DIAMOND('slippery'), PLATE('slipperyRoad')], range: 60 }));
@@ -371,12 +391,9 @@ function planSigns(course, slopes, taken, lamps) {
     first = false;
   });
   for (const d of [560, 1850, 3300, 6500, 8250, 9800]) put({ name: 'slowDown', d, panels: [['slowDown', 3.4, 1.38]], range: 120 });
-  put({ name: 'slowDown', d: 7900, panels: [['slowDown', 3.4, 1.38]], range: 120, ...back });
   put({ name: 'limit60', d: 304, panels: [ROUND('limit60')] });
   put({ name: 'limit30', d: tower - 260, panels: [ROUND('limit30')], range: 80 });
   put({ name: 'limit60', d: tower + 320, panels: [ROUND('limit60')], range: 80 });
-  put({ name: 'limit40', d: 5050, panels: [ROUND('limit40')], range: 80, ...back });
-  put({ name: 'limit60', d: 3260, panels: [ROUND('limit60')], range: 80, ...back });
   spaced(700, d => hairpins.some(h => h.start - d > 100 && h.start - d <= 110), d => put({ name: 'limit40', d, panels: [ROUND('limit40')], range: 40 }));
   return { signs, guides, lamps: lamps.filter(lamp => !dropped.has(lamp)), places: { pagoda, tower, grand } };
 }
@@ -388,6 +405,25 @@ export function planLamps(road = LOOP, from = 20, to = road.length) {
     .filter(({ p }) => isClear(p, CLEARANCE));
 }
 
+/** Lamps with an arm over each way, on the wall between them. `free(d)` tells where one may stand. */
+export function planTwinLamps(road, from, to, free) {
+  return Array.from({ length: Math.ceil((to - from) / 55) }, (_, i) => from + i * 55).filter(free).map(d => {
+    const { point, right, tangent } = road.at(d);
+    return { d, p: point, twin: { right, tangent: tangent.setY(0).normalize() } };
+  });
+}
+
+/** One of them on a foot at the top of the wall. `arms` are the sides it lights. */
+export function putTwinLamp(mesh, foot, right, tangent, arms = [-1, 1]) {
+  const STEEL = [0.62, 0.65, 0.66], up = y => foot.clone().addScaledVector(UP, y);
+  mesh.tube([up(0), up(8.2)], [0.1, 0.06], 6, 'metal', STEEL, right);
+  for (const s of arms) {
+    const arm = (x, y) => up(y).addScaledVector(right, s * x);
+    mesh.tube([arm(0, 8.1), arm(0.5, 8.6), arm(1.8, 8.9)], [0.05, 0.045, 0.04], 5, 'metal', STEEL, tangent);
+    mesh.box({ origin: arm(2.1, 8.9), x: right, z: tangent }, [-0.4, 0.4], [-0.07, 0.05], [-0.13, 0.13], 'white', [0.5, 0.52, 0.52]);
+  }
+}
+
 /** Boards along the outside of each bend, where drivers look. A deep drop beside the road puts them on its concrete edge. */
 export function planChevrons(course, road = LOOP, { from = 25, taken = [], gap = 5 } = {}) {
   const chevrons = [], turnAt = d => {
@@ -397,7 +433,7 @@ export function planChevrons(course, road = LOOP, { from = 25, taken = [], gap =
   for (let d = from; d < road.length - 25; d += 8) {
     const turn = turnAt(d);
     if (!turn) continue;
-    const { point } = road.at(d);
+    const point = { y: levelOf(road, d, -turn) };
     let p = beside(road, d, -turn * (RAIL_OFFSET + 1.65)), foot;
     if (!road.closed && course.top(p.x, p.z) < point.y - 3) { p = beside(road, d, -turn * EDGE); foot = point.y - 0.4; }
     const normal = road.at(d - 24).point.sub(p).setY(0).normalize();
@@ -420,12 +456,13 @@ function summitDistance() {
   return summit;
 }
 /** Posts of kilometres `from` to `to`; `start` is the road's own distance from Sempah. */
-export function planKilometrePosts(course, road, start, from, to) {
+export function planKilometrePosts(course, road, start, from, to, side = RIGHT) {
   return Array.from({ length: to - from + 1 }, (_, i) => {
     const km = from + i, d = km * 1000 - start, { point, right, tangent } = road.at(d);
+    if (km) point.y = levelOf(road, d, side);
     // Kilometre 0 stands outside the turning circle.
-    const p = beside(road, d, km ? -RAIL_OFFSET - 0.75 : -TURNAROUND - 1.5);
-    const normal = tangent.clone().negate().addScaledVector(right, 0.35).setY(0).normalize(), across = UP.clone().cross(normal), ground = [];
+    const p = beside(road, d, km ? side * (RAIL_OFFSET + 0.75) : -TURNAROUND - 1.5);
+    const normal = tangent.clone().negate().addScaledVector(right, -side * 0.35).setY(0).normalize(), across = UP.clone().cross(normal), ground = [];
     for (const x of [-0.48, 0.48]) for (const z of [-0.34, 0.34]) {
       const q = p.clone().addScaledVector(across, x).addScaledVector(normal, z);
       ground.push(course.top(q.x, q.z), course.bottom(q.x, q.z));
@@ -501,7 +538,7 @@ const vertical = (p, y0, y1) => [new Vector3(p.x, y0, p.z), new Vector3(p.x, y1,
 // Real signs are retroreflective. Normals tilted to the sky keep the faces bright when the sun is behind them.
 const bright = normal => normal.clone().addScaledVector(UP, 0.7).normalize();
 
-function buildSigns(mesh, signs, course) {
+export function buildSigns(mesh, signs, course) {
   for (const { p, normal, across, panels, bottom, height, width } of signs) {
     const road = p.y, frame = { origin: new Vector3(p.x, 0, p.z), x: across, z: normal };
     const wide = width > WIDE, warning = panels[0][3] === 'diamond' || panels[0][3] === 'round' || /slowDown|fogBoard/.test(panels[0][0]);
@@ -542,7 +579,8 @@ function buildChevrons(mesh, chevrons, course) {
 
 function buildLamps(mesh, lamps, course) {
   const STEEL = [0.86, 0.88, 0.88];
-  for (const { p, inward } of lamps) {
+  for (const { p, inward, twin } of lamps) {
+    if (twin) { putTwinLamp(mesh, p.clone().setY(p.y + 0.6), twin.right, twin.tangent, twin.arms); continue; }
     const along = UP.clone().cross(inward), base = course.bottom(p.x, p.z), foot = course.top(p.x, p.z), frame = { origin: new Vector3(p.x, 0, p.z), x: along, z: inward };
     const point = (x, y) => new Vector3(p.x, foot + y, p.z).addScaledVector(inward, x);
     // The arm stops above the kerb line, shorter where another leg of the road is near.
@@ -580,7 +618,8 @@ function buildKilometrePosts(mesh, posts) {
   }
 }
 
-function buildSlope(mesh, { side, nodes }, seed) {
+/** `rock` is a face of grey sprayed concrete with anchors, as beside the toll, instead of grass between the beams. */
+function buildSlope(mesh, { side, nodes, rock = false }, seed) {
   // Read from the road, the wall runs left to right: forwards on the left side, backwards on the right.
   const line = side === LEFT ? nodes : nodes.toReversed();
   const at3 = (node, x, y) => new Vector3(node.toe.x + node.out.x * x, y, node.toe.z + node.out.z * x);
@@ -627,7 +666,11 @@ function buildSlope(mesh, { side, nodes }, seed) {
       const on = (s, t, depth = 0) => p[0].clone().multiplyScalar((1 - s) * (1 - t)).addScaledVector(p[1], s * (1 - t)).addScaledVector(p[2], s * t).addScaledVector(p[3], (1 - s) * t).addScaledVector(normal, depth);
       const s0 = 0.075, s1 = 0.925, t0 = 0.09, t1 = 0.91, sunk = -0.2;
       const pick = (i * 7 + row * 3 + seed * 5 + (i * row) % 3) % 4, mirrored = (i + row) % 3 === 0, tone = 0.86 + ((i * 5 + row * 11 + seed) % 7) * 0.023;
-      mesh.quad([on(s0, t0, sunk), on(s1, t0, sunk), on(s1, t1, sunk), on(s0, t1, sunk)], `cell${pick}`, [tone, tone, tone], mirrored ? [1, 0, 0, 1] : [0, 0, 1, 1]);
+      const panel = [on(s0, t0, sunk), on(s1, t0, sunk), on(s1, t1, sunk), on(s0, t1, sunk)], part = mirrored ? [1, 0, 0, 1] : [0, 0, 1, 1];
+      if (rock) {
+        mesh.quad(panel, 'concrete', [tone * 0.66, tone * 0.63, tone * 0.57], part);
+        mesh.quad([[0.45, 0.45], [0.55, 0.45], [0.55, 0.55], [0.45, 0.55]].map(([s, t]) => on(s, t, sunk + 0.05)), 'white', [0.16, 0.16, 0.15]);
+      } else mesh.quad(panel, `cell${pick}`, [tone, tone, tone], part);
       mesh.quad([on(s0, t1, sunk), on(s1, t1, sunk), on(s1, t1), on(s0, t1)], 'beam', [0.42, 0.43, 0.4]);
       mesh.quad([on(s0, t0), on(s1, t0), on(s1, t0, sunk), on(s0, t0, sunk)], 'beam', [0.85, 0.9, 0.78]);
       mesh.quad([on(s0, t0), on(s0, t0, sunk), on(s0, t1, sunk), on(s0, t1)], 'beamDown', [0.6, 0.61, 0.57]);
@@ -656,7 +699,7 @@ export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts,
   add('Slopes', mesh => slopes.forEach((slope, i) => buildSlope(mesh, slope, i)));
   return meshes;
 }
-export const roadsideMaterial = ({ texture, mimeType }) => ({ name: 'Roadside', texture, mimeType, roughness: 0.85, doubleSided: false });
+export const roadsideMaterial = ({ texture, mimeType }, name = 'Roadside') => ({ name, texture, mimeType, roughness: 0.85, doubleSided: false });
 
 /** buildRoadside() -> { material: { name, texture, mimeType, roughness, doubleSided }, meshes } of the loop alone. */
 export async function buildRoadside(layout) {

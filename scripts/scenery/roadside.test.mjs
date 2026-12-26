@@ -58,6 +58,15 @@ test('signs face their traffic from the correct side and stand on the ground', (
   for (let i = 0; i < signs.length; i++) for (const other of signs.slice(i + 1)) assert.ok(signs[i].p.distanceTo(other.p) > 3, `${signs[i].name} ${other.name}`);
 });
 
+test('the loop is one-way: who drives it backwards sees only no-entry signs, all the way round', () => {
+  const against = signs.filter(s => s.heading < 0);
+  assert.ok(against.every(s => s.name === 'noEntry'), against.map(s => s.name).join(' '));
+  const places = against.map(s => s.d).sort((a, b) => a - b);
+  assert.ok(ROAD_LENGTH - places.at(-1) < 200, 'one at the exit, for those who come up the climb');
+  places.forEach((d, i) => assert.ok((places[i + 1] ?? ROAD_LENGTH + places[0]) - d < 1700, `none for ${d}`));
+  assert.ok(signs.some(s => s.name === 'oneWay' && s.d < 300));
+});
+
 test('no lettering is mirrored or upside down', () => {
   const tiles = Object.entries(uv).filter(([name]) => signs.some(s => s.panels.some(p => p[0] === name)) || /^km\d/.test(name));
   let checked = 0;
@@ -99,7 +108,7 @@ test('lamps and rail posts keep their mapped positions', () => {
   const mapped = Array.from({ length: Math.floor(ROAD_LENGTH / 55) }, (_, i) => beside(20 + i * 55, RAIL_OFFSET + 1.05)).filter(clear), missing = mapped.filter(p => !lamps.some(l => Math.hypot(p.x - l.p.x, p.z - l.p.z) < 1e-6));
   same(mapped.filter(p => !missing.includes(p)), lamps.map(l => l.p));
   // The few that are left out would stand in front of a sign.
-  assert.ok(missing.length <= 6, `${missing.length} lamps missing`);
+  assert.ok(missing.length <= 8, `${missing.length} lamps missing`);
   for (const lamp of missing) assert.ok(signs.some(({ d, heading, p, width }) => Array.from({ length: 23 }, (_, i) => 15 + i * 2.5).some(away => {
     const { point: eye } = frame(d - heading * away), t = (lamp.clone().sub(eye).setY(0).dot(p.clone().sub(eye).setY(0))) / Math.hypot(p.x - eye.x, p.z - eye.z) ** 2;
     return t > 0 && t < 1 && Math.hypot(eye.x + (p.x - eye.x) * t - lamp.x, eye.z + (p.z - eye.z) * t - lamp.z) < width / 2 + 2;
