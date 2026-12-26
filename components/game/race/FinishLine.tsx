@@ -6,6 +6,7 @@ import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, Me
 import { climbFrame } from "../environment/climb";
 import { ROAD_WIDTH, roadSurfaceHeightAt } from "../environment/track";
 import { FINISH_METRES } from "../multiplayer/raceMessages";
+import { seesFinish, useRaceStore } from "./useRaceStore";
 
 const SEEN = 420;
 /** Two rows of squares, half a metre before the line. */
@@ -78,7 +79,7 @@ function bannerTexture() {
   return texture;
 }
 
-/** Marks where a race ends. Nothing collides with it. */
+/** Marks where a race ends, for those in it. Nothing collides with it. */
 export function FinishLine() {
   const group = useRef<Group>(null);
   const parts = useMemo(() => {
@@ -90,7 +91,7 @@ export function FinishLine() {
     };
   }, []);
   useEffect(() => () => Object.values(parts).forEach(part => part.dispose()), [parts]);
-  useFrame(({ camera }) => { group.current!.visible = camera.position.distanceTo(point) < SEEN; });
+  useFrame(({ camera }) => { group.current!.visible = seesFinish(useRaceStore.getState()) && camera.position.distanceTo(point) < SEEN; });
   return <group ref={group} name="Finish line">
     <mesh geometry={parts.line} material={parts.paint} receiveShadow />
     <mesh geometry={parts.banner} material={parts.cloth} />

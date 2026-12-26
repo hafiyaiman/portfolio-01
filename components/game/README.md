@@ -176,6 +176,7 @@ From Genting Sempah to the resort loop, 13.1 km, as a time attack or for drift p
 - Out of the race: who leaves, covers less than 50 m of new road in 90 s, or stays disconnected for 60 s. The seat is kept for that minute. In a drift race those still driving at the end keep their points.
 - `race/raceRun.ts` follows one car. A jump of more than 60 m ahead is a missed part of the road: nothing counts until the car is recovered to where it left it. Drift points count on new road only, so circling earns nothing.
 - `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car (`race/bests.ts`).
+- `race/FinishLine.tsx` stands on the road only for those in the race.
 - The S70 cannot score drift points, so its driver is offered the S15.
 - J or R3 joins and races again; N or L3 declines and closes the result.
 - With `?perf`, `window.__RACE__` starts and inspects races.
@@ -255,7 +256,7 @@ API references: [Rapier scene-query filtering](https://rapier.rs/docs/user_guide
 `garage/cars.ts` lists everything that differs from car to car: files, sizes, engine, physics class, HUD lamps and sound. Everything else reads from it.
 
 - **Nissan Silvia S15** (`physics/s15Physics.ts`): rear-wheel drive. Setups: Drift (the usual one, made to slide), Stock (250 PS, road tires) and Modded (soft tires, stiff springs).
-- **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears). It understeers and scores no drift points. Setups: Modded for Genting (the usual one: soft tires, stiff springs, limited-slip differential) and Stock. The engine and aids are the same in both. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
+- **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears). It understeers and scores no drift points. Setups: Modded for Genting (the usual one: soft tires, stiff springs, limited-slip differential) and Stock. The engine and aids are the same in both. Off the gas the gearbox keeps its gear; driven lightly it changes up early. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
 
 `SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `S70_SETUPS`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
 

@@ -55,5 +55,10 @@ export function viewOf(state: RaceState): RaceScreen | null {
   if (state.race?.phase === "joining") return state.own !== null ? "waiting" : state.answered ? null : "asking";
   return racing(state) ? "racing" : state.resultOpen && ownRacer(state) ? "result" : null;
 }
+/** The finish line stands for those in the race only, and still while they cross it and read the result. */
+export function seesFinish(state: RaceState): boolean {
+  const own = ownRacer(state), phase = state.race?.phase;
+  return !!own && own.outcome !== "out" && (phase === "countdown" || phase === "racing" || (phase === "finished" && state.resultOpen));
+}
 /** For those who are not in it. */
 export const othersRace = (state: RaceState) => (state.race?.phase === "countdown" || state.race?.phase === "racing") && !racing(state);
