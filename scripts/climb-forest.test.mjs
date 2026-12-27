@@ -52,7 +52,8 @@ test('between the two ways plants stand on the slope and clear of both walls: a 
     assert.ok(!site.furniture(x, z, 1), `${label(plant)} stands in a lamp`);
   }
   console.log(`Between the ways: ${trees} trees, ${bushes} smaller plants`);
-  assert.ok(trees > 150 && bushes > 3000);
+  // The views on the billboards cost some trees.
+  assert.ok(trees > 130 && bushes > 3000);
 });
 
 test('nothing grows on either road, over a barrier, in the turning area, in a building or in front of a sign', () => {

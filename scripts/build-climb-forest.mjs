@@ -11,6 +11,8 @@ import { BEHIND_RAIL, CLUMP_LINE, createCover, patches, plantRoadside, seeded, s
 import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite, TRUNK } from './climb/site.mjs';
 
 const OUTPUT = 'public/maps/genting/scenery/climb-forest.bin';
+/** Metres that grass keeps from a building's wall: awnings of the shops reach out 1.7 m. */
+const UNDER_AWNINGS = 2.6;
 const LOOP_PLANTS = process.env.LOOP_PLANTS ?? 'public/maps/genting/scenery/plants.bin';
 /** Metres around a building where the town has gardens and yards instead of forest. */
 const TOWN = 22;
@@ -101,7 +103,7 @@ export async function placeClimbForest(site, loopPlants) {
   // Mown grass with tufts instead of bushes, in front of the buildings.
   for (const { x, z, distance, roll } of spots(2.8, BEHIND_RAIL + 1.5, 75)) {
     const thick = patches(x, z, 9, 41);
-    if (thick < (distance < 30 ? 0.16 : 0.42) || frontLimit(x, z, 0) === Infinity || furniture(x, z, 1.8) || buildingDistance(x, z) < 2.2) continue;
+    if (thick < (distance < 30 ? 0.16 : 0.42) || frontLimit(x, z, 0) === Infinity || furniture(x, z, 1.8) || buildingDistance(x, z) < UNDER_AWNINGS) continue;
     const y = site.footing(x, z);
     if (Number.isFinite(y)) add(x, y - 0.04, z, 0.6 + thick * 0.6 + roll * 0.3, VERGE);
   }
@@ -152,7 +154,7 @@ export async function placeClimbForest(site, loopPlants) {
     mix: y => ({ fern: y < -300 ? 0.6 : 0.5, tall: 0.4, banana: y < -300 ? 0.42 : 0.25 }),
     // In front of a building only a few low hedges grow.
     clear: (x, z, radius) => loopDistance(x, z) > LOOP_REACH && forecourtDistance(x, z) > radius + COURT && (patches(x, z, 8, 77) > 0.62 || frontLimit(x, z, radius) === Infinity) && !(furniture(x, z, radius + 1.5) || signView(x, z, radius + 0.8)) && buildingDistance(x, z) > Math.max(radius + 2.2, patches(x, z, 12, 3) * TOWN),
-    clearVerge: (x, z) => loopDistance(x, z) > 30 && !furniture(x, z, 1.8) && buildingDistance(x, z) > 2.2,
+    clearVerge: (x, z) => loopDistance(x, z) > 30 && !furniture(x, z, 1.8) && buildingDistance(x, z) > UNDER_AWNINGS,
   }, { random, lowCover, add });
   return { plants, moves: new Map(moves) };
 }

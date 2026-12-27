@@ -16,6 +16,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 
 - `LAYBYS` in `environment/toll.ts` lists the places beside the road where cars can stop. Their places and sizes were measured by eye from aerial photos. The one with `bays` stands for a car park that OpenStreetMap maps behind a green strip; here it opens straight onto the road.
 - The two cable cars (`environment/CableCars.tsx`) follow OpenStreetMap's lines. A few towers and stations were moved by up to 28 m, listed in `scripts/scenery/cableCarPlaces.mjs`, to stand clear of the game's road and buildings. In a room everyone sees the cabins at the same place.
+- 33 billboards stand along the road: 16 face drivers going up and 17 those going down (`down` in the plan), at the bends where four films of the real road show them. One bend at KM 5.1 has three for either way in the films; here it keeps one for each, and the others are spread along the empty road near it. `environment/billboards.ts` lists them, `environment/RoadBillboards.tsx` draws them, and the 18 posters are in `public/maps/genting/billboards/`. To swap a poster, replace its 1024 by 576 picture and raise `?v=` in `RoadBillboards.tsx`. Pictures load within 750 m. `scripts/billboards.test.mjs` checks that plants and other boards keep clear of the view on each board, and that a driver never has more than two to read at once.
 
 - Kilometre posts count from 0 at Sempah through the join and round the loop.
 - A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
@@ -45,6 +46,7 @@ Regenerate the derived files after changing their source, in this order:
 | `scripts/data/climb-map.json`, `climb-heights.bin.br` | `node --experimental-strip-types scripts/climb/build-route.mjs` | `environment/climbRoute.mjs` |
 | `scripts/data/climb-map.json`, `climb-heights.bin.br`, climb route | `node --experimental-strip-types scripts/climb/build-downhill.mjs` | `environment/downRoute.mjs` |
 
+| `environment/billboards.ts`, climb route and ground | `node --experimental-strip-types scripts/build-billboards.mjs` | `environment/billboardPlaces.mjs`; run the two forest scripts after it |
 | `build-rainforest.mjs` | `node --experimental-strip-types scripts/build-rainforest.mjs` | `scenery/rainforest.glb` |
 | climb route and ground, `scenery/*.mjs`, `rainforest.glb`, `course.glb`, `forest.json` | `node --experimental-strip-types scripts/build-plants.mjs` (twice when it says so) | `scenery/plants.bin`, `world/blockedTrees.ts` |
 | the same | `node --experimental-strip-types scripts/build-climb-forest.mjs` | `scenery/climb-forest.bin` |

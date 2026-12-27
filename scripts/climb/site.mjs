@@ -1,7 +1,8 @@
 // What plants along the climb must respect: ground, both roads, buildings, roadside objects and views.
 import fs from 'node:fs/promises';
 import { CLIMB_LENGTH, CLIMB_WIDEST, clearLegs, climbFrame, outsideClimb } from '../../components/game/environment/climb.ts';
-import { drivingFrame } from '../../components/game/environment/route.ts';
+import { BILLBOARDS, billboardHeight, billboardPlaces, onBillboard } from '../../components/game/environment/billboards.ts';
+import { drivingFrame, readerAt } from '../../components/game/environment/route.ts';
 import { loopClearance, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { CELL_SIZE } from '../../components/game/world/cells.ts';
 import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, prepareTrees, resortViewAt, treeTop } from '../../components/game/world/forestCells.ts';
@@ -106,6 +107,33 @@ function cornerLines(heightAt) {
     }
   }
   return [...points.values()];
+}
+
+/** The ground that billboards stand on, as points where nothing else may stand. */
+export const billboardFeet = billboardPlaces.flatMap((place, i) => {
+  const half = BILLBOARDS[i].width / 2, columns = Math.ceil(half / 0.75);
+  return Array.from({ length: columns + 1 }, (_, k) => [0.6, -0.8, -2].map(front => ({ ...onBillboard(place, half * (2 * k / columns - 1), 0, front), r: 0.4 }))).flat();
+});
+
+/** The view of drivers on the billboards, as points with the lowest and highest line of sight there. */
+function billboardLines() {
+  const points = [], FROM = 160, TO = 15;
+  billboardPlaces.forEach((place, i) => {
+    const { width } = BILLBOARDS[i], high = billboardHeight(BILLBOARDS[i]);
+    for (let back = TO; back <= FROM; back += 5) {
+      const { point: eye, tangent } = readerAt(BILLBOARDS[i], back), dx = place.x - eye.x, dz = place.z - eye.z, away = Math.hypot(dx, dz);
+      // Not yet in the picture, or seen from the side.
+      if ((dx * tangent.x + dz * tangent.z) / away / Math.hypot(tangent.x, tangent.z) < 0.8 || -(dx * Math.sin(place.turn) + dz * Math.cos(place.turn)) / away < 0.45) continue;
+      for (let k = -2; k <= 2; k++) {
+        const end = onBillboard(place, k * width / 4, 0, 0), steps = Math.ceil(Math.hypot(end.x - eye.x, end.z - eye.z) / 2);
+        for (let j = 1; j <= steps; j++) {
+          const t = j / steps, from = eye.y + CAMERA.up;
+          points.push({ x: eye.x + (end.x - eye.x) * t, z: eye.z + (end.z - eye.z) * t, low: from + (place.y - from) * t, high: from + (place.y + high - from) * t });
+        }
+      }
+    }
+  });
+  return points;
 }
 
 /** Things in squares of BIN metres, each entered `reach` beyond its box. */
@@ -236,7 +264,7 @@ export async function readSite() {
   const fronts = townFronts((await planTowns(ground)).buildings, heightAt);
   const frontsNear = binned(fronts, ({ outline: o }) => [Math.min(...o.map(p => p[0])), Math.min(...o.map(p => p[1])), Math.max(...o.map(p => p[0])), Math.max(...o.map(p => p[1]))], 12);
 
-  const furniture = [...plan.signs, ...plan.chevrons, ...plan.lamps, ...plan.kilometrePosts].map(({ p, width = 1.4 }) => ({ x: p.x, z: p.z, r: Math.min(2, width / 2) }));
+  const furniture = [...plan.signs, ...plan.chevrons, ...plan.lamps, ...plan.kilometrePosts].map(({ p, width = 1.4 }) => ({ x: p.x, z: p.z, r: Math.min(2, width / 2) })).concat(billboardFeet);
   const slopeAt = slopeLookup(plan.slopes);
   // Signs and chevrons stay in sight from the lane of the drivers they face, also where that is across the other way.
   const sight = [...plan.signs, ...plan.chevrons].flatMap(({ p: o, normal }) => {
@@ -303,8 +331,8 @@ export async function readSite() {
     return land - low + (reach ? 0.05 : 0);
   };
 
-  const cornersNear = binned(cornerLines(heightAt), ({ x, z }) => [x, z, x, z], 12);
-  /** Whether a plant hides the road ahead from a driver in a bend. Below its crown a tree lets the view through. */
+  const cornersNear = binned([...cornerLines(heightAt), ...billboardLines()], ({ x, z }) => [x, z, x, z], 12);
+  /** Whether a plant hides the road ahead from a driver in a bend, or a billboard. Below its crown a tree lets the view through. */
   const hidesCorner = (x, y, z, scale, variant) => {
     const top = treeTop(variant) * scale, low = plantKind(variant) === 'tree' ? y + top * STEM : y, radius = crownRadius(variant) * scale + 0.4;
     return cornersNear(x, z).some(o => o.high > low && o.low < y + top && (o.x - x) ** 2 + (o.z - z) ** 2 < radius * radius);

@@ -110,9 +110,6 @@ function planSigns(course, slopes, zones, taken, lamps, loopPlaces) {
 
   up.put({ name: 'tollRates', d: TOLL.distance - 170, panels: board('tollRates', 2.4, 3), range: 60 });
 
-  // Two billboards stand on the left after the toll, as in films of the road, with pictures of our own.
-  for (const [name, past] of [['billboardDrift', 230], ['billboardCare', 262]]) up.put({ name, d: TOLL.distance + past, panels: board(name, 6, 3.4), range: 140, bottom: 2.4 });
-
   const MIST = -260;
   for (const [{ put }, road, uphill] of [[up, CLIMB, d => d], [down, DOWN, back]]) {
     const y = d => height(uphill(d)), grade = d => (y(d + 160) - y(d)) / 160;
@@ -206,7 +203,7 @@ function buildWalls(mesh, walls) {
 }
 
 /** Boards painted in the toll's own picture. */
-export const TOLL_BOARDS = ['tollRates', 'billboardDrift', 'billboardCare'];
+export const TOLL_BOARDS = ['tollRates'];
 
 let planned;
 /** Loop and climb planned together, once per process. */
