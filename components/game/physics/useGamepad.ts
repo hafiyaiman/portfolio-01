@@ -188,7 +188,7 @@ export function pollGamepad() {
       drivingInput.steerAxis = 0;
       drivingInput.throttleAxis = 0;
       drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
     }
   };
 
@@ -209,7 +209,7 @@ export function pollGamepad() {
       drivingInput.steerAxis = 0;
       drivingInput.throttleAxis = 0;
       drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
       animId = requestAnimationFrame(poll);
       return;
     }
@@ -237,7 +237,7 @@ export function pollGamepad() {
     previous.pause = pausePressed;
     if (useGameStore.getState().paused) {
       drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
-      drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
+      drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
       previous.reset = !!gp.buttons[8]?.pressed;
       previous.camera = !!gp.buttons[3]?.pressed;
       previous.radio = !!gp.buttons[2]?.pressed;
@@ -333,10 +333,11 @@ export function pollGamepad() {
     if (radioPressed && !previous.radio) turnRadio(1);
     previous.radio = radioPressed;
 
-    // Pressing a stick answers what a race asks: R3 (11) yes, L3 (10) no.
+    // Pressing a stick answers what a race asks: R3 (11) yes, L3 (10) no. At other times L3 is the high beam.
     const yesPressed = !!gp.buttons[11]?.pressed, noPressed = !!gp.buttons[10]?.pressed;
     if (yesPressed && !previous.yes) raceKey("KeyJ");
-    else if (noPressed && !previous.no) raceKey("KeyN");
+    const answered = noPressed && !previous.no && !(yesPressed && !previous.yes) && raceKey("KeyN");
+    drivingInput.controllerHighBeam = noPressed && !answered && (!previous.no || drivingInput.controllerHighBeam);
     previous.yes = yesPressed;
     previous.no = noPressed;
 
@@ -364,6 +365,7 @@ export function pollGamepad() {
     drivingInput.throttleAxis = 0;
     drivingInput.brakeAxis = 0;
     drivingInput.controllerHorn = false;
+    drivingInput.controllerHighBeam = false;
   };
 }
 

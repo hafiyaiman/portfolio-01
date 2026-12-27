@@ -15,8 +15,9 @@ import { LoadBoundary } from "../models/LoadBoundary";
 import { carBody } from "../physics/carBody";
 import { Bots, botPlayers } from "./bots";
 import { buildOf, listener, remotes, serverClock, type Remote } from "./connection";
+import { FriendLights, fogDensity } from "./friendLights";
 import { localCar } from "./localCar";
-import { MAX_PLAYERS, numberedName } from "./protocol";
+import { lightsOf, MAX_PLAYERS, numberedName } from "./protocol";
 import { newPose, RemoteTrack } from "./remoteTrack";
 import { buildRemoteBody, createRemoteParts, wheelMatrix, type RemoteBody, type RemoteParts } from "./remoteModel";
 import { WarmCars } from "./WarmCars";
@@ -149,6 +150,8 @@ function Cars({ bots: botCount }: { bots: number }) {
   const lastFrame = useRef(0);
   const blobShadows = useMemo(() => createBlobs(), []);
   useEffect(() => () => blobShadows.dispose(), [blobShadows]);
+  const headlights = useMemo(() => new FriendLights(), []);
+  useEffect(() => () => headlights.dispose(), [headlights]);
 
   const bots = useMemo(() => (botCount ? new Bots(botCount) : null), [botCount]);
   useEffect(() => {
@@ -160,7 +163,7 @@ function Cars({ bots: botCount }: { bots: number }) {
     useRoomStore.setState({ players: list });
   }, [botCount]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, scene }) => {
     const parent = root.current;
     if (!parent) return;
     for (const cars of warming.current.values()) cars.frame(parent);
@@ -198,6 +201,8 @@ function Cars({ bots: botCount }: { bots: number }) {
 
     const counts = Object.fromEntries(CAR_IDS.map(id => [id, { solid: 0, ghost: 0 }])) as Record<CarId, { solid: number; ghost: number }>;
     let built = false, blobs = 0;
+    const density = fogDensity(scene);
+    headlights.begin();
     for (const [slot, remote] of remotes) {
       let car = cars.get(slot);
       // Merging a car takes some milliseconds, so one per frame.
@@ -223,9 +228,10 @@ function Cars({ bots: botCount }: { bots: number }) {
       const { group } = car.body, kind = kinds.current.get(car.kind)!, model = CARS[car.kind], { spec } = model;
       group.position.copy(pose.position);
       group.quaternion.copy(pose.rotation);
-      car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3);
+      car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3, lightsOf(state));
       const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position);
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
+      headlights.add(pose, model, lightsOf(state), daylight.night, state.status === "paused" || state.contacts !== 0, ghost ? 0.35 : 1, camera, density);
 
       const forward = pose.velocity.dot(back.set(0, 0, 1).applyQuaternion(pose.rotation));
       car.rolled[0] = (car.rolled[0] + (forward / spec.radius) * dt) % (Math.PI * 2);
@@ -259,12 +265,15 @@ function Cars({ bots: botCount }: { bots: number }) {
       for (const mesh of ghostWheels) finish(mesh, counts[id].ghost);
     }
     finish(blobShadows.mesh, blobs);
+    headlights.end();
     // After physics (-3), before the local wheels (-2.5) and the camera (-2).
   }, -2.6);
 
   return <>
     <group ref={root} dispose={null} />
     <primitive object={blobShadows.mesh} dispose={null} />
+    <primitive object={headlights.glare} dispose={null} />
+    <primitive object={headlights.pool} dispose={null} />
     {CAR_IDS.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
       <Suspense fallback={null}><KindOfCar id={id} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
     </LoadBoundary>)}

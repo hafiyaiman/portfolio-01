@@ -26,6 +26,8 @@ import { CrashSign } from "./CrashSign";
 import { TollNotice } from "./TollNotice";
 import { TouchPads } from "./TouchPads";
 import { hudInterval, writeAttribute, writeText } from "./hudWrite";
+import { localCar } from "../multiplayer/localCar";
+import { HIGH_BEAM } from "./highBeamSign";
 import styles from "./SimpleGameHUD.module.css";
 
 // The round map's line is redrawn before the car reaches the end of it.
@@ -110,6 +112,7 @@ function RacingTelemetry() {
   const score = useRef<HTMLSpanElement>(null), multiplier = useRef<HTMLSpanElement>(null);
   const scoreBox = useRef<HTMLDivElement>(null);
   const boostNeedle = useRef<SVGGElement>(null);
+  const highBeam = useRef<SVGPathElement>(null);
   const interval = useRef(0);
   const { effects } = useQuality();
   useEffect(() => { interval.current = hudInterval(effects); }, [effects]);
@@ -144,6 +147,7 @@ function RacingTelemetry() {
       writeAttribute(boostNeedle.current, "transform", `rotate(${boostAngle(boost).toFixed(1)} 50 47)`);
       writeAttribute(abs.current, "opacity", state.abs ? "1" : "0.25");
       writeAttribute(stability.current, "opacity", state.stability ? "1" : "0.25");
+      writeAttribute(highBeam.current, "visibility", localCar.state.highBeam ? "visible" : "hidden");
       writeText(speed.current, String(speedValue).padStart(3, "0"));
       writeText(gear.current, gearValue);
       writeAttribute(needle.current, "transform", `rotate(${rpmAngle(state.rpm).toFixed(1)} 110 110)`);
@@ -153,7 +157,7 @@ function RacingTelemetry() {
       writeText(multiplier.current, state.drifting ? `Drift x${state.multiplier.toFixed(1)}` : "Drift points");
       if (scoreBox.current) scoreBox.current.dataset.state = state.drifting ? "drifting" : state.score >= 1 ? "kept" : "empty";
       if (description.current && performance.now() - describedAt > 1000) {
-        description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM, turbo boost ${boost.toFixed(2)} bar${state.abs ? ", anti-lock brakes working" : ""}${state.stability ? ", stability control working" : ""}.`;
+        description.current.textContent = `${speedValue} kilometres per hour, gear ${gearValue}, ${Math.round(state.rpm)} RPM, turbo boost ${boost.toFixed(2)} bar${state.abs ? ", anti-lock brakes working" : ""}${state.stability ? ", stability control working" : ""}${localCar.state.highBeam ? ", high beam on" : localCar.state.lightsOff ? ", lights off" : ""}.`;
         describedAt = performance.now();
       }
     };
@@ -230,6 +234,8 @@ function RacingTelemetry() {
         <text x="110" y="87" textAnchor="middle" fill="white" opacity=".85" fontSize="10">rpm x1000</text>
         <circle cx="110" cy="110" r="18" fill="var(--night)" fillOpacity=".5" stroke="var(--pick)" strokeWidth="2" />
         <text ref={gear} x="108" y="110" textAnchor="middle" dominantBaseline="central" fill="var(--pick)" fontSize="25" fontStyle="italic">1</text>
+        {/* Beside the dial, and only while the high beam is on. */}
+        <path ref={highBeam} d={HIGH_BEAM} visibility="hidden" transform="translate(2 178)" fill="none" stroke="#6db1ff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
         {aids && <><AidLamp ref={abs} name="ABS" x={100} /><AidLamp ref={stability} name="ESC" x={131} /></>}
         <text x="196" y="140" textAnchor="end" fill="white" fontSize="12" fontStyle="italic">km/h</text>
         <text ref={speed} x="196" y="192" textAnchor="end" fill="white" fontSize="61" fontWeight="300" fontStyle="italic" letterSpacing="-3" textLength="106" lengthAdjust="spacingAndGlyphs">000</text>

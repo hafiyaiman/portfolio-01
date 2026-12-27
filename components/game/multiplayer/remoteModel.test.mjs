@@ -108,3 +108,20 @@ test('wheels stand on the ground, steer to the left and roll forwards', () => {
   const top = new Vector3(0, 1, 0).transformDirection(wheelMatrix(CARS.s15, 1, 0, 0.3, out));
   assert.ok(top.z > 0.2, 'the top of the wheel moves forwards');
 });
+
+test('the headlamps follow the switch, and with the lights off the tail lamps are dark too', () => {
+  const car = buildRemoteBody(parts, DEFAULT_BUILD), colors = car.lamps.geometry.attributes.color, low = colors.array.slice(), { version } = colors;
+  const sum = array => array.reduce((all, value) => all + value, 0), near = (a, b) => a.every((value, i) => Math.abs(value - b[i]) < 1e-6);
+  car.setLamps(false, false, false, 'low');
+  assert.equal(colors.version, version);
+  car.setLamps(false, false, false, 'high');
+  const raised = colors.array.filter((value, i) => value > low[i]).length;
+  assert.ok(raised > 0 && raised < colors.array.length);
+  car.setLamps(false, false, true, 'off');
+  assert.ok(sum(colors.array) < sum(low) / 2);
+  const dark = colors.array.slice();
+  car.setLamps(false, false, false, 'off');
+  assert.ok(near(colors.array, dark), 'night changes nothing');
+  car.setLamps(false, false, false, 'low');
+  assert.ok(near(colors.array, low));
+});

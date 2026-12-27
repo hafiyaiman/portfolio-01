@@ -12,6 +12,8 @@ import {
 import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { Group, Mesh, MeshStandardMaterial, type Object3D, type Texture } from "three";
+import { localCar } from "../multiplayer/localCar";
+import { lightsOf, type Lights } from "../multiplayer/protocol";
 import { useGameStore } from "../stores/useGameStore";
 import { LoadBoundary } from "./LoadBoundary";
 import { VehicleLights } from "./VehicleLights";
@@ -22,7 +24,7 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { daylight, lightByLamps } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
-import { LAMP_LIGHT } from "./carFit";
+import { HEAD_LIGHT, LAMP_LIGHT } from "./carFit";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
 
 type Wheels = MutableRefObject<(Group | null)[]>;
@@ -33,11 +35,12 @@ function updateLampMaterials(
   lights: Lamp[],
   braking: boolean,
   gear: number,
+  headlights: Lights = "low",
 ) {
   for (const { material, role } of lights) {
-    if (role === "head") material.emissiveIntensity = LAMP_LIGHT.head;
-    else if (role === "signal") material.emissiveIntensity = LAMP_LIGHT.signal;
-    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight - LAMP_LIGHT.tail) * daylight.night;
+    if (role === "head") material.emissiveIntensity = HEAD_LIGHT[headlights];
+    else if (role === "signal") material.emissiveIntensity = headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal;
+    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight - LAMP_LIGHT.tail) * (headlights === "off" ? 0 : daylight.night);
     else if (role === "reverse")
       material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
   }
@@ -248,7 +251,7 @@ function MergedCar({ detail, build, wheels }: { detail: CarDetail; build: Build;
 
   useFrame(() => {
     const { braking, gear } = useGameStore.getState();
-    updateLampMaterials(car.lights, braking, gear);
+    updateLampMaterials(car.lights, braking, gear, lightsOf(localCar.state));
     // The previous car keeps its shaders alive until this one has used them.
     if (drawn.current === car) disposeOtherCars(car);
     drawn.current = car;

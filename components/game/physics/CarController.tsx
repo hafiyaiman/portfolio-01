@@ -16,7 +16,7 @@ import type { DrivingRoute } from "../environment/importedWorld";
 import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
-import { countJump, honk, localCar, stopLocalCar } from "../multiplayer/localCar";
+import { countJump, honk, localCar, stopLocalCar, turnBeam } from "../multiplayer/localCar";
 import { spotAt, spotFrame } from "../environment/parkingSpot";
 import { carBody, carPlace, movedCar } from "./carBody";
 import { GroundHold } from "./groundHold";
@@ -427,6 +427,7 @@ export function CarController({ route }: Props) {
     state.braking = controls.current.braking;
     state.handbrake = controls.current.handbrake;
     honk(drivingInput.horn || drivingInput.controllerHorn, performance.now());
+    turnBeam(drivingInput.highBeam || drivingInput.controllerHighBeam, performance.now());
     state.reversing = sim.current.gear === -1;
     state.routeDistance = tracker ? tracker.distance : null;
     if (localCar.held || useGameStore.getState().paused) {
