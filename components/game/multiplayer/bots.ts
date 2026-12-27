@@ -2,12 +2,12 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { routeFrame } from "../environment/route.ts";
 import { drivingOffset, plazaOpen } from "../environment/toll.ts";
 import { encodeBuild } from "../garage/buildCode.ts";
-import { CARS } from "../garage/cars.ts";
+import { CAR_IDS, CARS } from "../garage/cars.ts";
 import { DEFAULT_BUILD, PAINTS, type CarId } from "../garage/catalog.ts";
 import { decodeState, encodeState, type CarState, type Player } from "./protocol.ts";
 
-// Both cars, so tests see friends in each.
-const carAt = (index: number): CarId => (index % 2 ? "s15" : "s70");
+// Every car in turn, so tests see friends in each.
+const carAt = (index: number): CarId => CAR_IDS[index % CAR_IDS.length];
 const SPEED = 14, SPACING = 7, SWING = 2.4;
 
 function placeAt(index: number, start: number, time: number) {

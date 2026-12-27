@@ -17,8 +17,8 @@ const ERRORS = {
 // Lets hard edges collapse, which bodywork should not, but small dark parts can on Low.
 const PERMISSIVE = { medium: [], low: ['badge', 'lamps', 'cabin', 'structure', 'bay', 'rim', 'tire'] };
 // How many metres of surface error a unit change of normal counts as. Reflections
-// on paint show a bent normal long before the outline changes.
-const normalWeight = kind => kind === 'panels' ? 0.05 : 0.01;
+// on paint show a bent normal long before the outline changes, and then the car looks dented.
+const normalWeight = (kind, level) => kind !== 'panels' ? 0.01 : level === 'low' ? 0.15 : 0.05;
 
 function simplify(positions, normals, indices, error, creaseCost, permissive) {
   const weight = creaseCost / MeshoptSimplifier.getScale(positions, 3);
@@ -56,7 +56,7 @@ for (const [level, errors] of Object.entries(ERRORS)) {
     const { kind } = node.extras;
     if (!(kind in errors)) throw new Error(`${node.name}: unknown kind ${kind}`);
     const mesh = simplify(readAccessor(gltf, views, attributes.POSITION), readAccessor(gltf, views, attributes.NORMAL),
-      readAccessor(gltf, views, indices), errors[kind], normalWeight(kind), PERMISSIVE[level].includes(kind));
+      readAccessor(gltf, views, indices), errors[kind], normalWeight(kind, level), PERMISSIVE[level].includes(kind));
     glb.addNode({
       name: node.name, extras: node.extras, parent: ['rim', 'tire', 'disc'].includes(kind) ? parents.Wheel : parents.Body,
       mesh: glb.addMesh({ ...mesh, name: node.name, material: materials.get(definition) }),

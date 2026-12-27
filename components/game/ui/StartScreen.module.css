@@ -31,18 +31,18 @@
 :is(.go:focus, .go:active, :is(.home, .online):not(:has(.go:focus)) .lead) svg { opacity: 1; }
 
 .cars { position: absolute; right: clamp(16px, 4vw, 64px); bottom: 20px; display: flex; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.car { min-height: 60px; padding: 6px 20px; text-align: left; line-height: 1.15; }
-.car small { display: block; margin-top: 2px; font-size: var(--size-note); font-weight: 600; color: var(--soft); }
-.car[aria-pressed=true] { color: var(--ink); }
-.car[aria-pressed=true]::before, .car[aria-pressed=true]:hover::before { border-color: var(--paper); background: var(--paper); box-shadow: 0 6px 0 var(--sun); }
-.car[aria-pressed=true] small { color: inherit; }
+.car { display: grid; align-content: center; width: 268px; min-height: 60px; margin: 0; padding: 6px 20px; color: var(--ink); font-weight: 700; line-height: 1.15; }
+.car::before { border: 2px solid var(--paper); background: var(--paper); box-shadow: 0 6px 0 var(--sun); }
+.car small { margin-top: 2px; font-size: var(--size-note); font-weight: 600; }
+.turn { min-width: 52px; padding-inline: 10px; }
 
 .sign { width: min(520px, 100%); --back: var(--pick); }
 .online { display: grid; gap: 16px; }
 .field { margin-top: 4px; }
 .join { display: flex; align-items: end; gap: 14px; margin-top: 4px; }
 .tip { max-width: 440px; margin: 12px 0; padding: 10px 18px; font-size: var(--size-note); line-height: 1.4; }
-.footer { grid-row: -2; position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
+/* It ends where the car picker begins. */
+.footer { grid-row: -2; position: relative; max-width: calc(100% - 420px); display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .go { transition: translate 160ms var(--out); }
@@ -73,7 +73,8 @@
   .home small { display: none; }
   .hero { width: 66vw; height: 72vh; right: -4vw; bottom: 3vh; }
   .cars { bottom: 8px; right: 14px; }
-  .car { min-height: 46px; padding: 3px 14px; }
+  .car { width: 232px; min-height: 46px; padding: 3px 14px; }
+  .turn { min-width: 46px; min-height: 46px; }
   .sign { width: min(440px, 60%); }
   .online { gap: 8px; }
   .online .lead { min-height: 52px; font-size: 20px; }
@@ -86,8 +87,9 @@
   .content { grid-template-rows: auto minmax(30vh, 1fr) auto auto auto; }
   .name { font-size: clamp(44px, 17vw, 140px); }
   .home { grid-row: 3; width: 100%; }
+  .footer { max-width: none; }
   .cars { grid-row: 4; position: static; width: 100%; margin: 14px 0 6px; }
-  .car { flex: 1; padding-inline: 10px; }
+  .car { flex: 1; width: auto; min-width: 0; }
   .hero { width: 118vw; height: 62vw; right: -14vw; bottom: auto; top: 26vh; }
   .ground { bottom: 0; height: 52%; }
   .sign { grid-row: 1 / 4; align-self: start; }

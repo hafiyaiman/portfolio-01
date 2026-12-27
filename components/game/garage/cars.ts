@@ -1,18 +1,22 @@
 import { BODY_SCALE, PAINT, WHEEL_SCALE } from "../models/carFit.ts";
 import type { CarDetail } from "../models/mergeCar.ts";
 import { S15, S15Vehicle } from "../physics/s15Physics.ts";
-import { S70_SETUPS, S70Vehicle } from "../physics/s70Physics.ts";
+import { FrontDriveVehicle, type FrontDriveCar } from "../physics/frontDrive.ts";
+import { AXIA, MYVI, SAGA, X50 } from "../physics/malaysianCars.ts";
+import { S70 } from "../physics/s70Physics.ts";
 import type { CarSpec, Vehicle } from "../physics/vehicle.ts";
 import type { Build, CarId, SetupId } from "./catalog.ts";
 
 type Size = [x: number, y: number, z: number];
-type Engine = { name: string; detail: string; redline: number };
+type Engine = { name: string; detail: string; redline: number; cylinders: 3 | 4 };
 
 /** Everything that differs from car to car. */
 export type Car = {
   id: CarId;
   maker: string;
   name: string;
+  /** For narrow places. */
+  short: string;
   drive: string;
   engine: Engine;
   /** What the driver can choose between, in the order shown. */
@@ -41,10 +45,20 @@ export type Car = {
   quiet: boolean;
 };
 
+/** What the cars with driven front wheels share. Their bodies are converted at their real size. */
+const frontDriven = (id: Exclude<CarId, "s15">, name: string, version: number, facts: FrontDriveCar<"stock" | "modded">) => ({
+  id, name, drive: "Front-wheel drive",
+  create: ({ setups }: Build) => new FrontDriveVehicle(facts, setups[id]),
+  spec: facts.setups.stock.spec,
+  files: { full: [`/models/${id}-full.glb?v=${version}`], medium: [`/models/${id}-medium.glb?v=${version}`], low: [`/models/${id}-low.glb?v=${version}`] },
+  bodyScale: [1, 1, 1] as Size, wheelScale: [1, 1, 1] as Size,
+  drifts: false, aids: true, quiet: true,
+});
+
 export const CARS: Record<CarId, Car> = {
   s15: {
-    id: "s15", maker: "Nissan", name: "Silvia S15", drive: "Rear-wheel drive",
-    engine: { name: "2.0 turbo", detail: "SR20DET", redline: 7000 },
+    id: "s15", maker: "Nissan", name: "Silvia S15", short: "S15", drive: "Rear-wheel drive",
+    engine: { name: "2.0 turbo", detail: "SR20DET", redline: 7000, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "250 PS, road tires and soft springs. Leans, and slides if you push." },
       { id: "modded", name: "Modded", detail: "Soft tires and stiff springs for fast, tidy corners." },
@@ -55,7 +69,7 @@ export const CARS: Record<CarId, Car> = {
     files: {
       full: ["/models/silvia-s15.glb?v=4", "/models/silvia-customization.glb?v=4"],
       medium: ["/models/silvia-drive-medium.glb?v=2"],
-      low: ["/models/silvia-drive-low.glb?v=2"],
+      low: ["/models/silvia-drive-low.glb?v=3"],
     },
     paint: PAINT, bodyScale: BODY_SCALE, wheelScale: WHEEL_SCALE,
     middle: 0,
@@ -64,20 +78,64 @@ export const CARS: Record<CarId, Car> = {
     drifts: true, aids: false, quiet: false,
   },
   s70: {
-    id: "s70", maker: "Proton", name: "S70 R3", drive: "Front-wheel drive",
-    engine: { name: "1.5 turbo", detail: "181 PS / 290 Nm, 7-speed dual clutch", redline: 6000 },
+    ...frontDriven("s70", "S70 R3", 3, S70), maker: "Proton", short: "S70",
+    engine: { name: "1.5 turbo", detail: "181 PS / 290 Nm, 7-speed dual clutch", redline: 6000, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "Family car springs and road tires. Runs wide when you hurry." },
       { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle for Genting." },
     ],
-    create: ({ setups }) => new S70Vehicle(setups.s70),
-    spec: S70_SETUPS.stock.spec,
-    files: { full: ["/models/s70-full.glb?v=2"], medium: ["/models/s70-medium.glb?v=2"], low: ["/models/s70-low.glb?v=2"] },
-    paint: "S70 paint", bodyScale: [1, 1, 1], wheelScale: [1, 1, 1],
+    paint: "S70 paint",
     middle: -0.33,
     floor: { half: [0.84, 0.12, 2.2], y: -0.12 }, cabin: { half: [0.62, 0.2, 1.05], y: 0.52, z: -0.5 },
     beam: { y: 0.74, z: 1.8 },
-    drifts: false, aids: true, quiet: true,
+  },
+  saga: {
+    ...frontDriven("saga", "Saga", 1, SAGA), maker: "Proton", short: "Saga",
+    engine: { name: "1.3 VVT", detail: "95 PS / 120 Nm, 5-speed manual", redline: 6300, cylinders: 4 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Soft springs and road tires. Keep the engine turning on the climb." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle. Carry your speed." },
+    ],
+    paint: "Saga paint",
+    middle: -0.36,
+    floor: { half: [0.78, 0.12, 2.08], y: -0.12 }, cabin: { half: [0.58, 0.2, 1], y: 0.52, z: -0.55 },
+    beam: { y: 0.67, z: 1.54 },
+  },
+  x50: {
+    ...frontDriven("x50", "X50 Flagship", 1, X50), maker: "Proton", short: "X50",
+    engine: { name: "1.5 turbo", detail: "177 PS / 255 Nm, 7-speed dual clutch", redline: 6000, cylinders: 3 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Tall and comfortable. Quick on the straights, leans in the bends." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle to hold the height down." },
+    ],
+    paint: "X50 Flagship paint",
+    middle: -0.25,
+    floor: { half: [0.84, 0.14, 2.08], y: -0.1 }, cabin: { half: [0.64, 0.24, 1.2], y: 0.58, z: -0.7 },
+    beam: { y: 0.84, z: 1.58 },
+  },
+  axia: {
+    ...frontDriven("axia", "Axia G", 1, AXIA), maker: "Perodua", short: "Axia",
+    engine: { name: "1.0 VVT-i", detail: "68 PS / 91 Nm, 4-speed automatic", redline: 6500, cylinders: 3 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Light, narrow and slow. The hardest way to the top." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle. Hardly needs to brake." },
+    ],
+    paint: "Axia G paint",
+    middle: -0.22,
+    floor: { half: [0.74, 0.12, 1.74], y: -0.12 }, cabin: { half: [0.56, 0.22, 1.1], y: 0.54, z: -0.65 },
+    beam: { y: 0.78, z: 1.3 },
+  },
+  myvi: {
+    ...frontDriven("myvi", "Myvi", 1, MYVI), maker: "Perodua", short: "Myvi",
+    engine: { name: "1.5 VVT-i", detail: "103 PS / 137 Nm, CVT", redline: 6500, cylinders: 4 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Easy and light on its feet. Runs wide when you hurry." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle. The king of the road." },
+    ],
+    paint: "Myvi paint",
+    middle: -0.24,
+    floor: { half: [0.8, 0.12, 1.86], y: -0.12 }, cabin: { half: [0.6, 0.22, 1.2], y: 0.54, z: -0.7 },
+    beam: { y: 0.72, z: 1.44 },
   },
 };
 export const CAR_IDS = Object.keys(CARS) as CarId[];

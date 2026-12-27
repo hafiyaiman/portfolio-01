@@ -532,7 +532,7 @@ export class VehicleSound {
   setTires(volume: number) { this.smooth(this.tireBus.gain, volume, 0.04); }
 
   /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine and no turbo sound. */
-  update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false) {
+  update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false, cylinders = 4) {
     const now = this.context.currentTime;
     const active = !state.paused && !muted && volume > 0;
     this.smooth(this.master.gain, active ? volume * 0.82 : 0, 0.025);
@@ -585,8 +585,8 @@ export class VehicleSound {
     const rawThrottle = Math.max(0, Math.min(1, state.throttle));
     const load = rawThrottle * cut;
 
-    // Firing frequency: four cylinders, two firings per revolution (f = RPM / 30)
-    const firingHz = rpm / 30;
+    // Each cylinder fires every second turn.
+    const firingHz = (rpm / 120) * cylinders;
     this.smooth(this.firing.source.frequency, firingHz, 0.035);
     this.smooth(this.sub.source.frequency, rpm / 60, 0.04);
     this.smooth(this.mechanical.source.frequency, firingHz * 3, 0.045);

@@ -21,7 +21,8 @@ import { ParkingBrake } from './parkingBrake.ts';
 import { RouteTracker } from './routeTracker.ts';
 import { CrashWatch } from './crashWatch.ts';
 import { S15, S15Vehicle } from './s15Physics.ts';
-import { S70Vehicle } from './s70Physics.ts';
+import { CARS } from '../garage/cars.ts';
+import { DEFAULT_BUILD } from '../garage/catalog.ts';
 import { StrayWatch } from './strayWatch.ts';
 
 // The real vehicle on the shipped collision cells, driven where a car belongs: on its own side of the wall.
@@ -242,8 +243,8 @@ test('it pulls away from standstill on the steepest stretch', () => {
 test('every car climbs away from a standstill at KM 21.7, up the mountain and down', () => {
   const places = [];
   for (let d = 21400; d <= 21900; d += 10) places.push([Math.abs(routeFrame(d + 15).point.y - routeFrame(d - 15).point.y) / 30, d]);
-  for (const at of [21700, places.sort((a, b) => b[0] - a[0])[0][1]]) for (const [name, make] of Object.entries({ S15: () => new S15Vehicle(), S70: () => new S70Vehicle() })) for (const way of [1, -1]) {
-    const driver = car(loop, at, way, 0, make());
+  for (const at of [21700, places.sort((a, b) => b[0] - a[0])[0][1]]) for (const { short: name, create } of Object.values(CARS)) for (const way of [1, -1]) {
+    const driver = car(loop, at, way, 0, create(DEFAULT_BUILD));
     for (let i = 0; i < 0.5 / dt; i++) driver.step({ brake: 1 });
     const result = follow(driver, way, 12, distance => way * (distance - at) > 100, 30);
     assert.ok(result.time < 25 && result.off < 5, `${name} ${way > 0 ? 'down' : 'up'} from ${at} m: ${JSON.stringify(result)}`);

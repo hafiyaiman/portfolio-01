@@ -23,8 +23,8 @@ export function GameAudio() {
 
     const update = () => {
       const settings = useAudioStore.getState();
-      const { id, quiet, drifts } = carOf(useGarageStore.getState().build);
-      sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts);
+      const { id, quiet, drifts, engine } = carOf(useGarageStore.getState().build);
+      sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts, engine.cylinders);
       sound?.setEngine(settings.engine);
       sound?.setTires(settings.tires);
       room?.update(id, settings.friends, sound?.tireLoop);

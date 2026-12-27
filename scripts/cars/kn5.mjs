@@ -1,4 +1,4 @@
-// Reads the meshes of an Assetto Corsa car file (KN5, not encrypted). Textures are skipped.
+// Reads the meshes of a KN5 car file that is not encrypted. Textures are skipped.
 import fs from 'node:fs/promises';
 import { Matrix3, Matrix4, Vector3 } from 'three';
 

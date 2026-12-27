@@ -42,7 +42,7 @@ const RESTART: PauseQuestion = {
   text: "Your drift score will be cleared. Return to the start point?",
   cancel: "Cancel restart",
 };
-const SWITCH: PauseQuestion = { title: "Switch to the S15?", text: "The S70 cannot score drift points.", cancel: "Keep the S70" };
+const SWITCH: PauseQuestion = { title: "Switch to the S15?", text: "Your car cannot score drift points.", cancel: "Keep this car" };
 const LEAVE: PauseQuestion = { title: "Leave the race?", text: "You will not finish it.", cancel: "Keep racing" };
 const RESTART_UNSCORED = { ...RESTART, text: "Return to the start point?" };
 
@@ -301,7 +301,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
     { label: question.start, help: question.startHelp, run: drive },
   ] : confirming === "s15" ? [
     { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); if (startRace("drift", useRaceStore.getState().route) === "needs-s15") switchToS15(); beginRace("drift"); } },
-    { label: "Keep the S70", help: "Go back without a race.", run: back },
+    { label: "Keep this car", help: "Go back without a race.", run: back },
   ] : confirming === "leave" ? [
     { label: "Keep racing", help: "Go back to the race.", run: drive },
     { label: "Leave race", help: "You drive on freely.", run: () => { setConfirming(null); setActive(0); leaveRace(); afterRace.current(); } },

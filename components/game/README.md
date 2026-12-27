@@ -183,7 +183,7 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 - To add a route on the climb, add it to `ROUTE_IDS` and `RACE_ROUTES`; `raceRoutes.test.mjs` checks its grid, finish and limits.
 - `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car (`race/bests.ts`).
 - `race/FinishLine.tsx` stands at the end of the route only for those in the race. Its shape is in `race/finishShape.ts`; where a wall divides the road it crosses the driver's side only.
-- The S70 cannot score drift points, so its driver is offered the S15.
+- Only the S15 scores drift points, so the driver of any other car is offered it.
 - J or R3 joins and races again; N or L3 declines and closes the result.
 - With `?perf`, `window.__RACE__` starts and inspects races.
 
@@ -268,7 +268,7 @@ The engine now uses a tuned SR20DET-inspired torque/boost calibration: 1.0 bar t
 
 Press a driving key, touch the game, or click Enable sound to unlock Web Audio. Sound on/off and the volume slider are available in the pause menu. Preferences are session-only. No microphone, downloads, or audio dependencies are needed.
 
-`VehicleSound` synthesizes a turbo inline-four with a custom combustion waveform at `RPM / 30` firing frequency, a crank-frequency bass layer, mechanical harmonics, filtered intake noise, a resonant exhaust path, subtle detuning and a short reflected exhaust sound. Load opens the exhaust filter and adds intake/turbo sound. Gear changes briefly cut exhaust volume and trigger a shift transient; high-RPM throttle release triggers blow-off hiss and exhaust crackles. Grounded tire-contact slip controls filtered tire scrub and squeal. Road/wind noise follows speed. The HUD displays the same RPM and gear that drive the audio.
+`VehicleSound` synthesizes the engine with a custom combustion waveform at its firing frequency (`RPM / 30` for four cylinders), a crank-frequency bass layer, mechanical harmonics, filtered intake noise, a resonant exhaust path, subtle detuning and a short reflected exhaust sound. Load opens the exhaust filter and adds intake/turbo sound. Gear changes briefly cut exhaust volume and trigger a shift transient; high-RPM throttle release triggers blow-off hiss and exhaust crackles. Grounded tire-contact slip controls filtered tire scrub and squeal. Road/wind noise follows speed. The HUD displays the same RPM and gear that drive the audio.
 
 Gain and pitch changes are smoothed; a compressor controls transient peaks. Pausing/muting fades the master and cancels transients. Hidden tabs suspend audio, and the next gesture resumes it. Reset clears queued pops. Unmount stops all sources and closes the AudioContext. Physics and audio read/write Zustand without React frame-by-frame renders.
 
@@ -297,10 +297,14 @@ API references: [Rapier scene-query filtering](https://rapier.rs/docs/user_guide
 - **Nissan Silvia S15** (`physics/s15Physics.ts`): rear-wheel drive. Setups: Drift (the usual one, made to slide), Stock (250 PS, road tires) and Modded (soft tires, stiff springs).
 - **Proton S70 R3** (`physics/s70Physics.ts`): front-wheel drive, 1.5 turbo (181 PS, 290 Nm, seven gears). It understeers and scores no drift points. Setups: Modded for Genting (the usual one: soft tires, stiff springs, limited-slip differential) and Stock. The engine and aids are the same in both. Off the gas the gearbox keeps its gear; driven lightly it changes up early. Anti-lock brakes, brake force distribution, stability and traction control and hill hold work as on the real car; Pro handling turns stability and traction control off. Lane keeping, blind spot warning and automatic emergency braking are left out.
 
-`SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `S70_SETUPS`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
+- **Proton Saga, Proton X50 Flagship, Perodua Axia G and Perodua Myvi** (`physics/malaysianCars.ts`): front-wheel drive, like the S70, each with its own engine, gears, weight and size. The Axia is the lightest and slowest, the X50 the heaviest and tallest. Power, torque and size are published figures; gears, balance and tracks are estimates.
+
+All cars with driven front wheels share `physics/frontDrive.ts`. `setupsFor` there scales the two setups of the S70 to the weight and size of each car.
+
+`SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `setupsFor`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
 
 Real tire grip feels stubborn on this road, so in Sport and Arcade every setup except Drift corners 15 to 38 per cent harder, eases the engine off while the steering is held over at speed, never turns the front wheels further than their tires can use, and takes half a second to reach full steering. Pro keeps the real grip.
 
-Both share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) that starts with 1 for the S15 and 2 for the S70, which the room server passes on unread.
+All share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) whose first digit is the car, which the room server passes on unread.
 
-The S70 model is converted from a downloaded car that stays out of this repository (`public/models/CREDITS.md`). Rebuild it with `node --experimental-strip-types scripts/build-s70.mjs <car.kn5>` and raise its `?v=` in `garage/cars.ts`.
+The bodies, except the S15, are converted by `scripts/build-cars.mjs` from originals kept outside this repository. `scripts/cars/<car>.mjs` says what each original material and lamp is. Rebuild one with `node --experimental-strip-types scripts/build-cars.mjs <car> <car.kn5>`, raise its version in `garage/cars.ts` and run `scripts/car-models.test.mjs`. A friend's car is only loaded when somebody in the room drives it.

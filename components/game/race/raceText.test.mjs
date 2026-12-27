@@ -15,7 +15,7 @@ test('the way to go', () => assert.deepEqual([7400, 1000, 999.6, 850.4, 0].map(t
 test('the popup says who, what, where and when', () => {
   assert.deepEqual(popupText(race([]), 0, true), { title: 'Ali wants to race: Time attack', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
   assert.equal(popupText(race([], { kind: 'drift' }), 500, true).title, 'Ali wants to race: Drift');
-  assert.deepEqual(popupText(race([], { kind: 'drift' }), 0, false), { title: 'Ali wants to race: Drift', text: 'The S70 scores no points. Starts in 12 s', join: 'Join in the S15' });
+  assert.deepEqual(popupText(race([], { kind: 'drift' }), 0, false), { title: 'Ali wants to race: Drift', text: 'Your car scores no points. Starts in 12 s', join: 'Join in the S15' });
   assert.equal(popupText(race([]), 0, false).join, 'Join', 'any car can race the clock');
   assert.match(popupText(race([]), 13_000, true).text, /Starts in 0 s$/);
   assert.match(popupText(race([], { closes: 2000 }), 2 ** 32 - 3000, true).text, /Starts in 5 s$/, 'the clock starts again at 0');

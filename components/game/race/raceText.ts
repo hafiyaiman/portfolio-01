@@ -17,7 +17,7 @@ export function popupText({ kind, route, by, closes }: RaceView, now: number, dr
   const seconds = Math.max(0, Math.ceil(-since(now, closes) / 1000)), needsS15 = kind === "drift" && !drifts;
   return {
     title: `${by} wants to race: ${kind === "time" ? "Time attack" : "Drift"}`,
-    text: `${needsS15 ? "The S70 scores no points." : `${RACE_ROUTES[route].way}.`} Starts in ${seconds} s`,
+    text: `${needsS15 ? "Your car scores no points." : `${RACE_ROUTES[route].way}.`} Starts in ${seconds} s`,
     join: needsS15 ? "Join in the S15" : "Join",
   };
 }

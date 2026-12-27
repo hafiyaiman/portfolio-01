@@ -30,7 +30,7 @@ test('in a race there is only leaving it', () => {
 
 test('an open question comes first', () => {
   assert.deepEqual(labels({ view: 'asking', startable: false, kind: 'time' }), [['Join race'], ['Time attack', 'Drift race']]);
-  assert.match(rows({ view: 'asking', kind: 'drift', drifts: false }).first[0].help, /S70 cannot score drift points.*S15/);
+  assert.match(rows({ view: 'asking', kind: 'drift', drifts: false }).first[0].help, /Your car cannot score drift points.*S15/);
   rows({ view: 'asking', kind: 'time' }).first[0].run();
   assert.deepEqual(calls.splice(0), ['join']);
 });

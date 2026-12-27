@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { CrashWatch } from './crashWatch.ts';
-import { S15Vehicle } from './s15Physics.ts';
-import { S70Vehicle } from './s70Physics.ts';
+import { CARS } from '../garage/cars.ts';
+import { DEFAULT_BUILD } from '../garage/catalog.ts';
 
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
 await R.init();
 const dt = 1 / 120;
 
 /** A car on a road that climbs `slope` degrees ahead, perhaps with a wall `wall` metres ahead of its middle. */
-function rig(Car, { slope = 0, wall, speed = 0 } = {}) {
-  const vehicle = new Car(), lean = slope * Math.PI / 180, watch = new CrashWatch();
+function rig(create, { slope = 0, wall, speed = 0 } = {}) {
+  const vehicle = create(DEFAULT_BUILD), lean = slope * Math.PI / 180, watch = new CrashWatch();
   const world = new R.World({ x: 0, y: -9.81 * Math.cos(lean), z: -9.81 * Math.sin(lean) });
   world.timestep = dt;
   world.createCollider(R.ColliderDesc.cuboid(3000, 1, 3000).setTranslation(0, -1, 0));
@@ -35,9 +35,9 @@ function rig(Car, { slope = 0, wall, speed = 0 } = {}) {
   vehicle.wheels.forEach(wheel => { wheel.omega = speed / radius; });
   return { run, watch, free: () => world.free() };
 }
-const using = (Car, options, work) => { const r = rig(Car, options); try { return work(r); } finally { r.free(); } };
+const using = (create, options, work) => { const r = rig(create, options); try { return work(r); } finally { r.free(); } };
 
-for (const [name, Car] of [['S15', S15Vehicle], ['S70', S70Vehicle]]) {
+for (const { short: name, create: Car } of Object.values(CARS)) {
   test(`${name}: a knock it can drive away from is no accident`, () => {
     for (const speed of [10, 20, 35]) using(Car, { wall: 8, speed }, ({ run }) => {
       assert.equal(run(2), false, `${speed} m/s`);

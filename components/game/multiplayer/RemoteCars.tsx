@@ -153,6 +153,9 @@ function Cars({ bots: botCount }: { bots: number }) {
   const headlights = useMemo(() => new FriendLights(), []);
   useEffect(() => () => headlights.dispose(), [headlights]);
 
+  // Only the kinds that friends drive are loaded.
+  const driven = CAR_IDS.filter(id => players.some(player => buildOf(player)?.car === id));
+
   const bots = useMemo(() => (botCount ? new Bots(botCount) : null), [botCount]);
   useEffect(() => {
     if (!botCount) return;
@@ -274,7 +277,7 @@ function Cars({ bots: botCount }: { bots: number }) {
     <primitive object={blobShadows.mesh} dispose={null} />
     <primitive object={headlights.glare} dispose={null} />
     <primitive object={headlights.pool} dispose={null} />
-    {CAR_IDS.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
+    {driven.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
       <Suspense fallback={null}><KindOfCar id={id} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
     </LoadBoundary>)}
     {players.map(({ slot, ...player }) => <group key={slot} ref={place => {
