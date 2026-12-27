@@ -84,6 +84,8 @@ export abstract class Vehicle {
   protected p = new Vector3();
   protected q = new Quaternion();
   protected up = new Vector3();
+  /** 1 on its wheels, 0 on its side, -1 on its roof. */
+  get upright() { return this.up.y; }
   protected forward = new Vector3();
   protected right = new Vector3();
   protected velocity = new Vector3();

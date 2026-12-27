@@ -17,6 +17,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 
 - Kilometre posts count from 0 at Sempah through the join and round the loop.
 - A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
+- After an accident the car cannot drive away from (`physics/crashWatch.ts`: a second on the side or roof, or 2.5 s of gas without getting 1 m away) `ui/CrashSign.tsx` tells a joke from `physics/crashJokes.ts` and offers a button that does what R does. It goes when the car is reset or gets 4 m away on its wheels.
 - Which buildings are mapped, interpreted or invented is listed in `public/models/CREDITS.md`.
 
 ## Rendering and the Graphics menu

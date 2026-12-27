@@ -1,0 +1,13 @@
+/* Above the car, under what a race shows there. */
+.crash { position: absolute; top: 180px; left: 50%; translate: -50%; width: max-content; max-width: min(420px, 100% - 24px); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.crash p { margin: 0; font-size: 24px; font-weight: 700; font-style: italic; line-height: 1.2; text-align: center; text-wrap: balance; color: var(--pick); text-shadow: var(--edge); animation: appear 150ms ease-out; }
+.reset { pointer-events: auto; touch-action: manipulation; text-shadow: none; animation: appear 150ms ease-out; }
+.reset kbd { font: 700 13px/1 var(--font-text), Arial, sans-serif; padding: 3px 6px; border: 1px solid currentColor; border-radius: 4px; }
+@keyframes appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .crash p, .reset { animation: none; } }
+@media (max-height: 480px) and (pointer: coarse) {
+  /* Between the clock of a race and the dial. */
+  .crash { top: 92px; max-width: 290px; gap: 8px; }
+  .crash p { font-size: 17px; }
+  .crash .reset { min-height: 44px; padding: 6px 18px; font-size: 16px; }
+}

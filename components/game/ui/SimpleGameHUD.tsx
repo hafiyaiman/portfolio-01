@@ -18,6 +18,7 @@ import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
+import { CrashSign } from "./CrashSign";
 import { TollNotice } from "./TollNotice";
 import { TouchPads } from "./TouchPads";
 import { hudInterval, writeAttribute, writeText } from "./hudWrite";
@@ -254,6 +255,7 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
       </div>
       <TouchPads />
       <RaceHud />
+      <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
     {/* The menu hides this one from screen readers and has its own. */}
