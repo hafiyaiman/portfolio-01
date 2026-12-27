@@ -7,13 +7,13 @@ import { WISPS } from "./lightingSettings";
 import type { Quality } from "./quality";
 import type { SkyUniforms } from "./Sky";
 
-const PLACES = "/maps/genting/scenery/wisps.json?v=6";
+const PLACES = "/maps/genting/scenery/wisps.json?v=7";
 useLoader.preload(FileLoader, PLACES);
 
 const VERTEX = /* glsl */ `
 attribute vec3 place;
 attribute vec3 shape;
-uniform float uTime;
+uniform float uTime, uWisps;
 varying vec2 vUv;
 varying vec2 vDrift;
 varying float vStrength;
@@ -25,7 +25,7 @@ void main() {
   float d = distance(centre, cameraPosition);
   // Gone before it reaches the camera, and before the end of its range.
   vStrength = shape.z * smoothstep(12.0, 38.0, d) * smoothstep(190.0, 110.0, d)
-    * mix(mix(0.1, 0.35, smoothstep(-600.0, 0.0, place.y)), 1.0, smoothstep(0.0, 420.0, place.y));
+    * mix(mix(0.1, 0.35, smoothstep(-600.0, 0.0, place.y)), 1.0, smoothstep(0.0, 420.0, place.y)) * uWisps;
   if (vStrength < 0.004) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
     return;
@@ -41,7 +41,7 @@ void main() {
 
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uNoise;
-uniform vec3 uHaze;
+uniform vec3 uHaze, uCloud;
 varying vec2 vUv;
 varying vec2 vDrift;
 varying float vStrength;
@@ -49,7 +49,7 @@ void main() {
   float edge = max(0.0, 1.0 - dot(vUv, vUv));
   float noise = texture2D(uNoise, vDrift).r * 0.7 + texture2D(uNoise, vDrift * 2.7).g * 0.3;
   float alpha = 0.62 * vStrength * edge * edge * smoothstep(0.18, 0.8, noise + edge * 0.18);
-  gl_FragColor = vec4(mix(uHaze, vec3(0.88, 0.92, 0.92), 0.5), alpha);
+  gl_FragColor = vec4(mix(uHaze, vec3(0.88, 0.92, 0.92) * uCloud, 0.5), alpha);
   #include <colorspace_fragment>
 }
 `;
@@ -72,7 +72,7 @@ function createWispMaterial(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    uniforms: { uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uTime: { value: 0 } },
+    uniforms: { uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uCloud: uniforms.uCloud, uWisps: uniforms.uWisps, uTime: { value: 0 } },
     transparent: true,
     depthWrite: false,
     toneMapped: false,

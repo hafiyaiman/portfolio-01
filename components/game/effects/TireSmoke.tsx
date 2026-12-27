@@ -11,6 +11,7 @@ import {
   Vector3,
 } from "three";
 import { EFFECTS } from "../graphics/lightingSettings";
+import { daylight } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { useGameStore } from "../stores/useGameStore";
 import { localCar } from "../multiplayer/localCar";
@@ -206,7 +207,7 @@ export function TireSmoke({
 
       // Fade out smoothly
       const alpha = Math.sin(Math.PI * (p.life / p.maxLife)) * p.opacity;
-      tint.current.copy(baseColor.current).multiplyScalar(0.7 + alpha * 0.3);
+      tint.current.copy(baseColor.current).multiplyScalar((0.7 + alpha * 0.3) * (1 - 0.82 * daylight.night));
       meshRef.current.setColorAt(i, tint.current);
     }
 

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, PRESETS } from './quality.ts';
 import { buildGraphicsRows } from '../ui/graphicsRows.ts';
 
-function setup(change = {}, autoLevel = 'medium') {
+function setup(change = {}, autoLevel = 'medium', weather = 'real') {
   const calls = [];
   const record = name => value => calls.push([name, value]);
   const rows = buildGraphicsRows(
     { settings: { ...DEFAULT_SETTINGS, ...change }, autoLevel },
     { setPreset: record('preset'), setQuality: record('quality'), setOption: record('option') },
+    { mode: weather, setMode: record('weather') },
   );
   return { calls, rows, row: label => rows.find(r => r.label === label) };
 }
@@ -17,10 +18,19 @@ const custom = change => ({ preset: 'custom', custom: { ...PRESETS.medium, ...ch
 test('rows follow the order of the design and are all cyclers with help', () => {
   const { rows } = setup();
   assert.deepEqual(rows.map(r => r.label), [
-    'Preset', 'Frame limit', 'Adaptive resolution', 'Resolution scale', 'View distance',
+    'Preset', 'Time and weather', 'Frame limit', 'Adaptive resolution', 'Resolution scale', 'View distance',
     'Vegetation', 'Shadows', 'Reflections', 'Effects', 'Show FPS',
   ]);
   for (const r of rows) assert.ok(r.isCycler && r.value && r.help && r.prev && r.next && r.run, r.label);
+});
+
+test('Time and weather turns between Genting as it is and a clear day', () => {
+  for (const [mode, value, other] of [['real', 'Real Genting', 'clear'], ['clear', 'Clear day', 'real']]) {
+    const { row, calls } = setup({}, 'medium', mode);
+    assert.equal(row('Time and weather').value, value);
+    row('Time and weather').next();
+    assert.deepEqual(calls, [['weather', other]]);
+  }
 });
 
 test('Preset names the level Auto is using, but not for a chosen preset', () => {

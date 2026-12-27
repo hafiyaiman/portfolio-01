@@ -113,7 +113,7 @@ test('lamps and rail posts keep their mapped positions', () => {
     const { point: eye } = frame(d - heading * away), t = (lamp.clone().sub(eye).setY(0).dot(p.clone().sub(eye).setY(0))) / Math.hypot(p.x - eye.x, p.z - eye.z) ** 2;
     return t > 0 && t < 1 && Math.hypot(eye.x + (p.x - eye.x) * t - lamp.x, eye.z + (p.z - eye.z) * t - lamp.z) < width / 2 + 2;
   })), `lamp at ${lamp.toArray()}`);
-  same(postsOfRail().filter(({ road }) => road === 'loop').map(({ p }) => p), railPosts.map(p => p.p));
+  same(postsOfRail().filter(({ road }) => ['loop', 'drive', 'yard'].includes(road)).map(({ p }) => p), railPosts.map(p => p.p));
   assert.ok(railPosts.length > ROAD_LENGTH * 2 / 9 - 60, `${railPosts.length} posts`);
   // The kilometres count from Genting Sempah, so the first post of the loop is 14.
   assert.deepEqual(kilometrePosts.map(post => post.km), [14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);

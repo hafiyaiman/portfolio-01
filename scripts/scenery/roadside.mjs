@@ -417,6 +417,7 @@ export function planTwinLamps(road, from, to, free) {
 export function putTwinLamp(mesh, foot, right, tangent, arms = [-1, 1]) {
   const STEEL = [0.62, 0.65, 0.66], up = y => foot.clone().addScaledVector(UP, y);
   mesh.tube([up(0), up(8.2)], [0.1, 0.06], 6, 'metal', STEEL, right);
+  mesh.lamps.push({ p: up(8.85), arms: arms.map(s => up(8.8).addScaledVector(right, s * 2.1)) });
   for (const s of arms) {
     const arm = (x, y) => up(y).addScaledVector(right, s * x);
     mesh.tube([arm(0, 8.1), arm(0.5, 8.6), arm(1.8, 8.9)], [0.05, 0.045, 0.04], 5, 'metal', STEEL, tangent);
@@ -445,8 +446,8 @@ export function planChevrons(course, road = LOOP, { from = 25, taken = [], gap =
 /** Middle of the concrete ledge behind the rail, from the centreline. */
 export const EDGE = LEDGE - 0.2;
 
-/** Posts of the drawn rail beside one road; the turning circle belongs to the climb. */
-export const planRailPosts = name => railPosts().filter(({ road }) => (road === 'loop') === (name === 'loop'));
+/** Posts of the drawn rail beside one road; the turning circle belongs to the climb, the drive to the hotel to the loop. */
+export const planRailPosts = name => railPosts().filter(({ road }) => ['loop', 'drive', 'yard'].includes(road) === (name === 'loop'));
 
 /** Kilometres from Genting Sempah, up the climb and round the loop. */
 export const KILOMETRES = Math.floor(ROUTE_LENGTH / 1000);
@@ -486,6 +487,8 @@ export async function planRoadside(ground) {
 
 /** Collects flat-shaded quads. Corners run anticlockwise from bottom left as seen from the front. */
 export class Mesh {
+  /** Heads of the double-armed lamps, for build-lamps.mjs: { p, arms }. */
+  lamps = [];
   positions = []; normals = []; uvs = []; colors = []; indices = [];
   constructor(uv) { this.uv = uv; }
   face(points, uvs, color = WHITE, normals) {

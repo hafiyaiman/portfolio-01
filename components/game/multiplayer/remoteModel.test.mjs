@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { Box3, Matrix4, Vector3 } from 'three';
+import { Box3, Matrix4, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CATALOG, CATEGORIES, DEFAULT_BUILD } from '../garage/catalog.ts';
@@ -52,6 +52,17 @@ test('paint follows the build', () => {
   assert.equal(red.paint.color.getHexString(), 'af2029');
   red.setGhost(true);
   assert.equal(red.group.children[0].material.color.getHexString(), 'af2029');
+});
+
+test('a new sky reaches the paint of cars that exist already', () => {
+  const own = createRemoteParts(scene, CARS.s15), car = buildRemoteBody(own, DEFAULT_BUILD), sky = new Texture();
+  own.setEnvironment(sky);
+  assert.equal(car.paint.envMap, sky);
+  car.setGhost(true);
+  car.group.traverse(node => { if (node.material?.isMeshStandardMaterial) assert.equal(node.material.envMap, sky); });
+  car.dispose();
+  assert.equal(own.painted.size, 0);
+  own.dispose();
 });
 
 test('braking lights only the tail lamps, reversing only the white ones', () => {

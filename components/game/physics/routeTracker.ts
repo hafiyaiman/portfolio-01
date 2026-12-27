@@ -1,12 +1,14 @@
 import type { Vector3 } from "three";
 import { CLIMB_LENGTH } from "../environment/climb.ts";
 import { drivingFrame, nearestRoute, ROUTE_LENGTH, routeFrame, wayAt } from "../environment/route.ts";
-import { ROAD_LENGTH, ROAD_WIDTH } from "../environment/track.ts";
+import { outsideDrive } from "../environment/hotelDrive.ts";
+import { spotAt, type Spot } from "../environment/parkingSpot.ts";
+import { ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from "../environment/track.ts";
 
 type Flat = { x: number; z: number };
 type Place = { distance: number; off: number; aside: number };
 /** A place on the route and the way the car faces there. */
-export type RoutePlace = { distance: number; direction: 1 | -1 };
+export type RoutePlace = { distance: number; direction: 1 | -1; /** Set at the Papan Suhu, beside the route: exactly here. */ spot?: Spot | null };
 
 // The end of the climb and the end of the lap both run into the start of the loop.
 const JUNCTION = 80;
@@ -65,7 +67,7 @@ export class RouteTracker {
     if (lost) {
       const found = nearestRoute(position);
       this.distance = found.distance;
-      this.off = Math.min(near.off, offRoad(found, position));
+      this.off = Math.min(near.off, offRoad(found, position), offDrive(position));
     }
     if (forwardSpeed < 1) return;
     const { tangent } = routeFrame(this.distance), along = velocity.x * tangent.x + velocity.z * tangent.z;
@@ -90,7 +92,7 @@ export class RouteTracker {
   /** The road beside the car and the way it faces, to put it back there later. */
   placeOf(position: Vector3, forward: Flat): RoutePlace {
     const { distance } = this.recover(position), { tangent } = routeFrame(distance);
-    return { distance, direction: wayAt(distance, position, forward.x * tangent.x + forward.z * tangent.z < 0 ? -1 : 1) };
+    return { distance, direction: wayAt(distance, position, forward.x * tangent.x + forward.z * tangent.z < 0 ? -1 : 1), spot: spotAt(position, forward) };
   }
 
   /** The place beside the car on its own leg, or on the next one once it has passed the join. */
@@ -146,6 +148,12 @@ function across({ distance }: Place, { x, z }: Flat) {
 
 /** Metres from the centreline. Height counts three times, as in nearestRoute. */
 const offRoad = ({ point }: { point: Vector3 }, { x, y, z }: Vector3) => Math.hypot(point.x - x, point.z - z, 3 * (point.y - y));
+
+/** The same from the drive to the hotel, which leads away from the route. */
+function offDrive({ x, y, z }: Vector3) {
+  const outside = outsideDrive(x, z);
+  return outside < LOST ? Math.hypot(Math.max(0, outside), 3 * (y - roadSurfaceHeightAt(x, z))) : Infinity;
+}
 
 /** Closest place on the leg around `from`, staying on the climb or on the loop. */
 function project(from: number, position: Vector3): Place {

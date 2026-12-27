@@ -5,6 +5,7 @@ import {
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from "../environment/climb.ts";
 import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "../environment/toll.ts";
 import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
+import { addLamps, lightByLamps } from "../graphics/nightLights.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
 
@@ -445,7 +446,7 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
   const joined = name === "Ground", material = new MeshStandardMaterial({ name, side, metalness: 0, vertexColors: joined });
   const { texture, area, grid } = getRoadMap();
   material.defines!.GROUND_IS_VERGE = IS_VERGE[name];
-  material.customProgramCacheKey = () => `ground-${name}`;
+  material.customProgramCacheKey = () => `ground-lamps-${name}`;
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { groundMap: { value: ground }, roadMap: { value: texture }, roadArea: { value: area }, roadGrid: { value: grid } });
     const kind = joined ? "varying float vGroundKind;\n" : "";
@@ -457,6 +458,7 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
     fragment = inject(fragment, "#include <color_fragment>", FRAGMENT_COLOR);
     fragment = inject(fragment, "#include <roughnessmap_fragment>", "roughnessFactor *= groundSurface.x;");
     shader.fragmentShader = inject(fragment, "#include <normal_fragment_maps>", FRAGMENT_NORMAL);
+    addLamps(shader);
   };
   return material;
 }
@@ -469,6 +471,7 @@ export function createWorldMaterials(library: Record<string, Material>, ground: 
   for (const name of SOURCE_NAMES) if (library[name]) materials[name] = groundMaterial(name, name === "Verge" ? DoubleSide : library[name].side, ground);
   // Kerbs and verges are open sheets, so everything joined with them is drawn from both sides.
   if (library.Terrain) materials.Ground = groundMaterial("Ground", DoubleSide, ground);
+  for (const [name, material] of Object.entries(library)) if (materials[name] === material) lightByLamps(material, name === "Resort");
   // Signs and facades are mostly seen at a flat angle.
   for (const name of ["Roadside", "Toll", "Resort"]) {
     const map = (library[name] as MeshStandardMaterial | undefined)?.map;

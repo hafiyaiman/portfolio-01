@@ -22,7 +22,9 @@ test('the menu offers the starts of the route, Genting Sempah first', () => {
 test('the row steps through the starts and wraps round', () => {
   const chosen = [], row = startPointRow('resort', 'resort', start => chosen.push(start));
   row.next(); row.prev();
-  assert.deepEqual(chosen, ['sempah', 'gohtong']);
+  assert.deepEqual(chosen, ['papanSuhu', 'gohtong']);
+  startPointRow('papanSuhu', 'papanSuhu', start => chosen.push(start)).next();
+  assert.equal(chosen[2], 'sempah');
   assert.notEqual(startPointRow('resort', 'sempah', () => {}).help, row.help, 'says when the car will move');
 });
 

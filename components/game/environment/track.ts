@@ -1,5 +1,7 @@
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Vector3 } from "three";
 import { ROUTE_POINTS, ROUTE_INFO } from "./gentingRoute.mjs";
+import { driveLevel, levelDrive, outsideDrive } from "./hotelDrive.ts";
+import { SCREEN_AT } from "./papanSuhu.ts";
 
 export { ROUTE_INFO };
 export const roadCurve = new CatmullRomCurve3(ROUTE_POINTS.map(p => new Vector3(...p)), ROUTE_INFO.closed, "centripetal");
@@ -71,7 +73,7 @@ export function roadSurfaceHeightAt(px: number, pz: number) {
       sum += p.y * weight; weights += weight;
     }
   }
-  return sum / weights;
+  return levelDrive(px, pz, sum / weights, fromSource);
 }
 
 function roadPoint(t: number) {
@@ -127,6 +129,13 @@ function* segmentsNear(x: number, z: number) {
   for (let i = bx - 1; i <= bx + 1; i++) for (let j = bz - 1; j <= bz + 1; j++) yield* sourceBins.get(`${i}:${j}`) ?? [];
 }
 
+/** Metres to the loop's middle, good to a hand's breadth. It works before the finer frames are there, which take their heights from it. */
+function fromSource(x: number, z: number) {
+  let best = Infinity;
+  for (const at of segmentsNear(x, z)) best = Math.min(best, nearestOn(sourceLine, at - 1, at + 1, x, z).away);
+  return best > 26 ? nearestOn(sourceLine, 0, sourceSamples.length, x, z).away : best;
+}
+
 /** Near the road the chords between the source samples cut its bends short, so the finer frames decide. */
 function onFrames(place: LoopPlace, x: number, z: number) {
   const at = Math.floor(place.distance / ROAD_LENGTH * ROAD_SEGMENTS);
@@ -163,6 +172,15 @@ export function loopLegs(x: number, z: number, reach: number): LoopPlace[] {
   }
   return found.map(place => onFrames(place, x, z)).sort((a, b) => a.away - b.away)
     .filter((leg, i, legs) => legs.findIndex(other => between(other.distance, leg.distance) < 20) === i);
+}
+
+/** Metres to the loop's centreline. The drive to the hotel and its yard count as a road 12 m wide, like the lay-bys of the climb. */
+export const loopClearance = (x: number, z: number) => Math.min(nearestLoopPoint(x, z).away, ROAD_WIDTH / 2 + outsideDrive(x, z));
+
+/** Foot of the screen's middle, the way to its right as seen from the cars, and the way it looks. */
+export function papanSuhuPlace() {
+  const { x, z, facing } = SCREEN_AT, front = new Vector3(Math.sin(facing), 0, -Math.cos(facing));
+  return { origin: new Vector3(x, driveLevel(x, z), z), front, across: new Vector3(front.z, 0, -front.x) };
 }
 
 type JunctionPad = {
@@ -216,7 +234,7 @@ frames.slice(0, -1).forEach(({ point: a }, i) => {
   }
 });
 
-function insideRoadCorridor(p: Vector3, radius: number) {
+function insideRoadCorridor(p: { x: number; z: number }, radius: number) {
   const bx = Math.floor(p.x / 32), bz = Math.floor(p.z / 32);
   for (let x = bx - 1; x <= bx + 1; x++) for (let z = bz - 1; z <= bz + 1; z++) {
     for (const i of boundaryBins.get(`${x}:${z}`) ?? []) {
@@ -229,9 +247,11 @@ function insideRoadCorridor(p: Vector3, radius: number) {
   return false;
 }
 
-export function isRoadsidePosition(p: Vector3, clearance = ROAD_WIDTH / 2 + 0.45) {
-  return !insideRoadCorridor(p, clearance);
-}
+/** Whether a place keeps this far from the centreline of the loop alone. */
+export const isBesideLoop = (p: { x: number; z: number }, clearance: number) => !insideRoadCorridor(p, clearance);
+
+/** Whether a place keeps this far from the centreline of the loop and the drive to the hotel. */
+export const isRoadsidePosition = (p: { x: number; z: number }, clearance = ROAD_WIDTH / 2 + 0.45) => isBesideLoop(p, clearance) && ROAD_WIDTH / 2 + outsideDrive(p.x, p.z) >= clearance;
 
 const roadsideSegments = new Map<number, boolean[]>();
 for (const side of [-1, 1]) {

@@ -180,6 +180,27 @@ test('the next corner stays readable at the highest point on every preset, throu
   }
 });
 
+test('kabus thickens the air without ever hiding the next corner, and thins it on a clear day', () => {
+  for (const [name, { viewDistance }] of Object.entries(PRESETS)) for (let y = -593; y <= 450; y += 60) {
+    let last = airAt(y, viewDistance, createAir(), 0);
+    for (let kabus = 0.02; kabus <= 1; kabus += 0.02) {
+      const air = airAt(y, viewDistance, createAir(), kabus);
+      assert.ok(air.density >= last.density && air.density - last.density < 0.0006, `${name} ${y} ${kabus}`);
+      assert.ok(air.sun <= last.sun && air.clarity <= last.clarity);
+      last = air;
+    }
+    assert.ok(Math.exp(-((last.density * 120) ** 2)) > 0.12, `${name}: road at 120 m`);
+    assert.ok(Math.exp(-((last.density * 180) ** 2)) < 0.03, `${name}: nothing at 180 m`);
+  }
+  const today = airAt(429, 1800, createAir()), dry = airAt(429, 1800, createAir(), 0);
+  assert.ok(dry.density < today.density * 0.6, 'the top opens up');
+});
+
+test('without weather the air is exactly the one of before', () => {
+  assert.deepEqual(airAt(300, 650, createAir(), null), airAt(300, 650, createAir()));
+  assert.equal(airAt(300, 650, createAir()).wisps, 1);
+});
+
 test('the height data agrees with the surveyed road', () => {
   let sum = 0, worst = 0;
   for (let i = 0; i < 100; i++) {

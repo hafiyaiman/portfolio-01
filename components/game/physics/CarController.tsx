@@ -17,6 +17,7 @@ import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
 import { countJump, honk, localCar, stopLocalCar } from "../multiplayer/localCar";
+import { spotAt, spotFrame } from "../environment/parkingSpot";
 import { carBody, carPlace, movedCar } from "./carBody";
 import { GroundHold } from "./groundHold";
 import { ParkingBrake } from "./parkingBrake";
@@ -164,7 +165,11 @@ export function CarController({ route }: Props) {
     const rb = body.current;
     if (!rb) return;
     const from = standingAt(rb), run = activeRun.current;
-    let frame = tracker?.recover(from) ?? nearestRoadFrame(from);
+    const facing = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation()));
+    let frame: { point: Vector3; tangent: Vector3 } = tracker?.recover(from) ?? nearestRoadFrame(from);
+    // At the Papan Suhu the car stays there. In a race it goes back to the road.
+    const spot = tracker && !run ? spotAt(from, facing) : null;
+    if (spot) frame = spotFrame(spot);
     // A racer who left out a part of the road goes back to where they left it.
     if (tracker && run && (run.missed || tracker.distance > run.farthest + SHORT_CUT)) {
       tracker.place(run.farthest);

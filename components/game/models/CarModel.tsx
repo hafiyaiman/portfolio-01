@@ -20,6 +20,7 @@ import { carOf, type Car } from "../garage/cars";
 import { CUSTOM_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
+import { daylight, lightByLamps } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { LAMP_LIGHT } from "./carFit";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
@@ -36,7 +37,7 @@ function updateLampMaterials(
   for (const { material, role } of lights) {
     if (role === "head") material.emissiveIntensity = LAMP_LIGHT.head;
     else if (role === "signal") material.emissiveIntensity = LAMP_LIGHT.signal;
-    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail;
+    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight - LAMP_LIGHT.tail) * daylight.night;
     else if (role === "reverse")
       material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
   }
@@ -184,6 +185,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     const material = (mesh.material as MeshStandardMaterial).clone();
     // Three.js would otherwise draw double-sided glass twice.
     material.forceSinglePass = true;
+    lightByLamps(material);
     if (material.name === carOf(build).paint) material.color.set(build.paint);
     if (mesh.userData.role) lights.push({ material, role: mesh.userData.role });
     mesh.material = material;

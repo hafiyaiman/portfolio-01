@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Object3D, SpotLight } from "three";
+import { daylight } from "../graphics/nightLights";
 import { useGameStore } from "../stores/useGameStore";
 
 /** Emissive lenses retain the individual lamps; two beams light the road.
@@ -15,7 +16,8 @@ export function VehicleLights({ height, front }: { height: number; front: number
     beams.current.forEach((beam, i) => {
       if (!beam) return;
       beam.position.z = reversing ? -2.2 : front;
-      beam.intensity = reversing ? 45 : 140;
+      beam.intensity = reversing ? 45 : 140 + 260 * daylight.night;
+      beam.distance = 48 + 32 * daylight.night;
       targets[i].position.z = reversing ? -12 : 24;
     });
   });

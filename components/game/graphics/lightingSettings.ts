@@ -54,22 +54,31 @@ const MIST_AT_THE_JOIN = 0.0006;
 const MIST_AT_THE_TOP = fogDensity(560);
 // Any thicker and the next corner would be hard to see.
 const THICKEST = 0.0083;
+// Kabus leaves the road just readable 120 m ahead and nothing after 170 m.
+const KABUS = 0.0118;
+const kabusHaze = new Color("#d3d9da");
 
 // The cloud sea fills the valleys at this height, but always stays this far below the car.
 const CLOUD_SEA = -390, CLOUD_SEA_BELOW = 380;
 
-export type Air = { haze: Color; zenith: Color; density: number; clarity: number; sea: number; sun: number; fill: number; sunColor: Color };
+export type Air = { haze: Color; zenith: Color; density: number; clarity: number; sea: number; sun: number; fill: number; sunColor: Color; wisps: number;
+  /** Sky just above the haze, and what the colours of clouds and far land are multiplied by. */
+  horizon: Color; cloud: Color; land: Color;
+};
+/** How far night has come and how warm the light is, both 0 to 1. */
+export type Daylight = { night: number; dusk: number };
 
 export function createAir(): Air {
-  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color() };
+  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color(), wisps: 1, horizon: new Color(SKY.horizon), cloud: new Color(1, 1, 1), land: new Color(1, 1, 1) };
 }
 
 const hazeSempah = new Color(SKY.hazeSempah), hazeLow = new Color(SKY.hazeLow), hazeHigh = new Color(SKY.hazeHigh);
 const zenithSempah = new Color(SKY.zenithSempah), zenithLow = new Color(SKY.zenith);
 const sunSempah = new Color("#ffe3b6"), sunLow = new Color("#ffeccb"), sunHigh = new Color("#fbf3e4");
 
-/** The air around the car: clear and warm at Sempah, pale, soft and misty at the resort. */
-export function airAt(altitude: number, viewDistance: number, out: Air) {
+/** The air around the car: clear and warm at Sempah, pale, soft and misty at the resort. `kabus` is how much of it there is,
+ * 0 to 1, or null for the same fine afternoon always. Without `daylight` it is afternoon. */
+export function airAt(altitude: number, viewDistance: number, out: Air, kabus: number | null = null, daylight: Daylight | null = null) {
   const climb = MathUtils.smoothstep(altitude, SEMPAH, LOWEST), height = MathUtils.smoothstep(altitude, LOWEST, HIGHEST);
   out.haze.copy(hazeSempah).lerp(hazeLow, climb).lerp(hazeHigh, height);
   out.zenith.copy(zenithSempah).lerp(zenithLow, climb).lerp(out.haze, 0.7 * height);
@@ -83,7 +92,52 @@ export function airAt(altitude: number, viewDistance: number, out: Air) {
   out.sun = 3 - 0.1 * climb - 0.5 * height;
   out.fill = 2 + 0.1 * climb + 0.2 * height;
   out.sunColor.copy(sunSempah).lerp(sunLow, climb).lerp(sunHigh, height);
+  out.wisps = 1;
+  out.horizon.set(SKY.horizon);
+  out.cloud.setRGB(1, 1, 1);
+  out.land.setRGB(1, 1, 1);
+  if (kabus !== null) addKabus(out, kabus, thinnest, mist);
+  if (daylight && (daylight.night || daylight.dusk)) addNight(out, daylight, MathUtils.smoothstep(kabus ?? 0, 0, 1));
   return out;
+}
+
+function addKabus(out: Air, kabus: number, thinnest: number, mist: number) {
+  const thick = MathUtils.smoothstep(kabus, 0, 1);
+  // A dry day opens up the mountain that is misty otherwise.
+  out.density = Math.max(thinnest, Math.min(KABUS, Math.hypot(thinnest, MathUtils.lerp(0.35 * mist, KABUS, thick))));
+  out.haze.lerp(kabusHaze, 0.8 * thick);
+  out.zenith.lerp(out.haze, 0.95 * thick);
+  out.clarity *= 1 - 0.7 * thick;
+  out.sun *= 1 - 0.8 * thick;
+  out.fill *= 1 + 0.12 * thick;
+  // They bring the kabus close to the car, where even fog shows least.
+  out.wisps = 0.3 + 0.8 * MathUtils.smoothstep(kabus, 0, 0.6);
+}
+
+const duskHaze = new Color("#e9a97c"), duskZenith = new Color("#5f6896"), duskSun = new Color("#ff9450"), duskCloud = new Color(1, 0.7, 0.6), duskLand = new Color(0.8, 0.6, 0.58);
+// Kabus at night is lit from below by the lamps of the resort.
+const nightHaze = new Color("#1b2536"), nightKabus = new Color("#323b48"), nightZenith = new Color("#070b16"), moonlight = new Color("#a9c1ee"), nightCloud = new Color(0.035, 0.045, 0.07), nightLand = new Color(0.03, 0.045, 0.07);
+const nightAir = new Color();
+
+function addNight(out: Air, { night, dusk }: Daylight, thick: number) {
+  const warm = dusk * (1 - 0.6 * thick);
+  out.haze.lerp(duskHaze, 0.6 * warm);
+  out.horizon.lerp(duskHaze, 0.8 * warm);
+  out.zenith.lerp(duskZenith, 0.6 * warm);
+  out.sunColor.lerp(duskSun, 0.85 * dusk);
+  out.cloud.lerp(duskCloud, warm);
+  out.land.lerp(duskLand, warm);
+  out.sun *= 1 - 0.3 * dusk;
+  out.fill *= 1 - 0.25 * dusk;
+  nightAir.copy(nightHaze).lerp(nightKabus, thick);
+  out.haze.lerp(nightAir, night);
+  out.horizon.lerp(nightAir, night);
+  out.zenith.lerp(thick ? nightAir.lerp(nightZenith, 1 - 0.9 * thick) : nightZenith, night);
+  out.sunColor.lerp(moonlight, night);
+  out.cloud.lerp(nightCloud, night);
+  out.land.lerp(nightLand, night);
+  out.sun = MathUtils.lerp(out.sun, 0.2 * (1 - 0.5 * thick), night);
+  out.fill = MathUtils.lerp(out.fill, 0.36, night);
 }
 
 /** The land around the course as one mesh: metres, light 0-255, and corners of upward-facing triangles. `coarse` is the
@@ -272,21 +326,29 @@ export function placeBlob(
 }
 
 /** RGBA sRGB pixels of a hazy equirectangular sky. Row 0 looks straight down. */
-export function skyPixels(width: number, height: number) {
+export function skyPixels(width: number, height: number, daylight: Daylight = { night: 0, dusk: 0 }) {
   const pixels = new Uint8Array(width * height * 4);
   const ground = new Color(GROUND_LIGHT), zenith = new Color(SKY.zenith), white = new Color("#ffffff");
   const haze = hazeLow.clone().lerp(new Color(SKY.horizon), 0.5);
-  const color = new Color(), direction = new Vector3();
+  const color = new Color(), row = new Color(), direction = new Vector3(), { night, dusk } = daylight;
+  haze.lerp(duskHaze, 0.7 * dusk).lerp(nightHaze, night);
+  zenith.lerp(duskZenith, 0.6 * dusk).lerp(nightZenith, night);
+  ground.multiplyScalar(1 - 0.4 * dusk).lerp(nightLand, night);
   for (let y = 0; y < height; y++) {
-    const elevation = ((y + 0.5) / height - 0.5) * Math.PI;
+    const elevation = ((y + 0.5) / height - 0.5) * Math.PI, up = Math.sin(elevation);
+    if (up < 0) row.copy(haze).lerp(ground, Math.min(1, -up * 5));
+    else row.copy(haze).lerp(zenith, up ** 0.8 * 0.9);
+    const plain = row.getHex();
     for (let x = 0; x < width; x++) {
       const azimuth = ((x + 0.5) / width - 0.5) * Math.PI * 2;
-      direction.set(Math.cos(azimuth) * Math.cos(elevation), Math.sin(elevation), Math.sin(azimuth) * Math.cos(elevation));
-      if (direction.y < 0) color.copy(haze).lerp(ground, Math.min(1, -direction.y * 5));
-      else color.copy(haze).lerp(zenith, direction.y ** 0.8 * 0.9);
-      color.lerp(white, Math.max(0, direction.dot(SUN_DIRECTION)) ** 48);
-      const hex = color.getHex();
-      pixels.set([hex >> 16, (hex >> 8) & 255, hex & 255, 255], (y * width + x) * 4);
+      direction.set(Math.cos(azimuth) * Math.cos(elevation), up, Math.sin(azimuth) * Math.cos(elevation));
+      // Only the glow round the sun differs within a row, and this runs in the middle of a drive at dusk.
+      const glow = (1 - 0.94 * night) * Math.max(0, direction.dot(SUN_DIRECTION)) ** 48, at = (y * width + x) * 4;
+      const hex = glow < 1e-5 ? plain : color.copy(row).lerp(white, glow).getHex();
+      pixels[at] = hex >> 16;
+      pixels[at + 1] = (hex >> 8) & 255;
+      pixels[at + 2] = hex & 255;
+      pixels[at + 3] = 255;
     }
   }
   return pixels;

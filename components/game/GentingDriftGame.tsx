@@ -32,6 +32,7 @@ import { RadioPlayer } from "./radio/RadioPlayer";
 import { loadRadio } from "./radio/useRadioStore";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
+import { followWeather, loadWeatherMode } from "./weather/useWeatherStore";
 
 const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: () => <LoadingSign>Opening the workshop...</LoadingSign> });
 
@@ -100,6 +101,7 @@ export function GentingDriftGame() {
     loadGraphicsSettings();
     loadRadio();
     loadCarVolumes();
+    loadWeatherMode();
     useGarageStore.getState().setOpen(false);
     useGameStore.setState((state) => ({
       ...initialTelemetry,
@@ -120,6 +122,7 @@ export function GentingDriftGame() {
     openStage(invited || new URLSearchParams(window.location.search).has("perf"));
     return disconnect;
   }, []);
+  useEffect(followWeather, []);
   // The mountain downloads while the player chooses.
   useEffect(() => { if (stage === "start") loadCanvas().catch(() => {}); }, [stage]);
   return (

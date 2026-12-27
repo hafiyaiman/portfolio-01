@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from "three";
 import { routeFrame, wayAt } from "../environment/route.ts";
+import { spotAt } from "../environment/parkingSpot.ts";
 import { carBody } from "../physics/carBody.ts";
 import { placeCar } from "../physics/placeCar.ts";
 import { isRacing } from "../race/useRaceStore.ts";
@@ -15,6 +16,8 @@ export type Unreachable = "unknown" | "workshop" | "away" | "silent" | "loading"
 export type Whereabouts = { metres: number } | { reason: Unreachable };
 
 const BEHIND = 12;
+/** The same at the Papan Suhu, where friends stand close together. */
+const BEHIND_PARKED = 7;
 
 function placeOf(slot: number): RoutePlace | Unreachable {
   const latest = remotes.get(slot)?.track.latest;
@@ -26,8 +29,9 @@ function placeOf(slot: number): RoutePlace | Unreachable {
   if (status === "driving" && since(serverClock.now(net.now()), latest.time) > SILENT_AFTER) return "silent";
   if (!carBody.current) return "loading";
   const forward = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().fromArray(latest.rotation));
-  const [x, , z] = latest.position;
-  return { distance, direction: wayAt(distance, { x, z }, forward.dot(routeFrame(distance).tangent) < 0 ? -1 : 1) };
+  const [x, y, z] = latest.position;
+  const others = [...remotes.values()].flatMap(({ track }) => track.latest ? [{ x: track.latest.position[0], z: track.latest.position[2] }] : []);
+  return { distance, direction: wayAt(distance, { x, z }, forward.dot(routeFrame(distance).tangent) < 0 ? -1 : 1), spot: spotAt({ x, y, z }, forward, BEHIND_PARKED, others) };
 }
 
 /** How far a friend is, or why you cannot go there. */
@@ -42,10 +46,11 @@ export function whereabouts(slot: number): Whereabouts {
 export function teleportTo(slot: number): boolean {
   const place = placeOf(slot);
   if (typeof place === "string" || isRacing()) return false;
-  const { distance, direction } = place;
+  const { distance, direction, spot } = place;
   // Driving on with another start chosen would begin a new run there.
   useGameStore.getState().keepRun();
-  placeCar(distance - direction * BEHIND, 0, direction, true);
+  if (spot) placeCar(distance, 0, direction, true, 0, spot);
+  else placeCar(distance - direction * BEHIND, 0, direction, true);
   notifyCameraReset();
   useGameStore.getState().setPaused(false);
   return true;

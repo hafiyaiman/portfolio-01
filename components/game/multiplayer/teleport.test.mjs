@@ -105,3 +105,12 @@ test('the distance is straight to the friend, in steps that do not flicker', () 
   ali(5000, 1, { position: [point.x + 300, point.y, point.z + 404] });
   assert.deepEqual(whereabouts(3), { metres: 500 });
 });
+
+test('a friend in the car park of the Papan Suhu is joined there', async () => {
+  const { BAYS } = await import('../environment/papanSuhu.ts'), { roadSurfaceHeightAt } = await import('../environment/track.ts'), { x, z, ax, az } = BAYS[60];
+  const yaw = Math.atan2(ax, az);
+  ali(17650, 1, { status: 'paused', position: [x, roadSurfaceHeightAt(x, z) + 0.5, z], rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).toArray() });
+  assert.ok(teleportTo(3));
+  const away = Math.hypot(at.x - x, at.z - z);
+  assert.ok(away >= 4.8 && away < 16 && Math.abs(at.y - roadSurfaceHeightAt(at.x, at.z)) < 1.5, `${away} m`);
+});

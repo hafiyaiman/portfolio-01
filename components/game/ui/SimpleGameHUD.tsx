@@ -15,6 +15,9 @@ import { net, remotes, serverClock } from "../multiplayer/connection";
 import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { RadioButton, RadioDial } from "../radio/RadioDial";
+import { carBody } from "../physics/carBody";
+import { temperatureAt } from "../weather/weather";
+import { weatherNow } from "../weather/useWeatherStore";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -98,7 +101,7 @@ function RacingTelemetry() {
   const racing = useRaceStore(state => viewOf(state) !== null);
   const accompanied = useRoomStore(state => state.players.length > 0);
   const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
-  const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null);
+  const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null), temperature = useRef<HTMLElement>(null);
   const road = useRef<SVGPathElement>(null), roadShade = useRef<SVGPathElement>(null), overviewCar = useRef<SVGCircleElement>(null);
   const mapId = useId().replace(/:/g, "");
   const map = useRef<SVGGElement>(null), car = useRef<SVGGElement>(null);
@@ -129,6 +132,8 @@ function RacingTelemetry() {
       placeDots(mapFriends.current, (friendX, friendZ) => roundMapPoint(friendX - x, friendZ - z));
       writeText(area.current, name);
       writeText(kilometre.current, `KM ${(routeDistance / 1000).toFixed(1)}`);
+      const height = carBody.current?.translation().y;
+      if (height !== undefined) writeText(temperature.current, `, ${Math.round(temperatureAt(weatherNow(), height))}°C`);
     };
     const update = () => {
       const state = useGameStore.getState();
@@ -172,7 +177,7 @@ function RacingTelemetry() {
     };
   }, []);
   return <>
-    <div className={styles.routeMessage}><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small></span></p></div>
+    <div className={styles.routeMessage}><p><span ref={area} className={styles.area}>Genting Highlands</span><span><b ref={kilometre}>KM 0.0</b><small> from Genting Sempah</small><b ref={temperature} /></span></p></div>
     {drifts && !racing && <div ref={scoreBox} className={styles.score} data-state="empty" aria-label="Drift points">
       <span ref={score} className={styles.scoreNumber}>0</span>
       <span ref={multiplier} className={styles.scoreLabel}>Drift points</span>

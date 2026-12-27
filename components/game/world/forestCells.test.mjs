@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { outsideDrive } from '../environment/hotelDrive.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
@@ -37,7 +38,7 @@ test('tree ferns are an accent, not a plantation', () => {
 });
 
 // Heights may change: the climb moves the ground under some of them.
-test('forest.json trees keep their place and size; only a few leave, for a view, a wall, a building or the climb', () => {
+test('forest.json trees keep their place and size; only a few leave, for a view, a wall, a building, the climb or the way to the hotel', () => {
   const source = new Map(forest.map(t => [place(t[0], 0, t[2]), t]));
   assert.ok(trees.length > forest.length * 0.9, `${trees.length} left`);
   for (const [x, , z, scale, yaw] of trees) assert.deepEqual(source.get(place(x, 0, z)).slice(3, 5), [scale, yaw]);
@@ -49,7 +50,7 @@ test('forest.json trees keep their place and size; only a few leave, for a view,
   for (const [index, [x, old, z, scale, , variant]] of forest.entries()) if (!kept.has(place(x, 0, z))) {
     const y = site.heightAt(x, z);
     assert.ok(Number.isFinite(viewLimit(x, y, z)) || Number.isFinite(viewLimit(x, old, z)) || Number.isFinite(viewLimit(x, y - site.sink(x, z, loopVariant([x, old, z, scale, 0, variant], index, y), scale), z)) || roadside.slopeAt(x, z) || course.nearBuilding(x, z, 0)
-      || inTheWay(site, x, z, crownRadius(variant) * scale, y + treeTop(variant) * scale, y) || course.roadDistance(x, z) < 40 && hidesCorner([x, old, z, scale, 0, variant], index), `tree at ${x}, ${old}, ${z}`);
+      || inTheWay(site, x, z, crownRadius(variant) * scale, y + treeTop(variant) * scale, y) || course.roadDistance(x, z) < 40 && hidesCorner([x, old, z, scale, 0, variant], index) || outsideDrive(x, z) < 14, `tree at ${x}, ${old}, ${z}`);
   }
   const conifers = trees.filter(t => t[5] === 10);
   assert.ok(conifers.length > 200 && conifers.every(t => t[1] > 250), `${conifers.length} conifers`);

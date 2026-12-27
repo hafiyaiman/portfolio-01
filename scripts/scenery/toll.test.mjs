@@ -9,7 +9,7 @@ import { drivingFrame } from '../../components/game/environment/route.ts';
 import { buildTollPlaza, planRoute } from './climbRoadside.mjs';
 import { TOLL_ISLANDS, tollFrame } from './toll.mjs';
 
-const { climb } = await planRoute(), { material, meshes: [plaza, rates], solid, atlas } = await buildTollPlaza();
+const { climb } = await planRoute(), { material, meshes: [plaza, rates], tollSolid: solid, atlas } = await buildTollPlaza();
 const { origin, x: left, z: back, heightAt } = tollFrame(), UP = new Vector3(0, 1, 0);
 /** Every corner in the plaza's frame: metres to the left, above the pavement and towards an arriving driver. */
 const local = mesh => Array.from({ length: mesh.positions.length / 3 }, (_, i) => {

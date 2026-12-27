@@ -1,6 +1,7 @@
 // The hill under both roads with their shelf cut into it: a 6 m grid, split into 2 m squares beside the road, where wider triangles would rise through drains and walls.
 import { clearLegs, CLIMB_LENGTH, CLIMB_WIDTH_HALF, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { plazaExtra } from '../../components/game/environment/toll.ts';
+import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, driveLevel, outsideDrive, outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
 import { loopLegs, nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { CELL_SIZE, cellKey } from '../../components/game/world/cells.ts';
 import { LOOP_AREA, readLand, STEP } from './land.mjs';
@@ -103,6 +104,12 @@ export async function readGround() {
       height += (shaped - height) * smooth((loop - LEVEL) / 14);
     }
     const edges = laps.map(leg => ({ away: leg.away, road: loopRoad(leg, x, z) })).reverse();
+    const past = beside ? outsideDrive(x, z) : Infinity;
+    if (past < 16) {
+      // Farther out the road says nothing about the height any more.
+      const own = roadSurfaceHeightAt(x, z);
+      edges.push({ away: HALF + past, road: Number.isFinite(own) ? own : driveLevel(x, z) });
+    }
     // The loop's old shelf lies 1.8 m below its road and is wider than the new one; a slope of 10 m joins them.
     for (const { away, road } of edges) height += (road - SHELF - height) * (1 - smooth((away - LEVEL) / 10));
     for (const { away, road } of [...shelves, ...edges]) if (away < LEVEL) height = Math.min(height, road - bed(away));
@@ -182,7 +189,7 @@ export async function readGround() {
     const key = px * 1e5 + pz;
     if (!fine.has(key)) {
       const x = px + STEP / 2, z = pz + STEP / 2;
-      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || underpassAt(x, z).away < 16 || x > -900 && z < 500 && loopLegs(x, z, FINE_ROAD).length > 0));
+      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || underpassAt(x, z).away < 16 || x > -900 && z < 500 && (loopLegs(x, z, FINE_ROAD).length > 0 || outsideDrive(x, z) < FINE_ROAD - HALF)));
     }
     return fine.get(key);
   };
@@ -290,6 +297,8 @@ export async function readGround() {
   /** Places across both roads up to WALL_FOOT, with the greatest height the ground may have there. */
   function roadside() {
     const places = [], across = [0, 2, 4, HALF - 0.1, HALF + 0.6, HALF + 1.2, HALF + 1.8, HALF + 2.4, HALF + 3, WALL_FOOT, WALL_FOOT + 0.5];
+    /** Surface beside the drive. On the loop, whose own places count there, nothing is asked. */
+    const clearOfLoop = (x, z) => nearestLoopPoint(x, z).away < LEVEL ? Infinity : roadSurfaceHeightAt(x, z);
     const add = ({ point, right }, surface, extra = () => 0) => {
       const put = (offset, away) => {
         const x = point.x + right.x * offset, z = point.z + right.z * offset;
@@ -297,12 +306,18 @@ export async function readGround() {
       };
       for (const side of [-1, 1]) {
         const more = extra(side);
+        if (more === -Infinity) continue;
         for (const away of across) put(side * (away + more), away);
         for (let inner = 0; inner < more; inner += 2) put(side * inner, 0);
       }
     };
     for (let d = 0; d <= CLIMB_LENGTH; d += 0.5) add(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), side => plazaExtra(d, side));
     for (let d = 0; d < ROAD_LENGTH; d += 0.5) add(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt);
+    // The drive to the hotel, and its yard: across the edge, and a net of places inside.
+    for (let s = 6; s < DRIVE_LENGTH; s += 0.5) { const { x, z, rx, rz } = driveFrame(s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, () => DRIVE_HALF - HALF); }
+    for (const { x, z, ox, oz } of YARD_EDGE) add({ point: { x, z }, right: { x: ox, z: oz } }, roadSurfaceHeightAt, side => side > 0 ? -HALF : -Infinity);
+    const xs = YARD_EDGE.map(p => p.x), zs = YARD_EDGE.map(p => p.z);
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 2) for (let z = Math.min(...zs); z < Math.max(...zs); z += 2) if (outsideYard(x, z) < 0) places.push({ x, z, most: roadSurfaceHeightAt(x, z) + groundLimit(0) });
     for (let s = 9; s < UNDERPASS_LENGTH - 9; s++) for (let o = -4; o <= 4; o++) { const { x, z, rx, rz } = underpassFrame(s); places.push({ x: x + rx * o, z: z + rz * o, most: underpass.floorAt(s) - 0.1 }); }
     return places;
   }

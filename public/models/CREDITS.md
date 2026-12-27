@@ -36,3 +36,9 @@ The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/sce
 
 - **Resort:** the round landing pad comes from OpenStreetMap, (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright). The painted fronts of First World Hotel, the car park with its parked cars, the round hall and the hotels around it are our own models. Their colours and shapes were judged by eye from a photo; the photo itself is not used in the game.
 - **Cable cars:** the lines and tower places of both cable cars come from OpenStreetMap (as above). The stations, towers and cabins are our own designs in `components/game/environment/cableCarModels.ts`, and the tower heights are worked out from the game's ground. They carry no names or logos.
+
+# Papan Suhu and Night Lights
+
+- **Mapped:** the car park between Highlands Hotel and Genting Grand, the roads round it and the ramp up to it follow OpenStreetMap, (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright). The ramp's two one-way lanes are one road here, with wider bends.
+- **By eye:** the screen's size and direction, the rows of bays, hedges, lamps, tents and the hotel's porch, from public photos and a video of the place. Its position is that of the public map entry for the screen. No photo, logo or advert was used; the three pictures on the screen are our own.
+- **Interpreted:** which lamps burn at night and which rooms are lit.

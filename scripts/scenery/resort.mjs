@@ -2,6 +2,7 @@
 // slabs, Genting Grand's crown and the Chin Swee pagoda, all with one texture atlas.
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
+import { outsideDrive } from '../../components/game/environment/hotelDrive.ts';
 
 export const linear = hex => [1, 3, 5].map(i => {
   const s = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -975,8 +976,10 @@ export function coveredWalk({ name, loop }, ground) {
   return out.data(name);
 }
 
-export async function buildResort({ gltf, readPrimitive }) {
-  const ground = groundReader(gltf, readPrimitive), prisms = [], landmarks = new Map();
+export async function buildResort({ gltf, readPrimitive, heightAt }) {
+  const source = groundReader(gltf, readPrimitive), prisms = [], landmarks = new Map();
+  // The land beside the car park at the Papan Suhu was cut after the source was made. With `heightAt`, walls there reach down to it.
+  const ground = p => heightAt && outsideDrive(...p) < 20 ? Math.min(source(p), heightAt(...p)) : source(p);
   for (const node of gltf.nodes) {
     if (node.name.startsWith('building_') || node.name.startsWith('Landmark_FirstWorld')) prisms.push(readPrism(gltf, readPrimitive, node));
     else if (node.name.startsWith('Landmark_')) {

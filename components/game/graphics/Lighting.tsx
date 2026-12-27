@@ -24,7 +24,7 @@ import {
   Vector3,
   WebGLCubeRenderTarget,
   type Camera,
-  type Scene,
+  type Scene as ThreeScene,
   type Texture,
   type WebGLRenderer,
   type WebGLRenderTarget,
@@ -32,6 +32,9 @@ import {
 import { startFrame } from "../environment/route";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
+import { Scene } from "../weather/scene";
+import { sunAt } from "../weather/sun";
+import { gentingNow, useWeatherStore, weatherNow } from "../weather/useWeatherStore";
 import { carEnvironment } from "./carEnvironment";
 import {
   airAt,
@@ -52,6 +55,8 @@ import {
   type SunShadow,
 } from "./lightingSettings";
 import { Mist } from "./Mist";
+import { daylight, daylightStep, nightUniforms } from "./nightLights";
+import { StreetLamps } from "./StreetLamps";
 import { createSkyUniforms, REFLECTION_LAYER, Ridges, Sky, type SkyUniforms } from "./Sky";
 import { useQuality } from "./useGraphicsStore";
 
@@ -70,7 +75,7 @@ export function Lighting() {
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} />
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} stars={effects !== "low"} />
     <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} />
     {shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
@@ -79,13 +84,14 @@ export function Lighting() {
     <Suspense fallback={null}>
       <Ridges uniforms={uniforms} viewDistance={viewDistance} />
       <Mist uniforms={uniforms} effects={effects} />
+      <StreetLamps uniforms={uniforms} />
     </Suspense>
   </>;
 }
 
 type AirParts = { background: Color | null; fog: FogExp2 | null; fill: HemisphereLight | null; sun: DirectionalLight | null; uniforms: SkyUniforms };
 
-function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirState, viewDistance: number) {
+function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirState, viewDistance: number, kabus: number | null) {
   background?.copy(air.haze);
   if (fog) {
     fog.color.copy(air.haze);
@@ -97,27 +103,59 @@ function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirSt
     sun.intensity = air.sun;
   }
   uniforms.uHaze.value.copy(air.haze);
+  uniforms.uHorizon.value.copy(air.horizon);
+  uniforms.uCloud.value.copy(air.cloud);
+  uniforms.uLand.value.copy(air.land);
   uniforms.uDensity.value = air.density;
   uniforms.uClarity.value = air.clarity;
   uniforms.uZenith.value.copy(air.zenith);
   uniforms.uSea.value = air.sea;
   uniforms.uView.value = viewDistance;
+  uniforms.uWisps.value = air.wisps;
+  uniforms.uKabus.value = kabus ? kabus * kabus * (3 - 2 * kabus) : 0;
 }
 
-/** Fog, sky and light follow the car's altitude. */
-function Air({ sun, uniforms, viewDistance }: {
+function setDaylight(sun: { night: number; dusk: number } | null) {
+  daylight.night = sun?.night ?? 0;
+  daylight.dusk = sun?.dusk ?? 0;
+}
+
+const dayGlow = new Color(SKY.sunGlow), duskGlow = new Color("#ff9d5c"), moonGlow = new Color("#3d4a66");
+
+function showNight(uniforms: SkyUniforms, stars: boolean) {
+  const { night, dusk } = daylight;
+  nightUniforms.uNight.value = uniforms.uNight.value = night;
+  uniforms.uGlow.value.copy(dayGlow).lerp(duskGlow, dusk).lerp(moonGlow, night);
+  uniforms.uStars.value = stars ? Math.max(0, 2 * night - 1) * (1 - uniforms.uKabus.value) : 0;
+}
+
+/** Fog, sky and light follow the car's altitude and the weather. */
+function Air({ sun, uniforms, viewDistance, stars }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
+  stars: boolean;
 }) {
   const air = useRef(createAir());
   const background = useRef<Color>(null);
   const fog = useRef<FogExp2>(null);
   const fill = useRef<HemisphereLight>(null);
 
-  useFrame(() => {
-    airAt(carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y, viewDistance, air.current);
-    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance);
+  const scene = useRef<Scene | null>(null);
+  const mode = useWeatherStore(state => state.mode), pretend = useWeatherStore(state => state.pretend);
+  const invalidate = useThree(state => state.invalidate);
+  // Chosen in the pause menu, where nothing is drawn by itself.
+  useEffect(() => { invalidate(); }, [mode, pretend, invalidate]);
+
+  useFrame((_, seconds) => {
+    const y = carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
+    if (pretend) scene.current = null;
+    (scene.current ??= new Scene()).follow(weatherNow(), gentingNow(), seconds);
+    const kabus = mode === "real" ? scene.current.kabusAt(y) : null;
+    setDaylight(mode === "real" ? sunAt(gentingNow()) : null);
+    airAt(y, viewDistance, air.current, kabus, daylight);
+    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, kabus);
+    showNight(uniforms, stars);
   }, PRIORITY);
 
   return <>
@@ -267,7 +305,7 @@ class LiveReflection {
   }
 
   /** Returns the filtered texture once the first full cube is ready. */
-  update(gl: WebGLRenderer, scene: Scene, generator: PMREMGenerator, x: number, y: number, z: number) {
+  update(gl: WebGLRenderer, scene: ThreeScene, generator: PMREMGenerator, x: number, y: number, z: number) {
     const { filter, face } = this.next();
     if (filter) this.filtered = generator.fromCubemap(this.cube.texture, this.filtered);
     if (face === 0) this.moveTo(gl, x, y, z);
@@ -285,7 +323,7 @@ class LiveReflection {
     camera.updateMatrixWorld();
   }
 
-  private drawFace(gl: WebGLRenderer, scene: Scene, face: number) {
+  private drawFace(gl: WebGLRenderer, scene: ThreeScene, face: number) {
     const target = gl.getRenderTarget(), shadowMap = gl.shadowMap;
     const { autoUpdate, needsUpdate } = shadowMap;
     // The shadow map from the previous frame is good enough here.
@@ -303,8 +341,18 @@ class LiveReflection {
   }
 }
 
-export function filteredSky(generator: PMREMGenerator) {
-  const sky = new DataTexture(skyPixels(256, 128), 256, 128);
+/** daylightStep() as state. */
+export function useDaylightStep() {
+  const [step, setStep] = useState(daylightStep);
+  useFrame(() => {
+    const now = daylightStep();
+    if (now !== step) setStep(now);
+  });
+  return step;
+}
+
+function filteredSky(generator: PMREMGenerator) {
+  const sky = new DataTexture(skyPixels(256, 128, daylight), 256, 128);
   sky.mapping = EquirectangularReflectionMapping;
   sky.colorSpace = SRGBColorSpace;
   sky.wrapS = RepeatWrapping;
@@ -315,31 +363,56 @@ export function filteredSky(generator: PMREMGenerator) {
   return target;
 }
 
+/** The sky of the present step of the day, filtered once for everything that shines without a live reflection. */
+const shared = { gl: null as WebGLRenderer | null, generator: null as PMREMGenerator | null, target: null as WebGLRenderTarget | null, step: -1, users: 0 };
+
+/** Every borrower gives it back with returnSky(). */
+export function borrowSky(gl: WebGLRenderer, step: number) {
+  if (shared.gl !== gl) {
+    shared.generator?.dispose();
+    shared.target?.dispose();
+    Object.assign(shared, { gl, generator: new PMREMGenerator(gl), target: null, users: 0 });
+  }
+  if (!shared.target || shared.step !== step) {
+    shared.target?.dispose();
+    shared.target = filteredSky(shared.generator!);
+    shared.step = step;
+  }
+  shared.users++;
+  return { target: shared.target, gl };
+}
+export function returnSky(sky: ReturnType<typeof borrowSky>) {
+  if (shared.gl !== sky.gl || --shared.users > 0) return;
+  shared.target?.dispose();
+  shared.target = null;
+}
+
 function Reflections({ sun, option }: {
   sun: RefObject<DirectionalLight | null>;
   option: keyof typeof REFLECTIONS;
 }) {
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
+  // A live reflection sees the night by itself.
+  const step = useDaylightStep(), skyStep = REFLECTIONS[option] ? 0 : step;
   const live = useRef<{ reflection: LiveReflection; generator: PMREMGenerator } | null>(null);
 
   useEffect(() => {
-    const generator = new PMREMGenerator(gl);
     // Also stands in until the first live cube is complete.
-    const sky = filteredSky(generator);
-    publish(sky.texture);
-    const settings = REFLECTIONS[option];
+    const sky = borrowSky(gl, daylightStep()), settings = REFLECTIONS[option];
+    const generator = settings && new PMREMGenerator(gl);
+    publish(sky.target.texture);
     const reflection = settings && new LiveReflection(settings.size, settings.everyFrames);
-    live.current = reflection && { reflection, generator };
+    live.current = reflection && generator && { reflection, generator };
     invalidate();
     return () => {
       live.current = null;
       publish(null);
       reflection?.dispose();
-      sky.dispose();
-      generator.dispose();
+      returnSky(sky);
+      generator?.dispose();
     };
-  }, [gl, option, invalidate]);
+  }, [gl, option, skyStep, invalidate]);
 
   useFrame(({ scene }) => {
     const car = carBody.current;

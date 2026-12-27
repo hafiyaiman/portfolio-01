@@ -8,7 +8,8 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 
 - `environment/track.ts` is the loop, `environment/climb.ts` the climb, and `environment/route.ts` joins them. Use `nearestRoute` to find the road at a position: it counts height, so legs above each other stay apart.
 - `environment/climbRoute.mjs` is generated. The line comes from OpenStreetMap, the heights from Terrain Tiles; the last kilometre blends into the loop's GPX heights.
-- The Drive menu sets the start point: Genting Sempah, Gohtong Jaya or Resort loop. It is saved in the browser, and Restart returns to it.
+- The Drive menu sets the start point: Genting Sempah, Gohtong Jaya, Resort loop or Papan Suhu. It is saved in the browser, and Restart returns to it.
+- The Papan Suhu is the big temperature screen at Highlands Hotel. `environment/hotelDrive.ts` holds the way there: the ramp that leaves the loop at KM 17.7 and the paved yard at its top, with outlines from OpenStreetMap. `environment/papanSuhu.ts` holds the screen's place, the hedges, bays and tents. `scripts/climb/road.mjs` and `ground.mjs` build road and land from them, `scripts/scenery/papanSuhu.mjs` everything that stands there, and `environment/SuhuScreen.tsx` draws the picture and the numbers. A car may stay there as long as it likes; `RouteTracker` knows the ramp and the yard. Distances along the route do not count on them. Reset, coming back from the garage and joining a friend keep the car there (`environment/parkingSpot.ts`); in a race, reset puts it back on the road.
 - The Genting Sempah toll stands where OpenStreetMap maps it, 2,924 m along the climb. `environment/toll.ts` lays it out: nine lanes for cars going up, a wall, and the way down beside it, which is free. `scripts/scenery/toll.mjs` builds it after photos and films of the real plaza. Between 80 m from Sempah and the last bends before the resort loop a wall divides the climb, as on the real road: two lanes up, two lanes down, twin lamps on the wall and a gap for turning round about every 1.5 km. Widths and most gap places are estimates. The motorcycle lane and the toll's office building are left out. The resort loop is one-way, as on the real mountain: up one road from the join and down the other, both on OpenStreetMap's lines. `drivingFrame` in `route.ts` puts a car on its own side of the wall. The arms open by themselves and nothing is really paid.
 - The way down has its own line and heights. `environment/downRoute.mjs` is generated from OpenStreetMap's downhill road and Terrain Tiles: `bandAt` is the ground between the ways in metres, `dropAt` how much lower the way down lies. Gaps wider than about 26 m are drawn narrower. The survey has a point about every 30 m, so heights are estimates. A side road passes under the climb in `scripts/climb/underpass.mjs`.
 
@@ -50,6 +51,7 @@ Regenerate the derived files after changing their source, in this order:
 | `build-ground-texture.mjs` | `node scripts/build-ground-texture.mjs` | `scenery/ground.webp` |
 | `scripts/data/cable-cars.json`, `scenery/cableCarPlaces.mjs`, world cells, forest | `node --experimental-strip-types scripts/build-cable-cars.mjs` | `environment/cableCarLines.mjs`: where the towers of both cable cars stand and how high they are |
 | `scripts/data/genting-heights.bin.br` | `node --experimental-strip-types scripts/build-ridgelines.mjs` | `scenery/ridges.bin`, `scenery/wisps.json` |
+| climb route and ground, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-lamps.mjs` | `scenery/lamps.json` |
 | `scenery/resort.mjs`, `course.glb` | `node --experimental-strip-types scripts/build-skyline.mjs` | `scenery/skyline.bin` |
 | `tropical-trees.glb`, `course.glb` | `node scripts/optimize-game-assets.mjs` | laptop and low models, only for the older `BlenderMountain.tsx` |
 | `silvia-s15.glb`, `silvia-customization.glb` | `node scripts/build-car-lods.mjs` | `silvia-drive-medium.glb`, `silvia-drive-low.glb` |
@@ -229,6 +231,13 @@ Chassis slip is signed yaw relative to momentum: `beta = atan2(dot(v,right), dot
 Physics calls `useGameStore.setState` directly. The HUD uses an imperative subscription to update text, while React subscribes only to pause/reset. This avoids rerendering the scene or HUD on every physics tick. Score is session-only.
 
 The active HUD follows the supplied racing-game reference: compact route information at top-left, drift points at top-center from the first points on, a transparent north-up GPX minimap at bottom-left and a white RPM dial with cyan gear indicator and km/h speed at bottom-right. Physics publishes car position and heading for the map. Garage, handling, audio, camera and controller tools are in the native pause dialog. Touch pads (`ui/TouchPads.tsx`, drawn with the thin lines, yellow and red of the dial: steering for the left thumb; gas, brake and handbrake for the right) appear only for coarse-pointer devices. A thumb can slide from one pad to the next and keeps its pad when it drifts off the edge (`ui/padUnder.ts`). Long presses open no browser menu there; the centre of the screen stays clear on desktop.
+
+## Weather and night
+
+- The room server asks Open-Meteo for the weather at the top and at Genting Sempah (`realtime/weatherDesk.ts`, `GET /weather`), and every player gets the same answer. Without it `weather/usualWeather.ts` gives what is usual for the month and hour; `scripts/build-usual-weather.mjs` makes that table.
+- `weather/weather.ts` turns it into temperature by altitude and kabus from 0 to 1. `weather/scene.ts` eases both over time, `weather/sun.ts` gives night and dusk from the real sun in Genting. "Time and weather" in the Graphics menu switches between this and an always clear day.
+- `graphics/lightingSettings.ts` mixes the colours of the air for day, dusk, night and kabus. `graphics/nightLights.ts` holds the lamps: `scripts/build-lamps.mjs` writes where every lamp's head hangs to `scenery/lamps.json`, and materials passed to `lightByLamps` are lit by the six nearest. Run it after the world cells.
+- With `?perf` in the address, `__GAME_PERF__.pretend(hour, kabus)` stops the clock at an hour with that much kabus, and `__GAME_PERF__.park(x, z, bearing)` puts the car anywhere on asphalt.
 
 ## Visuals and controls
 

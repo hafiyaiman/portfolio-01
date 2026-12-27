@@ -4,7 +4,8 @@
 import { HELIPAD } from './scenery/resort.mjs';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { RAIL_OFFSET, ROAD_LENGTH, roadFrame } from '../components/game/environment/track.ts';
+import { DRIVE_LENGTH, driveFrame, outsideDrive, YARD_EDGE } from '../components/game/environment/hotelDrive.ts';
+import { papanSuhuPlace, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { CLUMPS, crownRadius, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { POSITION_STEP } from '../components/game/world/climbForest.ts';
 import { CLIMB_REACH, fitLoopTrees, inTheWay, LOOP_REACH, readSite, slopeLookup } from './climb/site.mjs';
@@ -59,6 +60,11 @@ export async function readCourse() {
   // The landing pad is not in the course file. Crowns stay clear of it too.
   const pad = HELIPAD.radius + 7;
   for (let x = -pad; x <= pad; x++) for (let z = -pad; z <= pad; z++) if (Math.hypot(x, z) <= pad) footprints.add(cell(HELIPAD.center[0] + x, HELIPAD.center[1] + z));
+  // The screen of the Papan Suhu with its hedge and trees, and the view on it.
+  const { origin, across, front } = papanSuhuPlace();
+  for (let a = -15; a <= 15; a += 0.7) for (let b = -4; b <= 5; b += 0.7) footprints.add(cell(origin.x + across.x * a + front.x * b, origin.z + across.z * a + front.z * b));
+  // Its yard has a hedge along the edge, where no trunk may stand.
+  for (const { x, z, ox, oz } of YARD_EDGE) for (let b = 0.5; b <= 3; b += 0.7) footprints.add(cell(x + ox * b, z + oz * b));
   const nearBuilding = (x, z, radius) => {
     for (let ix = -Math.ceil(radius); ix <= radius; ix++) for (let iz = -Math.ceil(radius); iz <= radius; iz++) {
       if (ix * ix + iz * iz <= (radius + 0.7) ** 2 && footprints.has(cell(x + ix, z + iz))) return true;
@@ -67,18 +73,20 @@ export async function readCourse() {
   };
 
   const road = Array.from({ length: Math.ceil(ROAD_LENGTH / 2) }, (_, i) => roadFrame(i * 2 / ROAD_LENGTH).point);
+  for (let s = 0; s < DRIVE_LENGTH; s += 2) { const { x, z } = driveFrame(s); road.push({ x, y: roadSurfaceHeightAt(x, z), z }); }
   const bins = new Map();
   for (const p of road) {
     const key = Math.floor(p.x / 40) * 100003 + Math.floor(p.z / 40);
     if (!bins.has(key)) bins.set(key, []);
     bins.get(key).push(p);
   }
-  /** Metres to the nearest road centreline, or Infinity beyond `reach`. */
+  /** Metres to the nearest road centreline, the drive to the hotel being road too, or Infinity beyond `reach`. */
   const roadDistance = (x, z, reach = 40) => {
     let best = Infinity;
     const n = Math.ceil(reach / 40), bx = Math.floor(x / 40), bz = Math.floor(z / 40);
     for (let ix = -n; ix <= n; ix++) for (let iz = -n; iz <= n; iz++) for (const p of bins.get((bx + ix) * 100003 + bz + iz) ?? []) best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2);
-    return best <= reach * reach ? Math.sqrt(best) : Infinity;
+    const away = Math.min(Math.sqrt(best), ROAD_WIDTH / 2 + outsideDrive(x, z));
+    return away <= reach ? away : Infinity;
   };
   /** Height of the nearest road point within 80 m. */
   const roadHeight = (x, z) => {

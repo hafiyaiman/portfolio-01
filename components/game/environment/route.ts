@@ -1,7 +1,8 @@
 import { Vector3 } from "three";
 import { CLIMB_LENGTH, climbFrame, climbSurfaceAt, nearestClimb, outsideClimb, type RoadFrame } from "./climb.ts";
+import { DRIVE_FROM } from "./hotelDrive.ts";
 import { drivingOffset, hasWall, lowerWallAt, medianAt } from "./toll.ts";
-import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, SPAWN_DISTANCE } from "./track.ts";
+import { loopClearance, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, SPAWN_DISTANCE } from "./track.ts";
 
 const UP = new Vector3(0, 1, 0);
 
@@ -41,11 +42,12 @@ export function nearestRoute(position: Vector3): RoadFrame & { distance: number 
   return { ...climbFrame(climb.distance), distance: climb.distance };
 }
 
-export type StartPoint = "sempah" | "gohtong" | "resort";
+export type StartPoint = "sempah" | "gohtong" | "resort" | "papanSuhu";
 export const START_POINTS: Record<StartPoint, { label: string; distance: number }> = {
   sempah: { label: "Genting Sempah", distance: 60 },
   gohtong: { label: "Gohtong Jaya", distance: 8250 },
   resort: { label: "Resort loop", distance: CLIMB_LENGTH + SPAWN_DISTANCE },
+  papanSuhu: { label: "Papan Suhu", distance: CLIMB_LENGTH + DRIVE_FROM - 40 },
 };
 
 export function startFrame(start: StartPoint) {
@@ -65,7 +67,7 @@ export function areaAt(distance: number) {
   return AREAS.find(([until]) => distance < until)?.[1] ?? "Genting Highlands";
 }
 
-/** Whether a position keeps `margin` metres away from the pavement of the climb and the loop. */
+/** Whether a position keeps `margin` metres away from the pavement of the climb and the loop, the drive to the hotel included. */
 export function isBesideRoads(x: number, z: number, margin: number) {
-  return outsideClimb(x, z) >= margin && nearestLoopPoint(x, z).away - ROAD_WIDTH / 2 >= margin;
+  return outsideClimb(x, z) >= margin && loopClearance(x, z) - ROAD_WIDTH / 2 >= margin;
 }
