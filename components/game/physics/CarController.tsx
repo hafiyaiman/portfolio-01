@@ -22,6 +22,8 @@ import { GroundHold } from "./groundHold";
 import { ParkingBrake } from "./parkingBrake";
 import { RouteTracker } from "./routeTracker";
 import { StartHold, startHold } from "./startHold";
+import { showCrash } from "./crashJokes";
+import { CrashWatch } from "./crashWatch";
 import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput } from "./useDrivingInput";
@@ -79,6 +81,7 @@ export function CarController({ route }: Props) {
   });
   const [parking] = useState(() => new ParkingBrake());
   const [stray] = useState(() => new StrayWatch());
+  const [crash] = useState(() => new CrashWatch());
   const [startLine] = useState(() => new StartHold());
   const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
   // The last place where the car stood on something, for when it has fallen.
@@ -115,6 +118,7 @@ export function CarController({ route }: Props) {
     carBody.cgHeight = spec.cgHeight;
     carBody.middle = car.middle;
     movedCar.place = null;
+    showCrash(false);
     if (rb) {
       const at = rb.translation(), turn = rb.rotation();
       localCar.state.position = [at.x, at.y, at.z];
@@ -150,6 +154,11 @@ export function CarController({ route }: Props) {
     };
   }, [tracker, standingAt]);
 
+  const forgetCrash = () => {
+    crash.clear();
+    showCrash(false);
+  };
+
   const resetCarInPlace = () => {
     telemetry.current?.clear();
     const rb = body.current;
@@ -175,6 +184,7 @@ export function CarController({ route }: Props) {
     hold.current?.moved(rb);
     parking.set(true);
     stray.clear();
+    forgetCrash();
     lastStood.current.copy(rb.translation());
     countJump();
     jumped.current = "stepping";
@@ -225,6 +235,7 @@ export function CarController({ route }: Props) {
       const { x, z } = rb.linvel();
       parking.set(Math.hypot(x, z) < 0.5);
       stray.clear();
+      forgetCrash();
       startLine.release();
     }
     if (tracker && sim.current.routeStep++ % ROUTE_STEPS === 0) {
@@ -349,7 +360,10 @@ export function CarController({ route }: Props) {
       dt,
     );
     if (waiting) startLine.step(rb);
-    else startLine.release();
+    else {
+      startLine.release();
+      showCrash(crash.step(rb.translation(), v.upright, isHandbrake ? 0 : drive.throttle, dt));
+    }
     state.absLamp = v.aids.abs ? LAMP_TIME : Math.max(0, state.absLamp - dt);
     state.stabilityLamp = v.aids.stability ? LAMP_TIME : Math.max(0, state.stabilityLamp - dt);
     const score = driftScore(

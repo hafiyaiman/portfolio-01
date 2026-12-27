@@ -12,6 +12,7 @@ import { cellDistance } from '../world/cells.ts';
 import { resolveDrive } from './driveDirection.ts';
 import { ParkingBrake } from './parkingBrake.ts';
 import { RouteTracker } from './routeTracker.ts';
+import { CrashWatch } from './crashWatch.ts';
 import { S15, S15Vehicle } from './s15Physics.ts';
 import { S70Vehicle } from './s70Physics.ts';
 import { StrayWatch } from './strayWatch.ts';
@@ -111,7 +112,7 @@ function paceAt(distance, along, limit) {
 /** Follows the route and records how rough it was. Heaves and pitch changes are measured over 0.1 s. */
 function follow(driver, along, limit, until, seconds) {
   const result = { time: 0, heave: 0, pitch: 0, heaveAt: 0, pitchAt: 0, airborne: 0, off: 0, slowest: Infinity, upright: 1 };
-  const window = [];
+  const window = [], crash = new CrashWatch();
   let air = 0, pace = limit;
   for (let i = 0; i < seconds / dt; i++) {
     const { distance } = driver.tracker;
@@ -121,6 +122,7 @@ function follow(driver, along, limit, until, seconds) {
     driver.towards(drivingFrame(Math.max(0, distance + along * reach), along).point, pace);
     const { position, up, forward, vehicle } = driver, road = drivingFrame(driver.tracker.distance, along);
     assert.equal(driver.strayedAt, null, 'brought back while on the road');
+    assert.equal(crash.step(position, up.y, 1, dt), false, `an accident on a free road, at ${distance.toFixed(0)} m`);
     window.push([driver.body.linvel().y, Math.asin(forward.y)]);
     if (window.length > 12) {
       const [v, p] = window.shift(), heave = Math.abs(window.at(-1)[0] - v), pitch = Math.abs(window.at(-1)[1] - p);
