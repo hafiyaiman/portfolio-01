@@ -113,14 +113,3 @@ function ownLevel(x: number, z: number, { s, away }: { s: number; away: number }
 }
 /** The same for places where the loop has nothing to say, or NaN far away. */
 export const driveLevel = (x: number, z: number) => isNear(x, z) ? ownLevel(x, z, nearest(x, z), outsideYard(x, z)) : NaN;
-
-/** Height of the surface at a place, from what the loop alone would give; `loopAway` is how far its middle is. On the loop's own asphalt nothing changes. */
-export function levelDrive(x: number, z: number, road: number, loopAway: (x: number, z: number) => number) {
-  if (!isNear(x, z)) return road;
-  const yard = outsideYard(x, z), lane = nearest(x, z), beside = Math.max(0, Math.min(yard, lane.away - DRIVE_HALF));
-  if (beside > 30) return road;
-  const share = Math.min(ease((loopAway(x, z) - 6 - beside) / 7), 1 - ease((beside - 18) / 12));
-  if (!share) return road;
-  const own = ownLevel(x, z, lane, yard);
-  return share === 1 || !Number.isFinite(road) ? own : road + (own - road) * share;
-}

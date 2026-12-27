@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
+import { finishOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
 import { RoomRace } from './raceRules.ts';
+import { soonest } from './scoreRules.ts';
 
 const seats = count => Array.from({ length: count }, (_, i) => ({ token: `t${i}`, slot: i, name: `P${i}` }));
 const MINUTE = 60_000;
 
 /** A race under way with this many racers. Go was at `go`. */
-function racing(count, kind = 'time') {
+function racing(count, kind = 'time', route) {
   const all = seats(count), room = new RoomRace();
-  room.start(kind, all[0], all, 0);
+  room.start(kind, all[0], all, 0, route);
   const { id } = room.race;
   all.slice(1).forEach(seat => room.answer(id, seat, true, all, 0));
   assert.equal(room.race.phase, 'countdown');
@@ -315,10 +317,10 @@ test('a finish that was watched all the way is for the leaderboard', () => {
   const { room, id, go } = racing(1);
   assert.equal(room.fairResult('t0'), null);
   assert.ok(driven(room, id, go, { late: 400 }));
-  assert.deepEqual(room.fairResult('t0'), { kind: 'time', result: 500_000 });
+  assert.deepEqual(room.fairResult('t0'), { kind: 'time', route: 'full', result: 500_000 });
   const drift = racing(1, 'drift');
   driven(drift.room, drift.id, drift.go, { points: 9000 });
-  assert.deepEqual(drift.room.fairResult('t0'), { kind: 'drift', result: 9000 });
+  assert.deepEqual(drift.room.fairResult('t0'), { kind: 'drift', route: 'full', result: 9000 });
 });
 
 test('a finish that was not is only for the race', () => {
@@ -340,4 +342,18 @@ test('a race from before this version can still finish', () => {
   const again = new RoomRace(old);
   assert.ok(driven(again, id, go));
   assert.equal(again.fairResult('t0'), null);
+});
+
+test('a race goes over the route it was started with, and ends at its finish', () => {
+  for (const route of ROUTE_IDS) {
+    const { room, id, go } = racing(2, 'time', route), finish = finishOf(route), quickest = soonest(finish, route);
+    assert.equal(room.view().route, route);
+    assert.equal(room.progress(id, 't0', finish + 50, 0, go + quickest * 2), false, `${route}: past the finish`);
+    assert.equal(room.finish(id, 't0', quickest - 1000, 0, go + quickest * 2), false, `${route}: nobody is that fast`);
+    assert.ok(room.finish(id, 't0', quickest * 1.5, 0, go + quickest * 2), route);
+    assert.deepEqual([room.view().racers[0].outcome, room.view().racers[0].progress], ['finished', finish]);
+  }
+  const { room } = racing(1), { route, ...old } = room.race;
+  assert.equal(route, 'full');
+  assert.equal(new RoomRace(old).view().route, 'full', 'a race kept from before the routes');
 });

@@ -67,7 +67,7 @@ export function areaAt(distance: number) {
   return AREAS.find(([until]) => distance < until)?.[1] ?? "Genting Highlands";
 }
 
-/** Whether a position keeps `margin` metres away from the pavement of the climb and the loop, the drive to the hotel included. */
+/** Whether a position keeps `margin` metres away from the pavement of the climb and the loop, side roads included. */
 export function isBesideRoads(x: number, z: number, margin: number) {
   return outsideClimb(x, z) >= margin && loopClearance(x, z) - ROAD_WIDTH / 2 >= margin;
 }

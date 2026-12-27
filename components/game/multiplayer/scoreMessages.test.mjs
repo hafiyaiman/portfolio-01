@@ -7,19 +7,20 @@ const key = 'k'.repeat(24), run = 'abcdefghjkmn';
 const read = value => parseScoreRequest(JSON.stringify(value));
 
 test('requests are read, and names cleaned', () => {
-  assert.deepEqual(read({ t: 'list', key }), { t: 'list', key });
-  assert.deepEqual(read({ t: 'list', key, room: run }), { t: 'list', key, room: run });
-  assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', car: 's70' });
+  assert.deepEqual(read({ t: 'list', key }), { t: 'list', key, route: 'full' }, 'a page from before the routes');
+  assert.deepEqual(read({ t: 'list', key, route: 'half', room: run }), { t: 'list', key, route: 'half', room: run });
+  assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', route: 'full', car: 's70' });
+  assert.equal(read({ t: 'start', key, kind: 'drift', route: 'downhill', car: 's15' }).route, 'downhill');
   assert.deepEqual(read({ t: 'progress', key, run, metres: 1060, points: 0 }), { t: 'progress', key, run, metres: 1060, points: 0 });
   assert.deepEqual(read({ t: 'finish', key, run, name: '  Ali\n', time: 500_000, points: 3 }), { t: 'finish', key, run, name: 'Ali', time: 500_000, points: 3 });
   assert.deepEqual(read({ t: 'show', key, show: false }), { t: 'show', key, show: false });
-  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'block', number: 4821 }), { t: 'owner', owner: 'secret', act: 'block', number: 4821 });
-  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'list' }), { t: 'owner', owner: 'secret', act: 'list' });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'block', number: 4821 }), { t: 'owner', owner: 'secret', route: 'full', act: 'block', number: 4821 });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'list' }), { t: 'owner', owner: 'secret', route: 'full', act: 'list' });
 });
 
 test('anything else is refused', () => {
   for (const bad of [
-    { t: 'list' }, { t: 'list', key: 'short' }, { t: 'list', key: `${key}'` }, { t: 'list', key, room: 'x' }, { t: 'start', key, kind: 'x', car: 's15' }, { t: 'start', key, kind: 'time', car: 'gtr' },
+    { t: 'list' }, { t: 'list', key: 'short' }, { t: 'list', key: `${key}'` }, { t: 'list', key, room: 'x' }, { t: 'list', key, route: 'x' }, { t: 'start', key, kind: 'x', car: 's15' }, { t: 'start', key, kind: 'time', car: 'gtr' },
     { t: 'start', key, kind: 'drift', car: 's70' }, { t: 'progress', key, run, metres: -1, points: 0 }, { t: 'progress', key, run: 1, metres: 1, points: 0 },
     { t: 'finish', key, run, name: '', time: 1, points: 0 }, { t: 'finish', key, run, name: 'Ali', time: '1', points: 0 }, { t: 'show', key, show: 1 },
     { t: 'owner', owner: 'secret', act: 'block' }, { t: 'owner', owner: 'secret', act: 'drop', number: 1 }, { t: 'x', key }, null, [],

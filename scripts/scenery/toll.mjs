@@ -28,7 +28,7 @@ export function tollFrame() {
   return { origin: point, x: right, z: back, heightAt, at: (x, y, z) => new Vector3(point.x + right.x * x + back.x * z, heightAt(x, z) + y, point.z + right.z * x + back.z * z) };
 }
 
-/** buildToll(uv) -> { drawn, solid }: the plaza as one mesh around the roadside texture, and the boxes a car runs into. */
+/** buildToll(uv) -> { drawn, solid, lamps, floods }: the plaza as one mesh around the roadside texture, the boxes a car runs into, its street lamps and the lamps under its roof. */
 export function buildToll(uv) {
   const frame = tollFrame(), mesh = new Mesh(uv), solid = new Mesh(uv), { at } = frame;
   // Mesh.box wants a right-handed frame, seen from the front; "across" is a driver's right.
@@ -126,9 +126,8 @@ export function buildToll(uv) {
     const z = 5.4, y = 4.72, r = 0.07, post = half + 0.22, bend = 0.35;
     const pipe = [[-post, 0.15], [-post, y - bend], [-post + bend * 0.3, y - bend * 0.3], [-post + bend, y], [post - bend, y], [post - bend * 0.3, y - bend * 0.3], [post, y - bend], [post, 0.15]].map(([a, b]) => at(x + a, b, z));
     mesh.tube(pipe, pipe.map(() => r), 6, 'white', STEEL, frame.z);
-    board(x, half - 0.05, [3.92, 4.58], z + 0.09, 'tollBanner');
-    plain(about(x, half - 0.05), [3.92, 4.58], [z + 0.07, z + 0.05], NAVY);
-    for (const a of [-0.8, 0.8]) plain(about(x + a, 0.14), [y + 0.05, y + 0.15], [z + 0.2, z - 0.05], STEEL);
+    board(x, half - 0.05, [3.92, 4.88], z + 0.09, 'tollBanner');
+    plain(about(x, half - 0.05), [3.92, 4.88], [z + 0.085, z + 0.05], NAVY);
     const parts = 8;
     for (let k = 0; k < parts; k++) plain(about(x - half + (k + 0.5) * half * 2 / parts, half / parts), [2.3, 2.38], [z + 0.04, z - 0.04], k % 2 ? WHITE : RED);
     for (const a of [-1, 1]) plain(about(x + a * (half - 0.4), 0.012), [2.38, 3.95], [z + 0.012, z - 0.012], STEEL);
@@ -150,6 +149,16 @@ export function buildToll(uv) {
     const centres = [...ends.map(e => left + 0.75 - e), ...Array.from({ length: count - 1 }, (_, k) => left - (left - right) * (k + 1) / count), ...ends.toReversed().map(e => right - 0.75 + e)];
     mesh.tube(centres.map(x => high(x, middle, z)), [...radii, ...Array(count - 1).fill(r), ...radii.toReversed()], 12, 'tollClad', SILVER, UP);
   }
+  // White lamps under the roof, over every lane, burn all night. nightLights.ts knows them by their pure white, and paints their light.
+  const floods = [];
+  for (const { from, to } of TOLL_LANES) for (const z of [4.95, 0.6, -3.4]) {
+    const x = (from + to) / 2;
+    // A shallow tray: its glass from below, and the edge that drivers see.
+    const [y, back, near] = [under - 0.02, z - 0.2, z + 0.2], glass = (...corners) => mesh.quad(corners.map(([side, up, along]) => high(x + side, up, along)), 'white', WHITE);
+    glass([0.7, y - 0.06, back], [-0.7, y - 0.06, back], [-0.7, y - 0.06, near], [0.7, y - 0.06, near]);
+    glass([0.7, y - 0.06, near], [-0.7, y - 0.06, near], [-0.7, y + 0.06, near], [0.7, y + 0.06, near]);
+    floods.push(high(x, under - 0.08, z));
+  }
   const PANEL = 13, panelAt = (left + right) / 2 + 1, face = -CANOPY.from + 0.55;
   beam([panelAt - PANEL, panelAt + PANEL], [under - 0.05, under + tall + 0.05], [face, face - 0.7], [0.8, 0.82, 0.85]);
   const sign = (x, half, y0, y1, z, tile) => mesh.quad([high(x + half, y0, z), high(x - half, y0, z), high(x - half, y1, z), high(x + half, y1, z)], tile, WHITE, undefined, Array(4).fill(frame.z.clone().addScaledVector(UP, 0.7).normalize()));
@@ -160,7 +169,7 @@ export function buildToll(uv) {
   beam([panelAt - 1, panelAt + 9], [under - 0.95, under - 0.1], [face - 0.2, face - 0.4], [0.02, 0.02, 0.022]);
   sign(panelAt + 4, 5, under - 0.95, under - 0.1, face - 0.19, 'tollLed');
   buildDivider(mesh, solid);
-  return { drawn: mesh.data(), solid: solid.data(), lamps: mesh.lamps };
+  return { drawn: mesh.data(), solid: solid.data(), lamps: mesh.lamps, floods };
 }
 
 /** Length of one block of the dividing wall, and where its yellow blocks end and its striped ones begin, from the toll. */

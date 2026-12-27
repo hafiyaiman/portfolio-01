@@ -1,7 +1,7 @@
 import type { Vector3 } from "three";
 import { CLIMB_LENGTH } from "../environment/climb.ts";
 import { drivingFrame, nearestRoute, ROUTE_LENGTH, routeFrame, wayAt } from "../environment/route.ts";
-import { outsideDrive } from "../environment/hotelDrive.ts";
+import { outsideSideRoads } from "../environment/sideRoads.ts";
 import { spotAt, type Spot } from "../environment/parkingSpot.ts";
 import { ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from "../environment/track.ts";
 
@@ -67,7 +67,7 @@ export class RouteTracker {
     if (lost) {
       const found = nearestRoute(position);
       this.distance = found.distance;
-      this.off = Math.min(near.off, offRoad(found, position), offDrive(position));
+      this.off = Math.min(near.off, offRoad(found, position), offSideRoads(position));
     }
     if (forwardSpeed < 1) return;
     const { tangent } = routeFrame(this.distance), along = velocity.x * tangent.x + velocity.z * tangent.z;
@@ -149,9 +149,9 @@ function across({ distance }: Place, { x, z }: Flat) {
 /** Metres from the centreline. Height counts three times, as in nearestRoute. */
 const offRoad = ({ point }: { point: Vector3 }, { x, y, z }: Vector3) => Math.hypot(point.x - x, point.z - z, 3 * (point.y - y));
 
-/** The same from the drive to the hotel, which leads away from the route. */
-function offDrive({ x, y, z }: Vector3) {
-  const outside = outsideDrive(x, z);
+/** The same from the side roads, which lead away from the route. */
+function offSideRoads({ x, y, z }: Vector3) {
+  const outside = outsideSideRoads(x, z);
   return outside < LOST ? Math.hypot(Math.max(0, outside), 3 * (y - roadSurfaceHeightAt(x, z))) : Infinity;
 }
 

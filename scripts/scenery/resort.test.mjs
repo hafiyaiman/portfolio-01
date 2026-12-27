@@ -4,9 +4,10 @@ import sharp from 'sharp';
 import { Matrix4, Quaternion, Triangle, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
-import { outsideDrive } from '../../components/game/environment/hotelDrive.ts';
+import { outsideYard } from '../../components/game/environment/hotelDrive.ts';
+import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { readGround } from '../climb/ground.mjs';
-import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, HELIPAD, fanColor } from './resort.mjs';
+import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, HELIPAD, HELIPAD_HOUSE, HELIPAD_RAMP, fanColor } from './resort.mjs';
 
 const { gltf, views } = await readGlb('public/maps/genting/blender/course.glb');
 function readPrimitive(node, p) {
@@ -146,8 +147,8 @@ test('buildings of the loop still sit on the ground that moved for the climb', a
   for (const { points, min } of sources) for (const [x, y, z] of points) {
     if (y > min[1] + 0.01) continue;
     const before = groundNear(x, z);
-    // The yard of Highlands Hotel is built up against its front; no wall may float there, which the test above sees to.
-    if (before === null || outsideDrive(x, z) < 12) continue;
+    // The yard of Highlands Hotel is built up against its front; and the small roads are cut into the land; no wall may float there, which the test above sees to.
+    if (before === null || outsideSideRoads(x, z) < 16) continue;
     // Beside the straightened junction the road's shelf moved, but the floor there still meets the ground.
     worst = Math.max(worst, Math.min(Math.abs(heightAt(Math.round(x / 6) * 6, Math.round(z / 6) * 6) - before), Math.abs(heightAt(x, z) - min[1])));
   }
@@ -240,4 +241,21 @@ test('the landing pad lies flat over its ground, clear of every building', () =>
   near(pad.max[0] - pad.min[0], radius * 2 + 1.4, 0.1, 'width');
   for (let i = 0; i < 24; i++) assert.ok(heightAt(x + Math.cos(i) * radius, z + Math.sin(i) * radius) < pad.max[1] - 0.5, 'ground shows through');
   for (const { name, roof } of sources) for (const [px, , pz] of roof.flat()) assert.ok(Math.hypot(px - x, pz - z) > radius + 1, `${name} stands on the pad`);
+});
+
+test('a ramp leads from the landing pad to the ground, and ramp and guardhouse stand clear of road and buildings', () => {
+  const { center, radius } = HELIPAD, { way, half, from, to, apron } = HELIPAD_RAMP, place = (s, a) => [center[0] + way[0] * s - way[1] * a, center[1] + way[1] * s + way[0] * a];
+  near(Math.hypot(...way), 1, 1e-3, 'way');
+  const pad = pointsOf(meshes.get('Landmark_Helipad')), end = to + apron;
+  // The paving meets the ground over its whole width.
+  for (const a of [-half, 0, half]) {
+    const [x, z] = place(end, a), tops = pad.filter(p => Math.hypot(p[0] - x, p[2] - z) < 0.05).map(p => p[1]);
+    assert.ok(tops.length && Math.abs(Math.max(...tops) - heightAt(x, z)) < 0.1, `the ramp ends in the air at ${a}`);
+  }
+  // The wall of rubble along the road, 4.35 m from its edge and 0.45 m thick, passes it.
+  for (const a of [-half, half]) assert.ok(outsideYard(...place(end, a)) > 4.85, `the ramp runs into the wall at ${a}`);
+  assert.ok(from < radius - 3.6);
+  const { center: [hx, hz], long } = HELIPAD_HOUSE, corners = [...[from, end].flatMap(s => [place(s, -half), place(s, half)]), ...[-1, 1].flatMap(a => [-1, 1].map(b => [hx + a * long / 2, hz + b * long / 2]))];
+  for (const [x, z] of corners) assert.ok(outsideSideRoads(x, z) > 3, `${x}, ${z} on the road`);
+  for (const { name, roof } of sources) for (const [x, , z] of roof.flat()) assert.ok(corners.every(c => Math.hypot(c[0] - x, c[1] - z) > 2), `${name} stands on the ramp`);
 });

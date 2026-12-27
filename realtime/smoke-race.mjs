@@ -32,7 +32,7 @@ const everyone = (check, what, seconds) => until(() => [...clients].every(check)
 const outcomeOf = (client, name) => client.race.racers.find(racer => racer.name === name)?.outcome;
 
 const a = await join('A'), b = await join('B'), c = await join('C');
-a.say({ t: 'race-start', kind: 'time' });
+a.say({ t: 'race-start', kind: 'time', route: 'descent' });
 await everyone(({ race }) => race?.phase === 'joining', 'the invitation');
 const { id } = a.race;
 c.say({ t: 'race-start', kind: 'drift' });
@@ -40,8 +40,8 @@ b.say({ t: 'race-answer', id, join: true });
 c.say({ t: 'race-answer', id, join: false });
 await everyone(({ race }) => race.phase === 'countdown', 'the countdown');
 assert.equal(new Set([...clients].map(({ race }) => race.go)).size, 1);
-assert.deepEqual([a.race.kind, a.race.racers.map(({ name }) => name)], ['time', ['A', 'B']]);
-console.log('three answers, one countdown');
+assert.deepEqual([a.race.kind, a.race.route, a.race.racers.map(({ name }) => name)], ['time', 'descent', ['A', 'B']]);
+console.log('three answers, one countdown, on the route that was chosen');
 
 const d = await join('D');
 assert.equal(d.race.phase, 'countdown');
@@ -70,7 +70,7 @@ console.log('a racer comes back to the same seat');
 a.say({ t: 'race-leave', id });
 await everyone(client => outcomeOf(client, 'A') === 'out', 'A to be out');
 assert.equal(d.race.phase, 'racing', 'the race goes on without the one who started it');
-again.say({ t: 'race-finish', id, time: 200_000, points: 0 });
+again.say({ t: 'race-finish', id, time: 60_000, points: 0 });
 await wait(300);
 assert.equal(outcomeOf(d, 'B'), 'racing', 'nobody finishes before they can');
 again.socket.close(1000);
@@ -83,7 +83,7 @@ console.log('a reloaded racer is out, and the race ends');
 d.say({ t: 'race-start', kind: 'drift' });
 await everyone(({ race }) => race.phase === 'joining' && race.id === id + 1, 'another race');
 await everyone(({ race }) => race.phase === 'countdown', 'joining to close by itself', 17);
-assert.deepEqual(a.race.racers.map(({ name }) => name), ['D']);
+assert.deepEqual([a.race.route, a.race.racers.map(({ name }) => name)], ['full', ['D']], 'a page from before the routes races the full climb');
 console.log('joining closes after 15 s');
 for (const { socket } of clients) socket.close(1000);
 await wait(500);

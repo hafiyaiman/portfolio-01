@@ -4,6 +4,8 @@ import { Quaternion, Vector3 } from 'three';
 import { drivingFrame } from '../environment/route.ts';
 import { carBody, movedCar } from './carBody.ts';
 import { climbFrame, climbSurfaceAt } from '../environment/climb.ts';
+import { hasWall, lowerWallAt, medianAt } from '../environment/toll.ts';
+import { ROUTE_IDS } from '../multiplayer/raceRoutes.ts';
 import { gridPlace, placeCar } from './placeCar.ts';
 
 const calls = {};
@@ -33,20 +35,24 @@ test('before the start the car stands at the start', () => {
   assert.equal(Math.hypot(calls.speed.x, calls.speed.z), 0);
 });
 
-test('eight cars stand on the way up, clear of each other and of the edges', () => {
-  const placed = Array.from({ length: 8 }, (_, grid) => {
-    const { distance, aside } = gridPlace(grid);
-    placeCar(distance, 0, 1, true, aside);
-    assert.equal(movedCar.place.distance, distance);
-    const { point, right } = climbFrame(distance), lane = drivingFrame(distance, 1).point;
-    const across = (calls.at.x - point.x) * right.x + (calls.at.z - point.z) * right.z, middle = (lane.x - point.x) * right.x + (lane.z - point.z) * right.z;
-    // The wall is at 0, and the pavement ends 4.25 m beyond the middle of the way up.
-    assert.ok(across > 1 + 0.9 && across < middle + 4.25 - 1 - 0.9, `${grid}: ${across}`);
-    assert.ok(Math.abs(calls.at.y - carBody.cgHeight - 0.25 - climbSurfaceAt(distance, calls.at.x, calls.at.z)) < 0.05, `${grid}`);
-    return calls.at;
-  });
-  placed.forEach((a, i) => placed.slice(i + 1).forEach(b => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3)));
-  assert.deepEqual([gridPlace(0).distance, gridPlace(7).distance], [84, 60]);
+test('eight cars stand on every start line, clear of each other, of the wall and of the edges', () => {
+  for (const route of ROUTE_IDS) {
+    const placed = Array.from({ length: 8 }, (_, grid) => {
+      const { distance, direction, aside } = gridPlace(route, grid);
+      placeCar(distance, 0, direction, true, aside);
+      assert.deepEqual(movedCar.place, { distance, direction, jump: true });
+      const { point, right } = climbFrame(distance), lane = drivingFrame(distance, direction).point, what = `${route} ${grid}`;
+      // Metres to the left of the middle of the road, as the driver sees it.
+      const from = place => direction * ((place.x - point.x) * right.x + (place.z - point.z) * right.z), across = from(calls.at), middle = from(lane);
+      if (hasWall(distance)) assert.ok(across > direction * (direction > 0 ? medianAt(distance) : lowerWallAt(distance)) + 1 + 0.9, `${what}: ${across}`);
+      // The pavement ends 4.25 m beyond the middle of the driver's own way.
+      assert.ok(across < middle + 4.25 - 1 - 0.9, `${what}: ${across}`);
+      assert.ok(Math.abs(calls.at.y - carBody.cgHeight - 0.25 - climbSurfaceAt(distance, calls.at.x, calls.at.z)) < 0.05, what);
+      return calls.at;
+    });
+    placed.forEach((a, i) => placed.slice(i + 1).forEach(b => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3, route)));
+  }
+  assert.deepEqual([gridPlace('full', 0).distance, gridPlace('full', 7).distance], [84, 60]);
 });
 
 test('impossible places are refused', () => {

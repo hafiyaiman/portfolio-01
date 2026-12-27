@@ -3,10 +3,12 @@
 // Usage: node --experimental-strip-types scripts/build-lamps.mjs
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { Vector3 } from 'three';
 import { CLIMB_LENGTH } from '../components/game/environment/climb.ts';
 import { START_POINTS } from '../components/game/environment/route.ts';
 import { LAYBYS, PLAZA_REACH } from '../components/game/environment/toll.ts';
 import { papanSuhuPlace } from '../components/game/environment/track.ts';
+import { tunnelLamps } from './climb/tunnels.mjs';
 import { readGround } from './climb/ground.mjs';
 import { planRoute } from './scenery/climbRoadside.mjs';
 import { buildPapanSuhu } from './scenery/papanSuhu.mjs';
@@ -25,7 +27,7 @@ export function burns(d) {
 
 const NOWHERE = new Proxy({}, { get: () => ({ u0: 0, v0: 0, u1: 0, v1: 0 }) });
 
-/** planLights(ground) -> { heads, glows }: one light for each post, and one glow for each of its arms, as x, y, z. */
+/** planLights(ground) -> { heads, glows, floods }: one light for each post, one glow for each of its arms, and the white lamps under the roof of the toll, as x, y, z. */
 export async function planLights(ground) {
   const { loop, climb } = await planRoute(ground), lamps = [], twins = new Mesh(NOWHERE);
   for (const { d, p, inward, twin } of [...climb.lamps, ...loop.lamps.map(lamp => ({ ...lamp, d: null }))]) {
@@ -34,13 +36,16 @@ export async function planLights(ground) {
     const head = p.clone().addScaledVector(inward, 0.7).setY(loop.course.top(p.x, p.z) + 9);
     lamps.push({ p: head, arms: [head] });
   }
-  lamps.push(...twins.lamps, ...buildToll(NOWHERE).lamps, ...buildPapanSuhu(NOWHERE, ground.heightAt).lamps);
+  const toll = buildToll(NOWHERE);
+  lamps.push(...twins.lamps, ...toll.lamps, ...buildPapanSuhu(NOWHERE, ground.heightAt).lamps);
+  // Lamps in the tunnels light the cars. The walls have their light painted on.
+  lamps.push(...tunnelLamps().map(({ x, y, z }) => ({ p: new Vector3(x, y, z), arms: [] })));
   // The Papan Suhu lights the ground in front of it.
   const { origin, front } = papanSuhuPlace(), screen = origin.clone().addScaledVector(front, 7).setY(origin.y + 6);
   lamps.push({ p: screen, arms: [] });
   // A post with one arm lights its own way only.
   const middle = ({ p, arms }) => arms.length === 1 ? arms[0] : p, flat = points => points.flatMap(p => p.toArray().map(v => Math.round(v * 10) / 10));
-  return { heads: flat(lamps.map(middle)), glows: flat(lamps.flatMap(({ arms }) => arms)) };
+  return { heads: flat(lamps.map(middle)), glows: flat(lamps.flatMap(({ arms }) => arms)), floods: flat(toll.floods) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

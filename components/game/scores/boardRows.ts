@@ -1,5 +1,7 @@
 import type { ListReply } from "../multiplayer/scoreMessages.ts";
 import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import { wayOf, type RouteId } from "../multiplayer/raceRoutes.ts";
+import { routeRow } from "../race/raceRows.ts";
 import type { PauseRow } from "../ui/PauseMenuView";
 import { scoreRows } from "./scoreText.ts";
 import type { Trouble } from "./useScoreStore.ts";
@@ -10,10 +12,11 @@ type Now = {
   lists: ListReply | null;
   place: BoardPlace;
   kind: RaceKind;
+  route: RouteId;
   /** In a room, which has a list of its own. */
   together: boolean;
 };
-type Actions = { turnPlace(): void; turnKind(): void; show(): void; retry(): void };
+type Actions = { turnPlace(): void; turnKind(): void; chooseRoute(route: RouteId): void; show(): void; retry(): void };
 
 const inTrouble = ({ status }: Now) => status === "failed" || status === "daily";
 const listOf = ({ lists, place, kind }: Now) => lists?.[place]?.[kind];
@@ -32,12 +35,13 @@ export function boardEmpty(now: Now): string {
   return now.kind === "time" ? `No times yet${where}. Finish a time attack to be the first.` : `No points yet${where}. Finish a drift race to be the first.`;
 }
 
-export function boardRows(now: Now, { turnPlace, turnKind, show, retry }: Actions): PauseRow[] {
-  const { place, kind, together, lists } = now, list = listOf(now), global = place === "global";
+export function boardRows(now: Now, { turnPlace, turnKind, chooseRoute, show, retry }: Actions): PauseRow[] {
+  const { place, kind, route, together, lists } = now, list = listOf(now), global = place === "global";
   const turning = (run: () => void) => ({ isCycler: true, run, prev: run, next: run });
-  const rows: PauseRow[] = [{
+  const way = wayOf(route);
+  const rows: PauseRow[] = [routeRow(route, chooseRoute, `Results from ${way}.`), {
     label: "Event", value: kind === "time" ? "Time attack" : "Drift race", ...turning(turnKind),
-    help: `${kind === "time" ? "The fastest" : "The most drift points"} from Sempah to the resort. ${global ? "Everyone who plays can see these names." : "Races in this room only."}`,
+    help: `${kind === "time" ? "The fastest" : "The most drift points"} from ${way}. ${global ? "Everyone who plays can see these names." : "Races in this room only."}`,
   }];
   if (together) rows.unshift({
     label: "Leaderboard", value: global ? "Global" : "This room", ...turning(turnPlace),

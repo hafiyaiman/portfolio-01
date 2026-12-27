@@ -196,23 +196,57 @@ const CLIMB_PANELS = {
   townGohtong: town('SELAMAT DATANG KE', 'GOHTONG JAYA', 56),
 };
 
-// The toll plaza, after photos of the real one. Its boards name no payment brands.
+/** A clipped shrub seen from close by: small pointed leaves, darker ones below lighter ones. They run on over the edges. */
+function drawLeaves(size) {
+  const COUNT = 1100, SHADES = ['#1c3514', '#28491a', '#345c20', '#437027', '#578430', '#6f9a3a'], leaves = [];
+  for (let i = 0; i < COUNT; i++) {
+    const x = hash(i, 1, 701) * size, y = hash(i, 2, 701) * size, long = 7 + hash(i, 3, 701) * 5, wide = long * 0.42, turn = hash(i, 4, 701) * 360, shade = SHADES[Math.min(5, Math.floor(i / COUNT * 5 + hash(i, 5, 701) * 1.6))];
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) if (Math.abs(x + dx - size / 2) < size / 2 + 14 && Math.abs(y + dy - size / 2) < size / 2 + 14)
+      leaves.push(`<g transform="translate(${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}) rotate(${turn.toFixed(0)})"><path d="M${-long} 0 Q0 ${-wide * 1.7} ${long} 0 Q0 ${wide * 1.7} ${-long} 0 Z" fill="${shade}"/><path d="M${-long * 0.8} 0 H${long * 0.8}" stroke="#c5d88a" stroke-opacity="0.22" stroke-width="1"/></g>`);
+  }
+  return svg(size, size, `<rect width="${size}" height="${size}" fill="#101f0c"/>${leaves.join('')}`);
+}
+
 const plate = (w, h, color, body) => svg(w, h, `<rect width="${w}" height="${h}" fill="${color}"/>${body}`);
 const zigzag = (w, h, step, dark, light) => plate(w, h, light, Array.from({ length: Math.ceil(h / step) + 2 }, (_, i) => `<path d="M0 ${i * step * 2 - step} L${w / 2} ${i * step * 2 - step * 2.2} L${w} ${i * step * 2 - step} V${i * step * 2} L${w / 2} ${i * step * 2 - step * 1.2} L0 ${i * step * 2} Z" fill="${dark}"/>`).join(''));
 const saloon = (x, y, scale, color) => `<g transform="translate(${x} ${y}) scale(${scale})"><path d="M-42 10 V-5 L-26 -9 L-12 -24 H16 L30 -9 L42 -5 V10 Z" fill="${color}"/><circle cx="-23" cy="11" r="9" fill="${color}"/><circle cx="23" cy="11" r="9" fill="${color}"/></g>`;
 const rates = [['1', 'Kereta / Van', '5.00'], ['2', 'Lori sederhana', '15.00'], ['3', 'Lori berat', '25.00'], ['4', 'Teksi', '3.30'], ['5', 'Bas', '5.00']];
+/** The board over a lane that takes cards, laid out like the real one. The brands on it are jokes with pictures of their own: none of them exists. */
+const LANE_CARDS = `<rect x="17" y="4" width="446" height="138" fill="#e4e6ee"/><rect x="21" y="8" width="438" height="130" fill="#1a1c26"/>
+<rect x="24" y="11" width="432" height="124" fill="#eceef6"/><rect x="24" y="11" width="432" height="43" fill="#27308a"/>${text('LORONG KAD', 240, 42, 29, { fill: '#eceef6', spacing: 2 })}
+<rect x="35" y="73" width="74" height="43" rx="5" fill="#1b2036"/><g transform="translate(72 91) skewX(-10)" stroke="#f5d922" stroke-width="0.8">${text("Touch 'n", -2, 0, 17, { fill: '#f5d922' })}${text('GONE', 8, 18, 18, { fill: '#f5d922' })}</g>
+<path d="M130 79 L119 94 L130 109" stroke="#27a3dd" stroke-width="7" fill="none"/><path d="M137 79 L144 88 L138 95 L146 101 L137 109" stroke="#1f2a5c" stroke-width="6" fill="none"/>
+${text('My', 152, 104, 28, { fill: '#27a3dd', anchor: 'start' })}${text('DEBT', 188, 104, 28, { fill: '#2b3152', anchor: 'start' })}
+<g transform="translate(320 106) skewX(-14)" stroke="#252c6b" stroke-width="1.6">${text('POKAI', 0, 0, 33, { fill: '#252c6b' })}</g><path d="M271 81 H285 L280 91 Q278 85 271 81 Z" fill="#f2a01e"/>
+<circle cx="399" cy="95" r="20" fill="#e2202c"/><circle cx="426" cy="95" r="20" fill="#f59a23"/><path d="M412.5 80.2 A20 20 0 0 1 412.5 109.8 A20 20 0 0 1 412.5 80.2 Z" fill="#f0641f"/>${text('KOSONG', 412.5, 100, 14, { fill: '#ffffff' })}`;
+// The toll plaza, after photos of the real one. Its boards name no real payment brands.
 const TOLL_PANELS = {
   tollName: [1720, 106, () => plate(1720, 106, '#dfe2e8', text('GENTING HIGHLANDS ENTRY', 860, 84, 84, { fill: '#3a35b4', spacing: 9 }))],
   tollSpecial: [416, 72, () => plate(416, 72, GREEN, text('LORONG KHAS', 208, 54, 52, { spacing: 3 }))],
   tollLed: [800, 68, () => plate(800, 68, '#08080a', text('GENTING HIGHLANDS', 300, 48, 44, { fill: '#ff2a1c', spacing: 3 }) + text('RM5.00', 700, 46, 38, { fill: '#33e05a' }))],
   tollArrow: [72, 72, () => plate(72, 72, '#050807', '<path d="M30 12 H42 V36 H56 L36 62 L16 36 H30 Z" fill="#1dff8c"/>')],
-  tollBanner: [384, 84, () => plate(384, 84, '#1b4fa8', `${text('RFID', 96, 60, 56)}<rect x="194" y="7" width="183" height="70" rx="5" fill="${PAPER}"/>${text('KAD DEBIT', 285, 37, 29, { fill: '#1b4fa8' })}${text('KAD KREDIT', 285, 67, 29, { fill: '#1b4fa8' })}`)],
+  tollBanner: [480, 146, () => plate(480, 146, '#14151b', LANE_CARDS)],
   tollIsland: [128, 256, () => plate(128, 256, PAPER, `<rect width="128" height="62" fill="${RED}"/>${text('AWAS', 64, 32, 30)}${text('JANGAN MENGEKOR', 64, 54, 12)}<path d="M34 78 H50 L62 90 V106 L50 118 H34 L22 106 V90 Z" fill="${RED}"/>${saloon(92, 102, 0.5, INK)}${text('Satu kenderaan', 64, 146, 15, { fill: INK })}${text('setiap kali', 64, 164, 15, { fill: INK })}<rect y="182" width="128" height="74" fill="${YELLOW}"/>${text('20 km/j', 64, 214, 30, { fill: INK })}${saloon(38, 238, 0.45, INK)}${saloon(90, 238, 0.45, INK)}`)],
   limit20: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('20', 64, 78, 50, { fill: INK })}${text('km/j', 64, 96, 17, { fill: INK })}`)],
   height21: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('2.1m', 64, 76, 34, { fill: INK })}<path d="M54 32 H74 L64 44 Z M54 98 H74 L64 86 Z" fill="${INK}"/>`)],
   tollNose: [144, 120, () => zigzag(144, 120, 17, INK, '#f08a12')],
   tollKerb: [120, 24, () => plate(120, 24, '#f0a012', `<path d="M0 0 H30 V24 H0 Z M60 0 H90 V24 H60 Z" fill="${INK}"/>`)],
   hotelName: [480, 53, () => plate(480, 53, '#efece2', text('HIGHLANDS HOTEL', 240, 41, 42, { fill: '#6b4a1c', spacing: 5 }))],
+  // The strip below the picture of the Papan Suhu: four metal panels with raised letters.
+  suhuName: [800, 252, () => plate(800, 252, '#8f9694', `${[200, 400, 600].map(x => `<rect x="${x - 2}" width="3" height="252" fill="#4d5352"/>`).join('')}${
+    [['Selamat Datang ke', 84, 58], ['Genting Highlands', 180, 82]].map(([line, y, size]) => [['#4a504e', 4], ['#f6f6f1', 0]].map(([fill, off]) =>
+      `<text x="${400 + off}" y="${y + off}" font-size="${size}" fill="${fill}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="bold">${line}</text>`).join('')).join('')}`)],
+  leaves: [248, 248, () => sharp(drawLeaves(248)).png().toBuffer()],
+  // Rubble laid in mortar: each stone is the area nearest to its middle.
+  rubble: [248, 120, () => paint(248, 120, (x, y) => {
+    let first = Infinity, second = Infinity, stone = 0;
+    for (let i = Math.floor(x / 31) - 1; i <= x / 31 + 1; i++) for (let j = Math.floor(y / 24) - 1; j <= y / 24 + 1; j++) {
+      const column = (i + 8) % 8, away = Math.hypot((x - (i + 0.2 + 0.6 * hash(column, j, 611)) * 31) * 0.8, y - (j + 0.2 + 0.6 * hash(column, j, 612)) * 24);
+      if (away < first) { second = first; first = away; stone = hash(column, j, 613); } else second = Math.min(second, away);
+    }
+    const face = mix([92, 88, 80], [150, 143, 130], stone).map(v => v * (0.82 + 0.3 * noise(x / 7, y / 7, 614)));
+    return mix([44, 43, 39], face, step(1.2, 4, second - first)).map(v => v + grain(x, y, 615));
+  })],
   tollClad: [96, 96, () => plate(96, 96, '#f2f4f6', '<rect width="96" height="3" fill="#9aa0a6"/>')],
   tollSlab: [248, 248, () => paint(248, 248, (x, y) => {
     let c = mix([176, 173, 162], [142, 140, 130], 0.7 * step(0.38, 0.8, fbm(x / 52, y / 40, 501)));

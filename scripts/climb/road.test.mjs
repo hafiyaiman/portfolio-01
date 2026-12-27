@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideLane, outsideYard } from '../../components/game/environment/hotelDrive.ts';
+import { halfAt, inTunnel, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNELS } from '../../components/game/environment/resortRoads.ts';
+import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { edgeShift, loopClearance, NARROW_LANE, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, THREE_LANES, thirdLaneAt } from '../../components/game/environment/track.ts';
 import { buildRoads, LEDGE, outline, RAIL, railPosts } from './road.mjs';
 
@@ -13,8 +15,9 @@ const fromMiddle = (x, z) => Math.min(climbClearance(x, z), nearestLoopPoint(x, 
 const away = (x, z) => Math.min(climbClearance(x, z), loopClearance(x, z)), inCircle = (x, z) => Math.hypot(x - start.x, z - start.z);
 const point = (mesh, i) => Array.from(mesh.positions.subarray(i * 3, i * 3 + 3));
 
-/** Metres from the middle of the drive to the hotel, for places on it that the loop does not claim. */
+/** Whether a place lies on the drive to the hotel or a small road of the resort, where the loop does not claim it. */
 const onDrive = (x, z) => nearestLoopPoint(x, z).away > HALF - 0.5 && Math.min(outsideLane(x, z), outsideYard(x, z)) < 0;
+const onResort = (x, z) => nearestLoopPoint(x, z).away > HALF - 0.5 && outsideResort(x, z) < 0;
 
 /** Pieces of a mesh that hang together: their vertex numbers. */
 function pieces(mesh) {
@@ -47,12 +50,17 @@ test('4.5 m marks every 12 m run between the two lanes of each way, down the mid
     return { x, z, length, off: fromMiddle(x, z), loop };
   });
   const drive = every.filter(({ x, z }) => onDrive(x, z));
+  for (const name of ROAD_NAMES) {
+    const own = every.filter(({ x, z }) => onResort(x, z) && resortPlaces(x, z).some(p => p.name === name && p.away < 0.3)), wanted = Array.from({ length: Math.floor(roadLength(name)) }, (_, s) => resortFrame(name, s))
+      .filter(({ x, z }, s) => !inTunnel(name, s) && nearestLoopPoint(x, z).away > HALF + 1 && outsideYard(x, z) > 1 && resortPlaces(x, z).every(p => p.name === name || p.away > halfAt(p.name, p.s) + 1)).length / 12;
+    assert.ok(Math.abs(own.length - wanted) < 3 && own.every(({ length, x, z }) => length > 4 || Object.values(TUNNELS[name] ?? []).some(end => { const f = resortFrame(name, end); return Math.hypot(f.x - x, f.z - z) < 4; })), `${own.length} marks on ${name}, not ${wanted}`);
+  }
   let ramp = 0;
   for (let s = 0; s < DRIVE_LENGTH; s++) { const { x, z } = driveFrame(s); if (nearestLoopPoint(x, z).away > HALF + 1 && outsideYard(x, z) > 1) ramp++; }
   assert.ok(Math.abs(drive.length - ramp / 12) < 1.5 && drive.every(({ x, z, length }) => outsideLane(x, z) < -DRIVE_HALF + 0.3 && length > 4), `${drive.length} marks on the drive, ${ramp} m`);
   // Metres left of the loop's middle; the climb's own marks run down its middle.
   const beside = ({ x, z, loop }) => { const { point, right } = roadFrame(loop.distance / ROAD_LENGTH); return (x - point.x) * right.x + (z - point.z) * right.z; };
-  const undivided = every.filter(({ x, z }) => !onSplit(x, z) && !onDrive(x, z)), onRight = mark => mark.loop.away < 3 && thirdLaneAt(mark.loop.distance) > 0.8 && beside(mark) < 0;
+  const undivided = every.filter(({ x, z }) => !onSplit(x, z) && !onDrive(x, z) && !onResort(x, z)), onRight = mark => mark.loop.away < 3 && thirdLaneAt(mark.loop.distance) > 0.8 && beside(mark) < 0;
   const marks = undivided.filter(mark => !onRight(mark)), third = undivided.filter(onRight), split = every.filter(({ x, z }) => onSplit(x, z)).map(mark => ({ ...mark, ...onSplit(mark.x, mark.z) }));
   const middle = d => { const { point, right } = climbFrame(d); return point.addScaledVector(right, downAt(d)); };
   let longer = 0;
@@ -86,10 +94,16 @@ test('4.5 m marks every 12 m run between the two lanes of each way, down the mid
 
 test('solid lines at 3.55 m, or 5.15 m with three lanes, never double, cross a lane or end', () => {
   const { Edge } = roads, uses = new Map();
-  let beside = 0, passing = 0, drive = 0;
+  let beside = 0, passing = 0, drive = 0, small = 0;
   for (let i = 0; i < Edge.indices.length; i += 3) {
     const [a, b, c] = [0, 1, 2].map(k => point(Edge, Edge.indices[i + k]));
     const x = (a[0] + b[0] + c[0]) / 3, z = (a[2] + b[2] + c[2]) / 3;
+    if (onResort(x, z)) {
+      const places = resortPlaces(x, z).filter(p => p.away < halfAt(p.name, p.s) + 14);
+      // Near a junction the lines turn the corner, and broken ones cross the lane that gives way.
+      if (places.length === 1 && nearestLoopPoint(x, z).away > 16 && outsideYard(x, z) > 9) { const out = places[0].away - halfAt(places[0].name, places[0].s); small++; assert.ok(out > -1.4 && out < -0.6, `line ${out} m from the edge of ${places[0].name} at ${x}, ${z}`); }
+      continue;
+    }
     if (onDrive(x, z)) { drive++; assert.ok(Math.min(outsideLane(x, z), outsideYard(x, z) + 1.15) > -2.2, `line in the way on the drive at ${x}, ${z}`); continue; }
     const circle = inCircle(x, z) - TURNAROUND + HALF;
     const middle = Math.min(fromMiddle(x, z), circle > -HALF ? circle : Infinity), split = onSplit(x, z), aside = split && Math.min(...[medianAt, lowerWallAt].map(at => Math.abs(split.across - at(split.d))));
@@ -100,12 +114,12 @@ test('solid lines at 3.55 m, or 5.15 m with three lanes, never double, cross a l
     if (wider > 0.05) { passing++; assert.ok(Math.abs(middle + wider - 3.55) < 0.25 || LAYBYS.some(({ bays, from, to }) => bays && split.d > from && split.d < to) && middle > 0.9 && middle < 5.6, `${split.d}: line ${middle + wider} m from the middle`); continue; }
     const loop = nearestLoopPoint(x, z), out = loop.away < climbClearance(x, z) ? edgeShift(loop.distance) : 0;
     // Where the drive leaves, it turns away in a small bow.
-    assert.ok(middle - out > 3.35 && middle - out < (outsideLane(x, z) < 1 ? 5.6 : 4.6), `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
+    assert.ok(middle - out > 3.35 && middle - out < (outsideSideRoads(x, z) < 1 ? 5.6 : 4.6), `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
     for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) { const key = [Edge.indices[i + p], Edge.indices[i + q]].sort((m, n) => m - n).join(); uses.set(key, (uses.get(key) ?? 0) + 1); }
   }
-  assert.ok(beside > 40000 && passing > 300 && drive > 300, `${beside} and ${passing} triangles`);
+  assert.ok(beside > 40000 && passing > 300 && drive > 300 && small > 3000, `${beside}, ${passing} and ${small} triangles`);
   // Every piece is a ring: across its width no edge is left with one triangle.
-  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); if (LAYBYS.some(({ from, to }) => { const at = onSplit(p[0], p[2]); return at && at.d > from - 4 && at.d < to + 4; }) || outsideLane(p[0], p[2]) < 1) continue; assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, 'a line ends'); }
+  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); if (LAYBYS.some(({ from, to }) => { const at = onSplit(p[0], p[2]); return at && at.d > from - 4 && at.d < to + 4; }) || outsideSideRoads(p[0], p[2]) < 1) continue; assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, 'a line ends'); }
 });
 
 test('rails run round in closed lines, clear of the pavement, with rounded ends between two roads and inside tight bends', () => {
@@ -175,7 +189,8 @@ test('both ways are level across, and the ground between them has no holes', () 
 
 test('posts stand on the rail on both roads', () => {
   const posts = railPosts(9);
-  assert.ok(Math.abs(posts.length - 2 * (CLIMB_LENGTH + ROAD_LENGTH) / 9) < 120, `${posts.length}`);
+  const small = ROAD_NAMES.reduce((sum, name) => sum + Array.from({ length: Math.floor(roadLength(name)) }).filter((_, s) => !inTunnel(name, s)).length, 0);
+  assert.ok(Math.abs(posts.length - 2 * (CLIMB_LENGTH + ROAD_LENGTH + small) / 9) < 120, `${posts.length}`);
   for (const { p, out, side, road, d } of posts) {
     const off = Math.min(away(p.x, p.z), inCircle(p.x, p.z) - TURNAROUND + HALF);
     assert.ok(off > RAIL - 0.12 && off < RAIL + 2.6, `${off} at ${road} ${d}: ${p.x} ${p.z}`);

@@ -4,7 +4,7 @@ import { FINISH_METRES } from '../multiplayer/raceMessages.ts';
 import { formatTime, listRows, popupText, clockText, resultRows, resultTitle, toGo } from './raceText.ts';
 
 const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
-const race = (racers, more = {}) => ({ id: 7, kind: 'time', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
+const race = (racers, more = {}) => ({ id: 7, kind: 'time', route: 'full', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
 
 test('times are cut off, not rounded', () => {
   assert.deepEqual([0, 59_999, 252_690, 3_600_000].map(formatTime), ['00:00.0', '00:59.9', '04:12.6', '60:00.0']);

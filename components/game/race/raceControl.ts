@@ -1,7 +1,8 @@
 import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
-import { FINISH_METRES, START_METRES, type RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import { finishOf, START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
@@ -27,12 +28,12 @@ function endSolo() {
   solo.since = null;
 }
 
-function startSolo(kind: RaceKind) {
+function startSolo(kind: RaceKind, route: RouteId) {
   endSolo();
   solo.gone = -SOLO_COUNTDOWN_MS - 1;
   const { name } = useRoomStore.getState();
   set({
-    race: { id: --lastSolo, kind, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
+    race: { id: --lastSolo, kind, route, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
     own: 0, answered: true, resultOpen: false, newBest: false,
   });
 }
@@ -73,13 +74,13 @@ export function elapsed(): number {
 }
 
 /** "needs-s15": the car on the road cannot score drift points. */
-export function startRace(kind: RaceKind): "started" | "needs-s15" | "busy" | "offline" {
+export function startRace(kind: RaceKind, route: RouteId): "started" | "needs-s15" | "busy" | "offline" {
   const { status } = useRoomStore.getState();
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
-  if (status === "joined") sendRace({ t: "race-start", kind });
-  else startSolo(kind);
+  if (status === "joined") sendRace({ t: "race-start", kind, route });
+  else startSolo(kind, route);
   return "started";
 }
 
@@ -95,7 +96,7 @@ export function answerRace(join: boolean, switchCar = false) {
   const { race } = get();
   if (race?.phase !== "joining" || useRoomStore.getState().status !== "joined") return;
   if (join) {
-    // The race begins at Sempah, whatever start was chosen in the menu.
+    // The race begins at its own start line, whatever start was chosen in the menu.
     useGameStore.getState().keepRun();
     if (switchCar) switchToS15();
   }
@@ -128,7 +129,7 @@ export function report(run: RaceRun) {
   if (run.time !== null && !reported.kept) {
     reported.kept = true;
     reported.at = -Infinity;
-    set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.kind === "time" ? Math.round(run.time) : points) });
+    set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.route, race.kind === "time" ? Math.round(run.time) : points) });
     if (!isSolo(race)) {
       endSoloScore();
       waitForRoomScore(race.id);
@@ -145,7 +146,7 @@ export function report(run: RaceRun) {
     const news = `${metres} ${points}`;
     if (elapsed() < 0 || news === reported.sent) return;
     reported.sent = news;
-    sendRace({ t: "race-progress", id: race.id, metres: Math.min(metres, FINISH_METRES), points });
+    sendRace({ t: "race-progress", id: race.id, metres: Math.min(metres, finishOf(race.route)), points });
   }
   reported.at = net.now();
 }

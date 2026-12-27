@@ -1,62 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, Group, MeshStandardMaterial, SRGBColorSpace, Vector3 } from "three";
-import { climbFrame } from "../environment/climb";
-import { ROAD_WIDTH, roadSurfaceHeightAt } from "../environment/track";
-import { FINISH_METRES } from "../multiplayer/raceMessages";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { weatherLit } from "../graphics/weathering";
+import { GROUND_TEXTURE } from "../world/worldMaterials";
+import { CanvasTexture, Group, MeshStandardMaterial, SRGBColorSpace, TextureLoader } from "three";
+import { bannerGeometry, lineGeometry, lineOf, NIGHT } from "./finishShape";
 import { seesFinish, useRaceStore } from "./useRaceStore";
 
 const SEEN = 420;
-/** Two rows of squares, half a metre before the line. */
-const SQUARE = 0.75, ROWS = 2, ABOVE = 0.03;
-const POSTS = ROAD_WIDTH / 2 + 0.95, POST = 0.12;
-const LOW = 5.6, HIGH = 6.8;
-const NIGHT = "#0b2530", PAPER = "#fff1dc", SUN = "#ff4b2b";
-
-const { point, right, tangent } = climbFrame(FINISH_METRES - 0.01);
-const along = tangent.clone().setY(0).normalize();
-const at = (across: number, ahead: number, y?: number) => {
-  const place = point.clone().addScaledVector(right, across).addScaledVector(along, ahead);
-  return place.setY(y === undefined ? roadSurfaceHeightAt(place.x, place.z) + ABOVE : point.y + y);
-};
-
-/** The squares on the road and the two posts, in one mesh. */
-function lineGeometry() {
-  const positions: number[] = [], colors: number[] = [];
-  const quad = (a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) => {
-    for (const corner of [a, b, c, a, c, d]) { positions.push(...corner.toArray()); colors.push(color.r, color.g, color.b); }
-  };
-  const dark = new Color(NIGHT), light = new Color("#ecebe6"), post = new Color(SUN), columns = ROAD_WIDTH / SQUARE;
-  for (let row = 0; row < ROWS; row++) for (let column = 0; column < columns; column++) {
-    const x = column * SQUARE - ROAD_WIDTH / 2, z = (row - ROWS) * SQUARE;
-    quad(at(x, z), at(x, z + SQUARE), at(x + SQUARE, z + SQUARE), at(x + SQUARE, z), (row + column) % 2 ? dark : light);
-  }
-  for (const side of [-POSTS, POSTS]) {
-    const corners = [[-POST, -POST], [POST, -POST], [POST, POST], [-POST, POST]];
-    corners.forEach(([x, z], i) => {
-      const [nextX, nextZ] = corners[(i + 1) % 4];
-      quad(at(side + x, z, -1), at(side + nextX, nextZ, -1), at(side + nextX, nextZ, HIGH), at(side + x, z, HIGH), post);
-    });
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function bannerGeometry() {
-  // Seen from below the line, the left of the driver is on the side of `right`.
-  const corners = [at(POSTS, 0, LOW), at(-POSTS, 0, LOW), at(-POSTS, 0, HIGH), at(POSTS, 0, HIGH)];
-  const geometry = new BufferGeometry();
-  geometry.setAttribute("position", new Float32BufferAttribute(corners.flatMap(corner => corner.toArray()), 3));
-  geometry.setAttribute("uv", new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  geometry.computeVertexNormals();
-  return geometry;
-}
+const PAPER = "#fff1dc";
 
 function bannerTexture() {
   const canvas = document.createElement("canvas"), draw = canvas.getContext("2d")!;
@@ -81,17 +34,19 @@ function bannerTexture() {
 
 /** Marks where a race ends, for those in it. Nothing collides with it. */
 export function FinishLine() {
-  const group = useRef<Group>(null);
+  const group = useRef<Group>(null), route = useRaceStore(({ race }) => race?.route ?? "full");
+  const ground = useLoader(TextureLoader, GROUND_TEXTURE);
   const parts = useMemo(() => {
-    const texture = bannerTexture();
+    const texture = bannerTexture(), line = lineOf(route);
     return {
-      line: lineGeometry(), banner: bannerGeometry(), texture,
-      paint: new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: 2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      point: line.point,
+      line: lineGeometry(line), banner: bannerGeometry(line), texture,
+      paint: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: 2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ground, "paint"),
       cloth: new MeshStandardMaterial({ map: texture, roughness: 0.9, side: 2 }),
     };
-  }, []);
-  useEffect(() => () => Object.values(parts).forEach(part => part.dispose()), [parts]);
-  useFrame(({ camera }) => { group.current!.visible = seesFinish(useRaceStore.getState()) && camera.position.distanceTo(point) < SEEN; });
+  }, [route, ground]);
+  useEffect(() => () => [parts.line, parts.banner, parts.texture, parts.paint, parts.cloth].forEach(part => part.dispose()), [parts]);
+  useFrame(({ camera }) => { group.current!.visible = seesFinish(useRaceStore.getState()) && camera.position.distanceTo(parts.point) < SEEN; });
   return <group ref={group} name="Finish line">
     <mesh geometry={parts.line} material={parts.paint} receiveShadow />
     <mesh geometry={parts.banner} material={parts.cloth} />

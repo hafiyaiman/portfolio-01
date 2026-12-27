@@ -1,11 +1,26 @@
 // The Papan Suhu: the big temperature screen above the open car park between Highlands Hotel and Genting Grand.
-// Its place is Google Maps' "Big Screen (SUHU)"; the way it looks and the rows of the car park are by eye, from a photo taken there and from above.
-import { yardAt } from "./hotelDrive.ts";
+// Its place is Google Maps' "Big Screen (SUHU)". Its width and depth are measured from the air, its heights from photos with people in front of it; the rows of the car park are by eye.
+import { driveLevel, yardAt } from "./hotelDrive.ts";
 
 /** Foot of the screen's middle. It looks a little west of south, over the road and the car park. */
 export const SCREEN_AT = { x: 884.5, z: -1540.5, facing: 184 * Math.PI / 180 };
-/** The screen, in metres: its width, the heights of its edges, and the same for the board with the numbers on top. */
-export const SCREEN = { width: 16, bottom: 3.4, top: 9.4, board: { width: 6.4, bottom: 9.7, top: 12.3 }, front: 0.5 };
+/** The level plaza at its foot: its height, half its width, and how far it reaches behind and in front of the screen. */
+export const PLAZA = { level: -0.35, side: 11, back: -3, front: 8.5 };
+/** The lit picture, in metres from the foot: its width and the heights of its edges, with the line of running text along its bottom. Round it the grey frame, and on top the box with the numbers. */
+export const SCREEN = {
+  width: 15.2, bottom: 3.85, top: 11.35, front: 0.5, ticker: 0.42,
+  frame: { width: 16.1, bottom: 2.15, top: 11.7, back: -2 },
+  board: { width: 2.8, bottom: 11.7, top: 13.15 },
+};
+
+/** Metres the land runs out into the plaza's level, and what lies between the two under the paving. */
+const EASE = 5, BED = 0.12, MARGIN = 6;
+/** The height the land takes below the plaza and how much of it counts at a place: 1 under the paving, 0 away from it. */
+export function terraceAt(x: number, z: number) {
+  const dx = x - SCREEN_AT.x, dz = z - SCREEN_AT.z, fx = Math.sin(SCREEN_AT.facing), fz = -Math.cos(SCREEN_AT.facing), a = dx * fz - dz * fx, b = dx * fx + dz * fz;
+  const past = Math.hypot(Math.max(0, Math.abs(a) - PLAZA.side - MARGIN), Math.max(0, PLAZA.back - MARGIN - b, b - PLAZA.front - 1.5)), t = Math.min(1, past / EASE);
+  return { level: driveLevel(SCREEN_AT.x, SCREEN_AT.z) + PLAZA.level - BED, share: 1 - t * t * (3 - 2 * t) };
+}
 
 /** Kerbs with a hedge on them that part the rows and the roads, as lines with half their width. */
 export const ISLANDS = ([
@@ -39,3 +54,12 @@ export const PICTURES = 3;
 const EACH_MS = 8000;
 /** Which picture shows, the same for everyone. */
 export const pictureAt = (now: number, still: boolean) => still ? 0 : Math.floor(now / EACH_MS) % PICTURES;
+
+/** Metres a second at which the text below the picture runs to the left. */
+const RUN = 1.4;
+/** How far the text has run, as a share of its strip of `length` metres. It stands still for who wants less motion. */
+export const tickerAt = (now: number, length: number, still: boolean) => still ? 0 : now / 1000 * RUN % length / length;
+
+const SEGMENTS: Record<string, string> = { "0": "1111110", "1": "0110000", "2": "1101101", "3": "1111001", "4": "0110011", "5": "1011011", "6": "1011111", "7": "1110000", "8": "1111111", "9": "1111011", C: "1001110", "-": "0000001" };
+/** Which bars of a seven-segment digit burn: top, upper right, lower right, bottom, lower left, upper left, middle. */
+export const segmentsOf = (symbol: string) => Array.from(SEGMENTS[symbol] ?? "0000000", bar => bar === "1");

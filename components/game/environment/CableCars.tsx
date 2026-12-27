@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import { BufferGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, Matrix4, MeshStandardMaterial, Sphere, Vector3 } from "three";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { BufferGeometry, Float32BufferAttribute, InstancedMesh, LineBasicMaterial, Matrix4, MeshStandardMaterial, Sphere, TextureLoader, Vector3 } from "three";
 import { serverClock } from "../multiplayer/connection";
+import { GROUND_TEXTURE } from "../world/worldMaterials";
+import { weatherLit } from "../graphics/weathering";
 import { frameStats } from "../graphics/frameStats";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { cableLoop, type CableLine } from "./cableCar";
@@ -37,7 +39,7 @@ function structures({ name, stops, loop: { spans } }: (typeof lines)[number]) {
     const ends = [...(i ? [-1] : []), ...(i < stops.length - 1 ? [1] : [])];
     return {
       key: `${name} ${i}`, position: [stop.x, stop.foot, stop.z] as const, turn: Math.atan2(a.dx + b.dx, a.dz + b.dz),
-      geometry: stop.station ? stationGeometry(height, ends, STRIPES[name]) : towerGeometry(height),
+      station: stop.station, geometry: stop.station ? stationGeometry(height, ends, STRIPES[name]) : towerGeometry(height),
     };
   });
 }
@@ -53,16 +55,18 @@ const matrix = new Matrix4(), spot = new Vector3();
 /** The two cable cars over the road. They only move for show: nothing collides with them. */
 export function CableCars() {
   const { shadows, viewDistance } = useQuality(), cast = shadows === "high" || shadows === "ultra";
+  const ground = useLoader(TextureLoader, GROUND_TEXTURE);
   const parts = useMemo(() => ({
     cabin: cabinGeometry(), ropes: lines.flatMap(ropeGeometries), built: lines.flatMap(structures),
-    steel: new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), glass: new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }),
+    steel: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), ground, "steel"), glass: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.15 }), ground, "panel"),
+    walls: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), ground, "paint"),
     rope: new LineBasicMaterial({ color: "#2b2e30" }),
     point: new BufferGeometry().setAttribute("position", new Float32BufferAttribute(new Float32Array(18), 3)).setAttribute("normal", new Float32BufferAttribute(new Float32Array(18), 3)).setAttribute("color", new Float32BufferAttribute(new Float32Array(18), 3)),
-  }), []);
+  }), [ground]);
   const ref = useRef<InstancedMesh>(null), alone = useRef({ time: 0, seen: 0 });
   useEffect(() => () => {
     for (const geometry of [parts.cabin, parts.point, ...parts.ropes, ...parts.built.map(b => b.geometry)]) geometry.dispose();
-    for (const material of [parts.steel, parts.glass, parts.rope]) material.dispose();
+    for (const material of [parts.steel, parts.glass, parts.walls, parts.rope]) material.dispose();
   }, [parts]);
   useFrame(({ camera }) => {
     const mesh = ref.current;
@@ -86,8 +90,9 @@ export function CableCars() {
   return <group name="CableCars">
     <instancedMesh ref={ref} args={[parts.cabin, parts.glass, CABINS]} count={0} frustumCulled={false} castShadow={cast} boundingSphere={ALL} />
     <mesh geometry={parts.point} material={parts.steel} frustumCulled={false} castShadow={cast} receiveShadow />
+    <mesh geometry={parts.point} material={parts.walls} frustumCulled={false} castShadow={cast} receiveShadow />
     <lineSegments geometry={parts.point} material={parts.rope} frustumCulled={false} />
-    {parts.built.map(({ key, position, turn, geometry }) => <mesh key={key} geometry={geometry} material={parts.steel} position={position} rotation-y={turn} castShadow={cast} receiveShadow />)}
+    {parts.built.map(({ key, position, turn, station, geometry }) => <mesh key={key} geometry={geometry} material={station ? parts.walls : parts.steel} position={position} rotation-y={turn} castShadow={cast} receiveShadow />)}
     {parts.ropes.map((geometry, i) => <lineSegments key={i} geometry={geometry} material={parts.rope} />)}
   </group>;
 }

@@ -3,7 +3,7 @@
 // With OWNER_KEY set it takes its players off the list again, so set it for a server that people use.
 import assert from 'node:assert/strict';
 import { newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
-import { FINISH_METRES, START_METRES } from '../components/game/multiplayer/raceMessages.ts';
+import { finishOf, lengthOf, ROUTE_IDS, START_METRES } from '../components/game/multiplayer/raceRoutes.ts';
 import { parseListReply } from '../components/game/multiplayer/scoreMessages.ts';
 import { soonest } from './scoreRules.ts';
 
@@ -12,11 +12,13 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const newKey = () => newRoomCode() + newRoomCode();
 const ask = (message, headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(message) });
 const told = async message => { const response = await ask(message); assert.equal(response.status, 200, await response.clone().text()); return response.json(); };
-const listed = async (key, room) => { const list = parseListReply(await told({ t: 'list', key, ...(room && { room }) })); assert.ok(list); return list; };
+const listed = async (key, room, route) => { const list = parseListReply(await told({ t: 'list', key, ...(route && { route }), ...(room && { room }) })); assert.ok(list); return list; };
+/** By the server's word, because an earlier test player may have the same name. */
+const isOn = ({ rows, own }) => !!own || rows.some(({ you }) => you);
 const names = ({ rows, own }) => [...rows, ...(own ? [own] : [])].map(({ name }) => name);
-const LENGTH = FINISH_METRES - START_METRES, name = what => `Test ${what}`;
+const name = what => `Test ${what}`;
 
-const solo = newKey(), a = newKey(), b = newKey(), cheat = newKey(), code = newRoomCode();
+const solo = newKey(), a = newKey(), b = newKey(), cheat = newKey(), down = newKey(), code = newRoomCode();
 assert.equal((await ask({ t: 'list', key: solo }, { Origin: 'https://example.com' })).status, 403, 'another site');
 assert.equal((await ask({ t: 'list', key: 'x' })).status, 400);
 assert.equal((await fetch(url)).status, 405);
@@ -29,13 +31,13 @@ assert.deepEqual(await told({ t: 'finish', key: cheat, run: quick.run, name: nam
 console.log('an invented run is refused');
 
 /** Seconds from Go at which a car that needs `seconds` for the road is here: slow where the road is slow. */
-const passes = (metres, seconds) => soonest(metres) / soonest(FINISH_METRES) * seconds;
+const passes = (metres, seconds, route = 'full') => soonest(metres, route) / soonest(finishOf(route), route) * seconds;
 
 /** Drives alone. `pause` ms go by at the end without the game's clock. */
-async function drive(key, who, kind, car, seconds, { points = 0, pause = 0 } = {}) {
-  const { run } = await told({ t: 'start', key, kind, car }), began = performance.now();
+async function drive(key, who, kind, car, seconds, { points = 0, pause = 0, route } = {}) {
+  const LENGTH = lengthOf(route ?? 'full'), { run } = await told({ t: 'start', key, kind, car, ...(route && { route }) }), began = performance.now();
   for (let km = 1; km * 1000 < LENGTH; km++) {
-    await wait(began + passes(START_METRES + km * 1000, seconds) * 1000 - performance.now());
+    await wait(began + passes(START_METRES + km * 1000, seconds, route) * 1000 - performance.now());
     await told({ t: 'progress', key, run, metres: START_METRES + km * 1000, points: Math.round(points * km * 1000 / LENGTH) });
   }
   await wait(began + seconds * 1000 + pause - performance.now());
@@ -97,26 +99,32 @@ const results = await Promise.allSettled([
     assert.deepEqual(news, { counted: false, why: 'paused' });
     console.log('a paused run does not');
   }),
+  drive(down, 'down', 'time', 's70', 170, { route: 'downhill' }).then(async news => {
+    assert.equal(news.counted, true);
+    const on = async route => names((await listed(down, undefined, route)).global.time).includes(name('down'));
+    assert.deepEqual([await on('downhill'), await on('descent'), await on('full')], [true, false, false]);
+    console.log('a run down the mountain counts on its own list only');
+  }),
   raceInRoom(),
 ]);
 try {
   for (const { reason } of results) if (reason) throw reason;
   let { global, shown } = await listed(solo);
-  assert.ok(shown && names(global.drift).includes(name('solo')) && names((await listed(a)).global.time).includes(name('a')) && !names((await listed(cheat)).global.time).includes(name('paused')));
+  assert.ok(shown && isOn(global.drift) && isOn((await listed(a)).global.time) && !isOn((await listed(cheat)).global.time));
   await told({ t: 'show', key: solo, show: false });
   ({ global, shown } = await listed(solo));
-  assert.deepEqual([shown, names(global.drift).includes(name('solo'))], [false, false]);
+  assert.deepEqual([shown, isOn(global.drift)], [false, false]);
   await told({ t: 'show', key: solo, show: true });
-  assert.ok(names((await listed(solo)).global.drift).includes(name('solo')));
+  assert.ok(isOn((await listed(solo)).global.drift));
   console.log('hiding and showing again');
 } finally {
   if (owner) {
     // Only the players of this run: a real one may be called Test too.
     await told({ t: 'show', key: solo, show: true });
-    const own = async () => (await Promise.all([solo, a, b, cheat].map(async key => {
-      const { global } = await listed(key);
+    const own = async () => (await Promise.all([solo, a, b, cheat, down].flatMap(key => ROUTE_IDS.map(async route => {
+      const { global } = await listed(key, undefined, route);
       return Object.values(global).flatMap(list => [...list.rows, ...(list.own ? [list.own] : [])]).filter(({ you }) => you);
-    }))).flat();
+    })))).flat();
     for (const { number } of await own()) await told({ t: 'owner', owner, act: 'remove', number });
     assert.deepEqual(await own(), []);
     console.log('the test players are off the list');

@@ -1,5 +1,5 @@
 import {
-  ClampToEdgeWrapping, DataTexture, DataUtils, DoubleSide, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, MathUtils, MeshStandardMaterial,
+  ClampToEdgeWrapping, DataTexture, DataUtils, DoubleSide, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, MathUtils, MeshBasicMaterial, MeshStandardMaterial,
   NoColorSpace, RepeatWrapping, RGBAFormat, Vector2, Vector3, Vector4, type Material, type Side, type Texture,
 } from "three";
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from "../environment/climb.ts";
@@ -7,6 +7,7 @@ import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "..
 import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
 import { addLamps, lightByLamps } from "../graphics/nightLights.ts";
 import { allowPlain, PLAIN as PLAIN_SHADING } from "../graphics/plainShading.ts";
+import { TUNNEL_SURFACE, weather, WEATHERING, type Wear } from "../graphics/weathering.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
 
@@ -423,9 +424,23 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
   rough -= 0.3 * damp;
 
   float grime = smoothstep(${GRIME.map(v => v.toFixed(3)).join(", ")}, side - (three ? ${THIRD.grime.toFixed(3)} : 0.0) + (b.g - 0.4) * 1.2);
+  // The small roads begin beyond the edge. This one's dirt does not lie on them.
+  grime *= 1.0 - smoothstep(${(ROAD_WIDTH / 2 + 0.3).toFixed(1)}, ${(ROAD_WIDTH / 2 + 1.8).toFixed(1)}, side);
   color = mix(color, mix(${linear("#4a4030")}, ${linear("#46562c")}, tone.y) * (0.6 + 0.8 * a.a), grime * settled * 0.6);
   surface = vec2(rough, min(1.0, 16.0 / away));
   return vec4(color, (a.a - crack * 0.6) * 0.012);
+}
+`;
+
+/** Kerbs, paint, walls and dividers have only a colour of their own. It is replaced here, so `diffuseColor` must not count it twice. */
+const FLAT_COLOR = WEATHERING + /* glsl */`
+vec4 flatColor(vec3 p, vec3 n, vec3 dx, vec3 dy, float away, inout vec2 surface) {
+  vec2 at, atX, atY;
+  float upright;
+  wearPlane(n, p, dx, dy, at, atX, atY, upright);
+  vec4 worn = weatheredPaint(vColor.rgb, at, atX, atY, upright);
+  surface = vec2(0.88, min(1.0, 12.0 / away));
+  return vec4(worn.rgb / max(vColor.rgb, vec3(0.004)), worn.a);
 }
 `;
 
@@ -437,11 +452,10 @@ const PAINT = {
   Ground: /* glsl */`
   if (vGroundKind < 1.5) return terrainColor(p, n, tone, away, dx, dy, surface);
   if (vGroundKind < 2.5) return roadColor(p, n, tone, away, dx, dy, surface);
-  // Kerbs, paint and concrete show their vertex colours.
-  surface = vec2(0.85, 0.0);
-  return vec4(1.0, 1.0, 1.0, 0.0);`,
+  return flatColor(p, n, dx, dy, away, surface);`,
+  Flat: "return flatColor(p, n, dx, dy, away, surface);",
 };
-const IS_VERGE = { Terrain: "false", Verge: "true", Pavement: "false", Ground: "(vGroundKind > 0.5)" };
+const IS_VERGE = { Terrain: "false", Verge: "true", Pavement: "false", Ground: "(vGroundKind > 0.5)", Flat: "false" };
 
 const FRAGMENT_COLOR = /* glsl */`
 vec2 groundSurface = vec2(1.0);
@@ -471,7 +485,7 @@ function inject(source: string, marker: string, added: string) {
 type GroundName = keyof typeof PAINT;
 
 function groundMaterial(name: GroundName, side: Side, ground: Texture) {
-  const joined = name === "Ground", material = new MeshStandardMaterial({ name, side, metalness: 0, vertexColors: joined });
+  const joined = name === "Ground", material = new MeshStandardMaterial({ name, side, metalness: 0, vertexColors: joined || name === "Flat" });
   const { texture, area, grid } = getRoadMap();
   material.defines!.GROUND_IS_VERGE = IS_VERGE[name];
   material.customProgramCacheKey = () => `ground-lamps-${name}`;
@@ -480,9 +494,10 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
     const kind = joined ? "varying float vGroundKind;\n" : "";
     shader.vertexShader = inject(shader.vertexShader, "#include <common>", (joined ? `attribute float groundKind;\n${kind}` : "") + VERTEX_DECLARATIONS);
     shader.vertexShader = inject(shader.vertexShader, "#include <project_vertex>", (joined ? "vGroundKind = groundKind;\n" : "") + VERTEX_MAIN);
-    const colors = (name === "Pavement" ? "" : TERRAIN_COLOR) + (name === "Pavement" || joined ? ROAD_COLOR : "");
+    const colors = (name === "Pavement" || name === "Flat" ? "" : TERRAIN_COLOR) + (name === "Pavement" || joined ? ROAD_COLOR : "") + (name === "Flat" || joined ? FLAT_COLOR : "");
     const paint = `vec4 groundColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout vec2 surface) {\n${PAINT[name]}\n}\n`;
-    let fragment = inject(shader.fragmentShader, "#include <common>", kind + FRAGMENT_DECLARATIONS + colors + paint);
+    // After the vertex colour is declared, because the painted parts read it.
+    let fragment = inject(shader.fragmentShader, "#include <color_pars_fragment>", kind + FRAGMENT_DECLARATIONS + colors + paint);
     fragment = inject(fragment, "#include <color_fragment>", FRAGMENT_COLOR);
     fragment = inject(fragment, "#include <roughnessmap_fragment>", "roughnessFactor *= groundSurface.x;");
     shader.fragmentShader = inject(fragment, "#include <normal_fragment_maps>", FRAGMENT_NORMAL);
@@ -492,15 +507,35 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
   return material;
 }
 
-const SOURCE_NAMES = ["Terrain", "Verge", "Pavement"] as const;
+const SOURCE_NAMES = ["Terrain", "Verge", "Pavement", "Flat"] as const;
+/** What wears the other materials. */
+const WEAR: Record<string, Wear> = { "Galvanized steel": "steel", Roadside: "sheet", Toll: "sheet", Resort: "facade" };
+
+/** No daylight falls into the tunnels: the light of their lamps is in the vertex colours. */
+function tunnelMaterial(ground: Texture) {
+  const material = new MeshBasicMaterial({ name: "Tunnel", vertexColors: true, side: DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.groundMap = { value: ground };
+    const varyings = "varying vec2 vTunnelPlace;\nvarying vec3 vTunnelFace;\n";
+    shader.vertexShader = inject(inject(shader.vertexShader, "#include <common>", varyings), "#include <project_vertex>", "vTunnelPlace = uv;\nvTunnelFace = normal;");
+    shader.fragmentShader = inject(inject(shader.fragmentShader, "#include <common>", `uniform sampler2D groundMap;\n${varyings}${WEATHERING}${TUNNEL_SURFACE}`),
+      "#include <color_fragment>", "diffuseColor.rgb = tunnelSurface(diffuseColor.rgb, vTunnelPlace, normalize(vTunnelFace));");
+  };
+  material.customProgramCacheKey = () => "tunnel";
+  return material;
+}
 
 /** Replaces the ground materials of the world library, adds the one for joined ground and passes the rest through. */
 export function createWorldMaterials(library: Record<string, Material>, ground: Texture): Record<string, Material> {
   const materials = { ...library };
-  for (const name of SOURCE_NAMES) if (library[name]) materials[name] = groundMaterial(name, name === "Verge" ? DoubleSide : library[name].side, ground);
+  for (const name of SOURCE_NAMES) if (library[name]) materials[name] = groundMaterial(name, name === "Verge" || name === "Flat" ? DoubleSide : library[name].side, ground);
   // Kerbs and verges are open sheets, so everything joined with them is drawn from both sides.
   if (library.Terrain) materials.Ground = groundMaterial("Ground", DoubleSide, ground);
-  for (const [name, material] of Object.entries(library)) if (materials[name] === material) lightByLamps(material, name === "Resort");
+  if (library.Tunnel) materials.Tunnel = tunnelMaterial(ground);
+  for (const [name, material] of Object.entries(library)) if (materials[name] === material) {
+    lightByLamps(material, name === "Resort" ? "windows" : name === "Toll" ? "toll" : "");
+    if (WEAR[name]) weather(material, ground, WEAR[name], { compile: material.onBeforeCompile, key: material.customProgramCacheKey() });
+  }
   // Signs and facades are mostly seen at a flat angle.
   for (const name of ["Roadside", "Toll", "Resort"]) {
     const map = (library[name] as MeshStandardMaterial | undefined)?.map;
@@ -511,6 +546,6 @@ export function createWorldMaterials(library: Record<string, Material>, ground: 
 
 /** Frees what createWorldMaterials made. The library and the ground texture belong to their loaders. */
 export function disposeWorldMaterials(materials: Record<string, Material>) {
-  for (const name of [...SOURCE_NAMES, "Ground"]) materials[name]?.dispose();
+  for (const name of [...SOURCE_NAMES, "Ground", "Tunnel"]) materials[name]?.dispose();
   roadMap?.texture.dispose();
 }

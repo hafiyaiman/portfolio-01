@@ -1,5 +1,6 @@
-/** Metres from Genting Sempah, repeated here so the room server does not bundle the road. */
-export const START_METRES = 60, FINISH_METRES = 13176.95;
+import { isRoute, type RouteId } from "./raceRoutes.ts";
+
+export { FINISH_METRES, START_METRES } from "./raceRoutes.ts";
 export const JOIN_MS = 15_000, COUNTDOWN_MS = 8000, HELD_SEAT_MS = 60_000;
 const MOST_RACERS = 8, CLOCK_WRAP = 2 ** 32;
 
@@ -16,7 +17,7 @@ export type Racer = {
   /** Null once the seat may belong to someone else. */
   slot: number | null;
   name: string;
-  /** Farthest metre of the route reached properly. */
+  /** Farthest metre reached properly, counted from START_METRES on every route. */
   progress: number;
   points: number;
   /** Milliseconds from Go. */
@@ -24,9 +25,9 @@ export type Racer = {
   outcome: Outcome;
 };
 /** `closes` and `go` are server clock in ms, unsigned 32 bit. `racers` are in order, best first. */
-export type RaceView = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
+export type RaceView = { id: number; kind: RaceKind; route: RouteId; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
 export type RaceRequest =
-  | { t: "race-start"; kind: RaceKind }
+  | { t: "race-start"; kind: RaceKind; route: RouteId }
   | { t: "race-answer"; id: number; join: boolean }
   | { t: "race-leave"; id: number }
   | { t: "race-progress"; id: number; metres: number; points: number }
@@ -48,8 +49,8 @@ const isCount = (value: unknown, below = Infinity): value is number => Number.is
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => (list as readonly unknown[]).includes(value);
 
 export function parseRaceRequest(value: Fields): RaceRequest | null {
-  const { t, id, kind, join, metres, points, time } = value;
-  if (t === "race-start") return isOneOf(KINDS, kind) ? { t, kind } : null;
+  const { t, id, kind, route = "full", join, metres, points, time } = value;
+  if (t === "race-start") return isOneOf(KINDS, kind) && isRoute(route) ? { t, kind, route } : null;
   if (!isCount(id)) return null;
   if (t === "race-answer") return typeof join === "boolean" ? { t, id, join } : null;
   if (t === "race-leave") return { t, id };
@@ -68,9 +69,10 @@ function readRacer(value: unknown): Racer | null {
 
 export function parseRace(value: unknown): RaceView | null {
   if (!value || typeof value !== "object") return null;
-  const { id, kind, phase, by, closes, go, racers } = value as Fields;
-  if (!isCount(id) || !isOneOf(KINDS, kind) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
+  // A server from before the routes knows the full climb only.
+  const { id, kind, route = "full", phase, by, closes, go, racers } = value as Fields;
+  if (!isCount(id) || !isOneOf(KINDS, kind) || !isRoute(route) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
   if (!isCount(closes, CLOCK_WRAP) || !isCount(go, CLOCK_WRAP) || !Array.isArray(racers) || racers.length > MOST_RACERS) return null;
   const read = racers.map(readRacer);
-  return read.every(racer => racer !== null) ? { id, kind, phase, by, closes, go, racers: read } : null;
+  return read.every(racer => racer !== null) ? { id, kind, route, phase, by, closes, go, racers: read } : null;
 }

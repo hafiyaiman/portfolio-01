@@ -4,8 +4,10 @@ import { Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { CLIMB_LENGTH, climbFrame, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { ROUTE_LENGTH } from '../../components/game/environment/route.ts';
+import { RING } from '../../components/game/environment/resortLines.ts';
+import { halfAt, inTunnel, resortFrame, ROAD_NAMES, roadLength } from '../../components/game/environment/resortRoads.ts';
 import { SPLIT } from '../../components/game/environment/toll.ts';
-import { isRoadsidePosition, LANE_WIDTH, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, SPAWN_DISTANCE } from '../../components/game/environment/track.ts';
+import { isRoadsidePosition, LANE_WIDTH, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, SPAWN_DISTANCE } from '../../components/game/environment/track.ts';
 import { readGround, WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE, railPosts } from '../climb/road.mjs';
 import { createAtlas, guideSize } from './signs.mjs';
@@ -356,6 +358,12 @@ function planSigns(course, slopes, taken, lamps) {
   guide('guideClimb', 2620, distances(2620, resort, firstWorld));
   guide('guideResort', grand - 130, [{ place: 'Genting Highlands', direction: 'ahead' }, { place: 'First World', direction: 'ahead' }]);
   guide('guideFirstWorld', tower - 90, [{ place: 'First World', direction: toward(tower, landmarks.Landmark_FirstWorld_Tower_1) }]);
+  // Where the small roads leave. Both ways to SkyAvenue share one picture, or the atlas would need another thousand rows.
+  for (const [name, road, end, place] of [['guidePark', 'park', 0, 'Theme Park'], ['guideSky', 'sky', 0, 'SkyAvenue'], ['guideSky', 'link', 1, 'SkyAvenue']]) {
+    const mouth = s => { const { x, z } = resortFrame(road, end ? roadLength(road) - s : s); return new Vector3(x, 0, z); }, d = nearestLoopPoint(mouth(0).x, mouth(0).z).distance, direction = toward(d, mouth(25));
+    if (guides[name] && guides[name][0].direction !== direction) throw new Error(`${name} points two ways`);
+    guide(name, d - 90, [{ place, direction }], { late: 20 });
+  }
   guide('guideDown', 5750, ahead('Awana', 'Gohtong Jaya', 'Genting Sempah', 'Kuala Lumpur'));
   guide('guideValley', 7700, ahead('Gohtong Jaya', 'Genting Sempah', 'Kuala Lumpur'));
   // Ahead ends at the fork, so this sign counts the metres down the climb and the next one points.
@@ -405,6 +413,24 @@ export function planLamps(road = LOOP, from = 20, to = road.length) {
     .filter(({ p }) => isClear(p, CLEARANCE));
 }
 
+/** Street lamps along the small roads round the resort, 45 m apart, where no building or tunnel takes their place. */
+export function planSideLamps(course) {
+  const lamps = [], GAP = 45;
+  for (const name of [...ROAD_NAMES, 'ring']) for (let s = GAP / 2; s < roadLength(name); s += name === 'ring' ? 10 : GAP) {
+    if (inTunnel(name, s - 4) || inTunnel(name, s + 4)) continue;
+    const { x, z, rx, rz } = resortFrame(name, s), away = halfAt(name, s) - ROAD_WIDTH / 2 + RAIL_OFFSET + 1.05;
+    for (const side of [1, -1]) {
+      const p = new Vector3(x + rx * away * side, 0, z + rz * away * side);
+      // The island in the middle stays free.
+      if (Math.hypot(p.x - RING.x, p.z - RING.z) < RING.radius || !isClear(p, CLEARANCE) || course.built(p.x, p.z) || lamps.some(other => plan(other.p, p) < 25)) continue;
+      p.y = roadSurfaceHeightAt(x, z);
+      lamps.push({ road: name, d: s, p, inward: new Vector3(-rx * side, 0, -rz * side) });
+      break;
+    }
+  }
+  return lamps;
+}
+
 /** Lamps with an arm over each way, on the wall between them. `free(d)` tells where one may stand. */
 export function planTwinLamps(road, from, to, free) {
   return Array.from({ length: Math.ceil((to - from) / 55) }, (_, i) => from + i * 55).filter(free).map(d => {
@@ -446,8 +472,8 @@ export function planChevrons(course, road = LOOP, { from = 25, taken = [], gap =
 /** Middle of the concrete ledge behind the rail, from the centreline. */
 export const EDGE = LEDGE - 0.2;
 
-/** Posts of the drawn rail beside one road; the turning circle belongs to the climb, the drive to the hotel to the loop. */
-export const planRailPosts = name => railPosts().filter(({ road }) => ['loop', 'drive', 'yard'].includes(road) === (name === 'loop'));
+/** Posts of the drawn rail beside one road; the turning circle belongs to the climb, every small road to the loop. */
+export const planRailPosts = name => railPosts().filter(({ road }) => ['climb', 'circle'].includes(road) === (name !== 'loop'));
 
 /** Kilometres from Genting Sempah, up the climb and round the loop. */
 export const KILOMETRES = Math.floor(ROUTE_LENGTH / 1000);
@@ -482,7 +508,10 @@ export async function planRoadside(ground) {
   const lamps = planLamps(LOOP, 20, 20 + Math.floor(ROAD_LENGTH / 55) * 55), chevrons = planChevrons(course);
   const kilometrePosts = planKilometrePosts(course, LOOP, CLIMB_LENGTH, Math.ceil(CLIMB_LENGTH / 1000), KILOMETRES);
   const taken = [...lamps.map(({ p }) => ({ p, r: 2 })), ...chevrons.map(({ p }) => ({ p, r: 3 })), ...kilometrePosts.map(({ p }) => ({ p, r: 3 }))];
-  return { course, slopes, chevrons, kilometrePosts, railPosts: planRailPosts('loop'), ...planSigns(course, slopes, taken, lamps) };
+  const sideLamps = planSideLamps(course);
+  taken.push(...sideLamps.map(({ p }) => ({ p, r: 2 })));
+  const planned = planSigns(course, slopes, taken, lamps);
+  return { course, slopes, chevrons, kilometrePosts, railPosts: planRailPosts('loop'), ...planned, lamps: [...planned.lamps, ...sideLamps] };
 }
 
 /** Collects flat-shaded quads. Corners run anticlockwise from bottom left as seen from the front. */

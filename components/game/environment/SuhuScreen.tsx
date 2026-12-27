@@ -2,16 +2,19 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { CanvasTexture, LinearFilter, type Group, SRGBColorSpace } from "three";
+import { CanvasTexture, LinearFilter, type Group, type MeshBasicMaterial, RepeatWrapping, SRGBColorSpace } from "three";
 import { serverClock } from "../multiplayer/connection";
 import { frameStats } from "../graphics/frameStats";
+import { daylight } from "../graphics/nightLights";
 import { temperatureAt } from "../weather/weather";
 import { weatherNow } from "../weather/useWeatherStore";
-import { PICTURES, pictureAt, SCREEN } from "./papanSuhu";
+import { PICTURES, pictureAt, SCREEN, segmentsOf, tickerAt } from "./papanSuhu";
 import { papanSuhuPlace } from "./track";
 
-const SEEN = 700, WIDE = 1024, HIGH = 384;
+const SEEN = 700, WIDE = 1024, HIGH = 480;
 const { origin, front } = papanSuhuPlace();
+/** Brightness of the picture under the sun, as a share of that at night. */
+const DAY = 0.72;
 const FONT = "'Barlow Semi Condensed', 'Arial Narrow', Arial, sans-serif";
 
 function words(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left") {
@@ -21,60 +24,33 @@ function words(c: CanvasRenderingContext2D, text: string, x: number, y: number, 
   c.fillText(text, x, y);
 }
 
-function ridge(c: CanvasRenderingContext2D, base: number, tall: number, seed: number, color: string) {
-  c.fillStyle = color;
-  c.beginPath();
-  c.moveTo(0, HIGH);
-  for (let x = 0; x <= WIDE; x += 8) c.lineTo(x, base - tall * (0.5 + 0.3 * Math.sin(x / 130 + seed) + 0.15 * Math.sin(x / 47 + seed * 3) + 0.05 * Math.sin(x / 17 + seed)));
-  c.lineTo(WIDE, HIGH);
-  c.fill();
-}
-
-function sky(c: CanvasRenderingContext2D, stops: string[]) {
-  const fill = c.createLinearGradient(0, 0, 0, HIGH);
-  stops.forEach((color, i) => fill.addColorStop(i / (stops.length - 1), color));
+/** Three pictures of our own, each a view out of the game with a few words on it: the peak, the kabus, and a drift. */
+const PLACES = ["puncak", "kabus", "drift"].map(name => `/maps/genting/suhu/${name}.webp?v=1`);
+const WORDS: ((c: CanvasRenderingContext2D) => void)[] = [
+  c => {
+    shade(c, 0, 0, 640, 0, "8,24,34");
+    words(c, "SELAMAT DATANG", 56, 300, 92, "#ffffff");
+    words(c, "KE PUNCAK", 56, 392, 92, "#ffe08a");
+  },
+  c => {
+    shade(c, 0, HIGH, 0, 200, "6,30,38");
+    words(c, "KABUS TEBAL?", 512, 366, 108, "#ffffff", "center");
+    words(c, "PASANG LAMPU, PANDU PERLAHAN", 512, 432, 54, "#ffe08a", "center");
+  },
+  c => {
+    shade(c, 0, 0, 700, 0, "40,6,30");
+    words(c, "LEPAK DULU,", 56, 296, 104, "#ffffff");
+    words(c, "DRIFT KEMUDIAN", 56, 396, 104, "#ffd35c");
+  },
+];
+/** Darkens the picture from one place towards another, so that words stand out. */
+function shade(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, color: string) {
+  const fill = c.createLinearGradient(x0, y0, x1, y1);
+  fill.addColorStop(0, `rgba(${color},0.8)`);
+  fill.addColorStop(1, `rgba(${color},0)`);
   c.fillStyle = fill;
   c.fillRect(0, 0, WIDE, HIGH);
 }
-
-/** Three pictures of our own: sunrise over the ridges, a word about kabus, and a drift. */
-const DRAW: ((c: CanvasRenderingContext2D) => void)[] = [
-  c => {
-    sky(c, ["#16306b", "#c2508a", "#ffb35c", "#ffe2a0"]);
-    c.fillStyle = "#fff1c4";
-    c.beginPath();
-    c.arc(735, 232, 58, 0, 7);
-    c.fill();
-    ridge(c, 330, 150, 1, "#8c4a86");
-    ridge(c, 365, 120, 4, "#4c2f6b");
-    ridge(c, 400, 90, 7, "#1d1b45");
-    words(c, "SELAMAT DATANG", 56, 118, 92, "#ffffff");
-    words(c, "KE PUNCAK", 56, 206, 92, "#ffe08a");
-  },
-  c => {
-    sky(c, ["#0b5f73", "#5fa7ad", "#d8ecec"]);
-    ridge(c, 280, 130, 2, "#2f7f86");
-    for (const [y, a] of [[250, 0.55], [300, 0.7], [345, 0.85]]) {
-      c.fillStyle = `rgba(236,246,246,${a})`;
-      for (let x = -60; x < WIDE; x += 150) { c.beginPath(); c.ellipse(x + y % 70, y, 130, 26, 0, 0, 7); c.fill(); }
-    }
-    words(c, "KABUS TEBAL?", 512, 128, 104, "#ffffff", "center");
-    words(c, "PASANG LAMPU, PANDU PERLAHAN", 512, 336, 56, "#06343f", "center");
-  },
-  c => {
-    sky(c, ["#23063c", "#7a0f5b", "#ff5a36"]);
-    c.lineCap = "round";
-    for (const [r, color, w] of [[250, "#ffb13d", 20], [205, "#ffd98a", 9], [290, "#ff2e63", 9]] as const) {
-      c.strokeStyle = color;
-      c.lineWidth = w;
-      c.beginPath();
-      c.arc(800, 420, r, Math.PI * 1.02, Math.PI * 1.72);
-      c.stroke();
-    }
-    words(c, "LEPAK DULU,", 56, 150, 104, "#ffffff");
-    words(c, "DRIFT KEMUDIAN", 56, 256, 104, "#ffd35c");
-  },
-];
 
 function makeTexture(width: number, height: number) {
   const canvas = document.createElement("canvas");
@@ -92,14 +68,19 @@ function gaps(c: CanvasRenderingContext2D, width: number, height: number, step: 
   for (let y = 0; y < height; y += step) c.fillRect(0, y, width, 1);
 }
 
-function drawPictures(c: CanvasRenderingContext2D) {
-  DRAW.forEach((draw, i) => {
+/** Until a view has loaded, the words stand on blue, as on the real screen between two pictures. */
+function drawPictures(c: CanvasRenderingContext2D, views: (HTMLImageElement | null)[]) {
+  WORDS.forEach((write, i) => {
     c.save();
     c.translate(0, i * HIGH);
     c.beginPath();
     c.rect(0, 0, WIDE, HIGH);
     c.clip();
-    draw(c);
+    c.fillStyle = "#2f63c4";
+    c.fillRect(0, 0, WIDE, HIGH);
+    const view = views[i];
+    if (view) c.drawImage(view, 0, 0, WIDE, HIGH);
+    write(c);
     gaps(c, WIDE, HIGH, 6);
     c.restore();
   });
@@ -109,57 +90,128 @@ function turnTo(texture: CanvasTexture, picture: number) {
   texture.offset.y = 1 - (picture + 1) / PICTURES;
 }
 
+function runTo(texture: CanvasTexture, share: number) {
+  texture.offset.x = share;
+}
+
+/** Pixels of the box with the numbers. */
+const BOX = { width: 336, height: 174 };
+/** Bars of a seven-segment digit as x, y, width and height in shares of it: top, upper right, lower right, bottom, lower left, upper left, middle. */
+const BARS = [[0.1, 0, 0.8, 0.1], [0.82, 0.06, 0.18, 0.41], [0.82, 0.53, 0.18, 0.41], [0.1, 0.9, 0.8, 0.1], [0, 0.53, 0.18, 0.41], [0, 0.06, 0.18, 0.41], [0.1, 0.45, 0.8, 0.1]];
+
+/** Red bars like those of the real box: the number, a small square for the degrees and a C. Bars that are off still show a little. */
 function drawNumbers({ context: c, texture }: ReturnType<typeof makeTexture>, degrees: number) {
-  c.fillStyle = "#070303";
-  c.fillRect(0, 0, 320, 128);
-  words(c, `${degrees}°C`, 160, 108, 124, "#ff2416", "center");
-  gaps(c, 320, 128, 5);
+  c.shadowBlur = 0;
+  c.fillStyle = "#0b0506";
+  c.fillRect(0, 0, BOX.width, BOX.height);
+  const digit = (symbol: string, x: number, y: number, width: number, height: number) => {
+    const lit = segmentsOf(symbol);
+    BARS.forEach(([left, top, wide, high], i) => {
+      c.fillStyle = lit[i] ? "#ff2a1a" : "#240a0a";
+      c.shadowColor = "#ff1408";
+      c.shadowBlur = lit[i] ? 9 : 0;
+      c.fillRect(x + left * width, y + top * height, wide * width, high * height);
+    });
+  };
+  const text = String(degrees).padStart(2, " ");
+  digit(text[0], 34, 22, 74, 130);
+  digit(text[1], 130, 22, 74, 130);
+  digit("C", 236, 62, 62, 90);
+  c.strokeStyle = "#ff2a1a";
+  c.lineWidth = 9;
+  c.shadowBlur = 9;
+  c.strokeRect(224, 26, 24, 24);
+  c.shadowBlur = 0;
+  gaps(c, BOX.width, BOX.height, 6);
   texture.needsUpdate = true;
 }
 
-/** The lit parts of the Papan Suhu: three pictures in turn, and the temperature there. The frame around them belongs to the world cells. */
+/** Pixels per metre of the running text, and the whole length of its strip. */
+const DENSE = 128, STRIP = 4096;
+const NEWS = "Selamat datang ke Genting Highlands      Kabus tebal: pasang lampu dan pandu perlahan      Turun bukit guna gear rendah      Welcome to the peak, drive safely";
+function drawNews({ context: c, texture }: ReturnType<typeof makeTexture>) {
+  const high = Math.round(SCREEN.ticker * DENSE);
+  c.fillStyle = "#7d0f0c";
+  c.fillRect(0, 0, STRIP, high);
+  c.font = `700 40px ${FONT}`;
+  c.textAlign = "left";
+  c.fillStyle = "#fff4ee";
+  // Set to fill the strip, so that its end meets its beginning.
+  c.save();
+  c.scale(STRIP / (c.measureText(NEWS).width + 120), 1);
+  c.fillText(NEWS, 60, high * 0.76);
+  c.restore();
+  gaps(c, STRIP, high, 6);
+  texture.needsUpdate = true;
+}
+
+/** The lit parts of the Papan Suhu: three pictures in turn, a line of running text below them, and the temperature there. The frame around them belongs to the world cells. */
 export function SuhuScreen() {
   const group = useRef<Group>(null), shown = useRef<number | null>(null);
   const picture = useMemo(() => {
     const { context, texture } = makeTexture(WIDE, HIGH * PICTURES);
-    drawPictures(context);
+    drawPictures(context, []);
     texture.repeat.set(1, 1 / PICTURES);
     // Smaller copies would mix neighbouring pictures at their edges.
     texture.generateMipmaps = false;
     texture.minFilter = LinearFilter;
     return { context, texture };
   }, []);
-  const numbers = useMemo(() => makeTexture(320, 128), []);
+  const numbers = useMemo(() => makeTexture(BOX.width, BOX.height), []);
+  const news = useMemo(() => {
+    const made = makeTexture(STRIP, Math.round(SCREEN.ticker * DENSE));
+    drawNews(made);
+    made.texture.wrapS = RepeatWrapping;
+    made.texture.repeat.x = SCREEN.width * DENSE / STRIP;
+    return made;
+  }, []);
+  const lit = useRef<MeshBasicMaterial>(null), line = useRef<MeshBasicMaterial>(null);
   const still = useMemo(() => window.matchMedia("(prefers-reduced-motion: reduce)"), []);
   useEffect(() => {
     let gone = false;
-    // The typeface of the menus may arrive after the first drawing.
-    void document.fonts.load(`700 40px ${FONT}`).then(() => {
+    // The views, and the typeface of the menus, may arrive after the first drawing.
+    const typeface = document.fonts.load(`700 40px ${FONT}`).catch(() => { /* The plain letters stay. */ });
+    const views = PLACES.map(async place => {
+      const view = new Image();
+      view.src = place;
+      return view.decode().then(() => view, () => null);
+    });
+    void Promise.all([Promise.all(views), typeface]).then(([loaded]) => {
       if (gone) return;
-      drawPictures(picture.context);
+      drawPictures(picture.context, loaded);
       picture.texture.needsUpdate = true;
-      shown.current = null;
-    }).catch(() => { /* The plain letters stay. */ });
-    return () => { gone = true; picture.texture.dispose(); numbers.texture.dispose(); };
-  }, [picture, numbers]);
+      drawNews(news);
+    });
+    return () => { gone = true; picture.texture.dispose(); numbers.texture.dispose(); news.texture.dispose(); };
+  }, [picture, numbers, news]);
 
   useFrame(({ camera }) => {
     const near = camera.position.distanceToSquared(origin) < SEEN * SEEN;
     group.current!.visible = near;
     if (!near) return;
-    turnTo(picture.texture, pictureAt(serverClock.ready ? serverClock.now(frameStats.now) : Date.now(), still.matches));
+    const now = serverClock.ready ? serverClock.now(frameStats.now) : Date.now();
+    turnTo(picture.texture, pictureAt(now, still.matches));
+    runTo(news.texture, tickerAt(now, STRIP / DENSE, still.matches));
+    // By day the sun washes the lamps out; at night they are the brightest thing around.
+    const bright = DAY + (1 - DAY) * daylight.night;
+    lit.current!.color.setScalar(bright);
+    line.current!.color.setScalar(bright);
     const degrees = Math.round(temperatureAt(weatherNow(), origin.y));
     if (degrees === shown.current) return;
     shown.current = degrees;
     drawNumbers(numbers, degrees);
   });
 
-  const { width, bottom, top, board } = SCREEN;
+  const { width, bottom, top, board, ticker } = SCREEN, base = bottom + ticker;
   return (
     <group ref={group} position={origin} rotation-y={Math.atan2(front.x, front.z)}>
-      <mesh position={[0, (bottom + top) / 2, SCREEN.front]}>
-        <planeGeometry args={[width, top - bottom]} />
-        <meshBasicMaterial map={picture.texture} toneMapped={false} />
+      <mesh position={[0, (base + top) / 2, SCREEN.front]}>
+        <planeGeometry args={[width, top - base]} />
+        <meshBasicMaterial ref={lit} map={picture.texture} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, bottom + ticker / 2, SCREEN.front]}>
+        <planeGeometry args={[width, ticker]} />
+        <meshBasicMaterial ref={line} map={news.texture} toneMapped={false} />
       </mesh>
       <mesh position={[0, (board.bottom + board.top) / 2, SCREEN.front]}>
         <planeGeometry args={[board.width, board.top - board.bottom]} />

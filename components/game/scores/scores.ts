@@ -1,6 +1,6 @@
 import type { CarId } from "../garage/catalog.ts";
 import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
-import { START_METRES } from "../multiplayer/raceMessages.ts";
+import { START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { parseListReply, parseScoreNews, type ScoreRequest } from "../multiplayer/scoreMessages.ts";
 import type { RaceRun } from "../race/raceRun.ts";
 import { forgetRoomScore, useScoreStore, type Trouble } from "./useScoreStore.ts";
@@ -31,7 +31,7 @@ async function ask(message: ScoreRequest): Promise<unknown> {
 let solo: { run: RaceRun; id: Promise<string>; told: number; finished: boolean } | null = null;
 
 async function begin(run: RaceRun, car: CarId): Promise<string> {
-  const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, car }) as { run?: unknown } | null;
+  const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, route: run.route, car }) as { run?: unknown } | null;
   if (typeof answer?.run !== "string") throw new ScoreError("failed");
   return answer.run;
 }
@@ -67,15 +67,18 @@ export function followSolo(run: RaceRun, car: CarId, name: string) {
 /** A race in a room has begun, so no answer about a run alone belongs on its card. */
 export const endSoloScore = () => { solo = null; };
 
-let loading = 0, loadedRoom: string | null = null;
+let loading = 0, loaded = "";
+/** What the page looks at now. */
+let looksAt: { room: string | null; route: RouteId } = { room: null, route: "full" };
 
-/** Both leaderboards, or only the global one without a room. */
-export async function loadScores(room: string | null) {
-  const turn = ++loading;
-  set({ status: "loading", ...(room !== loadedRoom && { lists: null }) });
-  loadedRoom = room;
+/** Both leaderboards of a route, or only the global one without a room. */
+export async function loadScores(room: string | null, route: RouteId) {
+  const turn = ++loading, wanted = `${room} ${route}`;
+  set({ status: "loading", ...(wanted !== loaded && { lists: null }) });
+  loaded = wanted;
+  looksAt = { room, route };
   try {
-    const lists = parseListReply(await ask({ t: "list", key: ownKey(), ...(room && { room }) }));
+    const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, ...(room && { room }) }));
     if (!lists) throw new ScoreError("failed");
     if (turn === loading) set({ status: "ready", lists });
   } catch (error) {
@@ -86,7 +89,7 @@ export async function loadScores(room: string | null) {
 let telling = false;
 
 /** Whether this player is on the global leaderboard. False when the server could not be told. */
-export async function showMe(show: boolean, room: string | null): Promise<boolean> {
+export async function showMe(show: boolean): Promise<boolean> {
   const mark = (shown: boolean) => set(({ lists }) => ({ lists: lists && { ...lists, shown } }));
   // Pressed again meanwhile, the answers could arrive in the wrong order.
   if (telling) return true;
@@ -100,6 +103,7 @@ export async function showMe(show: boolean, room: string | null): Promise<boolea
   } finally {
     telling = false;
   }
-  await loadScores(room);
+  // The page may have turned to another route while the server was told.
+  await loadScores(looksAt.room, looksAt.route);
   return true;
 }

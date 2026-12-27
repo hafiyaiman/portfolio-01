@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAYS, ISLANDS } from '../../components/game/environment/papanSuhu.ts';
+import { BAYS, ISLANDS, PLAZA, SCREEN } from '../../components/game/environment/papanSuhu.ts';
 import { DRIVE_LENGTH, driveFrame, outsideDrive, outsideLane, outsideYard, yardAt } from '../../components/game/environment/hotelDrive.ts';
 import { papanSuhuPlace, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { buildPapanSuhu } from './papanSuhu.mjs';
@@ -62,4 +62,32 @@ test('lamps light the ramp, the rows, the screen and the porch', () => {
   for (let s = 80; s < DRIVE_LENGTH; s += 10) { const { x, z } = driveFrame(s); assert.ok(near(x, z) < 40, `ramp at ${s}: ${near(x, z)}`); }
   for (const [u, v] of [[30, 9], [72, -1], [95, 27], [125, 38]]) { const { x, z } = yardAt(u, v); assert.ok(near(x, z) < 32, `${u}, ${v}: ${near(x, z)}`); }
   for (const { p } of lamps) assert.ok(outsideYard(p.x, p.z) < 6 || outsideLane(p.x, p.z) < 6);
+});
+
+test('the plaza is level, ends behind the hedge, and faces of box and paving look out', () => {
+  const { origin, across, front } = papanSuhuPlace(), { positions: p, normals: n } = drawn, local = i => { const x = p[i] - origin.x, z = p[i + 2] - origin.z; return [x * across.x + z * across.z, p[i + 1] - origin.y, x * front.x + z * front.z]; };
+  let paving = 0, face = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const [a, y, b] = local(i), looks = n[i] * front.x + n[i + 2] * front.z;
+    if (Math.abs(a) <= PLAZA.side + 0.01 && Math.abs(y - PLAZA.level) < 1e-3 && b > PLAZA.back - 0.01 && b < PLAZA.front && n[i + 1] > 0.99) { paving++; assert.ok(outsideYard(p[i], p[i + 2]) > 1.4, `paving on the road at ${p[i]}, ${p[i + 2]}`); }
+    if (Math.abs(b - SCREEN.front - 0.08) < 1e-3 && Math.abs(a) < 8.1 && y > SCREEN.frame.bottom && y < SCREEN.frame.top && Math.abs(looks) > 0.9) { face++; assert.ok(looks > 0, 'a panel looks away from the cars'); }
+  }
+  assert.ok(paving > 80 && face > 100, `${paving}, ${face}`);
+});
+
+test('no colour is brighter than the cells can store', () => {
+  assert.ok(drawn.colors.every(c => c >= 0 && c <= 1));
+});
+
+test('every corner has a real place and a direction', () => {
+  for (const mesh of [drawn, solid]) for (const list of [mesh.positions, mesh.normals, mesh.uvs]) assert.ok(list.every(Number.isFinite));
+});
+
+test('nothing covers the picture or the numbers', () => {
+  const { origin, across, front } = papanSuhuPlace(), { bottom, top, width, board, front: plane } = SCREEN;
+  for (const [x, y, z] of points(drawn)) {
+    const a = (x - origin.x) * across.x + (z - origin.z) * across.z, b = (x - origin.x) * front.x + (z - origin.z) * front.z, up = y - origin.y;
+    if (b < plane - 0.01 || b > 12) continue;
+    assert.ok(!(Math.abs(a) < width / 2 - 0.05 && up > bottom + 0.05 && up < top - 0.05) && !(Math.abs(a) < board.width / 2 && up > board.bottom + 0.05 && up < board.top), `${a}, ${up}, ${b}`);
+  }
 });

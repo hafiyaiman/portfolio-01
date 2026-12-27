@@ -7,6 +7,7 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import { net, serverClock } from "../multiplayer/connection";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import type { RaceView } from "../multiplayer/raceMessages";
+import { finishOf, RACE_ROUTES, wayOf } from "../multiplayer/raceRoutes";
 import { useGameStore } from "../stores/useGameStore";
 import { scoreLine } from "../scores/scoreText";
 import { useScoreStore } from "../scores/useScoreStore";
@@ -78,15 +79,16 @@ function Waiting({ race }: { race: RaceView }) {
   return <div className={styles.clock}><span>{EVENTS[race.kind]}</span><span>{seconds}</span></div>;
 }
 
-function aim({ kind, racers }: RaceView) {
-  if (racers.length === 1) return kind === "time" ? "Beat the clock to the resort" : "Drift all the way to the resort";
-  return `${racers.length} drivers. ${kind === "time" ? "First to the resort wins" : "Most drift points wins"}`;
+function aim({ kind, route, racers }: RaceView) {
+  const { goal } = RACE_ROUTES[route];
+  if (racers.length === 1) return kind === "time" ? `Beat the clock to ${goal}` : `Drift all the way to ${goal}`;
+  return `${racers.length} drivers. ${kind === "time" ? `First to ${goal} wins` : "Most drift points wins"}`;
 }
 
 function Racing({ race, own }: { race: RaceView; own: number }) {
   const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
-  const { effects } = useQuality(), small = useSmall(), { kind } = race, before = aim(race);
+  const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race);
   useEffect(() => {
     const interval = hudInterval(effects);
     let frame = 0, writtenAt = -Infinity;
@@ -95,7 +97,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
       if (now - writtenAt < interval - 4) return;
       writtenAt = now;
       const elapsed = control.elapsed(), run = activeRun.current;
-      const [big, line] = elapsed < 0 ? ["", before] : clockText(kind, { elapsed, time: run?.time ?? null, points: run?.points ?? 0, farthest: run?.farthest ?? 0 });
+      const [big, line] = elapsed < 0 ? ["", before] : clockText(kind, { elapsed, time: run?.time ?? null, points: run?.points ?? 0, farthest: run?.farthest ?? 0, finish: finishOf(route) });
       writeText(sign.current, countdownSign(elapsed) ?? "");
       writeText(main.current, big);
       writeText(detail.current, line);
@@ -104,7 +106,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
     };
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
-  }, [before, effects, kind]);
+  }, [before, effects, kind, route]);
   return <>
     <div className={styles.clock}><strong ref={main} /><span ref={detail} /></div>
     <div ref={sign} className={styles.sign} aria-hidden="true" />
@@ -121,7 +123,7 @@ function Result({ race, own, newBest, score }: { race: RaceView; own: number; ne
   const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts } = carOf(useGarageStore(state => state.build));
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
-    <p className={styles.small}>{EVENTS[race.kind]}, Sempah to the resort{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
+    <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
     {score && <p className={styles.score}>{score}</p>}
     <ol className={styles.places} tabIndex={0} aria-label="Places">
       {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>

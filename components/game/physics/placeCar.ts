@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from "three";
+import { directionOf, RACE_ROUTES, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { climbSurfaceAt } from "../environment/climb.ts";
 import { drivingFrame } from "../environment/route.ts";
 import { spotFrame, type Spot } from "../environment/parkingSpot.ts";
@@ -7,7 +8,8 @@ import { carBody, movedCar } from "./carBody.ts";
 const UP = new Vector3(0, 1, 0);
 
 /** Where a racer stands: two columns of four, the first in front. */
-export const gridPlace = (grid: number) => ({ distance: 84 - 8 * Math.floor(grid / 2), aside: grid % 2 ? -1.6 : 1.6 });
+export const gridPlace = (route: RouteId, grid: number) =>
+  ({ distance: RACE_ROUTES[route].begin + directionOf(route) * (24 - 8 * Math.floor(grid / 2)), direction: directionOf(route), aside: grid % 2 ? -1.6 : 1.6 });
 
 /** Puts the car on the road at a distance from Sempah, moving at a speed in m/s.
  * `jump` is for a real change of place; steps of a guided drive leave it out. `aside` is for the start line, in metres to the left, `spot` for a place beside the route. */

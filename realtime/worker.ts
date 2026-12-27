@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { CarId } from "../components/game/garage/catalog.ts";
 import type { RaceKind, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
+import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
 import { RoomRace, type Race } from "./raceRules.ts";
@@ -38,12 +39,12 @@ async function answer(request: ScoreRequest, env: Env): Promise<Response> {
   const scores = scoresOf(env);
   if (request.t === "owner") return await isOwner(env, request.owner) ? Response.json(await scores.owner({ ...request, owner: "" })) : new Response("Forbidden", { status: 403 });
   if (request.t === "list") {
-    const { room } = request;
-    if (!room) return Response.json(await scores.list(request.key) satisfies ListReply);
-    const [list, blocked] = await Promise.all([scores.list(request.key), scores.blocked()]);
-    return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked) } satisfies ListReply);
+    const { room, route } = request;
+    if (!room) return Response.json(await scores.list(request.key, route) satisfies ListReply);
+    const [list, blocked] = await Promise.all([scores.list(request.key, route), scores.blocked()]);
+    return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked, route) } satisfies ListReply);
   }
-  if (request.t === "start") return Response.json({ run: await scores.start(request.key, request.kind, request.car) });
+  if (request.t === "start") return Response.json({ run: await scores.start(request.key, request.kind, request.car, request.route) });
   if (request.t === "progress") await scores.progress(request.key, request.run, request.metres, request.points);
   else if (request.t === "show") {
     if (!await scores.show(request.key, request.show)) return new Response("No place left", { status: 503 });
@@ -192,10 +193,10 @@ export class Lobby extends DurableObject<Env> {
 export class Scores extends DurableObject<Env> {
   private book = new ScoreBook(sqlOf(this.ctx.storage));
 
-  list(key: string) { return this.book.list(key); }
+  list(key: string, route: RouteId) { return this.book.list(key, route); }
   blocked() { return this.book.blockedKeys(); }
   show(key: string, show: boolean) { return this.book.show(key, show); }
-  start(key: string, kind: RaceKind, car: CarId) { return this.book.start(key, kind, car, Date.now()); }
+  start(key: string, kind: RaceKind, car: CarId, route: RouteId) { return this.book.start(key, kind, car, Date.now(), route); }
   progress(key: string, run: string, metres: number, points: number) { this.book.progress(key, run, metres, points, Date.now()); }
   finish(key: string, run: string, name: string, time: number, points: number) { return this.book.finish(key, run, name, time, points, Date.now()); }
   race(result: RaceResult) { return { ...this.book.race(result, Date.now()), away: this.book.blockedKeys() }; }
@@ -284,10 +285,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /** The results of this room's races, without the players the owner has blocked. */
-  scores(viewer: string, blocked: string[]): ScoreLists {
+  scores(viewer: string, blocked: string[], route: RouteId): ScoreLists {
     // A room without any stays without a table, also when somebody invents its name.
     if (this.listUntil() === null) return { time: { rows: [], own: null }, drift: { rows: [], own: null } };
-    return this.results().lists(viewer, key => blocked.includes(key));
+    return this.results().lists(viewer, key => blocked.includes(key), undefined, route);
   }
 
   private table: ResultTable | null = null;
@@ -301,16 +302,16 @@ export class Room extends DurableObject<Env> {
     const fair = this.race.fairResult(token), at = Date.now();
     let news: ScoreNews = { counted: false, why: "unchecked" };
     if (fair) {
-      const { kind, result } = fair, car = carIn(build);
+      const { kind, route, result } = fair, board = boardOf(kind, route), car = carIn(build);
       let known: Awaited<ReturnType<Scores["race"]>> | null = null;
       // The room keeps its own list also when the other one cannot be reached. Told twice, a result counts once.
-      for (let tries = 0; tries < 2 && !known; tries++) known = await scoresOf(this.env).race({ key, name, kind, car, result }).catch(() => null);
+      for (let tries = 0; tries < 2 && !known; tries++) known = await scoresOf(this.env).race({ key, name, kind, route, car, result }).catch(() => null);
       if (known?.blocked) news = { counted: false, why: "blocked" };
       else {
-        const room = this.results().put(kind, { key, number: known?.number ?? null, name, car, result, at });
+        const room = this.results().put(board, { key, number: known?.number ?? null, name, car, result, at });
         this.ctx.storage.kv.put("listUntil", at + ROOM_LIST_MS);
         this.wakeForNext();
-        room.place = this.results().placeOf(kind, key, other => !!known?.away.includes(other));
+        room.place = this.results().placeOf(board, key, other => !!known?.away.includes(other));
         news = { counted: true, global: known?.standing ?? null, room, ...(!known && { missed: true }) };
       }
     }
@@ -343,7 +344,7 @@ export class Room extends DurableObject<Env> {
       if (this.race.progress(message.id, token, message.metres, message.points, now) && now - this.raceTold >= PROGRESS_EVERY_MS) this.raceChanged();
       return;
     }
-    const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now)
+    const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now, message.route)
       : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now)
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
       : this.race.finish(message.id, token, message.time, message.points, now);

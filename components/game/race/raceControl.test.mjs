@@ -47,7 +47,7 @@ net.now = () => clock;
 const latest = () => sockets.at(-1);
 
 const racer = (grid, slot, more) => ({ grid, slot, name: `P${slot}`, progress: 60, points: 0, time: null, outcome: 'racing', ...more });
-const race = (phase, racers, more) => ({ id: 7, kind: 'time', phase, by: 'P0', closes: 15_000, go: 9000, racers, ...more });
+const race = (phase, racers, more) => ({ id: 7, kind: 'time', route: 'full', phase, by: 'P0', closes: 15_000, go: 9000, racers, ...more });
 const state = () => useRaceStore.getState();
 
 function inRoom(t, first = null) {
@@ -123,12 +123,12 @@ test('the time goes on while the clock is measured again', t => {
 
 test('a finish without a connection is sent afterwards', t => {
   inRoom(t, race('racing', [racer(0, 2)]));
-  const run = new RaceRun('time', FINISH_METRES - 5);
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5);
   latest().onclose({ code: 1006 });
   run.follow(FINISH_METRES, 30, 500_000);
   clock = 501_000;
   control.report(run);
-  assert.equal(readBests('s15').time, 500_000);
+  assert.equal(readBests('s15', 'full').time, 500_000);
   t.mock.timers.tick(1500);
   latest().welcome(race('racing', [racer(0, 2)]));
   clock += 2000;
@@ -143,7 +143,7 @@ test('a finish without a connection is sent afterwards', t => {
 
 test('progress goes out every 2 s, and only when there is some', t => {
   inRoom(t, race('racing', [racer(0, 2)], { kind: 'drift' }));
-  const run = new RaceRun('drift', 60);
+  const run = new RaceRun('drift', 'full', 60);
   for (let at = 0; at < 6000; at += 100) {
     clock = 10_000 + at;
     run.follow(60 + at / 100, 10, at + 1);
@@ -158,16 +158,16 @@ test('progress goes out every 2 s, and only when there is some', t => {
 
 test('starting: one race at a time, and a car that drifts', t => {
   inRoom(t);
-  assert.equal(control.startRace('time'), 'started');
-  assert.deepEqual(latest().of('race-start'), [{ t: 'race-start', kind: 'time' }]);
+  assert.equal(control.startRace('time', 'full'), 'started');
+  assert.deepEqual(latest().of('race-start'), [{ t: 'race-start', kind: 'time', route: 'full' }]);
   latest().say({ t: 'race', race: race('racing', [racer(0, 0)]) });
-  assert.equal(control.startRace('time'), 'busy');
+  assert.equal(control.startRace('time', 'full'), 'busy');
   latest().say({ t: 'race', race: race('finished', [racer(0, 0, { outcome: 'out' })]) });
   useGarageStore.setState({ build: { ...DEFAULT_BUILD, car: 's70' } });
-  assert.equal(control.startRace('drift'), 'needs-s15');
-  assert.equal(control.startRace('time'), 'started');
+  assert.equal(control.startRace('drift', 'full'), 'needs-s15');
+  assert.equal(control.startRace('time', 'full'), 'started');
   latest().onclose({ code: 1006 });
-  assert.equal(control.startRace('time'), 'offline');
+  assert.equal(control.startRace('time', 'full'), 'offline');
 });
 
 test('joining with the S15 changes the car and keeps its parts', t => {
@@ -192,7 +192,7 @@ test('leaving the race is quiet, and leaving the room forgets it', t => {
 
 test('alone: 3 s from the start line, and no time passes in the menu', t => {
   alone(t);
-  assert.equal(control.startRace('time'), 'started');
+  assert.equal(control.startRace('time', 'full'), 'started');
   assert.ok(isRacing());
   clock = 5000;
   assert.ok(control.elapsed() < -3000, 'waits for the road');
@@ -216,24 +216,24 @@ test('alone: 3 s from the start line, and no time passes in the menu', t => {
 
 test('alone: the finish shows the result and keeps the best', t => {
   alone(t);
-  control.startRace('drift');
+  control.startRace('drift', 'full');
   control.armSolo();
   clock = 4000;
-  const run = new RaceRun('drift', FINISH_METRES - 5);
+  const run = new RaceRun('drift', 'full', FINISH_METRES - 5);
   run.follow(FINISH_METRES - 4, 30, 1);
   run.slide(77.6, 1);
   run.follow(FINISH_METRES, 30, 400_000);
   control.report(run);
   const { race: now, resultOpen, newBest } = state();
   assert.deepEqual([now.phase, now.racers[0].outcome, now.racers[0].time, now.racers[0].points, resultOpen, newBest], ['finished', 'finished', 400_000, 78, true, true]);
-  assert.equal(readBests('s15').drift, 78);
-  assert.equal(control.startRace('time'), 'started', 'again');
+  assert.equal(readBests('s15', 'full').drift, 78);
+  assert.equal(control.startRace('time', 'full'), 'started', 'again');
   assert.equal(state().resultOpen, false);
 });
 
 test('joining a room ends a race that was driven alone', t => {
   alone(t);
-  control.startRace('time');
+  control.startRace('time', 'full');
   inRoom(t);
   assert.equal(state().race, null);
 });
@@ -276,9 +276,9 @@ test('the leaderboard hears of a run alone from Go to the finish, and says so on
   };
   t.after(() => { globalThis.fetch = fetch; });
   alone(t);
-  control.startRace('time');
+  control.startRace('time', 'full');
   control.armSolo();
-  const run = new RaceRun('time', 60);
+  const run = new RaceRun('time', 'full', 60);
   clock = 1000;
   control.report(run);
   assert.deepEqual(asked, [], 'nothing before Go');
@@ -296,7 +296,7 @@ test('the leaderboard hears of a run alone from Go to the finish, and says so on
 test('in a room the word of the room is awaited', t => {
   inRoom(t, race('racing', [racer(0, 2)]));
   assert.match(latest().of('hello')[0].key, /^[\w-]{24}$/);
-  const run = new RaceRun('time', FINISH_METRES - 5);
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5);
   run.follow(FINISH_METRES, 30, 500_000);
   clock = 501_000;
   control.report(run);
