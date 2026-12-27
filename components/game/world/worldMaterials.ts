@@ -6,6 +6,7 @@ import { CLIMB_LENGTH, climbFrame, TURNAROUND } from "../environment/climb.ts";
 import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "../environment/toll.ts";
 import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
 import { addLamps, lightByLamps } from "../graphics/nightLights.ts";
+import { allowPlain, PLAIN as PLAIN_SHADING } from "../graphics/plainShading.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
 
@@ -226,7 +227,13 @@ vec2 groundTurn(vec2 p, vec2 turn) {
 
 // Explicit gradients allow sampling inside branches.
 vec4 groundTexel(vec2 p, vec2 dx, vec2 dy, vec2 turn) {
+#ifdef ${PLAIN_SHADING}
+  // One size for both directions. Phones read this much faster than with gradients.
+  float wide = dot(turn, turn) * float(textureSize(groundMap, 0).x * textureSize(groundMap, 0).x);
+  return textureLod(groundMap, groundTurn(p, turn), 0.25 * log2(max(1e-6, dot(dx, dx) * wide) * max(1e-6, dot(dy, dy) * wide)));
+#else
   return textureGrad(groundMap, groundTurn(p, turn), groundTurn(dx, turn), groundTurn(dy, turn));
+#endif
 }
 
 const float ROAD_TILE = ${TILE.toFixed(1)};
@@ -286,12 +293,19 @@ vec4 terrainColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout
     vec4 b = vec4(0.0);
     if (wall < 0.999) {
       a = groundTexel(p.xz, dx.xz, dy.xz, vec2(0.111, 0.0));
+#ifndef ${PLAIN_SHADING}
       b = groundTexel(p.xz, dx.xz, dy.xz, vec2(-0.0336, 0.0431));
+#endif
     }
     if (wall > 0.001) {
       a = mix(a, groundSide(p, face, dx, dy, vec2(0.111, 0.0)), wall);
+#ifndef ${PLAIN_SHADING}
       b = mix(b, groundSide(p, face, dx, dy, vec2(-0.0336, 0.0431)), wall);
+#endif
     }
+#ifdef ${PLAIN_SHADING}
+    b = a;
+#endif
     float plants = mix(a.r, b.r, smoothstep(0.42, 0.58, tone.y + (a.b - 0.55) * 0.5));
     float blades = mix(a.g, b.g, 0.4);
     vec3 leaves = mix(${linear("#1f2c1a")}, ${linear("#4d6038")}, smoothstep(0.4, 0.7, plants));
@@ -312,7 +326,11 @@ vec4 terrainColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout
     if (steep > 0.001) {
       // Rain washes soil downhill, so its marks are a little longer than wide.
       vec3 run = vec3(1.0, 0.55, 1.0);
+#ifdef ${PLAIN_SHADING}
+      float rill = a.b;
+#else
       float rill = groundSide(p * run, face, dx * run * 1.5, dy * run * 1.5, vec2(0.093, 0.0)).b;
+#endif
       vec3 soil = mix(${linear("#4c3324")}, ${linear("#94643f")}, smoothstep(0.1, 0.65, rill));
       soil = mix(soil, ${linear("#b39270")}, smoothstep(0.65, 0.95, rill) * 0.5) * (0.6 + 0.8 * a.a);
       float open = smoothstep(0.5, 0.72, tone.y * 0.7 + tone.x * 0.5 + (rill - 0.55) * 0.5 - (plants - 0.45) * 0.35);
@@ -326,7 +344,11 @@ vec4 terrainColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout
     float crown = 0.0;
     if (wall < 0.999) crown = groundTexel(p.xz, dx.xz * 1.6, dy.xz * 1.6, vec2(0.0104, 0.0)).b;
     if (wall > 0.001) crown = mix(crown, groundSide(p, face, dx * 1.6, dy * 1.6, vec2(0.0104, 0.0)).b, wall);
+#ifdef ${PLAIN_SHADING}
+    float group = tone.x;
+#else
     float group = groundTexel(p.xz, dx.xz, dy.xz, vec2(0.0026, 0.0035)).b;
+#endif
     float top = crown * (0.72 + 0.5 * group);
     farColor = mix(${linear("#14261b")}, ${linear("#36552f")}, smoothstep(0.1, 0.55, top));
     vec3 sunny = mix(${linear("#7f9845")}, ${linear("#a8a24a")}, smoothstep(0.5, 0.9, tone.y));
@@ -357,7 +379,11 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
   // Fold number and wear share this value, so blending two folds would read as heavy wear.
   float foldAndWear = texelFetch(roadMap, ivec2(max(place, 0.0)), 0).z;
   vec4 a = groundTexel(p.xz, dx.xz, dy.xz, vec2(0.19, 0.0));
+#ifdef ${PLAIN_SHADING}
+  vec4 b = a;
+#else
   vec4 b = groundTexel(p.xz, dx.xz, dy.xz, vec2(0.052, 0.067));
+#endif
   float side = abs(road.x);
   float fold = floor(foldAndWear);
   float wear = clamp((foldAndWear - fold) / 0.9, 0.0, 1.0);
@@ -426,6 +452,7 @@ diffuseColor.rgb *= ground.rgb;
 
 // Mikkelsen's bump mapping, as in three's bumpmap_pars_fragment, on relief in metres.
 const FRAGMENT_NORMAL = /* glsl */`
+#ifndef ${PLAIN_SHADING}
 vec3 groundDx = dFdx(-vViewPosition);
 vec3 groundDy = dFdy(-vViewPosition);
 vec3 groundR1 = cross(groundDy, normal);
@@ -433,6 +460,7 @@ vec3 groundR2 = cross(normal, groundDx);
 float groundDet = dot(groundDx, groundR1);
 vec3 groundSlope = groundSurface.y * sign(groundDet) * (dFdx(ground.w) * groundR1 + dFdy(ground.w) * groundR2) / max(abs(groundDet), 1e-9);
 normal = normalize(normal - groundSlope / max(1.0, length(groundSlope)));
+#endif
 `;
 
 function inject(source: string, marker: string, added: string) {
@@ -459,6 +487,7 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
     fragment = inject(fragment, "#include <roughnessmap_fragment>", "roughnessFactor *= groundSurface.x;");
     shader.fragmentShader = inject(fragment, "#include <normal_fragment_maps>", FRAGMENT_NORMAL);
     addLamps(shader);
+    allowPlain(shader);
   };
   return material;
 }

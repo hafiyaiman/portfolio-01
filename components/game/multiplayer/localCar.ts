@@ -43,8 +43,9 @@ export function turnBeam(down: boolean, now: number) {
   if (down && !beamPressed) beamSince = now;
   if (!down && beamPressed && now - beamSince <= FLASH_MS) lights = AFTER[lights];
   beamPressed = down;
-  // Pressed, it shows the other beam at once, whatever the finger does next.
-  localCar.state.highBeam = down ? lights !== "high" : lights === "high";
+  // From low, a tap and a flash both begin with the high beam, so it shows at once. Otherwise it is only shown once the finger is known to hold.
+  const flashing = down && (lights === "low" || now - beamSince > FLASH_MS);
+  localCar.state.highBeam = (lights === "high") !== flashing;
   localCar.state.lightsOff = lights === "off";
 }
 

@@ -5,6 +5,7 @@ import { buildOf, listener, net, remotes, serverClock, type Remote } from "../mu
 import { localCar } from "../multiplayer/localCar";
 import { nearest } from "../multiplayer/remoteView";
 import { since } from "../multiplayer/serverClock";
+import { steadyFilter } from "./steadyFilter";
 import { ENGINE, hear, HORN, loudness, MOST_ENGINES, slideNoise } from "./hearing";
 
 /** Two notes in Hz, as a real pair of horns. One pair per kind of car, to tell them apart. */
@@ -35,7 +36,7 @@ class Horn {
     if (!on) return this.stop();
     const { context } = this;
     if (!this.playing) {
-      const tone = context.createBiquadFilter(), gain = context.createGain();
+      const tone = steadyFilter(context), gain = context.createGain();
       tone.type = "lowpass";
       tone.frequency.value = 3400 / (1 + distance / 150);
       gain.gain.value = 0;
@@ -118,7 +119,7 @@ class FriendVoice {
   }
 
   private startEngine(wave: PeriodicWave, rpm: number): Engine {
-    const { context } = this, firing = context.createOscillator(), tone = context.createBiquadFilter(), gain = context.createGain();
+    const { context } = this, firing = context.createOscillator(), tone = steadyFilter(context), gain = context.createGain();
     firing.setPeriodicWave(wave);
     firing.frequency.value = Math.max(850, rpm) / 30;
     tone.type = "lowpass";

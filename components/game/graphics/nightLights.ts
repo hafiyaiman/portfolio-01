@@ -1,4 +1,5 @@
 import { Color, Vector4, type Material } from "three";
+import { allowPlain } from "./plainShading.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows }, each x, y, z in turn. */
 export const LAMPS = "/maps/genting/scenery/lamps.json?v=1";
@@ -95,6 +96,9 @@ if (uNight > 0.0) {
 
 /** For materials without a shader of their own. `windows` also lights rooms behind glass. */
 export function lightByLamps(material: Material, windows = false) {
-  material.onBeforeCompile = shader => addLamps(shader, windows ? WINDOWS : "");
+  material.onBeforeCompile = shader => {
+    addLamps(shader, windows ? WINDOWS : "");
+    allowPlain(shader);
+  };
   material.customProgramCacheKey = () => windows ? "lamps-windows" : "lamps";
 }

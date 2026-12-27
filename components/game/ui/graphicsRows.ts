@@ -64,7 +64,7 @@ export function buildGraphicsRows(
       preset, PRESETS, settings.preset, setPreset),
     cycler("Time and weather", mode === "real" ? "Genting as it is now: the hour, the cold and the kabus. Only on your screen." : "Always a clear afternoon. Only on your screen.",
       mode === "real" ? "Real Genting" : "Clear day", ["real", "clear"] as const, mode, setMode),
-    cycler("Frame limit", "Match display is smoothest. Lower limits save battery and heat.",
+    cycler("Frame limit", "Match display is smoothest, up to 60 on a phone with Potato. Lower limits save battery and heat.",
       frameLimitName(settings.frameLimit), FRAME_LIMITS, settings.frameLimit, frameLimit => setOption({ frameLimit })),
     toggle("Adaptive resolution", "Lowers sharpness briefly when the frame rate drops.",
       settings.adaptiveResolution, adaptiveResolution => setOption({ adaptiveResolution })),

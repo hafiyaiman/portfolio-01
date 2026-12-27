@@ -8,7 +8,7 @@ registerHooks({
     return next(specifier === './quality' ? './quality.ts' : specifier, context);
   },
 });
-const { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, LongestGap, RefreshEstimate, targetFrameMs } = await import('./pacing.ts');
+const { limitOnPhone, AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, LongestGap, RefreshEstimate, targetFrameMs } = await import('./pacing.ts');
 
 const FAST = 10, SLOW = 40, TARGET = 1000 / 60;
 const push = (controller, count, ms, ...rest) => {
@@ -231,4 +231,10 @@ test('frames skipped by the limiter do not look like slow rendering', () => {
     assert.equal(judge(limit, hz, 5), 100, `${limit} at ${hz} Hz`);
   assert.equal(judge(60, 144, 25), 60);
   assert.equal(judge(45, 60, 30), 60);
+});
+
+test('Potato on a phone stops at 60, unless the player chose a number', () => {
+  assert.equal(limitOnPhone('display', true), 60);
+  assert.equal(limitOnPhone('display', false), 'display');
+  for (const limit of [30, 45, 120, 'unlimited']) assert.equal(limitOnPhone(limit, true), limit);
 });

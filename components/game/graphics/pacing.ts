@@ -12,6 +12,9 @@ export function targetFrameMs(limit: FrameLimit, refreshMs = 0): number {
   return Math.max(wanted, Math.min(refreshMs, 1000 / 30));
 }
 
+/** Phones refresh up to 120 times a second. Drawing that often heats a slow one until it runs slower than 60. */
+export const limitOnPhone = (limit: FrameLimit, slowPhone: boolean): FrameLimit => slowPhone && limit === "display" ? 60 : limit;
+
 /** Measures the display's refresh interval from callbacks that had no scene to
  * draw: while loading, and again during each pause. */
 export class RefreshEstimate {

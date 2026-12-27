@@ -9,6 +9,9 @@ import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
 import { VehicleSound } from "./VehicleSound";
 
+/** Seconds of sound that a phone keeps ready. With the shortest wait, a busy moment leaves a gap that is heard as a crackle. */
+const PHONE_LATENCY = 0.1;
+
 export function GameAudio() {
   useEffect(() => {
     let sound: VehicleSound | undefined;
@@ -33,7 +36,7 @@ export function GameAudio() {
       let context: AudioContext | undefined;
       try {
         if (!sound) {
-          context = new AudioContext({ latencyHint: "interactive" });
+          context = new AudioContext({ latencyHint: window.matchMedia("(pointer: coarse)").matches ? PHONE_LATENCY : "interactive" });
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
