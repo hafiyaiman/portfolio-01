@@ -70,9 +70,10 @@ test('every shader is complete and samples at most six textures', () => {
 test('no macro renames a word of the three.js shader', () => {
   // A macro named groundColor once broke the hemisphere light, which has a field of that name.
   const materials = createWorldMaterials(library(), new Texture()), original = expand(ShaderLib.standard.fragmentShader);
+  // Plain shading puts other light functions behind the RE_ macros, which three.js made for that.
   for (const name of ['Terrain', 'Verge', 'Pavement', 'Ground']) {
     const macros = [...Object.keys(materials[name].defines), ...Array.from(compile(materials[name]).fragmentShader.matchAll(/#define (\w+)/g), m => m[1])];
-    for (const macro of macros) if (macro !== 'STANDARD' && !ShaderLib.standard.fragmentShader.includes(`#define ${macro}`)) assert.doesNotMatch(original, new RegExp(`\\b${macro}\\b`), macro);
+    for (const macro of macros) if (macro !== 'STANDARD' && !ShaderLib.standard.fragmentShader.includes(`#define ${macro}`) && !/^RE_/.test(macro)) assert.doesNotMatch(original, new RegExp(`\\b${macro}\\b`), macro);
   }
 });
 

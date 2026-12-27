@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useGLTF } from "@react-three/drei";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
@@ -8,6 +8,7 @@ import { FileLoader, Group, Mesh, TextureLoader, type Material } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { useQuality } from "../graphics/useGraphicsStore";
+import { isPlain, setPlain } from "../graphics/plainShading";
 import type { Quality } from "../graphics/quality";
 import { carBody } from "../physics/carBody";
 import type { CellEntry, Wanted, WorldManifest } from "./cells";
@@ -89,7 +90,9 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   const warm = useRef<WarmMaterials | null>(null);
   const { world, rapier } = useRapier();
   const invalidate = useThree(state => state.invalidate);
-  const { viewDistance, shadows } = useQuality();
+  const quality = useQuality(), { viewDistance, shadows } = quality, plain = isPlain(quality);
+  // Before the first of them is drawn.
+  useLayoutEffect(() => setPlain(materials, plain), [materials, plain]);
   const group = useRef<Group>(null);
   const live = useRef(new Map<string, LiveCell>());
   const streamer = useRef<CellStreamer | null>(null);
@@ -175,7 +178,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     };
   }, [materials]);
 
-  useEffect(() => warm.current?.restart(), [viewDistance, shadows]);
+  useEffect(() => warm.current?.restart(), [viewDistance, shadows, plain]);
 
   useEffect(() => {
     shadowSetting.current = shadows;
@@ -184,7 +187,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   }, [shadows, invalidate]);
 
   // A paused canvas only renders on request.
-  useEffect(() => invalidate(), [viewDistance, invalidate]);
+  useEffect(() => invalidate(), [viewDistance, plain, invalidate]);
 
   // Before physics (-3), so the car's steps see this frame's collision state.
   useFrame(() => {

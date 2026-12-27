@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { carBody } from "../physics/carBody";
 import { frameStats } from "./frameStats";
-import { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, LongestGap, RefreshEstimate, targetFrameMs } from "./pacing";
+import { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, limitOnPhone, LongestGap, RefreshEstimate, targetFrameMs } from "./pacing";
+import { isPlain } from "./plainShading";
 import { resolveQuality } from "./quality";
 import { useGraphicsStore } from "./useGraphicsStore";
 
@@ -22,7 +23,8 @@ export function FrameDriver({ driving }: { driving: boolean }) {
   const settings = useGraphicsStore((state) => state.settings);
   const renderScale = useGraphicsStore((state) => state.renderScale);
   const maxScale = useGraphicsStore((state) => resolveQuality(state.settings, state.autoLevel).resolutionScale);
-  const { preset, frameLimit, adaptiveResolution } = settings;
+  const slowPhone = useGraphicsStore((state) => isPlain(resolveQuality(state.settings, state.autoLevel))) && window.matchMedia("(pointer: coarse)").matches;
+  const { preset, adaptiveResolution } = settings, frameLimit = limitOnPhone(settings.frameLimit, slowPhone);
 
   const limiter = useRef<FrameLimiter | null>(null);
   const auto = useRef<AutoQuality | null>(null);
@@ -82,7 +84,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
       if (frameMs === 0 || !carBody.current) return;
       const store = useGraphicsStore.getState();
       const resolution = adaptive.current;
-      const targetMs = targetFrameMs(store.settings.frameLimit, refresh.ms);
+      const targetMs = targetFrameMs(frameLimit, refresh.ms);
       if (resolution) resolution.targetMs = targetMs;
       if (auto.current) auto.current.targetMs = targetMs;
       if (resolution) {
@@ -95,7 +97,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
     }
 
     return () => cancelAnimationFrame(request);
-  }, [driving, frameloop, get, applyDpr]);
+  }, [driving, frameloop, frameLimit, get, applyDpr]);
 
   // A pause is a chance to notice a battery saver or another display.
   useEffect(() => {

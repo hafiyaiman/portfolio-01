@@ -1,4 +1,5 @@
 import type { Telemetry } from "../stores/useGameStore";
+import { steadyFilter } from "./steadyFilter.ts";
 import { tireMix } from "./tireMix.ts";
 import { turboMix } from "./turboMix.ts";
 
@@ -84,6 +85,7 @@ export class VehicleSound {
   private lastFlutter = -10;
   private lastLimiterPop = -10;
   private wasActive = false;
+  private targets = new WeakMap<AudioParam, number>();
 
   // ─── Real Audio Sample Buffers & Voices (T28 Dose Flutter, Drift Tire) ──
   private disposed = false;
@@ -105,7 +107,7 @@ export class VehicleSound {
     this.master.gain.value = 0;
     compressor.connect(this.master).connect(context.destination);
 
-    const highpass = this.track(context.createBiquadFilter());
+    const highpass = this.track(steadyFilter(this.context));
     highpass.type = "highpass";
     highpass.frequency.value = 24;
     highpass.connect(compressor);
@@ -129,20 +131,20 @@ export class VehicleSound {
     this.driveNode.curve = makeDriveCurve();
     this.driveNode.oversample = "2x";
 
-    this.exhaustFilter = this.track(context.createBiquadFilter());
+    this.exhaustFilter = this.track(steadyFilter(this.context));
     this.exhaustFilter.type = "lowpass";
     this.exhaustFilter.frequency.value = 1100;
     this.exhaustFilter.Q.value = 0.9;
 
     // Deep exhaust manifold rumble (160 Hz)
-    this.exhaustBass = this.track(context.createBiquadFilter());
+    this.exhaustBass = this.track(steadyFilter(this.context));
     this.exhaustBass.type = "peaking";
     this.exhaustBass.frequency.value = 165;
     this.exhaustBass.Q.value = 1.6;
     this.exhaustBass.gain.value = 6;
 
     // Straight-pipe metallic rasp & bark (1.2 kHz - 2.8 kHz under load)
-    this.exhaustBark = this.track(context.createBiquadFilter());
+    this.exhaustBark = this.track(steadyFilter(this.context));
     this.exhaustBark.type = "peaking";
     this.exhaustBark.frequency.value = 1350;
     this.exhaustBark.Q.value = 2.1;
@@ -258,14 +260,15 @@ export class VehicleSound {
           this.tireLoop = this.seamlessTireBuffer(audioBuf);
           this.initLoopNode(this.tireLoop, (src, gn) => {
             gn.gain.value = 0;
-            const lowpass = this.track(this.context.createBiquadFilter());
+            const lowpass = this.track(steadyFilter(this.context));
             lowpass.type = "lowpass";
             lowpass.frequency.value = 3800;
-            const highpass = this.track(this.context.createBiquadFilter());
+            const highpass = this.track(steadyFilter(this.context));
             highpass.type = "highpass";
             highpass.frequency.value = 350;
             src.connect(highpass).connect(lowpass).connect(gn).connect(this.tireBus);
             this.tireSlideLoop = { source: src, gain: gn };
+            this.endMadeUpTires();
           });
         }
       } catch (err) {
@@ -324,7 +327,7 @@ export class VehicleSound {
 
   private noise(destination: AudioNode, type: BiquadFilterType, frequency: number, q: number): Noise {
     const source = this.track(this.context.createBufferSource());
-    const filter = this.track(this.context.createBiquadFilter());
+    const filter = this.track(steadyFilter(this.context));
     const gain = this.track(this.context.createGain());
     source.buffer = this.noiseBuffer;
     source.loop = true;
@@ -338,8 +341,22 @@ export class VehicleSound {
     return { source, filter, gain };
   }
 
+  /** Every change is work for the sound thread, so nobody is told what they already know. */
   private smooth(param: AudioParam, value: number, time = 0.055) {
+    const last = this.targets.get(param);
+    if (last !== undefined && (value === last || (value !== 0 && Math.abs(value - last) < Math.abs(last) * 0.002))) return;
+    this.targets.set(param, value);
     param.setTargetAtTime(value, this.context.currentTime, time);
+  }
+
+  /** The recorded slide replaces these, and at volume 0 they would cost as much as aloud. */
+  private endMadeUpTires() {
+    for (const { source, gain } of [this.tireTear, this.tireScreech, this.tireSizzle, this.tireFlutterLFO]) {
+      source.stop();
+      source.disconnect();
+      gain.disconnect();
+    }
+    this.tireShaper.disconnect();
   }
 
   /**
@@ -349,7 +366,7 @@ export class VehicleSound {
     if (this.transients.size >= 16) return;
     const now = this.context.currentTime + offset;
     const source = this.context.createBufferSource();
-    const filter = this.context.createBiquadFilter();
+    const filter = steadyFilter(this.context);
     const gain = this.context.createGain();
 
     source.buffer = this.noiseBuffer;
@@ -425,7 +442,7 @@ export class VehicleSound {
 
       // Layer 1: Resonant metallic blade chirp (descending pitch per chop)
       const chirp = this.context.createOscillator();
-      const chirpFilter = this.context.createBiquadFilter();
+      const chirpFilter = steadyFilter(this.context);
       const chirpGain = this.context.createGain();
 
       chirp.type = i === 0 ? "sine" : "triangle";
@@ -457,7 +474,7 @@ export class VehicleSound {
 
       // Layer 2: Pressurized air pulsation (whoosh noise burst)
       const noise = this.context.createBufferSource();
-      const noiseFilter = this.context.createBiquadFilter();
+      const noiseFilter = steadyFilter(this.context);
       const noiseGain = this.context.createGain();
 
       noise.buffer = this.noiseBuffer;

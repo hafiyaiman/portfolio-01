@@ -82,7 +82,7 @@ test('the horn is sent at once, and a quick tap still sounds', () => {
 test('a tap goes from low to high to off, and holding only flashes', () => {
   const at = (down, now) => { turnBeam(down, now); return lightsOf(localCar.state); };
   const tap = now => { at(true, now); return at(false, now + 80); };
-  const hold = now => { const seen = at(true, now); assert.equal(at(true, now + 800), seen); return [seen, at(false, now + 816)]; };
+  const hold = now => { at(true, now); return [at(true, now + 800), at(false, now + 816)]; };
   assert.equal(at(false, 0), 'low');
   assert.deepEqual(hold(1000), ['high', 'low'], 'a flash');
   assert.equal(at(true, 3000), 'high', 'at once');
@@ -92,7 +92,13 @@ test('a tap goes from low to high to off, and holding only flashes', () => {
   assert.equal(lightsOf(localCar.state), 'high', 'pausing keeps it');
   assert.equal(tap(6000), 'off');
   assert.deepEqual(hold(7000), ['high', 'off'], 'dark cars can flash too');
-  assert.equal(tap(9000), 'low');
+  assert.equal(at(true, 9000), 'off', 'turning them on must not show the high beam first');
+  assert.equal(at(true, 9080), 'off');
+  assert.equal(at(false, 9096), 'low');
+  assert.equal(tap(10000), 'high');
+  assert.equal(at(true, 11000), 'high', 'turning them off does not pass the low beam');
+  assert.equal(at(false, 11080), 'off');
+  assert.equal(tap(12000), 'low');
 });
 
 test('the high beam is sent at once', () => {
