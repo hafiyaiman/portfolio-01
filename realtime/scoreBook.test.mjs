@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { FINISH_METRES, START_METRES } from '../components/game/multiplayer/raceMessages.ts';
+import { ResultTable, ScoreBook } from './scoreBook.ts';
+
+const keyOf = name => `key-of-${name}`.padEnd(24, '-');
+function open(random) {
+  const db = new DatabaseSync(':memory:'), sql = (query, ...values) => db.prepare(query).all(...values).map(row => ({ ...row }));
+  return { sql, book: new ScoreBook(sql, random) };
+}
+const race = (book, name, result, at, more) => book.race({ key: keyOf(name), name, kind: 'time', car: 's15', result, ...more }, at);
+const names = (book, viewer = 'nobody', kind = 'time') => book.list(keyOf(viewer)).global[kind].rows.map(({ place, name, result }) => `${place} ${name} ${result}`);
+
+/** A run alone that reports every kilometre at an even speed. Returns the news. */
+function solo(book, name, { seconds = 500, kind = 'time', car = 's15', points = 0, wait = 0, time = seconds * 1000, begin = 0, skip = () => false } = {}) {
+  const key = keyOf(name), run = book.start(key, kind, car, begin), length = FINISH_METRES - START_METRES;
+  for (let driven = 1000; driven < length; driven += 1000)
+    if (!skip(driven)) book.progress(key, run, START_METRES + driven, points * driven / length, begin + driven / length * seconds * 1000);
+  return book.finish(key, run, name, time, points, begin + (seconds + wait) * 1000);
+}
+
+test('the fastest time and the most points are first, and the first of equals stays ahead', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Mei', 480_000, 2);
+  race(book, 'Siti', 500_000, 3);
+  assert.deepEqual(names(book), ['1 Mei 480000', '2 Ali 500000', '3 Siti 500000']);
+  race(book, 'Ali', 900, 4, { kind: 'drift' });
+  race(book, 'Mei', 1200, 5, { kind: 'drift' });
+  assert.deepEqual(names(book, 'Ali', 'drift'), ['1 Mei 1200', '2 Ali 900']);
+});
+
+test('a player stands once, with the best result and its car', () => {
+  const { book } = open();
+  assert.deepEqual(race(book, 'Mei', 490_000, 1).standing, { place: 1, best: 490_000, improved: true });
+  assert.deepEqual(race(book, 'Ali', 500_000, 2).standing, { place: 2, best: 500_000, improved: true });
+  assert.deepEqual(race(book, 'Ali', 510_000, 3, { car: 's70' }).standing, { place: 2, best: 500_000, improved: false });
+  assert.deepEqual(race(book, 'Ali', 500_000, 3).standing, { place: 2, best: 500_000, improved: false });
+  assert.deepEqual(race(book, 'Ali', 450_000, 4, { car: 's70' }).standing, { place: 1, best: 450_000, improved: true });
+  const { rows } = book.list(keyOf('Ali')).global.time;
+  assert.deepEqual(rows.map(({ name, car, you }) => [name, car, you]), [['Ali', 's70', true], ['Mei', 's15', undefined]]);
+});
+
+test('everything is still there after the server has slept', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Mei', 480_000, 2);
+  race(book, 'Ali', 470_000, 3);
+  book.show(keyOf('Mei'), false);
+  assert.deepEqual(names(new ScoreBook(sql)), ['1 Ali 470000']);
+});
+
+test('each player has a number of their own, and the key is never in a list', () => {
+  const draws = [0, 0, 0, 0.5], { book } = open(() => draws.shift() ?? 0.9);
+  race(book, 'Ali', 500_000, 1);
+  book.race({ key: keyOf('Other'), name: 'Ali', kind: 'time', car: 's15', result: 510_000 }, 2);
+  const { rows } = book.list(keyOf('Ali')).global.time;
+  assert.deepEqual(rows.map(({ number }) => number), [1000, 5500]);
+  assert.equal(JSON.stringify(book.list(keyOf('Ali'))).includes('key-of'), false);
+});
+
+test('a new name shows after the next counted run', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Ali', 900, 1, { kind: 'drift' });
+  book.race({ key: keyOf('Ali'), name: 'Ali B', kind: 'time', car: 's15', result: 600_000 }, 2);
+  assert.deepEqual(names(book), ['1 Ali B 500000']);
+  assert.deepEqual(names(book, 'x', 'drift'), ['1 Ali B 900']);
+});
+
+test('the best 50, and the own place under them', () => {
+  const { book } = open();
+  for (let i = 0; i < 60; i++) race(book, `P${i}`, 400_000 + i, i);
+  const far = book.list(keyOf('P57')).global.time;
+  assert.equal(far.rows.length, 50);
+  assert.deepEqual([far.own.place, far.own.name, far.own.you], [58, 'P57', true]);
+  assert.equal(book.owner({ act: 'list' }).time.length, 60, 'the owner sees everyone');
+  assert.equal(book.list(keyOf('P3')).global.time.own, null);
+  assert.equal(book.list(keyOf('nobody')).global.time.own, null);
+});
+
+test('who does not want to be shown is on no global list, and comes back', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Mei', 480_000, 2);
+  book.show(keyOf('Mei'), false);
+  assert.deepEqual(names(book), ['1 Ali 500000']);
+  assert.deepEqual([book.list(keyOf('Mei')).shown, book.list(keyOf('Ali')).shown], [false, true]);
+  assert.equal(race(book, 'Mei', 470_000, 3).standing, null);
+  book.show(keyOf('Mei'), true);
+  assert.deepEqual(names(book), ['1 Mei 470000', '2 Ali 500000']);
+  book.show(keyOf('New'), false);
+  assert.equal(book.list(keyOf('New')).shown, false, 'also before the first run');
+});
+
+test('a run alone counts', () => {
+  const { book } = open();
+  assert.deepEqual(solo(book, 'Ali'), { counted: true, global: { place: 1, best: 500_000, improved: true }, room: null });
+  assert.deepEqual(solo(book, 'Mei', { seconds: 480, wait: 1 }).global, { place: 1, best: 480_000, improved: true });
+  assert.deepEqual(solo(book, 'Ali', { kind: 'drift', points: 9000 }).global, { place: 1, best: 9000, improved: true });
+  assert.equal(solo(book, 'Ali', { skip: driven => driven === 4000 }).counted, true, 'one lost report is no harm');
+});
+
+test('a slow network is no pause, and two lost reports are no harm', () => {
+  const { book } = open();
+  assert.equal(solo(book, 'Ali', { wait: 6 }).counted, true);
+  assert.equal(solo(book, 'Ali', { time: 504_000 }).counted, true, 'the start was told late');
+  assert.equal(solo(book, 'Ali', { skip: driven => driven === 4000 || driven === 5000 }).counted, true);
+});
+
+test('drift points collected in tiny steps do not count', () => {
+  const { sql, book } = open(), key = keyOf('A'), run = book.start(key, 'drift', 's15', 0);
+  for (let second = 1; second < 500; second++) book.progress(key, run, START_METRES + second * 26, second * 3600, second * 1000);
+  assert.equal(book.finish(key, run, 'A', 500_000, 499 * 3600, 500_000).counted, false);
+  const slow = book.start(key, 'drift', 's15', 0);
+  book.progress(key, slow, START_METRES + 100, 0, 5000);
+  assert.equal(sql('SELECT metres FROM runs')[0].metres, START_METRES, 'and small ones are not even stored');
+});
+
+test('invented players cannot fill the server', () => {
+  const { sql, book } = open();
+  for (let i = 0; i < 1000; i++) assert.equal(book.show(keyOf(`N${i}`), false), true);
+  assert.equal(book.show(keyOf('N1000'), false), false);
+  assert.equal(sql('SELECT * FROM players').length, 1000);
+  race(book, 'Ali', 500_000, 1);
+  assert.equal(book.show(keyOf('Ali'), false), true, 'who has driven is always heard');
+});
+
+test('a paused run does not count', () => {
+  const { book } = open();
+  assert.deepEqual(solo(book, 'Ali', { wait: 20 }), { counted: false, why: 'paused' });
+  assert.deepEqual(names(book), []);
+});
+
+test('invented runs do not count', () => {
+  const { book } = open(), refused = { counted: false, why: 'unchecked' };
+  assert.deepEqual(solo(book, 'A', { seconds: 290 }), refused, 'faster than the road allows');
+  assert.deepEqual(solo(book, 'A', { time: 480_000, seconds: 200 }), refused, 'more time than has passed');
+  assert.deepEqual(solo(book, 'A', { skip: () => true }), refused, 'nothing between start and finish');
+  assert.deepEqual(solo(book, 'A', { kind: 'drift', points: 5_000_000 }), refused);
+  assert.deepEqual(solo(book, 'A', { kind: 'drift', points: 0 }), { counted: false, why: 'points' });
+  assert.deepEqual(book.finish(keyOf('A'), 'abcdefghjkmn', 'A', 500_000, 0, 500_000), refused, 'a run that never began');
+  const key = keyOf('B'), run = book.start(key, 'time', 's15', 0);
+  book.progress(key, run, 5000, 0, 1000);
+  for (let km = 6; km < 14; km++) book.progress(key, run, km * 1000, 0, km * 40_000);
+  assert.deepEqual(book.finish(key, run, 'B', 520_000, 0, 520_000), refused, 'a jump is remembered');
+  assert.deepEqual(names(book), []);
+});
+
+test('a run is used once, belongs to its player, and a new one takes its place', () => {
+  const { sql, book } = open(), key = keyOf('Ali');
+  const old = book.start(key, 'time', 's15', 0), run = book.start(key, 'time', 's15', 10);
+  assert.notEqual(old, run);
+  assert.equal(sql('SELECT * FROM runs').length, 1);
+  assert.equal(book.finish(keyOf('Mei'), run, 'Mei', 500_000, 0, 500_000).counted, false);
+  assert.equal(book.finish(key, old, 'Ali', 500_000, 0, 500_000).counted, false);
+  assert.equal(sql('SELECT * FROM runs').length, 1, 'the running one is untouched');
+  solo(book, 'Ali');
+  assert.equal(sql('SELECT * FROM runs').length, 0);
+  book.start(keyOf('Gone'), 'time', 's15', 0);
+  book.start(key, 'time', 's15', 2 * 3_600_000);
+  assert.equal(sql('SELECT * FROM runs').length, 1, 'given up runs go');
+});
+
+test('the owner blocks a player, whose results go and stay away', () => {
+  const { sql, book } = open(() => 0.25);
+  race(book, 'Cheat', 301_000, 1);
+  const [{ number }] = book.owner({ act: 'list' }).time;
+  assert.equal(book.owner({ act: 'block', number }).done, true);
+  assert.deepEqual(names(book), []);
+  assert.deepEqual(book.blockedKeys(), [keyOf('Cheat')]);
+  assert.deepEqual([race(book, 'Cheat', 300_500, 2).standing, race(book, 'Cheat', 300_500, 2).blocked], [null, true]);
+  assert.deepEqual(solo(book, 'Cheat'), { counted: false, why: 'blocked' });
+  assert.equal(race(new ScoreBook(sql), 'Cheat', 300_500, 2).blocked, true);
+  assert.deepEqual(book.owner({ act: 'list' }).blocked.map(player => player.number), [number]);
+  book.owner({ act: 'unblock', number });
+  assert.deepEqual(book.blockedKeys(), []);
+  assert.equal(solo(book, 'Cheat').counted, true);
+  assert.equal(book.owner({ act: 'block', number: 77 }).done, false);
+});
+
+test('the owner removes one result, or all of a player', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Ali', 900, 1, { kind: 'drift' });
+  const [{ number }] = book.owner({ act: 'list' }).time;
+  book.owner({ act: 'remove', number, kind: 'time' });
+  assert.deepEqual([names(book), names(book, 'x', 'drift')], [[], ['1 Ali 900']]);
+  book.owner({ act: 'remove', number });
+  assert.deepEqual(names(book, 'x', 'drift'), []);
+  assert.equal(race(book, 'Ali', 510_000, 2).standing.improved, true, 'they may try again');
+});
+
+test('a room list needs no players table', () => {
+  const { sql } = open(), table = new ResultTable(sql);
+  assert.deepEqual(table.put('time', { key: keyOf('Ali'), number: null, name: 'Ali', car: 's15', result: 500_000, at: 1 }), { place: 1, best: 500_000, improved: true });
+  table.put('time', { key: keyOf('Ali'), number: 4821, name: 'Ali', car: 's15', result: 510_000, at: 2 });
+  assert.equal(new ResultTable(sql).lists(keyOf('Ali')).time.rows[0].number, 4821, 'the number may be known later');
+  table.clear();
+  for (const kept of [table, new ResultTable(sql)]) assert.deepEqual(kept.lists('').time.rows, []);
+});

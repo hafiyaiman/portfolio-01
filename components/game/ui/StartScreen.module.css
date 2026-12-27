@@ -50,7 +50,7 @@
   .name span { animation: slam 380ms var(--out) backwards; }
   .name span + span { animation-delay: 70ms; }
   .home .go { animation: slam 320ms var(--out) backwards; animation-delay: calc(60ms + var(--at, 0) * 45ms); }
-  .home .go:nth-child(2) { --at: 1; } .home .go:nth-child(3) { --at: 2; } .home .go:nth-child(4) { --at: 3; }
+  .home .go:nth-child(2) { --at: 1; } .home .go:nth-child(3) { --at: 2; } .home .go:nth-child(4) { --at: 3; } .home .go:nth-child(5) { --at: 4; }
   @keyframes slam { from { opacity: 0; transform: translateX(-30vw); } }
   /* It slides in tail out and stops on the brakes. */
   .here > div:last-child { animation: slide 720ms cubic-bezier(.12, .8, .2, 1); }
@@ -95,7 +95,13 @@
   .home .go:not(:focus, :active, .lead)::before { background: var(--ink-raised); }
 }
 @media (max-width: 480px) and (orientation: portrait) { .cars { gap: 4px; } .car { font-size: 16px; padding-inline: 8px; } .home .go { min-height: 48px; } .home .lead { min-height: 60px; } .home .go:not(.lead) small { display: none; } }
-@media (max-height: 345px) { [data-view=online] .footer { display: none; } }
+@media (max-height: 345px) {
+  [data-view=online] .footer { display: none; }
+  .content { padding-top: 4px; padding-bottom: 0; }
+  .name { margin: 11px 0 5px; font-size: 38px; }
+  .home { gap: 2px; }
+  .home .lead { min-height: 46px; }
+}
 @media (max-height: 480px) and (max-width: 640px) { .sign { width: min(440px, 100%); } }
 @media (forced-colors: active) {
   .name { forced-color-adjust: none; }

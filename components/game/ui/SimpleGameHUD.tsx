@@ -14,6 +14,7 @@ import { useGraphicsStore, useQuality } from "../graphics/useGraphicsStore";
 import { net, remotes, serverClock } from "../multiplayer/connection";
 import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
+import { RadioButton, RadioDial } from "../radio/RadioDial";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -248,12 +249,14 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
       <RacingTelemetry />
       <TollNotice />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause and settings" title="Pause (Esc)"><Pause size={20} /></button>
+      <RadioButton className={`${styles.pause} ${styles.radio}`} />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>
       <TouchPads />
+      <RadioDial />
       <RaceHud />
       <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />

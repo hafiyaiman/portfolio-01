@@ -1,7 +1,7 @@
 import { MAX_PLAYERS, type Player } from "../components/game/multiplayer/protocol.ts";
 
 /** What a socket that has joined remembers, also while the room sleeps. */
-export type Seat = Player & { token: string };
+export type Seat = Player & { token: string; /** For the leaderboards. */ key?: string };
 
 /** Null when the room is full. A token that is already seated takes its own seat over. Held seats wait for their players. */
 export function takeSeat(seats: Seat[], token: string, held: { token: string; slot: number }[] = []): { slot: number; replaces: boolean } | null {

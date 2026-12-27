@@ -1,10 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
-import type { RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
+import type { CarId } from "../components/game/garage/catalog.ts";
+import type { RaceKind, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
+import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
 import { RoomRace, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
+import { ResultTable, ScoreBook, type RaceResult, type Sql } from "./scoreBook.ts";
 
-type Env = { ROOMS: DurableObjectNamespace<Room>; LOBBY: DurableObjectNamespace<Lobby>; MOST_ONLINE: string; VISITORS: RateLimit; ALLOWED_ORIGINS: string };
+type Env = {
+  ROOMS: DurableObjectNamespace<Room>; LOBBY: DurableObjectNamespace<Lobby>; SCORES: DurableObjectNamespace<Scores>;
+  MOST_ONLINE: string; ALLOWED_ORIGINS: string; VISITORS: RateLimit; ASKS: RateLimit;
+  /** A secret. Without it nobody can use the owner's commands. */
+  OWNER_KEY?: string;
+};
 
 /** Connections to one room, joined or not. Reloading players hold two for a moment. */
 const MOST_SOCKETS = 24;
@@ -13,10 +21,68 @@ const RECOUNT_AFTER_MS = 30_000;
 /** Progress in a race is stored and passed on no more often. */
 const PROGRESS_EVERY_MS = 2000;
 const NEAR_PLAYERS = { locationHint: "apac-se" } as const;
+/** The list of a room is kept this long after its last race. */
+const ROOM_LIST_MS = 90 * 24 * 3_600_000;
+
+const scoresOf = (env: Env) => env.SCORES.get(env.SCORES.idFromName("all"), NEAR_PLAYERS);
+const sqlOf = (storage: DurableObjectStorage): Sql => <T>(query: string, ...values: (string | number | null)[]) => storage.sql.exec(query, ...values).toArray() as T[];
+
+async function isOwner(env: Env, given: string) {
+  if (!env.OWNER_KEY) return false;
+  const [a, b] = await Promise.all([given, env.OWNER_KEY].map(text => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
+async function answer(request: ScoreRequest, env: Env): Promise<Response> {
+  const scores = scoresOf(env);
+  if (request.t === "owner") return await isOwner(env, request.owner) ? Response.json(await scores.owner({ ...request, owner: "" })) : new Response("Forbidden", { status: 403 });
+  if (request.t === "list") {
+    const { room } = request;
+    if (!room) return Response.json(await scores.list(request.key) satisfies ListReply);
+    const [list, blocked] = await Promise.all([scores.list(request.key), scores.blocked()]);
+    return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked) } satisfies ListReply);
+  }
+  if (request.t === "start") return Response.json({ run: await scores.start(request.key, request.kind, request.car) });
+  if (request.t === "progress") await scores.progress(request.key, request.run, request.metres, request.points);
+  else if (request.t === "show") {
+    if (!await scores.show(request.key, request.show)) return new Response("No place left", { status: 503 });
+  }
+  else return Response.json(await scores.finish(request.key, request.run, request.name, request.time, request.points));
+  return Response.json({});
+}
+
+/** The body is plain text, so browsers need not ask for permission first. */
+async function fetchScores(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return new Response("Expected a POST", { status: 405 });
+  const origin = request.headers.get("Origin");
+  if (!originAllowed(origin, env.ALLOWED_ORIGINS)) return new Response("Forbidden", { status: 403 });
+  const reply = async () => {
+    const { success } = await env.ASKS.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+    if (!success) return new Response("Too many requests", { status: 429 });
+    if (Number(request.headers.get("Content-Length") ?? Infinity) > 2048) return new Response("Too long", { status: 413 });
+    const message = parseScoreRequest(await request.text());
+    if (!message) return new Response("Not understood", { status: 400 });
+    try {
+      return await answer(message, env);
+    } catch (error) {
+      if (!isDailyLimit(error)) throw error;
+      return Response.json({ error: "daily" }, { status: 503 });
+    }
+  };
+  const response = await reply();
+  response.headers.set("Cache-Control", "no-store");
+  if (origin) {
+    response.headers.set("Access-Control-Allow-Origin", origin);
+    response.headers.set("Vary", "Origin");
+  }
+  return response;
+}
 
 export default {
   async fetch(request, env) {
-    const code = new URL(request.url).pathname.match(/^\/room\/([^/]+)$/)?.[1];
+    const { pathname } = new URL(request.url);
+    if (pathname === "/scores") return fetchScores(request, env);
+    const code = pathname.match(/^\/room\/([^/]+)$/)?.[1];
     if (!isRoomCode(code)) return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
     if (!originAllowed(request.headers.get("Origin"), env.ALLOWED_ORIGINS)) return new Response("Forbidden", { status: 403 });
@@ -48,6 +114,9 @@ function isSilent(socket: WebSocket) {
   const since = attached(socket);
   return typeof since === "number" && Date.now() - since > HELLO_WITHIN_MS;
 }
+/** The first digit of a build is the car. */
+const carIn = (build: string): CarId => (build[0] === "2" ? "s70" : "s15");
+/** What others may know. The token and the key stay here. */
 const playerOf = ({ slot, name, build }: Seat): Player => ({ slot, name, build });
 
 function send(socket: WebSocket, message: ServerMessage | ArrayBuffer) {
@@ -99,7 +168,21 @@ export class Lobby extends DurableObject<Env> {
   }
 }
 
-/** One room. It keeps nothing but the sockets and the race, so it can sleep whenever nobody sends. */
+/** Everyone's results. There is one, and it hears only of finished races and of runs driven alone. */
+export class Scores extends DurableObject<Env> {
+  private book = new ScoreBook(sqlOf(this.ctx.storage));
+
+  list(key: string) { return this.book.list(key); }
+  blocked() { return this.book.blockedKeys(); }
+  show(key: string, show: boolean) { return this.book.show(key, show); }
+  start(key: string, kind: RaceKind, car: CarId) { return this.book.start(key, kind, car, Date.now()); }
+  progress(key: string, run: string, metres: number, points: number) { this.book.progress(key, run, metres, points, Date.now()); }
+  finish(key: string, run: string, name: string, time: number, points: number) { return this.book.finish(key, run, name, time, points, Date.now()); }
+  race(result: RaceResult) { return { ...this.book.race(result, Date.now()), away: this.book.blockedKeys() }; }
+  owner(request: OwnerRequest) { return this.book.owner(request); }
+}
+
+/** One room. It keeps nothing but the sockets, the race and the results of its races, so it can sleep whenever nobody sends. */
 export class Room extends DurableObject<Env> {
   private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit }>();
   /** Waiting for the lobby. */
@@ -172,12 +255,51 @@ export class Room extends DurableObject<Env> {
     this.raceTold = Date.now();
     const message: ServerMessage = { t: "race", race: this.race.view() };
     for (const { socket } of this.seated()) send(socket, message);
-    this.wakeForRace();
+    this.wakeForNext();
+  }
+
+  /** When the results of this room are thrown away. Null when there are none. */
+  private listUntil() {
+    return this.ctx.storage.kv.get<number>("listUntil") ?? null;
+  }
+
+  /** The results of this room's races, without the players the owner has blocked. */
+  scores(viewer: string, blocked: string[]): ScoreLists {
+    // A room without any stays without a table, also when somebody invents its name.
+    if (this.listUntil() === null) return { time: { rows: [], own: null }, drift: { rows: [], own: null } };
+    return this.results().lists(viewer, key => blocked.includes(key));
+  }
+
+  private table: ResultTable | null = null;
+  private results() {
+    return (this.table ??= new ResultTable(sqlOf(this.ctx.storage)));
+  }
+
+  /** Puts a finished race on both leaderboards and tells the player. */
+  private async score(socket: WebSocket, { key, token, name, build }: Seat, race: number) {
+    if (!key) return;
+    const fair = this.race.fairResult(token), at = Date.now();
+    let news: ScoreNews = { counted: false, why: "unchecked" };
+    if (fair) {
+      const { kind, result } = fair, car = carIn(build);
+      let known: Awaited<ReturnType<Scores["race"]>> | null = null;
+      // The room keeps its own list also when the other one cannot be reached. Told twice, a result counts once.
+      for (let tries = 0; tries < 2 && !known; tries++) known = await scoresOf(this.env).race({ key, name, kind, car, result }).catch(() => null);
+      if (known?.blocked) news = { counted: false, why: "blocked" };
+      else {
+        const room = this.results().put(kind, { key, number: known?.number ?? null, name, car, result, at });
+        this.ctx.storage.kv.put("listUntil", at + ROOM_LIST_MS);
+        this.wakeForNext();
+        room.place = this.results().placeOf(kind, key, other => !!known?.away.includes(other));
+        news = { counted: true, global: known?.standing ?? null, room, ...(!known && { missed: true }) };
+      }
+    }
+    send(socket, { t: "scored", race, news });
   }
 
   /** An alarm that comes too early only looks and sets the next one. That costs less than moving it each time. */
-  private wakeForRace() {
-    const next = this.race.next();
+  private wakeForNext() {
+    const next = this.race.next() ?? this.listUntil();
     if (next === null || (this.wakes !== null && this.wakes <= next)) return;
     this.wakes = next;
     this.ctx.waitUntil(this.ctx.storage.setAlarm(next));
@@ -185,12 +307,17 @@ export class Room extends DurableObject<Env> {
 
   async alarm() {
     this.wakes = null;
+    const until = this.listUntil();
+    if (until !== null && Date.now() >= until) {
+      this.results().clear();
+      this.ctx.storage.kv.delete("listUntil");
+    }
     if (this.race.tick(this.everyone(), Date.now())) this.raceChanged();
-    else this.wakeForRace();
+    else this.wakeForNext();
   }
 
   /** Messages about another race or at the wrong moment were on their way when it changed, so they are passed over. */
-  private hearRace(seat: Seat, message: RaceRequest) {
+  private hearRace(socket: WebSocket, seat: Seat, message: RaceRequest) {
     const now = Date.now(), { token } = seat;
     if (message.t === "race-progress") {
       if (this.race.progress(message.id, token, message.metres, message.points, now) && now - this.raceTold >= PROGRESS_EVERY_MS) this.raceChanged();
@@ -201,6 +328,7 @@ export class Room extends DurableObject<Env> {
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
       : this.race.finish(message.id, token, message.time, message.points, now);
     if (changed) this.raceChanged();
+    if (changed && message.t === "race-finish") this.ctx.waitUntil(this.score(socket, seat, message.id));
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer) {
@@ -230,14 +358,14 @@ export class Room extends DurableObject<Env> {
       if (!seat) return this.refuse(socket, CLOSE.invalid, "invalid");
       const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
       if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
-      if (message.t !== "profile") return this.hearRace(seat, message);
+      if (message.t !== "profile") return this.hearRace(socket, seat, message);
       const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build };
       socket.serializeAttachment(changed);
       this.tellOthers(socket, { t: "profile", player: playerOf(changed) });
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, race }: { token: string; name: string; build: string; race?: number }) {
+  private async join(socket: WebSocket, { token, name, build, race, key }: { token: string; name: string; build: string; race?: number; key?: string }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -253,7 +381,7 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(key && { key }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);

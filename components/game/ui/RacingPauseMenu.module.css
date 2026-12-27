@@ -11,10 +11,17 @@
 /* The sections keep the height of the sign, so that it does not jump from page to page. */
 .pages { height: 640px; }
 .question { width: min(480px, calc(100% - 24px)); }
-.main { flex: 1; }
+.main { flex: 1; display: flex; flex-direction: column; }
+.main > * { flex-shrink: 0; }
 .action { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; gap: 12px; padding: 8px 14px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .action[aria-disabled=true] { cursor: default; }
 .value { margin-left: auto; flex-shrink: 0; font-size: var(--size-note); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* A leaderboard: places in a column, and the own row on a paper edge. */
+.place { flex-shrink: 0; min-width: 2ch; font-variant-numeric: tabular-nums; text-align: right; }
+.driver { min-width: 0; overflow-wrap: anywhere; }
+.empty { flex: 1; display: grid; align-content: center; margin: 0; padding: 12px 14px; font: 400 26px/1.25 var(--display); color: var(--paper); text-wrap: balance; }
+.own:not(.picked) { color: var(--pick); }
+.own:not(.picked)::before { border-left: 6px solid var(--pick); background: var(--ink-raised); }
 .stepper { display: flex; flex-shrink: 0; align-items: center; }
 .stepper button { display: grid; place-items: center; width: var(--tap); height: var(--tap); border: 0; background: none; color: inherit; cursor: pointer; }
 .stepper button:hover { background: #0000001f; }
@@ -33,6 +40,7 @@
 .keys { display: flex; align-items: center; gap: 8px; font-size: var(--size-note); color: var(--soft); }
 .keys kbd { min-width: 28px; padding: 3px 7px 2px; border: 1px solid var(--control-line); border-radius: 3px; color: #fff; font: inherit; font-size: 13px; text-align: center; }
 @media (max-height: 480px) {
+  .empty { font-size: 19px; }
   .help { min-height: 3.4em; margin-top: 4px; padding-top: 5px; }
   .row, .action { min-height: 44px; }
 }

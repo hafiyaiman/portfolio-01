@@ -1,6 +1,6 @@
 import type { Telemetry } from "../stores/useGameStore";
-import { tireMix } from "./tireMix";
-import { turboMix } from "./turboMix";
+import { tireMix } from "./tireMix.ts";
+import { turboMix } from "./turboMix.ts";
 
 type Voice = { source: OscillatorNode; gain: GainNode };
 type Noise = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode };
@@ -51,6 +51,8 @@ export class VehicleSound {
   tireLoop?: AudioBuffer;
   private master: GainNode;
   private engineBus: GainNode;
+  /** The engine, the turbo and the exhaust all pass here, and nothing else does. */
+  private engineOut: GainNode;
   private driveNode: WaveShaperNode;
   private exhaustFilter: BiquadFilterNode;
   private exhaustBass: BiquadFilterNode;
@@ -108,6 +110,9 @@ export class VehicleSound {
     highpass.frequency.value = 24;
     highpass.connect(compressor);
     this.output = highpass;
+    this.engineOut = this.track(context.createGain());
+    this.engineOut.gain.value = 1;
+    this.engineOut.connect(highpass);
 
     // 4-second noise buffer for textures
     this.noiseBuffer = context.createBuffer(1, context.sampleRate * 4, context.sampleRate);
@@ -148,14 +153,14 @@ export class VehicleSound {
       .connect(this.exhaustFilter)
       .connect(this.exhaustBass)
       .connect(this.exhaustBark)
-      .connect(highpass);
+      .connect(this.engineOut);
 
     // Subtle acoustic exhaust reflection delay
     const reflection = this.track(context.createDelay(0.2));
     reflection.delayTime.value = 0.048;
     const reflectionGain = this.track(context.createGain());
     reflectionGain.gain.value = 0.18;
-    this.exhaustBark.connect(reflection).connect(reflectionGain).connect(highpass);
+    this.exhaustBark.connect(reflection).connect(reflectionGain).connect(this.engineOut);
 
     // Custom SR20DET cylinder firing harmonic spectrum (firing frequency = RPM / 30)
     this.firing = this.oscillator(this.engineBus, "sine", 32, 0.42);
@@ -182,11 +187,11 @@ export class VehicleSound {
     this.sub = this.oscillator(this.engineBus, "triangle", 16, 0.24);
 
     // Valvetrain & camshaft mechanical chatter
-    this.mechanical = this.oscillator(highpass, "triangle", 96, 0.03);
+    this.mechanical = this.oscillator(this.engineOut, "triangle", 96, 0.03);
 
     // Garrett ball-bearing turbo whistle (dual detuned high-pitch resonance)
-    this.turboWhistle = this.oscillator(highpass, "sine", 1800, 0);
-    this.turboWhistle2 = this.oscillator(highpass, "sine", 1824, 0);
+    this.turboWhistle = this.oscillator(this.engineOut, "sine", 1800, 0);
+    this.turboWhistle2 = this.oscillator(this.engineOut, "sine", 1824, 0);
 
     // High-flow intercooler intake whoosh
     this.intakeWhoosh = this.noise(this.engineBus, "bandpass", 750, 1.2);
@@ -224,7 +229,7 @@ export class VehicleSound {
     // ─── Turbo Flutter Bus ─────────────────────────────────────────────
     this.flutterBus = this.track(context.createGain());
     this.flutterBus.gain.value = 1.0;
-    this.flutterBus.connect(compressor);
+    this.flutterBus.connect(this.engineOut);
 
     this.tireBus = tireBus;
     void this.loadAudioSamples();
@@ -503,6 +508,11 @@ export class VehicleSound {
       offset += 0.046 + i * 0.0045;
     }
   }
+
+  /** From 0 to 1, beside the other sounds of the game. */
+  setEngine(volume: number) { this.smooth(this.engineOut.gain, volume, 0.04); }
+  /** The same for the own tyres. Those of friends join at the output. */
+  setTires(volume: number) { this.smooth(this.tireBus.gain, volume, 0.04); }
 
   /** A `quiet` car has a road exhaust: no pops, no flutter, a muffled engine and no turbo sound. */
   update(state: SoundFrame, volume: number, muted: boolean, quiet = false, pushes = false) {

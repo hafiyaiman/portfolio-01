@@ -184,6 +184,28 @@ From Genting Sempah to the resort loop, 13.1 km, as a time attack or for drift p
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
 
+## Leaderboards
+
+A global list and one for each room, both for time attack and drift races: one row for each player, with the best result and its car. The page is in the pause menu and on the start screen; the result card says where a run stands.
+
+- **Who is who.** `ownKey()` in `multiplayer/connection.ts` makes a long random key once and keeps it in the browser. Only the server ever gets it. Others see the name, and a short number where a list has the same name twice.
+- **The server** (`realtime/`): `Scores` in `worker.ts` holds everyone's results (`scoreBook.ts`), and each `Room` keeps the results of its own races until 90 days after the last one. The game asks with `POST /scores` (`multiplayer/scoreMessages.ts`); results of races in rooms go from the room itself.
+- **What counts.** The server follows every run with its own clock: races in rooms by their reports every 2 s, runs alone by a word at Go, at each kilometre and at the finish (`scores/scores.ts`). A run must be possible at every report: `scoreRules.ts` has a table of the soonest a perfect driver could be at each kilometre, 5:00 for the whole road. **Change that table when the road changes.** A paused run, or one the server did not see from start to finish, stays a best result on the device only.
+- Someone who changes the game's code can still send a believable result, so the owner has commands: `node realtime/owner.mjs list`, `block <number>`, `unblock <number>`, `remove <number> [time|drift]`. They need the same secret `OWNER_KEY` on the server (`npx wrangler secret put OWNER_KEY`) and in `realtime/.owner.vars`, which git ignores. Without the secret on the server they are refused.
+
+`node realtime/smoke-scores.mjs ws://localhost:8787` checks a running server in about seven minutes. Set `OWNER_KEY` for a server that people use, so that it takes its own players off the list. **Deploy the room server before the website.**
+
+## Radio
+
+Live stations in a wide ring over the road, after GTA. E and Q turn it, X or square on a controller, and the button beside Pause opens it to tap a station. Station and volume are also in the pause menu under Audio. It is off until the player turns it on, and it is remembered.
+
+- `radio/stations.ts` is the list. The browser plays each stream straight from the broadcaster, so nothing goes through our servers, and the broadcaster sees the listener's address as with any player. None of the stations has given permission: Astro and Media Prima write that their sound may only be used through their own site or app, and RTM's radio site says nothing about it. **If a station asks, take its line out.**
+- The logos in `public/radio` come from Wikimedia and belong to the stations: white in the ring, in their own colours when chosen. Most of RTM's are marked there as copyrighted.
+- On a small screen the ring is one row to swipe.
+- `radio/tuner.ts` waits a moment before loading, looks for a lost station again after 3, 10 and 30 seconds, and lets go of the stream when the radio is off, the sound is muted or the page is hidden. A stream is about 30 MB an hour.
+- **Engine volume** and **Tyre volume**, on the same page, are for the player's own car (`engineOut` and `tireBus` in `audio/VehicleSound.ts`). They are remembered.
+- An iPhone ignores the radio volume, because Apple leaves that to the buttons on the phone.
+
 Four suspension rays originate at chassis-local wheel mounts and exclude the chassis collider. The wheel visuals follow suspension travel and have no rigid colliders. The 1,240 kg chassis remains fully dynamic, with explicit mass properties and chassis/roof impact colliders. No roll or pitch locks are used.
 
 At each fixed 1/120-second physics step, `physics/s15Physics.ts` runs the shared game/test simulation:

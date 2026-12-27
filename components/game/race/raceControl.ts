@@ -5,6 +5,7 @@ import { FINISH_METRES, START_METRES, type RaceKind } from "../multiplayer/raceM
 import { since } from "../multiplayer/serverClock.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
+import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest } from "./bests.ts";
 import type { RaceRun } from "./raceRun.ts";
@@ -128,8 +129,15 @@ export function report(run: RaceRun) {
     reported.kept = true;
     reported.at = -Infinity;
     set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.kind === "time" ? Math.round(run.time) : points) });
+    if (!isSolo(race)) {
+      endSoloScore();
+      waitForRoomScore(race.id);
+    }
   }
-  if (isSolo(race)) return reportSolo(run, points, metres);
+  if (isSolo(race)) {
+    if (elapsed() >= 0) followSolo(run, carOf(useGarageStore.getState().build).id, useRoomStore.getState().name);
+    return reportSolo(run, points, metres);
+  }
   // Not stored as told while there is no connection, so it goes out with the next one.
   if (net.now() - reported.at < REPORT_EVERY_MS || useRoomStore.getState().status !== "joined") return;
   if (run.time !== null) sendRace({ t: "race-finish", id: race.id, time: Math.round(run.time), points });

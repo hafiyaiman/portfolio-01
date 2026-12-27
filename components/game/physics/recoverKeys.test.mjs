@@ -15,6 +15,8 @@ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { ge
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { drivingInput, listenToKeys } = await import('./useDrivingInput.ts');
 const { pollGamepad } = await import('./useGamepad.ts');
+const { closeDial, useRadioStore } = await import('../radio/useRadioStore.ts');
+const first = (await import('../radio/stations.ts')).STATIONS[0].id;
 const store = () => useGameStore.getState();
 const key = (type, code) => win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false }));
 
@@ -26,6 +28,38 @@ test('R recovers the car where it is and keeps the run', () => {
   key('keydown', 'KeyR');
   assert.deepEqual([store().resetId, store().softResetId, store().score, store().paused], [resetId, softResetId + 1, 700, false]);
   assert.equal(drivingInput.throttle, false);
+  stop();
+});
+
+test('E and Q turn the radio while driving, and not in the menu', () => {
+  const stop = listenToKeys(), station = () => useRadioStore.getState().station;
+  key('keydown', 'KeyE');
+  assert.equal(station(), first);
+  key('keydown', 'KeyQ');
+  assert.equal(station(), null);
+  useGameStore.setState({ paused: true });
+  key('keydown', 'KeyE');
+  assert.equal(station(), null);
+  useGameStore.setState({ paused: false });
+  closeDial();
+  stop();
+});
+
+test('Space let go over a button still lets go of the handbrake', () => {
+  const stop = listenToKeys(), button = new HTMLButtonElement();
+  key('keydown', 'Space');
+  assert.equal(drivingInput.handbrake, true);
+  win.dispatchEvent(Object.defineProperty(Object.assign(new Event('keyup', { cancelable: true }), { code: 'Space' }), 'target', { value: button }));
+  assert.equal(drivingInput.handbrake, false);
+  stop();
+});
+
+test('X on the gamepad turns the radio once per press and is no handbrake', () => {
+  const press = down => { pad = { id: 'Xbox', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 2, value: Number(down && i === 2) })) }; frame(1e6); };
+  const stop = pollGamepad();
+  press(false); press(true); press(true);
+  assert.deepEqual([useRadioStore.getState().station, drivingInput.controllerHandbrake], [first, false]);
+  closeDial();
   stop();
 });
 

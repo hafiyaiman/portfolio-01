@@ -2,14 +2,16 @@ import {
   COUNTDOWN_MS, FINISH_METRES, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints, START_METRES,
   type RaceKind, type RacePhase, type Racer, type RaceView,
 } from "../components/game/multiplayer/raceMessages.ts";
+import { possible, soonest } from "./scoreRules.ts";
 
 const MINUTE = 60_000;
 /** Without this much new road in this time a racer is out, so nobody blocks the next race. */
 const MOVES_METRES = 50, MOVES_WITHIN_MS = 90_000;
 const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE };
 const LONGEST_MS = 40 * MINUTE;
-/** From the front of the grid at 100 m/s. */
-const QUICKEST_MS = ((FINISH_METRES - 84) / 100) * 1000;
+const QUICKEST_MS = soonest(FINISH_METRES);
+/** A finish told later than this was not watched, such as one from before a lost connection. */
+const FINISH_TOLD_MS = 5000;
 /** Clocks in games run a little ahead or behind. */
 const CLOCK_ERROR_MS = 2000;
 const WRAP = 2 ** 32;
@@ -20,6 +22,10 @@ export type Entrant = Racer & {
   mark: number;
   markAt: number;
   lostAt: number | null;
+  /** When progress was last heard. A race begun before the leaderboards has neither of these. */
+  seen?: number;
+  /** Every report so far was possible, so the result may go on a leaderboard. */
+  fair?: boolean;
 };
 /** All moments are Date.now(). */
 export type Race = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
@@ -76,6 +82,7 @@ export class RoomRace {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant || metres > FINISH_METRES || points > mostPoints(metres)) return false;
     if (metres <= entrant.progress && points <= entrant.points) return false;
+    this.watch(entrant, metres, points, now);
     entrant.progress = Math.max(entrant.progress, metres);
     entrant.points = Math.max(entrant.points, points);
     if (entrant.progress - entrant.mark >= MOVES_METRES) {
@@ -89,10 +96,26 @@ export class RoomRace {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
     if (time < QUICKEST_MS || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(FINISH_METRES)) return false;
+    this.watch(entrant, FINISH_METRES, points, now);
+    if (now - race.go - time > FINISH_TOLD_MS) entrant.fair = false;
     if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
     Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: FINISH_METRES, outcome: "finished" });
     this.closeRace(now);
     return true;
+  }
+
+  /** What a finished racer may put on the leaderboards. */
+  fairResult(token: string): { kind: RaceKind; result: number } | null {
+    const race = this.current, entrant = race?.entrants.find(one => one.token === token);
+    if (!race || entrant?.outcome !== "finished" || !entrant.fair) return null;
+    const result = race.kind === "time" ? entrant.time! : entrant.points;
+    return result >= 1 ? { kind: race.kind, result } : null;
+  }
+
+  private watch(entrant: Entrant, metres: number, points: number, now: number) {
+    const { go } = this.current!, { progress, points: before, seen } = entrant;
+    if (seen === undefined || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go)) entrant.fair = false;
+    entrant.seen = now;
   }
 
   /** The connection of someone in the room has closed. `everyone` is who is left. */
@@ -183,7 +206,7 @@ export class RoomRace {
   }
 
   private enter(race: Race, { token, slot, name }: Seated, now: number) {
-    race.entrants.push({ token, slot, name, grid: race.entrants.length, progress: START_METRES, points: 0, time: null, outcome: "racing", mark: START_METRES, markAt: now, lostAt: null });
+    race.entrants.push({ token, slot, name, grid: race.entrants.length, progress: START_METRES, points: 0, time: null, outcome: "racing", mark: START_METRES, markAt: now, lostAt: null, seen: now, fair: true });
   }
 
   private decline(race: Race, token: string) {

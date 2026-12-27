@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { turnRadio } from "../radio/useRadioStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 
 export type DrivingAction =
@@ -78,9 +79,10 @@ export function listenToKeys() {
       return;
     }
     if (bindings[event.code]) {
-      if (event.target instanceof HTMLButtonElement && event.code === "Space")
-        return;
-      event.preventDefault();
+      // Space presses a button that has the focus. Let go there, it still lets go of the handbrake.
+      const pressesButton = event.target instanceof HTMLButtonElement && event.code === "Space";
+      if (pressesButton && down) return;
+      if (!pressesButton) event.preventDefault();
       if (down) held.add(event.code);
       else held.delete(event.code);
       const action = bindings[event.code];
@@ -92,6 +94,8 @@ export function listenToKeys() {
       useGameStore.getState().setPaused(!useGameStore.getState().paused);
       clear();
     }
+    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyE" || event.code === "KeyQ"))
+      turnRadio(event.code === "KeyE" ? 1 : -1);
     if (down && !event.repeat && event.code === "KeyR") {
       clear();
       useGameStore.getState().resetInPlace();
