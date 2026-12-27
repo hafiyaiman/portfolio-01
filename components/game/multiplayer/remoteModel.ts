@@ -5,6 +5,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { selectedParts, type Build } from "../garage/catalog.ts";
 import type { Car } from "../garage/cars.ts";
+import { lightByLamps } from "../graphics/nightLights.ts";
 import { LAMP_LIGHT } from "../models/carFit.ts";
 import { mergeCar } from "../models/mergeCar.ts";
 import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
@@ -22,7 +23,9 @@ export type RemoteParts = {
   glass: MeshStandardMaterial; glassGhost: MeshStandardMaterial;
   lamps: MeshBasicMaterial; lampsGhost: MeshBasicMaterial;
   wheels: { geometry: BufferGeometry; material: MeshStandardMaterial; ghost: MeshStandardMaterial }[];
-  /** For cars built from now on too. */
+  /** Paint of the cars that exist, which each have their own colour. */
+  painted: Set<MeshStandardMaterial>;
+  /** For the cars that exist and those built from now on. */
   setEnvironment(texture: Texture): void;
   dispose(): void;
 };
@@ -56,9 +59,11 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   });
   const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
   const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
+  for (const material of lit) lightByLamps(material);
+  const painted = new Set<MeshStandardMaterial>();
   return {
-    car, scene, paint, ...parts, wheels,
-    setEnvironment(texture) { for (const material of lit) material.envMap = texture; },
+    car, scene, paint, ...parts, wheels, painted,
+    setEnvironment(texture) { for (const material of [...lit, ...painted]) material.envMap = texture; },
     dispose() {
       for (const material of [...lit, lamps, parts.lampsGhost]) material.dispose();
       for (const { geometry } of wheels) geometry.dispose();
@@ -79,7 +84,7 @@ export type RemoteBody = {
   group: Group;
   paint: MeshStandardMaterial;
   lamps: Mesh;
-  setLamps(braking: boolean, reversing: boolean): void;
+  setLamps(braking: boolean, reversing: boolean, night?: boolean): void;
   setGhost(on: boolean): void;
   dispose(): void;
 };
@@ -118,6 +123,8 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const paint = parts.paint.clone();
   paint.color.set(build.paint);
   const paintGhost = ghostOf(paint);
+  // Copies do not keep it.
+  for (const material of [paint, paintGhost]) { lightByLamps(material); parts.painted.add(material); }
   const solid = { paint, trim: parts.trim, glass: parts.glass, lamps: parts.lamps };
   const ghost = { paint: paintGhost, trim: parts.trimGhost, glass: parts.glassGhost, lamps: parts.lampsGhost };
   const names = ["paint", "trim", "glass", "lamps"] as const;
@@ -139,18 +146,18 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       colors.needsUpdate = true;
     }
   };
-  let braking = false, reversing = false;
+  let tail: number = LAMP_LIGHT.tail, reversing = false;
   return {
     group, paint, lamps,
-    setLamps(brake, reverse) {
-      if (brake !== braking) light("tail", (braking = brake) ? LAMP_LIGHT.braking : LAMP_LIGHT.tail);
+    setLamps(brake, reverse, night = false) {
+      const now = brake ? LAMP_LIGHT.braking : night ? LAMP_LIGHT.tailAtNight : LAMP_LIGHT.tail;
+      if (now !== tail) light("tail", tail = now);
       if (reverse !== reversing) light("reverse", (reversing = reverse) ? LAMP_LIGHT.reversing : 0);
     },
     setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[names[i]]; }); },
     dispose() {
       for (const { geometry } of meshes) geometry.dispose();
-      paint.dispose();
-      paintGhost.dispose();
+      for (const material of [paint, paintGhost]) { material.dispose(); parts.painted.delete(material); }
     },
   };
 }

@@ -80,7 +80,7 @@ export function initAssistFromStorage() {
   } catch {}
 }
 
-export const START_ORDER: readonly StartPoint[] = ["sempah", "gohtong", "resort"];
+export const START_ORDER: readonly StartPoint[] = ["sempah", "gohtong", "resort", "papanSuhu"];
 const START_KEY = "genting_drift_start";
 
 function savedStart(): StartPoint {

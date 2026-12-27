@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { Matrix4, Quaternion, Triangle, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
+import { outsideDrive } from '../../components/game/environment/hotelDrive.ts';
 import { readGround } from '../climb/ground.mjs';
 import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, HELIPAD, fanColor } from './resort.mjs';
 
@@ -19,7 +20,7 @@ function readPrimitive(node, p) {
   }
   return mesh;
 }
-const { heightAt } = await readGround(), resort = await buildResort({ gltf, views, readPrimitive });
+const { heightAt } = await readGround(), resort = await buildResort({ gltf, views, readPrimitive, heightAt });
 const meshes = new Map(resort.meshes.map(m => [m.name, m]));
 const sources = gltf.nodes.filter(n => /^(building_|Landmark_)/.test(n.name)).map(node => {
   const points = gltf.meshes[node.mesh].primitives.flatMap(p => {
@@ -145,7 +146,8 @@ test('buildings of the loop still sit on the ground that moved for the climb', a
   for (const { points, min } of sources) for (const [x, y, z] of points) {
     if (y > min[1] + 0.01) continue;
     const before = groundNear(x, z);
-    if (before === null) continue;
+    // The yard of Highlands Hotel is built up against its front; no wall may float there, which the test above sees to.
+    if (before === null || outsideDrive(x, z) < 12) continue;
     // Beside the straightened junction the road's shelf moved, but the floor there still meets the ground.
     worst = Math.max(worst, Math.min(Math.abs(heightAt(Math.round(x / 6) * 6, Math.round(z / 6) * 6) - before), Math.abs(heightAt(x, z) - min[1])));
   }
@@ -220,7 +222,7 @@ test('one repeatable atlas of at most 2048 px', async () => {
   const { width, height, format } = await sharp(resort.material.texture).metadata();
   assert.ok(width <= 2048 && height <= 2048 && format === 'webp');
   assert.deepEqual([resort.material.name, resort.material.mimeType, resort.material.doubleSided], ['Resort', 'image/webp', false]);
-  const again = await buildResort({ gltf, views, readPrimitive });
+  const again = await buildResort({ gltf, views, readPrimitive, heightAt });
   assert.ok(again.material.texture.equals(resort.material.texture));
   again.meshes.forEach((m, i) => assert.deepEqual(m.positions, resort.meshes[i].positions));
 });

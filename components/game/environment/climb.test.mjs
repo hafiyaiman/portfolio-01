@@ -107,7 +107,7 @@ test('one distance runs from Sempah through the join and round the loop', () => 
 });
 
 test('start points stand on the right parts of the road', () => {
-  assert.deepEqual(Object.keys(START_POINTS), ['sempah', 'gohtong', 'resort']);
+  assert.deepEqual(Object.keys(START_POINTS), ['sempah', 'gohtong', 'resort', 'papanSuhu']);
   assert.equal(areaAt(START_POINTS.sempah.distance), 'Genting Sempah');
   assert.equal(areaAt(START_POINTS.gohtong.distance), 'Gohtong Jaya');
   assert.ok(START_POINTS.resort.distance > CLIMB_LENGTH);

@@ -3,10 +3,12 @@
 import { CLIMB_LENGTH, climbFrame, climbSurfaceAt } from '../../components/game/environment/climb.ts';
 import { bandAt, laybyAt, dropAt, hasWall, lowerWallAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, WALL } from '../../components/game/environment/toll.ts';
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
+import { readGround } from '../climb/ground.mjs';
 import { LEDGE } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
 import { beside, buildMeshes, buildSigns, DIAMOND, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
 import { createAtlas, createTollAtlas } from './signs.mjs';
+import { buildPapanSuhu } from './papanSuhu.mjs';
 import { buildToll } from './toll.mjs';
 import { townFootprints } from './towns.mjs';
 
@@ -224,11 +226,15 @@ export async function buildRouteRoadside(ground) {
   return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own], atlas };
 }
 
-/** buildTollPlaza(ground) -> { material, meshes, solid, atlas }. Its meshes stand on the pavement; `solid` is what cars run into there. */
+/** Two meshes of what cars run into, as one. */
+const together = (a, b) => Object.fromEntries(Object.entries(a).map(([name, own]) => [name, own.constructor.from([...own, ...Array.from(b[name], v => name === 'indices' ? v + a.positions.length / 3 : v)])]));
+
+/** buildTollPlaza(ground) -> { material, meshes, solid, atlas }: the toll, and the Papan Suhu, which needs the same picture. Its meshes stand on the pavement; `solid` is what cars run into there, `tollSolid` the part of it at the toll. */
 export async function buildTollPlaza(ground) {
-  const { climb } = await planRoute(ground), atlas = await createTollAtlas(), { drawn, solid } = buildToll(atlas.uv), rates = new Mesh(atlas.uv);
+  ground ??= await readGround();
+  const { climb } = await planRoute(ground), atlas = await createTollAtlas(), { drawn, solid } = buildToll(atlas.uv), rates = new Mesh(atlas.uv), papan = buildPapanSuhu(atlas.uv, ground.heightAt);
   buildSigns(rates, climb.signs.filter(s => TOLL_BOARDS.includes(s.name)), climb.course);
-  return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }], solid, atlas };
+  return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }, { name: 'PapanSuhu', onRoad: true, ...papan.drawn }], solid: together(solid, papan.solid), tollSolid: solid, atlas };
 }
 
 /** plantStop(plan) -> (x, z) => whether no plant may stand there: ground too steep to hold one, a concrete slope, or the foot of a retaining wall. */

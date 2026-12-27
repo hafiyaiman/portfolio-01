@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import { CLIMB_LENGTH, CLIMB_WIDEST, clearLegs, climbFrame, outsideClimb } from '../../components/game/environment/climb.ts';
 import { drivingFrame } from '../../components/game/environment/route.ts';
-import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
+import { loopClearance, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { CELL_SIZE } from '../../components/game/world/cells.ts';
 import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, prepareTrees, resortViewAt, treeTop } from '../../components/game/world/forestCells.ts';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
@@ -273,7 +273,7 @@ export async function readSite() {
     const distance = besideClimb(x, z);
     return distance > 40 && distance < 64 + CLIMB_WIDEST ? Math.min(distance, outsideClimb(x, z) + HALF) : distance;
   };
-  const loopAway = (x, z) => nearestLoopPoint(x, z).away, loopNear = roadDistance(loopAway, loopAway, 90);
+  const loopAway = (x, z) => loopClearance(x, z), loopNear = roadDistance(loopAway, loopAway, 90);
   const loopDistance = (x, z) => x > -900 && z < 500 ? loopNear(x, z) : Infinity;
 
   /** Rise per metre over 6 m, in the steepest of four directions. */

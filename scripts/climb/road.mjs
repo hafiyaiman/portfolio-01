@@ -1,8 +1,9 @@
 // Pavement, lines, kerbs, rails and retaining walls of the climb and the loop as plain meshes. Both roads share one outline, so the join has no loose ends.
-import { Vector3 } from 'three';
+import { ShapeUtils, Vector2, Vector3 } from 'three';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbSurfaceAt, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, ISLANDS, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
-import { EDGE_LINE, edgeShift, isRoadsidePosition, LANE_MARK, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
+import { DRIVE_FROM, DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideLane, outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
+import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
 
 import { UNDERPASS, underpassAt } from './underpass.mjs';
 
@@ -18,6 +19,8 @@ const NOSE = 1.4;
 const BARRIER = 1.4, END_BARRIER = 3;
 /** Metres the lines lie above the pavement, and their width. */
 const PAINT = 0.02, LINE = 0.15;
+/** How much nearer to its middle than on the other roads everything lies along the drive to the hotel: its edge, and its lines. */
+const DRIVE_IN = HALF - DRIVE_HALF, DRIVE_LINES_IN = 0.1;
 
 class Mesh {
   positions = []; indices = [];
@@ -51,8 +54,9 @@ const start = climbFrame(0), segments = Math.ceil(CLIMB_LENGTH / STEP);
 const ROADS = {
   climb: { closed: false, length: CLIMB_LENGTH, frames: Array.from({ length: segments + 1 }, (_, i) => climbFrame(i * CLIMB_LENGTH / segments)), height: climbSurfaceAt },
   loop: { closed: true, length: ROAD_LENGTH, frames: loopFrames, height: (d, x, z) => roadSurfaceHeightAt(x, z) },
+  drive: { closed: false, length: DRIVE_LENGTH, frames: Array.from({ length: Math.ceil(DRIVE_LENGTH / STEP) + 1 }, (_, i, { length } = { length: Math.ceil(DRIVE_LENGTH / STEP) }) => { const { x, z, rx, rz } = driveFrame(i * DRIVE_LENGTH / length); return { point: new Vector3(x, 0, z), right: new Vector3(rx, 0, rz) }; }), height: (d, x, z) => roadSurfaceHeightAt(x, z) },
 };
-const surface = { climb: ROADS.climb.height, loop: ROADS.loop.height, circle: () => start.point.y };
+const surface = { climb: ROADS.climb.height, loop: ROADS.loop.height, circle: () => start.point.y, drive: ROADS.drive.height, yard: ROADS.drive.height };
 
 /** Place on the built centreline, between two frames if need be. */
 function between({ frames, length }, d) {
@@ -78,24 +82,31 @@ function curves(offset, lanes) {
     return { closed, count, at: step => {
       const k = closed ? (step + count) % count : step;
       const place = side > 0 ? k : count - k, i = Math.min(count - 1, Math.floor(place)), d = stops[i] + (stops[i + 1] - stops[i]) * (place - i), { x, z, rx, rz } = between(ROADS[road], d);
-      const reach = offset + (road === 'climb' ? plazaExtra(d, side) - (lanes ? laybyAt(d, side) : 0) : lanes ? edgeShift(d) : 0);
+      const reach = offset + (road === 'climb' ? plazaExtra(d, side) - (lanes ? laybyAt(d, side) : 0) : road === 'drive' ? lanes ? -DRIVE_LINES_IN : -DRIVE_IN : lanes ? edgeShift(d) : 0);
       return { x: x + rx * side * reach, z: z + rz * side * reach, ox: rx * side, oz: rz * side, road, d };
     } };
   };
-  const radius = TURNAROUND - HALF + offset, around = 72;
-  return [beside('climb', 1), beside('climb', -1), beside('loop', 1), beside('loop', -1), { closed: true, count: around, at: k => {
-    const a = k / around * Math.PI * 2, ox = Math.cos(a), oz = Math.sin(a);
-    return { x: start.point.x + ox * radius, z: start.point.z + oz * radius, ox, oz, road: 'circle', d: 0 };
-  } }];
+  const circle = { closed: true, count: 72, at: k => {
+    const a = k / 72 * Math.PI * 2, ox = Math.cos(a), oz = Math.sin(a), r = TURNAROUND - HALF + offset;
+    return { x: start.point.x + ox * r, z: start.point.z + oz * r, ox, oz, road: 'circle', d: 0 };
+  } };
+  // The yard at the hotel, whose edge is a line of its own.
+  const yard = { closed: true, count: YARD_EDGE.length, at: k => {
+    const count = YARD_EDGE.length, i = Math.floor(k), t = k - i, a = YARD_EDGE[(i + count) % count], b = YARD_EDGE[(i + 1 + count) % count], mix = key => a[key] + (b[key] - a[key]) * t, long = Math.hypot(mix('ox'), mix('oz')), ox = mix('ox') / long, oz = mix('oz') / long, past = offset - HALF;
+    return { x: mix('x') + ox * past, z: mix('z') + oz * past, ox, oz, road: 'yard', d: DRIVE_LENGTH + ((k % count) + count) % count };
+  } };
+  return [...['climb', 'loop', 'drive'].flatMap(road => [beside(road, 1), beside(road, -1)]), circle, yard];
 }
 
 /** Whether a place at `offset` from its own centreline is that far from every road. */
 function isOutside({ x, z, road, d }, offset, lanes) {
-  const least = offset - 0.08 + (lanes && road === 'loop' ? edgeShift(d) : 0);
+  const own = offset - 0.08, least = own + (lanes && (road === 'loop' || road === 'drive') ? edgeShift(road === 'loop' ? d : DRIVE_FROM) : 0);
   if (road !== 'circle' && Math.hypot(x - start.point.x, z - start.point.z) < TURNAROUND - HALF + least) return false;
-  // The climb bends too gently to fold over itself.
+  if (road !== 'yard' && outsideYard(x, z) < own - HALF) return false;
+  // The drive bends too gently to fold over itself, and so does the climb.
+  if (road !== 'drive' && outsideLane(x, z) < own - HALF + (lanes ? DRIVE_IN - DRIVE_LINES_IN : 0)) return false;
   if (road !== 'climb' && climbClearance(x, z) < least) return false;
-  return road === 'climb' && d < CLIMB_LENGTH - 200 || isRoadsidePosition({ x, z }, least);
+  return road === 'climb' && d < CLIMB_LENGTH - 200 || isBesideLoop({ x, z }, least);
 }
 
 /**
@@ -161,6 +172,18 @@ let edges;
 /** The edge of the pavement of both roads. */
 const pavedEdge = () => edges ??= outline();
 
+/** Round the yard at the hotel a hedge hides the barrier, so nothing of it is drawn. */
+const isHedge = place => place.road === 'yard';
+/** The edge of the asphalt where a hedge stands, as runs of neighbouring places. */
+export const hedgeRuns = () => pavedEdge().flatMap(({ places }) => {
+  const first = places.findIndex(place => !isHedge(place)), runs = [];
+  for (let i = 0, run = null; i < places.length; i++) {
+    const place = places[(first + i) % places.length];
+    if (!isHedge(place)) run = null; else if (run) run.push(place); else runs.push(run = [place]);
+  }
+  return runs.filter(run => run.length > 1);
+});
+
 /** Places for the posts of the guard rail, `gap` metres apart along it: { p, out, tangent, side, road, d }. `side` is 1 on the side of the frame's `right`. */
 export function railPosts(gap = 9) {
   const posts = [];
@@ -170,6 +193,7 @@ export function railPosts(gap = 9) {
       const before = places.at(i - 1), rail = p => [p.x + p.ox * (RAIL - HALF), p.z + p.oz * (RAIL - HALF)], [x, z] = rail(place), [bx, bz] = rail(before), length = Math.hypot(x - bx, z - bz);
       if (length < 1e-6) return;
       for (walked += length; walked >= gap; walked -= gap) {
+        if (isHedge(place)) continue;
         const t = 1 - (walked - gap) / length, out = new Vector3(before.ox + (place.ox - before.ox) * t, 0, before.oz + (place.oz - before.oz) * t).normalize();
         // Where the pavement widens for the toll, the rail runs at an angle to the road.
         if (place.road === 'climb' && (plazaExtra(place.d, 1) || plazaExtra(before.d, 1))) out.set(z - bz, 0, bx - x).multiplyScalar((z - bz) * place.ox + (bx - x) * place.oz < 0 ? -1 : 1).normalize();
@@ -235,11 +259,12 @@ function build({ heightAt, underpass }) {
     const third = thirdLaneAt(d), edge = edgeShift(d), dash = 2 + (NARROW_LANE / 2 - 2) * third;
     return [-HALF, -EDGE_LINE - edge - 0.1, -EDGE_LINE - edge + 0.1, -dash, 0, dash, EDGE_LINE + edge - 0.1, EDGE_LINE + edge + 0.1, HALF];
   };
+  const driveColumns = () => [-DRIVE_HALF, -EDGE_LINE, -EDGE_LINE + 0.2, -2, 0, 2, EDGE_LINE - 0.2, EDGE_LINE, DRIVE_HALF];
   const GROUND = 4;
   for (const [name, { stops, length, height }] of Object.entries(ROADS)) {
-    const first = Pavement.positions.length / 3, covered = [], columnsAt = name === 'climb' ? climbColumns : loopColumns, COLUMNS = columnsAt(0).length - 1;
+    const first = Pavement.positions.length / 3, covered = [], columnsAt = { climb: climbColumns, loop: loopColumns, drive: driveColumns }[name], COLUMNS = columnsAt(0).length - 1;
     stops.forEach((d, i) => {
-      const middle = between(ROADS[name], d), joins = name === 'climb' && d > CLIMB_LENGTH - 60;
+      const middle = between(ROADS[name], d), joins = name === 'climb' && d > CLIMB_LENGTH - 60 || name === 'drive' && d < 70;
       for (const o of columnsAt(d)) {
         const x = middle.x + middle.rx * o, z = middle.z + middle.rz * o;
         Pavement.point(x, height(d, x, z), z);
@@ -262,6 +287,7 @@ function build({ heightAt, underpass }) {
     const marks = Math.round(length / LANE_MARK.period), parts = 3;
     for (let mark = 0; mark < marks; mark++) {
       const from = mark * length / marks, row = Array.from({ length: parts + 1 }, (_, i) => ({ d: from + LANE_MARK.length * i / parts, ...between(ROADS[name], from + LANE_MARK.length * i / parts) }));
+      if (name === 'drive' && row.some(({ x, z }) => nearestLoopPoint(x, z).away < HALF + 1 || outsideYard(x, z) < 1)) continue;
       if (name === 'climb' && (from < TURNAROUND - 2 || splitAt(from) || splitAt(from + LANE_MARK.length) || row.some(({ d, x, z }) => d > CLIMB_LENGTH - 60 && nearestLoopPoint(x, z).away < 3))) continue;
       const third = row.map(({ d }) => name === 'loop' ? thirdLaneAt(d) : 0), sides = Math.min(...third) > 0.9 ? [1, -1] : [1];
       for (const side of sides) {
@@ -313,6 +339,10 @@ function build({ heightAt, underpass }) {
   const ring = Array.from({ length: sides }, (_, i) => Pavement.point(start.point.x + Math.cos(i / sides * Math.PI * 2) * TURNAROUND, start.point.y, start.point.z + Math.sin(i / sides * Math.PI * 2) * TURNAROUND));
   ring.forEach((p, i) => Pavement.triangle(middle, p, ring[(i + 1) % sides], true));
 
+  // The yard is one plane, so its outline is enough.
+  const yard = YARD_EDGE.map(({ x, z }) => Pavement.point(x, surface.yard(0, x, z), z));
+  for (const [a, b, c] of ShapeUtils.triangulateShape(YARD_EDGE.map(({ x, z }) => new Vector2(x, z)), [])) Pavement.triangle(yard[a], yard[b], yard[c], true);
+
   /** Lays a profile of [offset, height] points along a closed line of places. */
   const strip = (mesh, places, profile, use = () => true, up = false) => {
     const rows = places.map(place => profile(place).map(([offset, height]) => mesh.point(place.x + place.ox * offset, height, place.z + place.oz * offset)));
@@ -358,10 +388,10 @@ function build({ heightAt, underpass }) {
       for (let k = 1; k < top.length; k++) meshes.Wall.triangle(foot, ...left ? [top[k - 1], top[k]] : [top[k], top[k - 1]]);
     });
     // Yellow and black from the toll up to the resort, white and black elsewhere.
-    const kerbAt = ({ block, road, d }) => block ? 'KerbDark' : road === 'climb' && d > TOLL.distance ? 'KerbYellow' : 'KerbLight';
+    const kerbAt = place => place.block ? 'KerbDark' : place.road === 'climb' && place.d > TOLL.distance || place.road === 'drive' || place.road === 'yard' ? 'KerbYellow' : 'KerbLight';
     for (const name of ['KerbLight', 'KerbYellow', 'KerbDark']) strip(meshes[name], places, p => [[0, p.y], [0, p.y + 0.1], [0.35, p.y + 0.1], [0.35, p.y - 0.02]], i => kerbAt(places[i]) === name);
     strip(meshes.CollisionRail, places, p => [[rail, p.y - 0.1], [rail, p.y + p.barrier]]);
-    strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [rail + o, p.y + 0.4 + k * 0.1]));
+    strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [rail + o, p.y + 0.4 + k * 0.1]), i => !isHedge(places[i]));
   }
   // Past a lay-by the edge line is broken: cars may cross it.
   const beside = ({ road, d, ox, oz }) => { if (road !== 'climb') return 0; const { rx, rz } = between(ROADS.climb, d); return laybyAt(d, ox * rx + oz * rz); };

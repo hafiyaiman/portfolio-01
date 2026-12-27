@@ -6,6 +6,7 @@ import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, 
 import { RoomRace, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
 import { ResultTable, ScoreBook, type RaceResult, type Sql } from "./scoreBook.ts";
+import { fetchForecast, WeatherDesk, type Saved } from "./weatherDesk.ts";
 
 type Env = {
   ROOMS: DurableObjectNamespace<Room>; LOBBY: DurableObjectNamespace<Lobby>; SCORES: DurableObjectNamespace<Scores>;
@@ -51,19 +52,15 @@ async function answer(request: ScoreRequest, env: Env): Promise<Response> {
   return Response.json({});
 }
 
-/** The body is plain text, so browsers need not ask for permission first. */
-async function fetchScores(request: Request, env: Env): Promise<Response> {
-  if (request.method !== "POST") return new Response("Expected a POST", { status: 405 });
+/** Answers a page of the game that asks with plain HTTP. */
+async function fetchAnswer(request: Request, env: Env, answered: () => Promise<Response>): Promise<Response> {
   const origin = request.headers.get("Origin");
   if (!originAllowed(origin, env.ALLOWED_ORIGINS)) return new Response("Forbidden", { status: 403 });
   const reply = async () => {
     const { success } = await env.ASKS.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
     if (!success) return new Response("Too many requests", { status: 429 });
-    if (Number(request.headers.get("Content-Length") ?? Infinity) > 2048) return new Response("Too long", { status: 413 });
-    const message = parseScoreRequest(await request.text());
-    if (!message) return new Response("Not understood", { status: 400 });
     try {
-      return await answer(message, env);
+      return await answered();
     } catch (error) {
       if (!isDailyLimit(error)) throw error;
       return Response.json({ error: "daily" }, { status: 503 });
@@ -78,10 +75,30 @@ async function fetchScores(request: Request, env: Env): Promise<Response> {
   return response;
 }
 
+/** The body is plain text, so browsers need not ask for permission first. */
+async function fetchScores(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return new Response("Expected a POST", { status: 405 });
+  return fetchAnswer(request, env, async () => {
+    if (Number(request.headers.get("Content-Length") ?? Infinity) > 2048) return new Response("Too long", { status: 413 });
+    const message = parseScoreRequest(await request.text());
+    return message ? answer(message, env) : new Response("Not understood", { status: 400 });
+  });
+}
+
+/** The weather at Genting, the same for every player. `now` corrects a device whose clock is wrong. */
+async function fetchWeather(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") return new Response("Expected a GET", { status: 405 });
+  return fetchAnswer(request, env, async () => {
+    const weather = await env.LOBBY.get(env.LOBBY.idFromName("all"), NEAR_PLAYERS).weather();
+    return Response.json({ now: Date.now(), weather });
+  });
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/scores") return fetchScores(request, env);
+    if (pathname === "/weather") return fetchWeather(request, env);
     const code = pathname.match(/^\/room\/([^/]+)$/)?.[1];
     if (!isRoomCode(code)) return new Response("Not found", { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
@@ -127,11 +144,14 @@ function send(socket: WebSocket, message: ServerMessage | ArrayBuffer) {
   }
 }
 
-/** Counts the people in all rooms. There is one, and it hears only of arrivals and departures. */
+/** Counts the people in all rooms, and knows the weather. There is one, and it hears only of arrivals, departures and questions about the weather. */
 export class Lobby extends DurableObject<Env> {
   private people = new Headcount(Number(this.env.MOST_ONLINE), this.ctx.storage.kv.get<Record<string, number>>("rooms"));
   private recounted = -Infinity;
   private recounting: Promise<void> | null = null;
+  private desk = new WeatherDesk(this.ctx.storage.kv.get<Saved>("weather"), fetchForecast, Date.now, state => this.ctx.storage.kv.put("weather", state));
+
+  weather() { return this.desk.ask(); }
 
   async enter(room: string, people: number): Promise<boolean> {
     // A room that broke down could not say that its people left.

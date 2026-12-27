@@ -7,6 +7,7 @@ import {
   type Preset,
   type Quality,
 } from "../graphics/quality.ts";
+import type { WeatherMode } from "../weather/useWeatherStore.ts";
 import type { PauseRow } from "./PauseMenuView";
 
 type Actions = {
@@ -49,6 +50,7 @@ function frameLimitName(limit: FrameLimit) {
 export function buildGraphicsRows(
   { settings, autoLevel }: { settings: GraphicsSettings; autoLevel: Level },
   { setPreset, setQuality, setOption }: Actions,
+  { mode, setMode }: { mode: WeatherMode; setMode: (mode: WeatherMode) => void },
 ): PauseRow[] {
   const quality = resolveQuality(settings, autoLevel);
   const preset = settings.preset === "auto" ? `Auto (${autoLevel})` : capital(settings.preset);
@@ -60,6 +62,8 @@ export function buildGraphicsRows(
   return [
     cycler("Preset", "Sets everything below at once. Auto adjusts while you drive.",
       preset, PRESETS, settings.preset, setPreset),
+    cycler("Time and weather", mode === "real" ? "Genting as it is now: the hour, the cold and the kabus. Only on your screen." : "Always a clear afternoon. Only on your screen.",
+      mode === "real" ? "Real Genting" : "Clear day", ["real", "clear"] as const, mode, setMode),
     cycler("Frame limit", "Match display is smoothest. Lower limits save battery and heat.",
       frameLimitName(settings.frameLimit), FRAME_LIMITS, settings.frameLimit, frameLimit => setOption({ frameLimit })),
     toggle("Adaptive resolution", "Lowers sharpness briefly when the frame rate drops.",

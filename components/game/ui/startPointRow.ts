@@ -3,7 +3,7 @@ import { START_ORDER } from "../stores/useGameStore.ts";
 import type { PauseRow } from "./PauseMenuView";
 
 // The route itself stays out of the first page load, so its labels are repeated here.
-const LABELS: Record<StartPoint, string> = { sempah: "Genting Sempah", gohtong: "Gohtong Jaya", resort: "Resort loop" };
+const LABELS: Record<StartPoint, string> = { sempah: "Genting Sempah", gohtong: "Gohtong Jaya", resort: "Resort loop", papanSuhu: "Papan Suhu" };
 
 /** What the confirmation step says when a chosen start would end the current run. */
 export const newStartQuestion = (start: StartPoint, runStart: StartPoint, scored = true) => ({

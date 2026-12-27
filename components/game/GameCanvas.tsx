@@ -9,6 +9,7 @@ import { nearestRoute } from "./environment/route";
 import { carOf } from "./garage/cars";
 import { useGarageStore } from "./garage/useGarageStore";
 import { CableCars } from "./environment/CableCars";
+import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
@@ -63,6 +64,7 @@ export default function GameCanvas() {
         <StreamedWorld start={route.spawn} onReadyChange={setGroundReady}>
           <Forest />
           <TollGates />
+          <SuhuScreen />
           <CableCars />
           <FinishLine />
         </StreamedWorld>

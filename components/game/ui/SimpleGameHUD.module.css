@@ -91,7 +91,7 @@
   .gauge { right: calc(var(--gas-width) + 26px); bottom: calc(var(--low) + 20px); }
   /* One small line between the thumbs, not tappable by accident. The pause menu has every source and link. */
   .mapCredits { left: 50%; transform: translateX(-50%); padding: 0; background: none; font-size: 9px; line-height: 14px; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
-  .mapCredits > :not(:first-child), .mapCreditsRest { display: none; }
+  .mapCredits > :nth-child(n + 3), .mapCreditsRest { display: none; }
   .mapCredits a { pointer-events: none; text-decoration: none; }
 }
 @media (max-height: 480px) and (pointer: coarse) {

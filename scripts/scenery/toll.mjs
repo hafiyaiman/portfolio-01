@@ -160,7 +160,7 @@ export function buildToll(uv) {
   beam([panelAt - 1, panelAt + 9], [under - 0.95, under - 0.1], [face - 0.2, face - 0.4], [0.02, 0.02, 0.022]);
   sign(panelAt + 4, 5, under - 0.95, under - 0.1, face - 0.19, 'tollLed');
   buildDivider(mesh, solid);
-  return { drawn: mesh.data(), solid: solid.data() };
+  return { drawn: mesh.data(), solid: solid.data(), lamps: mesh.lamps };
 }
 
 /** Length of one block of the dividing wall, and where its yellow blocks end and its striped ones begin, from the toll. */

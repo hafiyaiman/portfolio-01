@@ -212,6 +212,7 @@ const TOLL_PANELS = {
   height21: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('2.1m', 64, 76, 34, { fill: INK })}<path d="M54 32 H74 L64 44 Z M54 98 H74 L64 86 Z" fill="${INK}"/>`)],
   tollNose: [144, 120, () => zigzag(144, 120, 17, INK, '#f08a12')],
   tollKerb: [120, 24, () => plate(120, 24, '#f0a012', `<path d="M0 0 H30 V24 H0 Z M60 0 H90 V24 H60 Z" fill="${INK}"/>`)],
+  hotelName: [480, 53, () => plate(480, 53, '#efece2', text('HIGHLANDS HOTEL', 240, 41, 42, { fill: '#6b4a1c', spacing: 5 }))],
   tollClad: [96, 96, () => plate(96, 96, '#f2f4f6', '<rect width="96" height="3" fill="#9aa0a6"/>')],
   tollSlab: [248, 248, () => paint(248, 248, (x, y) => {
     let c = mix([176, 173, 162], [142, 140, 130], 0.7 * step(0.38, 0.8, fbm(x / 52, y / 40, 501)));

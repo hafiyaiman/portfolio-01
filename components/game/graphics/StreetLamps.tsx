@@ -1,0 +1,84 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, ShaderMaterial, Vector3, Vector4, type Camera } from "three";
+import { daylight, LAMPS, LIT, litLamps, nightUniforms } from "./nightLights";
+import type { SkyUniforms } from "./Sky";
+
+useLoader.preload(FileLoader, LAMPS);
+
+const VERTEX = /* glsl */ `
+uniform float uNight, uDensity, uKabus, uTall;
+varying float vStrength;
+varying float vCore;
+void main() {
+  vec4 place = viewMatrix * vec4(position, 1.0);
+  float d = length(place.xyz), wide = 1.6 + 3.4 * uKabus;
+  // Drawn a little nearer, or the lamp itself would cover half of its light.
+  gl_Position = projectionMatrix * vec4(place.xyz * (1.0 - 0.6 / max(d, 1.0)), 1.0);
+  float size = uTall * projectionMatrix[1][1] * wide / max(d, 1.0);
+  gl_PointSize = clamp(size, 3.0, 220.0);
+  vCore = 0.3 / wide * max(1.0, 3.0 / max(size, 0.01));
+  // Lamps shine farther through fog than what they light.
+  float fog = 0.55 * uDensity * d;
+  vStrength = uNight * exp(-fog * fog) * mix(1.0, 0.7, uKabus) * smoothstep(3.0, 9.0, d);
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform vec3 uLampColor;
+varying float vStrength;
+varying float vCore;
+void main() {
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  if (r > 1.0) discard;
+  float halo = (1.0 - r) * (1.0 - r) * (1.0 - r) * 0.42, core = smoothstep(vCore * 1.5, vCore * 0.6, r);
+  gl_FragColor = vec4((uLampColor * halo + vec3(1.0, 0.9, 0.72) * core) * vStrength, 1.0);
+  #include <colorspace_fragment>
+}
+`;
+
+const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 45;
+
+/** The lamps are chosen around a place on the road ahead, because the light behind the camera is not seen. */
+function shine(camera: Camera, heads: Float32Array, lamps: Vector4[]) {
+  camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(AHEAD).add(camera.position);
+  litLamps(heads, ahead.x, ahead.y, ahead.z, found);
+  lamps.forEach((lamp, i) => lamp.fromArray(found, i * 4));
+}
+
+function createGlow(uniforms: SkyUniforms) {
+  return new ShaderMaterial({
+    vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
+    uniforms: { uNight: nightUniforms.uNight, uLampColor: nightUniforms.uLampColor, uDensity: uniforms.uDensity, uKabus: uniforms.uKabus, uTall: { value: 800 } },
+  });
+}
+
+function setTall(material: ShaderMaterial, pixels: number) {
+  material.uniforms.uTall.value = pixels / 2;
+}
+
+/** The street lamps that burn at night: what they light, and their heads in one draw call. */
+export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
+  const json = useLoader(FileLoader, LAMPS) as string;
+  const { heads, geometry } = useMemo(() => {
+    const { heads, glows } = JSON.parse(json) as { heads: number[]; glows: number[] };
+    return { heads: new Float32Array(heads), geometry: new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(glows), 3)) };
+  }, [json]);
+  const [material] = useState(() => createGlow(uniforms));
+  const [night, setNight] = useState(false);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => material.dispose(), [material]);
+
+  // After the follow camera (-2) and the air (-0.5).
+  useFrame(({ camera, gl }) => {
+    if (daylight.night > 0 !== night) setNight(!night);
+    if (daylight.night === 0) return;
+    shine(camera, heads, nightUniforms.uLamps.value);
+    setTall(material, gl.domElement.height);
+  }, -0.4);
+
+  // Before the wisps, so that kabus lies over them.
+  return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={-2} visible={night} />;
+}

@@ -7,7 +7,9 @@ import { readAccessor, readGlb } from '../../../scripts/lib/glb.mjs';
 import { climbClearance, CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
 import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
 import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
-import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH } from '../environment/track.ts';
+import { DRIVE_LENGTH, driveFrame } from '../environment/hotelDrive.ts';
+import { BAYS } from '../environment/papanSuhu.ts';
+import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../environment/track.ts';
 import { cellDistance } from '../world/cells.ts';
 import { resolveDrive } from './driveDirection.ts';
 import { ParkingBrake } from './parkingBrake.ts';
@@ -142,12 +144,14 @@ const brief = result => JSON.stringify(result, (_, value) => typeof value === 'n
 const worlds = [];
 const open = async (from, to) => { const world = await course(from, to); worlds.push(world); return world; };
 const climb = await open(0, CLIMB_LENGTH + 400), loop = await open(CLIMB_LENGTH + 8100, CLIMB_LENGTH + 9000);
+// The Papan Suhu: its start point, the ramp and the whole yard.
+const suhu = await open(START_POINTS.papanSuhu.distance - 30, START_POINTS.papanSuhu.distance + 120, 330), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
 test.afterEach(() => cars.splice(0).forEach(driver => driver.remove()));
 test.after(() => worlds.forEach(world => world.free()));
 
 test('the car settles on the road at every start point', () => {
   for (const { label, distance } of Object.values(START_POINTS)) {
-    const driver = car(climb, distance), from = driver.position;
+    const driver = car(worldAt(distance), distance), from = driver.position;
     for (let i = 0; i < 1.5 / dt; i++) driver.step({});
     assert.equal(driver.vehicle.grounded, 4, label);
     assert.ok(driver.up.y > 0.98 && Math.abs(driver.position.y - from.y + 0.25) < 0.25 && driver.position.distanceTo(from) < 2, label);
@@ -162,7 +166,7 @@ test('an untouched car stays where it was put, on every slope', () => {
     if (grade > steepest) { steepest = grade; at = d; }
   }
   for (const distance of [...Object.values(START_POINTS).map(start => start.distance), at]) for (const along of [1, -1]) {
-    const driver = car(climb, distance, along);
+    const driver = car(worldAt(distance), distance, along);
     driver.parking = new ParkingBrake();
     for (let i = 0; i < 1 / dt; i++) driver.step({});
     const settled = driver.position;
@@ -178,7 +182,7 @@ test('the parking brake changes nothing once the driver does something', () => {
   const drive = i => ({ throttle: i < 500 ? Math.min(1, (i + 1) / 40) : 0, steer: i > 200 && i < 420 ? 0.4 : 0, brake: i > 560 ? 0.7 : 0 });
   for (const first of [{ throttle: 0.005 }, { brake: 0.01 }, { steer: -1 }]) for (const { distance } of Object.values(START_POINTS)) {
     const [path, parked] = [null, new ParkingBrake()].map(parking => {
-      const driver = car(climb, distance), states = [];
+      const driver = car(worldAt(distance), distance), states = [];
       driver.parking = parking;
       for (let i = 0; i < 700; i++) {
         driver.step(i ? drive(i) : first);
@@ -289,6 +293,31 @@ function along(world, points, limit, seconds = 60) {
   driver.remove();
   assert.fail(`stuck at ${points[at].toArray().map(Math.round)}: ${JSON.stringify(result)}`);
 }
+
+test('the drive to the Papan Suhu goes up and down without a snag, and a car may park there', () => {
+  // Up on the left, round the yard to the hotel's porch, and down again on the other side.
+  const level = (x, z) => new Vector3(x, roadSurfaceHeightAt(x, z), z), begin = START_POINTS.papanSuhu.distance;
+  const onDrive = (s, side) => { const f = driveFrame(s); return level(f.x + f.rx * side * 2.2, f.z + f.rz * side * 2.2); };
+  const start = Array.from({ length: 36 }, (_, i) => drivingFrame(begin + i, 1).point), turn = onDrive(26, 1), last = start.at(-1), gap = Math.round(last.distanceTo(turn));
+  const up = [...start, ...Array.from({ length: gap - 1 }, (_, i) => last.clone().lerp(turn, (i + 1) / gap)), ...Array.from({ length: Math.floor(DRIVE_LENGTH) - 26 }, (_, i) => onDrive(26 + i, 1))];
+  const down = Array.from({ length: Math.floor(DRIVE_LENGTH) - 14 }, (_, i) => onDrive(DRIVE_LENGTH - 2 - i, -1));
+  for (const [name, points] of Object.entries({ up, down })) {
+    const result = along(suhu, points, 12, 90);
+    console.log(`drive ${name}`, brief(result));
+    assert.ok(result.jolt < 1.6 && result.off < 3 && result.slowest > 2 && result.upright > 0.9 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
+  }
+  for (const { x, z } of BAYS.filter((_, i) => i % 19 === 0)) {
+    const driver = car(suhu, begin);
+    driver.parking = new ParkingBrake();
+    driver.body.setTranslation(level(x, z).setY(roadSurfaceHeightAt(x, z) + S15.cgHeight + 0.25), true);
+    for (let i = 0; i < 1 / dt; i++) driver.step({});
+    const settled = driver.position;
+    for (let i = 0; i < 30 / dt; i++) driver.step({});
+    assert.equal(driver.strayedAt, null, 'taken out of the car park');
+    assert.ok(driver.position.distanceTo(settled) < 1 && driver.vehicle.grounded === 4, `${x}, ${z}: ${driver.position.distanceTo(settled)}`);
+    driver.remove();
+  }
+});
 
 test('the join can be driven from each of its three roads into each other one', () => {
   const E = CLIMB_LENGTH, line = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => routeFrame(from + Math.sign(to - from) * i));

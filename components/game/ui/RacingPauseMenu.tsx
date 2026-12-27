@@ -10,6 +10,7 @@ import { connectDualSenseHID, getActiveGamepad } from "../physics/useGamepad";
 import { useAudioStore } from "../audio/useAudioStore";
 import { ControllerTest } from "./ControllerTest";
 import { useGraphicsStore } from "../graphics/useGraphicsStore";
+import { useWeatherStore } from "../weather/useWeatherStore";
 import { buildGraphicsRows } from "./graphicsRows";
 import { inputHints } from "./inputHints";
 import { useStage } from "./stage";
@@ -146,6 +147,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
 
   const graphicsSettings = useGraphicsStore((s) => s.settings);
   const autoLevel = useGraphicsStore((s) => s.autoLevel);
+  const weatherMode = useWeatherStore((s) => s.mode);
 
   const touch = useTouch();
   const hints = useMemo(() => inputHints(controllerConnected, touch), [controllerConnected, touch]);
@@ -288,8 +290,8 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
   }, [engineVolume, setEngine, tireVolume, setTires, radio, radioSignal, radioVolume, setRadioVolume, adjustVolume, audioMuted, audioStatus, audioVolume, friendsHeard, hints, onClose]);
 
   const graphicsRows = useMemo(
-    () => buildGraphicsRows({ settings: graphicsSettings, autoLevel }, useGraphicsStore.getState()),
-    [graphicsSettings, autoLevel],
+    () => buildGraphicsRows({ settings: graphicsSettings, autoLevel }, useGraphicsStore.getState(), { mode: weatherMode, setMode: useWeatherStore.getState().setMode }),
+    [graphicsSettings, autoLevel, weatherMode],
   );
 
   const question = useMemo(() => newStartQuestion(startPoint, runStart, scored), [startPoint, runStart, scored]);

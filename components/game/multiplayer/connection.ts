@@ -63,6 +63,7 @@ function serverUrl(): string {
 
 /** The leaderboards, on the same server as the rooms. */
 export const scoresUrl = () => `${serverUrl().replace(/^ws/, "http")}/scores`;
+export const weatherUrl = () => `${serverUrl().replace(/^ws/, "http")}/weather`;
 
 function read(storage: () => Storage, key: string) {
   try { return storage().getItem(key); } catch { return null; }

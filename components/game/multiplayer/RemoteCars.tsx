@@ -3,10 +3,11 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
-import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, PMREMGenerator, Quaternion, Vector3, type Object3D } from "three";
+import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from "three";
 import { frameStats } from "../graphics/frameStats";
-import { blobTexture, filteredSky } from "../graphics/Lighting";
+import { blobTexture, borrowSky, returnSky, useDaylightStep } from "../graphics/Lighting";
 import { pavementHeightAt, placeBlob } from "../graphics/lightingSettings";
+import { daylight } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { CAR_IDS, CARS } from "../garage/cars";
 import type { CarId } from "../garage/catalog";
@@ -95,12 +96,17 @@ function KindOfCar({ id, blobs, kinds, shown, warming }: {
   const { shadows } = useQuality();
   const kind = useMemo(() => createKind(scene, id), [scene, id]);
 
+  const step = useDaylightStep();
   useEffect(() => {
-    const all = kinds.current, cars = shown.current;
     // The local car's live reflection belongs to another place, and its size follows the
     // graphics level, which would rebuild these shaders in the middle of a drive.
-    const generator = new PMREMGenerator(three().gl), sky = filteredSky(generator);
-    kind.parts.setEnvironment(sky.texture);
+    const sky = borrowSky(three().gl, step);
+    kind.parts.setEnvironment(sky.target.texture);
+    return () => returnSky(sky);
+  }, [kind, step, three]);
+
+  useEffect(() => {
+    const all = kinds.current, cars = shown.current;
     all.set(id, kind);
     return () => {
       all.delete(id);
@@ -109,12 +115,10 @@ function KindOfCar({ id, blobs, kinds, shown, warming }: {
         car.body.dispose();
         cars.delete(slot);
       }
-      sky.dispose();
-      generator.dispose();
       for (const mesh of [...kind.wheels, ...kind.ghostWheels]) mesh.dispose();
       kind.parts.dispose();
     };
-  }, [kind, id, kinds, shown, three]);
+  }, [kind, id, kinds, shown]);
 
   // Other shadows need other shaders.
   useEffect(() => {
@@ -219,7 +223,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       const { group } = car.body, kind = kinds.current.get(car.kind)!, model = CARS[car.kind], { spec } = model;
       group.position.copy(pose.position);
       group.quaternion.copy(pose.rotation);
-      car.body.setLamps(state.braking, state.reversing);
+      car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3);
       const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position);
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
 

@@ -151,7 +151,7 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   distribute({ positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals), indices: Uint32Array.from(mesh.indices) }, () => 'Flat', yellow);
 }
 
-const resort = await buildResort({ gltf, views, readPrimitive });
+const resort = await buildResort({ gltf, views, readPrimitive, heightAt: ground.heightAt });
 const authored = [await buildRouteRoadside(ground), await buildTollPlaza(ground), resort, await buildTowns(ground, resort.material)];
 for (const { material, meshes } of authored) for (const mesh of meshes) {
   distribute({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals),

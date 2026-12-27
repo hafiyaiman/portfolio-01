@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useBeforePhysicsStep } from "@react-three/rapier";
+import { roadSurfaceHeightAt } from "../environment/track";
 import { carBody } from "../physics/carBody";
 import { PHYSICS_DT } from "../physics/driftMath";
 import { placeCar } from "../physics/placeCar";
+import { useWeatherStore } from "../weather/useWeatherStore";
 import { useGameStore } from "../stores/useGameStore";
 
 type FrameSample = { triangles: number; drawCalls: number };
@@ -28,11 +30,15 @@ type PerfApi = {
   record: (seconds: number) => Promise<RecordResult>;
   /** Puts the car on the road at a distance, facing away from Sempah, or towards it when `way` is -1. */
   teleport: (distance: number, way?: 1 | -1) => void;
+  /** Puts the car anywhere on asphalt, such as the car park at the Papan Suhu, looking along a compass bearing in degrees. */
+  park: (x: number, z: number, bearing: number) => void;
+  /** Stops time at an hour in Malaysia, 0 to 24, with this much kabus at the top, 0 to 1. */
+  pretend: (hour: number, kabus: number) => void;
   /** Moves the car along the centreline at a speed in m/s and records it. A negative speed
    * drives down towards Sempah, facing that way, and stops at the closed lower end. */
   glide: (from: number, speed: number, seconds: number) => Promise<RecordResult>;
 };
-type PerfWindow = Window & { __GAME_PERF__?: PerfApi };
+type PerfWindow = Window & { __GAME_PERF__?: PerfApi; __WEATHER__?: typeof useWeatherStore };
 
 const LONGEST_COUNT = 10;
 
@@ -135,6 +141,22 @@ function ActiveProbe() {
         placeCar(distance, 0, way, true);
         recenterCamera();
       },
+      park: (x, z, bearing) => {
+        const body = carBody.current;
+        if (!body || gliding.current) throw new Error("The car is not free.");
+        const half = (-bearing * Math.PI / 180 + Math.PI) / 2;
+        body.setTranslation({ x, y: roadSurfaceHeightAt(x, z) + carBody.cgHeight + 0.25, z }, true);
+        body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        recenterCamera();
+      },
+      pretend: (hour, kabus) => {
+        // Damp air and cloud that give about this much kabus at the top.
+        const sample = (temperature: number, share: number) => ({ temperature, humidity: 80 + 19 * share, lowCloud: 100 * share, visibility: 10_000 - 9000 * share });
+        const day = Date.UTC(2026, 11, 27) + (hour - 8) * 3_600_000;
+        useWeatherStore.setState({ pretend: { now: day, weather: { at: day, top: sample(15, kabus), foot: sample(21, kabus * 0.3) } } });
+      },
       glide: async (from, speed, seconds) => {
         if (gliding.current) throw new Error("A glide is still running.");
         if (useGameStore.getState().paused)
@@ -162,6 +184,7 @@ function ActiveProbe() {
     };
     const target = window as PerfWindow;
     target.__GAME_PERF__ = api;
+    target.__WEATHER__ = useWeatherStore;
     return () => {
       unmounted.abort(new Error("The performance probe was unmounted."));
       if (target.__GAME_PERF__ === api) delete target.__GAME_PERF__;
