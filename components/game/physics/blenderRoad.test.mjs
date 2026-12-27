@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { Mesh, Raycaster, Vector3, DoubleSide } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
-import { outsideDrive } from '../environment/hotelDrive.ts';
+import { outsideSideRoads } from '../environment/sideRoads.ts';
 import { SOURCE_ROAD_WIDTH, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt, nearestLoopPoint } from '../environment/track.ts';
 
-// The drive to the Papan Suhu leaves the loop where the file has a verge.
+// The side roads leave the loop where the file has a verge.
 // ease-junction.mjs straightened the bend at KM 19.2 after this file was exported. The world cells draw the new road there, so the old one is not compared.
-const straightened=(x,z)=>Math.hypot(x-1605,z+1375)<105||outsideDrive(x,z)<12;
+const straightened=(x,z)=>Math.hypot(x-1605,z+1375)<105||outsideSideRoads(x,z)<12;
 
 test('Blender pavement preserves its 18 m source surface and clears terrain', async () => {
   const { scene } = await loadGeometryGLB(await fs.readFile('public/maps/genting/blender/course.glb'));

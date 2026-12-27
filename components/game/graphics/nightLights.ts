@@ -1,8 +1,10 @@
 import { Color, Vector4, type Material } from "three";
+import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
+import { PLAZA, TOLL } from "../environment/toll.ts";
 import { allowPlain } from "./plainShading.ts";
 
-/** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows }, each x, y, z in turn. */
-export const LAMPS = "/maps/genting/scenery/lamps.json?v=1";
+/** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
+export const LAMPS = "/maps/genting/scenery/lamps.json?v=5";
 /** How many lamps light the road at once, and how far one reaches. */
 export const LIT = 6, REACH = 32;
 
@@ -39,11 +41,36 @@ export function litLamps(heads: ArrayLike<number>, x: number, y: number, z: numb
   return out;
 }
 
+const number = (value: number) => value.toFixed(3);
+/** The lamps under the roof of the toll as one bright ceiling, which costs less than each of them: its middle, the way across the road, and half its size across and along the road. */
+const { point: tollPoint, right: tollRight } = climbFrame(TOLL.distance), tollMiddle = (PLAZA.left + PLAZA.right) / 2;
+export const CEILING = {
+  x: tollPoint.x + tollRight.x * tollMiddle, z: tollPoint.z + tollRight.z * tollMiddle, floor: climbSurfaceAt(TOLL.distance, tollPoint.x, tollPoint.z), height: 5.5,
+  across: [tollRight.x, tollRight.z], half: [(PLAZA.left - PLAZA.right) / 2 - 1, 9], reach: 34,
+};
+const TOLL_LIGHT = /* glsl */ `
+/** A place seen from the middle of the toll: across the road, above it, and back towards the drivers. */
+vec3 tollPlace(vec3 place) {
+  vec3 from = place - vec3(${number(CEILING.x)}, ${number(CEILING.floor)}, ${number(CEILING.z)});
+  vec2 across = vec2(${CEILING.across.map(number).join(", ")});
+  return vec3(dot(from.xz, across), from.y, dot(from.xz, vec2(across.y, -across.x)));
+}
+/** The way to the nearest part of the bright ceiling, and in w how much light comes from there. */
+vec4 tollLight(vec3 place) {
+  vec3 at = tollPlace(place), away = vec3(clamp(at.x, -${number(CEILING.half[0])}, ${number(CEILING.half[0])}) - at.x, ${number(CEILING.height)} - at.y, clamp(at.z, -${number(CEILING.half[1])}, ${number(CEILING.half[1])}) - at.z);
+  float squared = dot(away, away), edge = max(0.0, 1.0 - squared / ${number(CEILING.reach ** 2)});
+  if (edge == 0.0) return vec4(0.0);
+  vec2 across = vec2(${CEILING.across.map(number).join(", ")});
+  away /= sqrt(squared + 0.01);
+  return vec4(across.x * away.x + across.y * away.z, away.y, across.y * away.x - across.x * away.z, edge * edge * smoothstep(-0.1, 0.4, away.y) / (squared + 30.0));
+}
+`;
+
 const DECLARE = /* glsl */ `
 uniform float uNight;
 uniform vec4 uLamps[${LIT}];
 uniform vec3 uLampColor;
-`;
+${TOLL_LIGHT}`;
 
 // Lamps shine down in a wide cone. In a lamp's own light a surface counts as standing beside it even when it faces away a little.
 const SHINE = /* glsl */ `
@@ -57,7 +84,8 @@ if (uNight > 0.0) {
     float away = sqrt(squared), edge = 1.0 - squared / ${(REACH * REACH).toFixed(1)};
     lampSum += uLamps[i].w * edge * edge * smoothstep(-0.1, 0.55, toLamp.y / away) * max(0.0, 0.15 + 0.85 * dot(lampFace, toLamp) / away) / (squared + 14.0);
   }
-  reflectedLight.directDiffuse += uNight * lampSum * 62.0 * uLampColor * material.diffuseColor;
+  vec4 ceiling = tollLight(lampPlace);
+  reflectedLight.directDiffuse += uNight * (lampSum * 62.0 * uLampColor + ceiling.w * max(0.0, 0.3 + 0.7 * dot(lampFace, ceiling.xyz)) * 95.0 * vec3(0.9, 0.97, 1.0)) * material.diffuseColor;
 }
 `;
 
@@ -70,7 +98,7 @@ float lampsAt(vec3 place) {
     float squared = dot(toLamp, toLamp), edge = max(0.0, 1.0 - squared / ${(REACH * REACH).toFixed(1)});
     sum += uLamps[i].w * edge * edge * smoothstep(-0.1, 0.55, toLamp.y / sqrt(squared + 0.01)) / (squared + 14.0);
   }
-  return sum * uNight * 34.0;
+  return (sum + (uNight > 0.0 ? tollLight(place).w : 0.0)) * uNight * 34.0;
 }
 `;
 
@@ -94,11 +122,25 @@ if (uNight > 0.0) {
 }
 `;
 
-/** For materials without a shader of their own. `windows` also lights rooms behind glass. */
-export function lightByLamps(material: Material, windows = false) {
+// The toll's own lights, after photos of it at night: blue letters, the signs over the lanes lit from behind, green arrows, the red line of text and the white lamps. Only the strong colours of its picture shine by themselves.
+const TOLL_SIGNS = /* glsl */ `
+if (uNight > 0.0) {
+  vec3 sign = tollPlace(cameraPosition - vViewPosition * mat3(viewMatrix));
+  if (abs(sign.z) < 6.3 && sign.y > 3.3) {
+    float high = max(sampledDiffuseColor.r, max(sampledDiffuseColor.g, sampledDiffuseColor.b)), low = min(sampledDiffuseColor.r, min(sampledDiffuseColor.g, sampledDiffuseColor.b));
+    if (low > 0.97) totalEmissiveRadiance += uNight * 2.2 * step(0.97, min(vColor.r, min(vColor.g, vColor.b)));
+    else if (sign.y < 4.95) totalEmissiveRadiance += uNight * 0.42 * sampledDiffuseColor.rgb;
+    else totalEmissiveRadiance += uNight * sampledDiffuseColor.rgb * mix(vec3(0.05), 2.4 * sampledDiffuseColor.rgb / max(high, 0.02), smoothstep(0.35, 0.8, (high - low) / max(high, 0.02)));
+  }
+}
+`;
+const GLOWS = { "": "", windows: WINDOWS, toll: TOLL_SIGNS };
+
+/** For materials without a shader of their own. `glow` also lights rooms behind glass, or the signs of the toll. */
+export function lightByLamps(material: Material, glow: keyof typeof GLOWS = "") {
   material.onBeforeCompile = shader => {
-    addLamps(shader, windows ? WINDOWS : "");
+    addLamps(shader, GLOWS[glow]);
     allowPlain(shader);
   };
-  material.customProgramCacheKey = () => windows ? "lamps-windows" : "lamps";
+  material.customProgramCacheKey = () => `lamps-${glow}`;
 }

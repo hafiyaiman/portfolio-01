@@ -8,7 +8,7 @@ import { configureGroundTexture, createWorldMaterials, disposeWorldMaterials, ge
 import { bandAt, PLAZA, PLAZA_REACH, SPLIT, TOLL, WALL } from '../environment/toll.ts';
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from '../environment/climb.ts';
 
-const library = () => Object.fromEntries(['Terrain', 'Verge', 'Pavement', 'Roadside'].map(name => [name, new MeshStandardMaterial({ name })]));
+const library = () => Object.fromEntries(['Terrain', 'Verge', 'Pavement', 'Flat', 'Roadside'].map(name => [name, new MeshStandardMaterial({ name })]));
 
 function compile(material) {
   const { vertexShader, fragmentShader } = ShaderLib.standard, shader = { uniforms: {}, vertexShader, fragmentShader };
@@ -35,20 +35,20 @@ function readRoad(x, z) {
 
 test('replaces only the ground materials', () => {
   const source = library(), materials = createWorldMaterials(source, new Texture());
-  for (const name of ['Terrain', 'Verge', 'Pavement']) {
+  for (const name of ['Terrain', 'Verge', 'Pavement', 'Flat']) {
     assert.notEqual(materials[name], source[name]);
     assert.equal(materials[name].name, name);
     assert.equal(materials[name].map, null);
   }
   assert.equal(materials.Verge.side, DoubleSide);
   assert.equal(materials.Roadside, source.Roadside);
-  assert.equal(new Set(['Terrain', 'Verge', 'Pavement', 'Ground'].map(name => materials[name].customProgramCacheKey())).size, 4);
+  assert.equal(new Set(['Terrain', 'Verge', 'Pavement', 'Flat', 'Ground'].map(name => materials[name].customProgramCacheKey())).size, 5);
   assert.deepEqual(Object.keys(createWorldMaterials({ Roadside: source.Roadside }, new Texture())), ['Roadside']);
 });
 
 test('every shader is complete and samples at most six textures', () => {
   const ground = new Texture(), materials = createWorldMaterials(library(), ground);
-  for (const name of ['Terrain', 'Verge', 'Pavement']) {
+  for (const name of ['Terrain', 'Verge', 'Pavement', 'Flat']) {
     const shader = compile(materials[name]);
     assert.equal(shader.uniforms.groundMap.value, ground);
     const vertex = expand(shader.vertexShader), fragment = expand(shader.fragmentShader);
@@ -71,7 +71,7 @@ test('no macro renames a word of the three.js shader', () => {
   // A macro named groundColor once broke the hemisphere light, which has a field of that name.
   const materials = createWorldMaterials(library(), new Texture()), original = expand(ShaderLib.standard.fragmentShader);
   // Plain shading puts other light functions behind the RE_ macros, which three.js made for that.
-  for (const name of ['Terrain', 'Verge', 'Pavement', 'Ground']) {
+  for (const name of ['Terrain', 'Verge', 'Pavement', 'Flat', 'Ground']) {
     const macros = [...Object.keys(materials[name].defines), ...Array.from(compile(materials[name]).fragmentShader.matchAll(/#define (\w+)/g), m => m[1])];
     for (const macro of macros) if (macro !== 'STANDARD' && !ShaderLib.standard.fragmentShader.includes(`#define ${macro}`) && !/^RE_/.test(macro)) assert.doesNotMatch(original, new RegExp(`\\b${macro}\\b`), macro);
   }
@@ -179,7 +179,7 @@ test('disposing frees the materials made here and nothing else', () => {
   const source = library(), ground = new Texture(), materials = createWorldMaterials(source, ground), freed = [];
   for (const [name, item] of [...Object.entries(materials), ['ground', ground], ['road', getRoadMap().texture]]) item.addEventListener('dispose', () => freed.push(name));
   disposeWorldMaterials(materials);
-  assert.deepEqual(freed.sort(), ['Ground', 'Pavement', 'Terrain', 'Verge', 'road']);
+  assert.deepEqual(freed.sort(), ['Flat', 'Ground', 'Pavement', 'Terrain', 'Verge', 'road']);
 });
 
 test('the ground texture is a small opaque-enough tile without seams', async () => {

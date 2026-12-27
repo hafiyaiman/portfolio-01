@@ -2,7 +2,8 @@
 // slabs, Genting Grand's crown and the Chin Swee pagoda, all with one texture atlas.
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
-import { outsideDrive } from '../../components/game/environment/hotelDrive.ts';
+import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
+import { openTunnels } from '../climb/tunnels.mjs';
 
 export const linear = hex => [1, 3, 5].map(i => {
   const s = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -793,14 +794,30 @@ function parkedCars(out, prism, random) {
   }
 }
 
-/** The round landing pad beside the car park, from the map; height and paint by eye from a photo. */
+/** The round landing pad beside the car park, from the map; height, paint and rim by eye from photos and from above. */
 export const HELIPAD = { center: [829, -1624], radius: 21 };
+/** The ramp down from it: the way it runs, half its width, and where it starts and ends, in metres from the middle of the pad. */
+export const HELIPAD_RAMP = { way: [0.2, 0.9798], half: 2.1, from: 17, to: 33.5, apron: 2.2 };
+/** The guardhouse beside the foot of the ramp. */
+export const HELIPAD_HOUSE = { center: [842.4, -1594.4], long: 5, deep: 3.8 };
 function helipad(name, ground) {
   const out = new Geometry(), { center, radius } = HELIPAD, around = Array.from({ length: 24 }, (_, i) => ground(polar(...center, radius, i * Math.PI / 12))), top = Math.max(...around) + 1.6, low = Math.min(...around) - 1.5;
-  ring(out, center, 48, 0, [[radius, low], [radius, top - 1]], 'blank', weather(linear('#f3f2ec'), low, top, 1));
-  ring(out, center, 48, 0, [[radius, top - 1], [radius + 0.7, top - 1], [radius + 0.7, top], [radius - 0.6, top]], 'white', linear('#4a4c46'));
-  ring(out, center, 48, 0, [[radius - 0.6, top], [0.05, top]], 'white', ([x, , z]) => mix(linear('#6b6d64'), linear('#3c4038'), 0.5 + 0.5 * Math.sin(x * 0.6) * Math.cos(z * 0.45)));
-  ring(out, center, 48, 0, [[radius - 2.2, top + 0.05], [radius - 2.7, top + 0.05]], 'white', linear('#e4e4dc'));
+  const DRUM = radius - 5, DECK = radius - 3.6, EDGE = radius + 0.7, STEEL = linear('#3d4140');
+  // A white drum carries a deck of concrete, with an open steel rim round it.
+  ring(out, center, 48, 0, [[DRUM, low], [DRUM, top - 0.5]], 'blank', weather(linear('#f3f2ec'), low, top, 1));
+  ring(out, center, 48, 0, [[DRUM, top - 0.5], [DECK, top - 0.5], [DECK, top]], 'white', linear('#8d8d86'));
+  ring(out, center, 48, 0, [[DECK, top], [13.2, top]], 'white', ([x, , z]) => mix(linear('#6a625b'), linear('#4d4742'), 0.5 + 0.5 * Math.sin(x * 0.6) * Math.cos(z * 0.45)));
+  ring(out, center, 48, 0, [[13.2, top], [0.05, top]], 'white', ([x, , z]) => mix(linear('#a3a29a'), linear('#86867f'), 0.5 + 0.5 * Math.sin(x * 0.7 + 1) * Math.cos(z * 0.55)));
+  for (const [r, wide] of [[13.2, 0.45], [7, 0.3]]) ring(out, center, 48, 0, [[r, top + 0.05], [r - wide, top + 0.05]], 'white', linear('#dcdbd2'));
+  const BEAMS = 72;
+  for (let i = 0; i < BEAMS; i++) {
+    const angle = i / BEAMS * Math.PI * 2, d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], p = (r, s, y) => at(push(push(center, d, r), n, s * 0.09), y);
+    out.quad([p(DECK, 1, top - 0.02), p(EDGE, 1, top - 0.02), p(EDGE, -1, top - 0.02), p(DECK, -1, top - 0.02)], whole('white'), STEEL);
+    out.quad([p(DECK, -1, top - 0.6), p(EDGE, -1, top - 0.25), p(EDGE, 1, top - 0.25), p(DECK, 1, top - 0.6)], whole('white'), STEEL);
+    out.quad([p(EDGE, 1, top - 0.25), p(DECK, 1, top - 0.6), p(DECK, 1, top - 0.02), p(EDGE, 1, top - 0.02)].reverse(), whole('white'), STEEL);
+    out.quad([p(DECK, -1, top - 0.6), p(EDGE, -1, top - 0.25), p(EDGE, -1, top - 0.02), p(DECK, -1, top - 0.02)].reverse(), whole('white'), STEEL);
+  }
+  for (const r of [DECK + 1.35, DECK + 2.7, EDGE]) ring(out, center, 48, 0, [[r - 0.12, top - 0.24], [r, top - 0.24], [r, top], [r - 0.12, top], [r - 0.12, top - 0.24]], 'white', STEEL);
   const bar = (p, q, wide, y, color) => {
     const length = Math.hypot(q[0] - p[0], q[1] - p[1]), n = [-(q[1] - p[1]) / length * wide / 2, (q[0] - p[0]) / length * wide / 2];
     out.quad([push(p, n, 1), push(q, n, 1), push(q, n, -1), push(p, n, -1)].map(c => at(c, y)), whole('white'), linear(color));
@@ -809,7 +826,46 @@ function helipad(name, ground) {
   corners.forEach((p, i) => bar(p, corners[(i + 1) % 3], 1.3, top + 0.06 + i * 0.01, '#e0a21c'));
   const [x, z] = center;
   bar([x - 2, z - 1.3], [x + 2, z - 1.3], 0.6, top + 0.06, '#f2f2ea'); bar([x - 2, z + 1.3], [x + 2, z + 1.3], 0.6, top + 0.06, '#f2f2ea'); bar([x, z - 1.3], [x, z + 1.3], 0.6, top + 0.07, '#f2f2ea');
+  helipadRamp(out, top, ground);
   return out.data(name);
+}
+
+/** A narrow slab between two white parapets, from the deck down to the ground. */
+function helipadRamp(out, top, ground) {
+  const { center } = HELIPAD, { way, half, from, to, apron } = HELIPAD_RAMP, side = [-way[1], way[0]], PARTS = 10, THICK = 0.22, WALL = 0.95;
+  const place = (s, a) => push(push(center, way, s), side, a), foot = Math.max(...[-half, 0, half].map(a => ground(place(to, a)))) + 0.1;
+  const level = s => top + 0.02 + (foot - top) * Math.min(1, Math.max(0, (s - HELIPAD.radius - 0.7) / (to - HELIPAD.radius - 0.7))), white = weather(linear('#eceae3'), foot, top + WALL, 3);
+  // Faces turn to the side they are said to look to.
+  const face = (corners, [nx, ny, nz], color) => {
+    const [a, b, , d] = corners, u = b.map((v, i) => v - a[i]), v = d.map((w, i) => w - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    out.quad(n[0] * nx + n[1] * ny + n[2] * nz < 0 ? corners.toReversed() : corners, whole('white'), color);
+  };
+  for (let i = 0; i < PARTS; i++) {
+    const s = from + (to - from) * i / PARTS, t = from + (to - from) * (i + 1) / PARTS, wall = Math.max(s, HELIPAD.radius - 3.6);
+    face([at(place(s, -half), level(s)), at(place(t, -half), level(t)), at(place(t, half), level(t)), at(place(s, half), level(s))], [0, 1, 0], linear('#77777a').map(v => v * 0.8));
+    if (t <= wall) continue;
+    for (const h of [-1, 1]) {
+      const near = h * (half - THICK), far = h * half, out3 = [side[0] * h, 0, side[1] * h], low = q => Math.min(ground(place(q, far)) - 0.5, level(q) - 0.4), up = q => level(q) + WALL;
+      face([at(place(wall, far), low(wall)), at(place(t, far), low(t)), at(place(t, far), up(t)), at(place(wall, far), up(wall))], out3, white);
+      face([at(place(wall, near), level(wall)), at(place(t, near), level(t)), at(place(t, near), up(t)), at(place(wall, near), up(wall))], out3.map(v => -v), white);
+      face([at(place(wall, near), up(wall)), at(place(t, near), up(t)), at(place(t, far), up(t)), at(place(wall, far), up(wall))], [0, 1, 0], white);
+    }
+  }
+  for (const [s, turn] of [[to, 1], [HELIPAD.radius - 3.6, -1]]) for (const h of [-1, 1]) {
+    const near = h * (half - THICK), far = h * half;
+    face([at(place(s, near), Math.min(ground(place(s, far)), level(s)) - 0.5), at(place(s, far), Math.min(ground(place(s, far)), level(s)) - 0.5), at(place(s, far), level(s) + WALL), at(place(s, near), level(s) + WALL)], [way[0] * turn, 0, way[1] * turn], white);
+  }
+  // From its foot an apron runs out onto the slope, which falls towards the road.
+  const SPLIT = 4, end = to + apron, across = i => -half + half * 2 * i / SPLIT, land = i => ground(place(end, across(i))) + 0.03, paving = linear('#77777a').map(v => v * 0.8);
+  for (let i = 0; i < SPLIT; i++) {
+    const a = across(i), b = across(i + 1);
+    face([at(place(to, a), level(to)), at(place(end, a), land(i)), at(place(end, b), land(i + 1)), at(place(to, b), level(to))], [0, 1, 0], paving);
+    face([at(place(end, a), land(i) - 0.5), at(place(end, b), land(i + 1) - 0.5), at(place(end, b), land(i + 1)), at(place(end, a), land(i))], [way[0], 0, way[1]], white);
+  }
+  for (const [i, h] of [[0, -1], [SPLIT, 1]]) {
+    const a = across(i), low = s => ground(place(s, a)) - 0.5;
+    face([at(place(to, a), low(to)), at(place(end, a), low(end)), at(place(end, a), land(i)), at(place(to, a), level(to))], [side[0] * h, 0, side[1] * h], white);
+  }
 }
 
 export const polar = (x, z, r, a) => [x + Math.cos(a) * r, z + Math.sin(a) * r];
@@ -978,8 +1034,8 @@ export function coveredWalk({ name, loop }, ground) {
 
 export async function buildResort({ gltf, readPrimitive, heightAt }) {
   const source = groundReader(gltf, readPrimitive), prisms = [], landmarks = new Map();
-  // The land beside the car park at the Papan Suhu was cut after the source was made. With `heightAt`, walls there reach down to it.
-  const ground = p => heightAt && outsideDrive(...p) < 20 ? Math.min(source(p), heightAt(...p)) : source(p);
+  // The land beside the car park at the Papan Suhu and the small roads was cut after the source was made. With `heightAt`, walls there reach down to it.
+  const ground = p => heightAt && outsideSideRoads(...p) < 20 ? Math.min(source(p), heightAt(...p)) : source(p);
   for (const node of gltf.nodes) {
     if (node.name.startsWith('building_') || node.name.startsWith('Landmark_FirstWorld')) prisms.push(readPrism(gltf, readPrimitive, node));
     else if (node.name.startsWith('Landmark_')) {
@@ -1001,5 +1057,5 @@ export async function buildResort({ gltf, readPrimitive, heightAt }) {
   meshes.push(pagoda('Landmark_ChinSwee_Pagoda', tower.center, tower.min[1], { ground }));
   const radius = (crown.max[0] - crown.min[0]) / 2, height = crown.max[1] - crown.min[1];
   meshes.push(grandCrown('Landmark_GentingGrand_Crown', crown.center, radius, crown.min[1], height, prisms.find(p => p.name === GRAND_DRUM).top), grandSign(sign, crown.center, radius + 1.25, crown.min[1] + 0.6));
-  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes };
+  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(openTunnels) };
 }

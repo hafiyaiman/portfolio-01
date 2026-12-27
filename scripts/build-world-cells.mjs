@@ -130,6 +130,10 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   distribute(roads.CollisionGround, () => 'Col_Shoulder');
   for (const name of ['Shoulder', 'Wall']) { distribute(roads[name], () => 'Flat', colorOf('Concrete')); distribute(roads[name], () => 'Col_Shoulder'); }
   distribute(roads.CollisionRail, () => 'Col_Rail');
+  distribute(roads.Tunnel, () => 'Mat_Tunnel', undefined, true);
+  distribute(roads.TunnelShell, () => 'Flat');
+  distribute(roads.TunnelRoad, () => 'Col_Shoulder');
+  distribute(roads.TunnelRoof, () => 'Col_Rail');
   const { built, turf } = buildUnderpass(ground);
   distribute(built, () => 'Flat');
   distribute(turf, () => 'Mat_Verge');
@@ -243,7 +247,7 @@ function addTextured({ name, texture, mimeType, roughness }) {
 }
 const renamed = new Map();
 for (const name of [...used.keys()].sort()) {
-  const material = made.has(name) ? addTextured(made.get(name)) : name === 'Flat' || name === 'Pavement'
+  const material = made.has(name) ? addTextured(made.get(name)) : ['Flat', 'Pavement', 'Tunnel'].includes(name)
     ? library.addMaterial({ pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.85 } })
     : library.copyMaterials(gltf, views, [sources[name] ?? name]).get(sources[name] ?? name);
   renamed.set(material, name);

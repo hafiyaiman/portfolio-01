@@ -1,6 +1,7 @@
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Vector3 } from "three";
 import { ROUTE_POINTS, ROUTE_INFO } from "./gentingRoute.mjs";
-import { driveLevel, levelDrive, outsideDrive } from "./hotelDrive.ts";
+import { driveLevel } from "./hotelDrive.ts";
+import { levelSideRoads, outsideSideRoads } from "./sideRoads.ts";
 import { SCREEN_AT } from "./papanSuhu.ts";
 
 export { ROUTE_INFO };
@@ -73,7 +74,7 @@ export function roadSurfaceHeightAt(px: number, pz: number) {
       sum += p.y * weight; weights += weight;
     }
   }
-  return levelDrive(px, pz, sum / weights, fromSource);
+  return levelSideRoads(px, pz, sum / weights, fromSource);
 }
 
 function roadPoint(t: number) {
@@ -174,8 +175,8 @@ export function loopLegs(x: number, z: number, reach: number): LoopPlace[] {
     .filter((leg, i, legs) => legs.findIndex(other => between(other.distance, leg.distance) < 20) === i);
 }
 
-/** Metres to the loop's centreline. The drive to the hotel and its yard count as a road 12 m wide, like the lay-bys of the climb. */
-export const loopClearance = (x: number, z: number) => Math.min(nearestLoopPoint(x, z).away, ROAD_WIDTH / 2 + outsideDrive(x, z));
+/** Metres to the loop's centreline. The side roads and the car park count as a road 12 m wide, like the lay-bys of the climb. */
+export const loopClearance = (x: number, z: number) => Math.min(nearestLoopPoint(x, z).away, ROAD_WIDTH / 2 + outsideSideRoads(x, z));
 
 /** Foot of the screen's middle, the way to its right as seen from the cars, and the way it looks. */
 export function papanSuhuPlace() {
@@ -250,8 +251,8 @@ function insideRoadCorridor(p: { x: number; z: number }, radius: number) {
 /** Whether a place keeps this far from the centreline of the loop alone. */
 export const isBesideLoop = (p: { x: number; z: number }, clearance: number) => !insideRoadCorridor(p, clearance);
 
-/** Whether a place keeps this far from the centreline of the loop and the drive to the hotel. */
-export const isRoadsidePosition = (p: { x: number; z: number }, clearance = ROAD_WIDTH / 2 + 0.45) => isBesideLoop(p, clearance) && ROAD_WIDTH / 2 + outsideDrive(p.x, p.z) >= clearance;
+/** Whether a place keeps this far from the centreline of the loop and the side roads. */
+export const isRoadsidePosition = (p: { x: number; z: number }, clearance = ROAD_WIDTH / 2 + 0.45) => isBesideLoop(p, clearance) && ROAD_WIDTH / 2 + outsideSideRoads(p.x, p.z) >= clearance;
 
 const roadsideSegments = new Map<number, boolean[]>();
 for (const side of [-1, 1]) {

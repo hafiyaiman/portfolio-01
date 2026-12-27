@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { FINISH_METRES, START_METRES } from '../components/game/multiplayer/raceMessages.ts';
+import { lengthOf } from '../components/game/multiplayer/raceRoutes.ts';
 import { ResultTable, ScoreBook } from './scoreBook.ts';
 
 const keyOf = name => `key-of-${name}`.padEnd(24, '-');
@@ -199,4 +200,40 @@ test('a room list needs no players table', () => {
   assert.equal(new ResultTable(sql).lists(keyOf('Ali')).time.rows[0].number, 4821, 'the number may be known later');
   table.clear();
   for (const kept of [table, new ResultTable(sql)]) assert.deepEqual(kept.lists('').time.rows, []);
+});
+
+test('each route has lists of its own, and results from before the routes stay on the full climb', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Ali', 210_000, 2, { route: 'downhill' });
+  race(book, 'Mei', 205_000, 3, { route: 'downhill' });
+  const again = new ScoreBook(sql), times = route => again.list(keyOf('Ali'), route).global.time.rows.map(({ name, result }) => `${name} ${result}`);
+  assert.deepEqual([undefined, 'full', 'downhill', 'half'].map(times), [['Ali 500000'], ['Ali 500000'], ['Mei 205000', 'Ali 210000'], []]);
+  const [, ali] = again.owner({ act: 'list', route: 'downhill' }).time;
+  again.owner({ act: 'remove', number: ali.number, kind: 'time', route: 'downhill' });
+  assert.deepEqual([times('downhill'), times('full')], [['Mei 205000'], ['Ali 500000']]);
+});
+
+test('a run alone on another route counts there, and is judged by its own length', () => {
+  const { book } = open(), key = keyOf('Ali');
+  const drive = (route, seconds) => {
+    const run = book.start(key, 'time', 's15', 0, route), length = lengthOf(route);
+    for (let driven = 1000; driven < length; driven += 1000) book.progress(key, run, START_METRES + driven, 0, driven / length * seconds * 1000);
+    return book.finish(key, run, 'Ali', seconds * 1000, 0, seconds * 1000);
+  };
+  for (const [route, seconds] of [['half', 320], ['sprint', 200], ['descent', 480], ['downhill', 190]]) {
+    assert.equal(drive(route, seconds).counted, true, route);
+    assert.equal(book.list(key, route).global.time.rows[0].result, seconds * 1000);
+    assert.equal(drive(route, 60).counted, false, `${route} in a minute`);
+  }
+  assert.deepEqual(names(book), [], 'none of them is a full climb');
+});
+
+test('the table that a server from before the routes reads holds the full climb only', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Ali', 210_000, 2, { route: 'downhill' });
+  race(book, 'Ahmad', 190_000, 3, { route: 'sprint', kind: 'time' });
+  assert.deepEqual(sql('SELECT kind FROM results'), [{ kind: 'time' }]);
+  assert.equal(sql('SELECT kind FROM route_results').length, 2);
 });

@@ -191,7 +191,7 @@ test('signs, lamps and chevrons stand 1 to 2 m behind the rail', () => {
       assert.ok(post > 0.95 && post < 2, `${name}: ${sign.name} at ${sign.d}, ${post} m`);
       assert.ok(behind(sign) - sign.width / 2 > 0.3, `${name}: ${sign.name} at ${sign.d} reaches over the rail`);
     }
-    if (name === 'loop') for (const lamp of lamps) assert.ok(Math.abs(behind(lamp) - 1.05) < 0.01, `${name}: lamp at ${lamp.d}`);
+    if (name === 'loop') for (const lamp of lamps.filter(lamp => !lamp.road)) assert.ok(Math.abs(behind(lamp) - 1.05) < 0.01, `${name}: lamp at ${lamp.d}`);
     // On a deep drop a chevron stands on the concrete ledge instead.
     for (const c of chevrons) assert.ok(c.foot === undefined ? behind(c) > 1 && behind(c) < 2 : behind(c) > 0.2 && behind(c) + RAIL_OFFSET < LEDGE, `${name}: chevron at ${c.d}`);
   }

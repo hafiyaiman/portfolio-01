@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from "three";
+import { useFrame, useLoader } from "@react-three/fiber";
+import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, TextureLoader, Vector3 } from "three";
 import { localCar } from "../multiplayer/localCar";
 import { remotes, serverClock } from "../multiplayer/connection";
+import { GROUND_TEXTURE } from "../world/worldMaterials";
+import { weatherLit } from "../graphics/weathering";
 import { frameStats } from "../graphics/frameStats";
 import { climbFrame, climbSurfaceAt } from "./climb";
 import { ARMS, opensFor, paidToll, TOLL, TOLL_ARMS, TOLL_LANES } from "./toll";
@@ -63,7 +65,8 @@ function openLanes(lanes: boolean[], { ahead, across }: ReturnType<typeof placeO
 
 /** The barrier arms of the toll. They only move for show: nothing collides with them. */
 export function TollGates() {
-  const geometry = useMemo(() => armGeometry(), []), material = useMemo(() => new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), []);
+  const ground = useLoader(TextureLoader, GROUND_TEXTURE);
+  const geometry = useMemo(() => armGeometry(), []), material = useMemo(() => weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), ground, "paint"), [ground]);
   const ref = useRef<InstancedMesh>(null), open = useRef<number[]>(TOLL_ARMS.map(() => 0)), lanes = useRef<boolean[]>([]), passed = useRef(Infinity);
   useEffect(() => {
     TOLL_ARMS.forEach((_, i) => placeArm(ref.current!, i, open.current[i]));

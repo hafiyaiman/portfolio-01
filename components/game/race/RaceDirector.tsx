@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { localCar } from "../multiplayer/localCar";
-import { START_METRES } from "../multiplayer/raceMessages";
 import { carBody } from "../physics/carBody";
 import { gridPlace, placeCar } from "../physics/placeCar";
 import { startHold } from "../physics/startHold";
@@ -45,14 +44,14 @@ export function RaceDirector() {
     if (step === "free") return letGo();
     if (step === "wait") return;
     if (step === "place") {
-      const { distance, aside } = gridPlace(me!.grid), run = placed.current?.race === race.id && elapsed >= 0 ? activeRun.current : null;
+      const { distance, direction, aside } = gridPlace(race.route, me!.grid), run = placed.current?.race === race.id && elapsed >= 0 ? activeRun.current : null;
       // Another start chosen in the menu would begin a new run there.
       useGameStore.getState().keepRun();
       useGameStore.getState().setPaused(false);
-      if (run) placeCar(run.farthest, 0, 1, true);
+      if (run) placeCar(run.place.distance, 0, direction, true);
       else {
-        placeCar(distance, 0, 1, true, aside);
-        activeRun.current = new RaceRun(race.kind, START_METRES);
+        placeCar(distance, 0, direction, true, aside);
+        activeRun.current = new RaceRun(race.kind, race.route);
       }
       placed.current = { race: race.id, car };
       startHold.on = elapsed < 0;

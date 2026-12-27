@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH } from './climb.ts';
 import { DRIVE_FROM, outsideYard, yardAt } from './hotelDrive.ts';
-import { BAYS, ISLANDS, pictureAt, SCREEN, TENTS } from './papanSuhu.ts';
+import { BAYS, ISLANDS, pictureAt, PLAZA, SCREEN, segmentsOf, TENTS, terraceAt, tickerAt } from './papanSuhu.ts';
 import { areaAt, START_POINTS } from './route.ts';
 import { papanSuhuPlace } from './track.ts';
 
@@ -59,4 +59,30 @@ test('the start point is on the loop before the ramp', () => {
 test('the screen changes its picture every 8 seconds, or never for who wants less motion', () => {
   assert.deepEqual([0, 7.9, 8, 16, 24].map(s => pictureAt(s * 1000, false)), [0, 0, 1, 2, 0]);
   assert.equal(pictureAt(17_000, true), 0);
+});
+
+test('the board has the proportions of the real one: a 16 m box over people, twice as wide as high inside', () => {
+  const { width, bottom, top, frame, board } = SCREEN;
+  assert.ok(Math.abs(frame.width - 16.1) < 0.5, 'width from the air');
+  assert.ok(frame.bottom - PLAZA.level > 2.3 && frame.bottom - PLAZA.level < 2.8, 'people walk below it');
+  assert.ok(frame.top - frame.bottom > 9 && frame.top - frame.bottom < 10.2);
+  assert.ok(width / (top - bottom) > 1.9 && width / (top - bottom) < 2.15);
+  assert.ok(bottom - frame.bottom > 1.4 && top < frame.top && width < frame.width, 'a deep strip below, a thin rim round the rest');
+  assert.ok(board.bottom === frame.top && board.width / frame.width > 0.15 && board.width / frame.width < 0.2);
+});
+
+test('the land is level under the plaza and untouched away from it', () => {
+  const at = (a, b) => terraceAt(origin.x + across.x * a + front.x * b, origin.z + across.z * a + front.z * b);
+  for (const a of [-PLAZA.side, 0, PLAZA.side]) for (const b of [PLAZA.back, 0, PLAZA.front]) { assert.equal(at(a, b).share, 1, `${a}, ${b}`); assert.ok(at(a, b).level < origin.y + PLAZA.level); }
+  assert.equal(at(30, 0).share, 0);
+  assert.equal(at(0, -20).share, 0);
+});
+
+test('numbers burn as seven bars, and the running text stands still for who wants less motion', () => {
+  assert.deepEqual(segmentsOf('1'), [false, true, true, false, false, false, false]);
+  assert.ok(segmentsOf('8').every(Boolean) && !segmentsOf(' ').some(Boolean));
+  assert.equal(new Set(Array.from('0123456789C', s => segmentsOf(s).join())).size, 11);
+  assert.equal(tickerAt(123_456, 32, true), 0);
+  for (const now of [0, 5000, 1_798_366_160_019]) { const share = tickerAt(now, 32, false); assert.ok(share >= 0 && share < 1); }
+  assert.ok(tickerAt(6000, 32, false) > tickerAt(5000, 32, false));
 });

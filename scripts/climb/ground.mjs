@@ -1,7 +1,11 @@
 // The hill under both roads with their shelf cut into it: a 6 m grid, split into 2 m squares beside the road, where wider triangles would rise through drains and walls.
 import { clearLegs, CLIMB_LENGTH, CLIMB_WIDTH_HALF, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { plazaExtra } from '../../components/game/environment/toll.ts';
-import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, driveLevel, outsideDrive, outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
+import { terraceAt } from '../../components/game/environment/papanSuhu.ts';
+import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
+import { RING } from '../../components/game/environment/resortLines.ts';
+import { halfAt, RESORT_HALF, resortFrame, ROAD_NAMES, roadLength } from '../../components/game/environment/resortRoads.ts';
+import { outsideSideRoads, sideLevel } from '../../components/game/environment/sideRoads.ts';
 import { loopLegs, nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { CELL_SIZE, cellKey } from '../../components/game/world/cells.ts';
 import { LOOP_AREA, readLand, STEP } from './land.mjs';
@@ -104,16 +108,22 @@ export async function readGround() {
       height += (shaped - height) * smooth((loop - LEVEL) / 14);
     }
     const edges = laps.map(leg => ({ away: leg.away, road: loopRoad(leg, x, z) })).reverse();
-    const past = beside ? outsideDrive(x, z) : Infinity;
+    const past = beside ? outsideSideRoads(x, z) : Infinity;
     if (past < 16) {
       // Farther out the road says nothing about the height any more.
       const own = roadSurfaceHeightAt(x, z);
-      edges.push({ away: HALF + past, road: Number.isFinite(own) ? own : driveLevel(x, z) });
+      edges.push({ away: HALF + past, road: Number.isFinite(own) ? own : sideLevel(x, z) });
     }
+    // The island of the roundabout is a low mound.
+    const island = beside ? Math.hypot(x - RING.x, z - RING.z) : Infinity;
+    if (island < RING.radius - RESORT_HALF) height = roadSurfaceHeightAt(x, z) - SHELF + 0.7 * (1 - smooth((island - 2) / 7));
+    // The plaza below the Papan Suhu is cut level into the slope.
+    const terrace = beside ? terraceAt(x, z) : { share: 0 };
+    if (terrace.share) height += (terrace.level - height) * terrace.share;
     // The loop's old shelf lies 1.8 m below its road and is wider than the new one; a slope of 10 m joins them.
     for (const { away, road } of edges) height += (road - SHELF - height) * (1 - smooth((away - LEVEL) / 10));
     for (const { away, road } of [...shelves, ...edges]) if (away < LEVEL) height = Math.min(height, road - bed(away));
-    return height;
+    return terrace.share === 1 ? Math.min(height, terrace.level) : height;
   }
 
   // Between two legs the hill would climb to the upper road as a cliff. Settled, it leaves that height to the retaining wall.
@@ -189,7 +199,7 @@ export async function readGround() {
     const key = px * 1e5 + pz;
     if (!fine.has(key)) {
       const x = px + STEP / 2, z = pz + STEP / 2;
-      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || underpassAt(x, z).away < 16 || x > -900 && z < 500 && (loopLegs(x, z, FINE_ROAD).length > 0 || outsideDrive(x, z) < FINE_ROAD - HALF)));
+      fine.set(key, stepAt(x, z) === STEP && (outsideClimb(x, z) < FINE_ROAD - HALF || underpassAt(x, z).away < 16 || x > -900 && z < 500 && (loopLegs(x, z, FINE_ROAD).length > 0 || outsideSideRoads(x, z) < FINE_ROAD - HALF)));
     }
     return fine.get(key);
   };
@@ -315,6 +325,7 @@ export async function readGround() {
     for (let d = 0; d < ROAD_LENGTH; d += 0.5) add(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt);
     // The drive to the hotel, and its yard: across the edge, and a net of places inside.
     for (let s = 6; s < DRIVE_LENGTH; s += 0.5) { const { x, z, rx, rz } = driveFrame(s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, () => DRIVE_HALF - HALF); }
+    for (const name of [...ROAD_NAMES, 'ring']) for (let s = 0; s <= roadLength(name); s += 0.5) { const { x, z, rx, rz } = resortFrame(name, s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, () => halfAt(name, s) - HALF); }
     for (const { x, z, ox, oz } of YARD_EDGE) add({ point: { x, z }, right: { x: ox, z: oz } }, roadSurfaceHeightAt, side => side > 0 ? -HALF : -Infinity);
     const xs = YARD_EDGE.map(p => p.x), zs = YARD_EDGE.map(p => p.z);
     for (let x = Math.min(...xs); x < Math.max(...xs); x += 2) for (let z = Math.min(...zs); z < Math.max(...zs); z += 2) if (outsideYard(x, z) < 0) places.push({ x, z, most: roadSurfaceHeightAt(x, z) + groundLimit(0) });

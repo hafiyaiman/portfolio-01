@@ -38,10 +38,10 @@ test('the key is made once and kept', () => {
 
 test('a run alone is told at Go, at each kilometre and at the finish', async () => {
   server({ start: { run: 'abcdefghjkmn' }, finish: counted });
-  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
   followSolo(run, 's70', 'Ali');
   await settle();
-  assert.deepEqual(asked, [{ t: 'start', key: ownKey(), kind: 'time', car: 's70' }]);
+  assert.deepEqual(asked, [{ t: 'start', key: ownKey(), kind: 'time', route: 'half', car: 's70' }]);
   for (run.farthest = 60; run.farthest < 2500; run.farthest += 10) { followSolo(run, 's70', 'Ali'); await settle(); }
   assert.deepEqual(asked.slice(1).map(({ t, run, metres }) => [t, run, metres]), [['progress', 'abcdefghjkmn', 1060], ['progress', 'abcdefghjkmn', 2060]]);
   run.farthest = FINISH_METRES; run.time = 500_000.4;
@@ -55,7 +55,7 @@ test('a run alone is told at Go, at each kilometre and at the finish', async () 
 
 test('without a connection at the start nothing more is sent, and the card can say so', async () => {
   server({ start: () => { throw new TypeError('offline'); } });
-  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
   followSolo(run, 's15', 'Ali'); await settle(); await settle();
   assert.equal(state().news, null, 'nobody is disturbed while driving');
   run.farthest = 1500; followSolo(run, 's15', 'Ali');
@@ -67,7 +67,7 @@ test('without a connection at the start nothing more is sent, and the card can s
 test('a lost report is made up for by the next one, and a used up day is told', async () => {
   let lost = true;
   server({ start: { run: 'abcdefghjkmn' }, progress: () => { if (lost) throw new TypeError('offline'); return {}; }, finish: () => Response.json({ error: 'daily' }, { status: 503 }) });
-  const run = { kind: 'drift', farthest: 60, points: 0, time: null };
+  const run = { kind: 'drift', route: 'half', farthest: 60, points: 0, time: null };
   followSolo(run, 's15', 'Ali'); await settle();
   run.farthest = 1100; followSolo(run, 's15', 'Ali'); await settle(); await settle();
   lost = false;
@@ -79,7 +79,7 @@ test('a lost report is made up for by the next one, and a used up day is told', 
 
 test('a finish that was sent and not answered may still have counted', async () => {
   server({ start: { run: 'abcdefghjkmn' }, finish: () => { throw new TypeError('offline'); } });
-  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
   followSolo(run, 's15', 'Ali'); await settle(); await settle();
   run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle(); await settle();
   assert.equal(state().news, 'unanswered');
@@ -88,7 +88,7 @@ test('a finish that was sent and not answered may still have counted', async () 
 test('an answer about an earlier run is not shown with a later one', async () => {
   let answer;
   server({ start: { run: 'abcdefghjkmn' }, finish: () => new Promise(resolve => { answer = resolve; }) });
-  const first = { kind: 'time', farthest: 60, points: 0, time: null }, second = { ...first };
+  const first = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null }, second = { ...first };
   followSolo(first, 's15', 'Ali'); await settle(); await settle();
   first.time = 500_000; followSolo(first, 's15', 'Ali'); await settle(); await settle();
   followSolo(second, 's15', 'Ali');
@@ -118,35 +118,47 @@ test('lists are loaded, and fail in words', async () => {
   assert.equal(state().status, 'loading');
   await loading;
   assert.deepEqual([asked[0].room, state().status, !!state().lists.room], ['abcdefghjkmn', 'ready', true]);
-  await loadScores(null);
+  await loadScores(null, 'full');
   assert.equal('room' in asked[1], false);
   server({ list: () => Response.json({ error: 'daily' }, { status: 503 }) });
-  await loadScores(null);
+  await loadScores(null, 'full');
   assert.equal(state().status, 'daily');
   server({ list: { nonsense: 1 } });
-  await loadScores(null);
+  await loadScores(null, 'full');
   assert.equal(state().status, 'failed');
 });
 
 test('pressing again while hiding is under way does nothing', async () => {
   server({ list: { global: lists, shown: false } });
   useScoreStore.setState({ status: 'ready', lists: { global: lists, shown: true } });
-  const first = showMe(false, null);
-  assert.equal(await showMe(true, null), true);
+  const first = showMe(false);
+  assert.equal(await showMe(true), true);
   await first;
   assert.deepEqual(asked.filter(({ t }) => t === 'show').map(({ show }) => show), [false]);
 });
 
 test('hiding takes effect at once and is undone when it fails', async () => {
   server({ list: { global: lists, shown: true } });
-  await loadScores(null);
-  const hiding = showMe(false, null);
+  await loadScores(null, 'full');
+  const hiding = showMe(false);
   assert.equal(state().lists.shown, false);
   await hiding;
   assert.deepEqual(asked.map(({ t }) => t), ['list', 'show', 'list']);
   server({ show: () => { throw new TypeError('offline'); } });
-  await loadScores(null).catch(() => {});
+  await loadScores(null, 'full').catch(() => {});
   useScoreStore.setState({ status: 'ready', lists: { global: lists, shown: true } });
-  assert.equal(await showMe(false, null), false);
+  assert.equal(await showMe(false), false);
   assert.equal(state().lists.shown, true);
+});
+
+test('turning to another route while hiding is under way keeps the new route', async () => {
+  const rows = route => ({ ...lists, time: { rows: [{ place: 1, name: route, number: 1, car: 's15', result: 1 }], own: null } });
+  let tell;
+  server({ list: ({ route }) => ({ global: rows(route), shown: true }), show: () => new Promise(resolve => { tell = () => resolve({}); }) });
+  await loadScores(null, 'full');
+  const hiding = showMe(false);
+  await loadScores(null, 'half');
+  tell();
+  await hiding;
+  assert.equal(state().lists.global.time.rows[0].name, 'half');
 });

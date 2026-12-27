@@ -33,7 +33,7 @@ import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
-import { activeRun, SHORT_CUT } from "../race/raceRun";
+import { activeRun } from "../race/raceRun";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
@@ -171,9 +171,10 @@ export function CarController({ route }: Props) {
     const spot = tracker && !run ? spotAt(from, facing) : null;
     if (spot) frame = spotFrame(spot);
     // A racer who left out a part of the road goes back to where they left it.
-    if (tracker && run && (run.missed || tracker.distance > run.farthest + SHORT_CUT)) {
-      tracker.place(run.farthest);
-      frame = drivingFrame(run.farthest, 1);
+    if (tracker && run && (run.missed || run.leftOut(tracker.distance))) {
+      const { distance, direction } = run.place;
+      tracker.place(distance, direction);
+      frame = drivingFrame(distance, direction);
     }
     const yaw = Math.atan2(frame.tangent.x, frame.tangent.z);
     const upright = new Quaternion().setFromAxisAngle(

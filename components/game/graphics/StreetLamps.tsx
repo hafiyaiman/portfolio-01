@@ -4,15 +4,19 @@ import { useEffect, useMemo, useState } from "react";
 import { useFrame, useLoader } from "@react-three/fiber";
 import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, ShaderMaterial, Vector3, Vector4, type Camera } from "three";
 import { daylight, LAMPS, LIT, litLamps, nightUniforms } from "./nightLights";
+import { tunnelAt } from "../environment/resortRoads";
 import type { SkyUniforms } from "./Sky";
 
 useLoader.preload(FileLoader, LAMPS);
 
 const VERTEX = /* glsl */ `
 uniform float uNight, uDensity, uKabus, uTall;
+attribute float white;
 varying float vStrength;
 varying float vCore;
+varying float vWhite;
 void main() {
+  vWhite = white;
   vec4 place = viewMatrix * vec4(position, 1.0);
   float d = length(place.xyz), wide = 1.6 + 3.4 * uKabus;
   // Drawn a little nearer, or the lamp itself would cover half of its light.
@@ -30,20 +34,28 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uLampColor;
 varying float vStrength;
 varying float vCore;
+varying float vWhite;
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
   if (r > 1.0) discard;
   float halo = (1.0 - r) * (1.0 - r) * (1.0 - r) * 0.42, core = smoothstep(vCore * 1.5, vCore * 0.6, r);
-  gl_FragColor = vec4((uLampColor * halo + vec3(1.0, 0.9, 0.72) * core) * vStrength, 1.0);
+  gl_FragColor = vec4((mix(uLampColor, vec3(0.8, 0.92, 1.0), vWhite) * halo + mix(vec3(1.0, 0.9, 0.72), vec3(1.0), vWhite) * core) * vStrength, 1.0);
   #include <colorspace_fragment>
 }
 `;
 
 const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 45;
+/** In a tunnel the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
+const CAR = 9;
+let reach = AHEAD;
 
 /** The lamps are chosen around a place on the road ahead, because the light behind the camera is not seen. */
-function shine(camera: Camera, heads: Float32Array, lamps: Vector4[]) {
-  camera.getWorldDirection(ahead).setY(0).normalize().multiplyScalar(AHEAD).add(camera.position);
+function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number) {
+  camera.getWorldDirection(ahead).setY(0).normalize();
+  const inside = tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
+  // Glides from one to the other, so that no lamp jumps.
+  reach += ((inside ? CAR : AHEAD) - reach) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
+  ahead.multiplyScalar(reach).add(camera.position);
   litLamps(heads, ahead.x, ahead.y, ahead.z, found);
   lamps.forEach((lamp, i) => lamp.fromArray(found, i * 4));
 }
@@ -63,8 +75,10 @@ function setTall(material: ShaderMaterial, pixels: number) {
 export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
   const json = useLoader(FileLoader, LAMPS) as string;
   const { heads, geometry } = useMemo(() => {
-    const { heads, glows } = JSON.parse(json) as { heads: number[]; glows: number[] };
-    return { heads: new Float32Array(heads), geometry: new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(glows), 3)) };
+    const { heads, glows, floods } = JSON.parse(json) as Record<"heads" | "glows" | "floods", number[]>, all = new Float32Array([...glows, ...floods]);
+    const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(all, 3));
+    geometry.setAttribute("white", new BufferAttribute(new Float32Array(all.length / 3).fill(1, glows.length / 3), 1));
+    return { heads: new Float32Array(heads), geometry };
   }, [json]);
   const [material] = useState(() => createGlow(uniforms));
   const [night, setNight] = useState(false);
@@ -72,10 +86,10 @@ export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
   useEffect(() => () => material.dispose(), [material]);
 
   // After the follow camera (-2) and the air (-0.5).
-  useFrame(({ camera, gl }) => {
+  useFrame(({ camera, gl }, dt) => {
     if (daylight.night > 0 !== night) setNight(!night);
     if (daylight.night === 0) return;
-    shine(camera, heads, nightUniforms.uLamps.value);
+    shine(camera, heads, nightUniforms.uLamps.value, dt);
     setTall(material, gl.domElement.height);
   }, -0.4);
 

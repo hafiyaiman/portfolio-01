@@ -1,7 +1,8 @@
 import {
-  COUNTDOWN_MS, FINISH_METRES, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints, START_METRES,
+  COUNTDOWN_MS, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints,
   type RaceKind, type RacePhase, type Racer, type RaceView,
 } from "../components/game/multiplayer/raceMessages.ts";
+import { finishOf, START_METRES, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
 const MINUTE = 60_000;
@@ -9,7 +10,6 @@ const MINUTE = 60_000;
 const MOVES_METRES = 50, MOVES_WITHIN_MS = 90_000;
 const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE };
 const LONGEST_MS = 40 * MINUTE;
-const QUICKEST_MS = soonest(FINISH_METRES);
 /** A finish told later than this was not watched, such as one from before a lost connection. */
 const FINISH_TOLD_MS = 5000;
 /** Clocks in games run a little ahead or behind. */
@@ -28,7 +28,7 @@ export type Entrant = Racer & {
   fair?: boolean;
 };
 /** All moments are Date.now(). */
-export type Race = { id: number; kind: RaceKind; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
+export type Race = { id: number; kind: RaceKind; route: RouteId; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
 type Seated = { token: string; slot: number; name: string };
 
 /** Has not come back in time. */
@@ -39,17 +39,18 @@ export class RoomRace {
   private current: Race | null;
 
   constructor(race: Race | null = null) {
-    this.current = race;
+    // One that began before there were routes.
+    this.current = race && { ...race, route: race.route ?? "full" };
   }
 
   get race() { return this.current; }
 
-  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number): boolean {
+  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RouteId = "full"): boolean {
     const last = this.current;
     if (last && last.phase !== "finished") return false;
     // An emptied room forgets its races, but a page that was away may still remember one.
     const id = last ? last.id + 1 : 1 + Math.floor(now / 1000);
-    this.current = { id, kind, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
+    this.current = { id, kind, route, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
     this.enter(this.current, by, now);
     this.closeJoining(this.current, everyone, now);
     return true;
@@ -80,7 +81,7 @@ export class RoomRace {
 
   progress(id: number, token: string, metres: number, points: number, now: number): boolean {
     const race = this.current, entrant = this.racing(token);
-    if (race?.id !== id || race.phase !== "racing" || !entrant || metres > FINISH_METRES || points > mostPoints(metres)) return false;
+    if (race?.id !== id || race.phase !== "racing" || !entrant || metres > finishOf(race.route) || points > mostPoints(metres)) return false;
     if (metres <= entrant.progress && points <= entrant.points) return false;
     this.watch(entrant, metres, points, now);
     entrant.progress = Math.max(entrant.progress, metres);
@@ -95,26 +96,27 @@ export class RoomRace {
   finish(id: number, token: string, time: number, points: number, now: number): boolean {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
-    if (time < QUICKEST_MS || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(FINISH_METRES)) return false;
-    this.watch(entrant, FINISH_METRES, points, now);
+    const finish = finishOf(race.route);
+    if (time < soonest(finish, race.route) || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(finish)) return false;
+    this.watch(entrant, finish, points, now);
     if (now - race.go - time > FINISH_TOLD_MS) entrant.fair = false;
     if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
-    Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: FINISH_METRES, outcome: "finished" });
+    Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: finish, outcome: "finished" });
     this.closeRace(now);
     return true;
   }
 
   /** What a finished racer may put on the leaderboards. */
-  fairResult(token: string): { kind: RaceKind; result: number } | null {
+  fairResult(token: string): { kind: RaceKind; route: RouteId; result: number } | null {
     const race = this.current, entrant = race?.entrants.find(one => one.token === token);
     if (!race || entrant?.outcome !== "finished" || !entrant.fair) return null;
     const result = race.kind === "time" ? entrant.time! : entrant.points;
-    return result >= 1 ? { kind: race.kind, result } : null;
+    return result >= 1 ? { kind: race.kind, route: race.route, result } : null;
   }
 
   private watch(entrant: Entrant, metres: number, points: number, now: number) {
-    const { go } = this.current!, { progress, points: before, seen } = entrant;
-    if (seen === undefined || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go)) entrant.fair = false;
+    const { go, route } = this.current!, { progress, points: before, seen } = entrant;
+    if (seen === undefined || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go, route)) entrant.fair = false;
     entrant.seen = now;
   }
 
@@ -196,9 +198,9 @@ export class RoomRace {
 
   view(): RaceView | null {
     if (!this.current) return null;
-    const { id, kind, phase, by, closes, go, entrants } = this.current;
+    const { id, kind, route, phase, by, closes, go, entrants } = this.current;
     const racers = inOrder(kind, entrants).map(({ grid, slot, name, progress, points, time, outcome }): Racer => ({ grid, slot, name, progress, points, time, outcome }));
-    return { id, kind, phase, by, closes: closes % WRAP, go: go % WRAP, racers };
+    return { id, kind, route, phase, by, closes: closes % WRAP, go: go % WRAP, racers };
   }
 
   private racing(token: string) {

@@ -1,5 +1,6 @@
 import { CLIMB_POINTS, CLIMB_SPACING } from "../environment/climbRoute.mjs";
 import { ROUTE_POINTS } from "../environment/gentingRoute.mjs";
+import { RESORT_LINES, RING } from "../environment/resortLines.ts";
 import { downAt } from "../environment/toll.ts";
 
 type Point = readonly [x: number, z: number];
@@ -21,6 +22,8 @@ const DOWN: Point[][] = [];
     run.push([x + dz / length * across, z - dx / length * across]);
   });
 }
+// The small roads round the resort. The overview is too small for them.
+const SMALL: (readonly Point[])[] = [...Object.values(RESORT_LINES), Array.from({ length: 25 }, (_, i): Point => [RING.x + RING.radius * Math.cos(i * Math.PI / 12), RING.z + RING.radius * Math.sin(i * Math.PI / 12)])];
 const ALL = LINES.flat();
 const edge = (pick: (...values: number[]) => number, axis: 0 | 1) => ALL.reduce((best, p) => pick(best, p[axis]), ALL[0][axis]);
 const [WEST, EAST, NORTH, SOUTH] = [edge(Math.min, 0), edge(Math.max, 0), edge(Math.min, 1), edge(Math.max, 1)];
@@ -55,10 +58,10 @@ export function roundMapPoint(dx: number, dz: number): Point {
   return [100 + dx * scale, 100 + dz * scale];
 }
 
-/** The route's pieces within `reach` metres, in world metres. */
+/** The pieces of the route and the small roads within `reach` metres, in world metres. */
 export function nearbyPath(x: number, z: number, reach: number) {
   let path = "";
-  for (const line of [...LINES, ...DOWN]) {
+  for (const line of [...LINES, ...DOWN, ...SMALL]) {
     let drawing = false;
     line.forEach((p, i) => {
       const near = [line[i - 1], p, line[i + 1]].some((q) => q && Math.abs(q[0] - x) < reach && Math.abs(q[1] - z) < reach);

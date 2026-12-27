@@ -5,7 +5,7 @@ import { START_POINTS } from '../environment/route.ts';
 import { FINISH_METRES, parseRace, parseRaceRequest, START_METRES } from './raceMessages.ts';
 
 const racer = grid => ({ grid, slot: grid, name: 'Sixteen letters!', progress: 12345.6, points: 1234567, time: 1234567, outcome: 'finished' });
-const race = { id: 1798000000, kind: 'drift', phase: 'racing', by: 'Sixteen letters!', closes: 4294967295, go: 4294967295, racers: Array.from({ length: 8 }, (_, i) => racer(i)) };
+const race = { id: 1798000000, kind: 'drift', route: 'downhill', phase: 'racing', by: 'Sixteen letters!', closes: 4294967295, go: 4294967295, racers: Array.from({ length: 8 }, (_, i) => racer(i)) };
 
 test('the race runs from the Sempah start to the end of the climb', () => {
   assert.ok(Math.abs(FINISH_METRES - CLIMB_LENGTH) < 0.01);
@@ -30,12 +30,12 @@ test('an unreadable race is refused', () => {
 
 test('requests are read strictly', () => {
   const good = [
-    { t: 'race-start', kind: 'time' }, { t: 'race-answer', id: 3, join: false }, { t: 'race-leave', id: 3 },
+    { t: 'race-start', kind: 'time', route: 'sprint' }, { t: 'race-answer', id: 3, join: false }, { t: 'race-leave', id: 3 },
     { t: 'race-progress', id: 3, metres: 100.5, points: 7 }, { t: 'race-finish', id: 3, time: 500000, points: 0 },
   ];
   for (const message of good) assert.deepEqual(parseRaceRequest({ ...message, more: 1 }), message);
   const bad = [
-    { t: 'race-start', kind: 'x' }, { t: 'race-answer', id: 3 }, { t: 'race-leave', id: 1.5 }, { t: 'race-progress', id: 3, metres: -1, points: 0 },
+    { t: 'race-start', kind: 'x' }, { t: 'race-start', kind: 'time', route: 'moon' }, { t: 'race-answer', id: 3 }, { t: 'race-leave', id: 1.5 }, { t: 'race-progress', id: 3, metres: -1, points: 0 },
     { t: 'race-progress', id: 3, metres: Infinity, points: 0 }, { t: 'race-finish', id: 3, time: 5, points: -1 }, { t: 'race-win', id: 3 },
   ];
   bad.forEach((value, i) => assert.equal(parseRaceRequest(value), null, `${i}`));

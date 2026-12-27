@@ -1,4 +1,5 @@
-import { FINISH_METRES, type RaceKind, type Racer, type RaceView } from "../multiplayer/raceMessages.ts";
+import { finishOf, FINISH_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes.ts";
+import type { RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
 
 export const formatPoints = (points: number) => Math.round(points).toLocaleString("en-US");
@@ -12,18 +13,18 @@ export function formatTime(ms: number): string {
 /** The metres still to drive. */
 export const toGo = (metres: number) => `${Math.round(metres) < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`} to go`;
 
-export function popupText({ kind, by, closes }: RaceView, now: number, drifts: boolean) {
+export function popupText({ kind, route, by, closes }: RaceView, now: number, drifts: boolean) {
   const seconds = Math.max(0, Math.ceil(-since(now, closes) / 1000)), needsS15 = kind === "drift" && !drifts;
   return {
     title: `${by} wants to race: ${kind === "time" ? "Time attack" : "Drift"}`,
-    text: `${needsS15 ? "The S70 scores no points." : "Sempah to the resort."} Starts in ${seconds} s`,
+    text: `${needsS15 ? "The S70 scores no points." : `${RACE_ROUTES[route].way}.`} Starts in ${seconds} s`,
     join: needsS15 ? "Join in the S15" : "Join",
   };
 }
 
 /** The big and the small line of the clock. `time` is set from the finish line on, also while the room has not heard of it. */
-export function clockText(kind: RaceKind, { elapsed, time, points, farthest }: { elapsed: number; time: number | null; points: number; farthest: number }): [string, string] {
-  const clock = formatTime(time ?? elapsed), left = toGo(FINISH_METRES - farthest);
+export function clockText(kind: RaceKind, { elapsed, time, points, farthest, finish = FINISH_METRES }: { elapsed: number; time: number | null; points: number; farthest: number; finish?: number }): [string, string] {
+  const clock = formatTime(time ?? elapsed), left = toGo(finish - farthest);
   return kind === "time" ? [clock, time === null ? left : "Finished"] : [formatPoints(points), `${clock}, ${time === null ? left : "finished"}`];
 }
 
@@ -45,12 +46,12 @@ export function listRows({ kind, racers }: RaceView, own: number, most: 4 | 8): 
   return [rows[0], ...rows.slice(from, from + most - 1)];
 }
 
-export function resultRows({ kind, racers }: RaceView, own: number | null): (Row & { place: number | null })[] {
+export function resultRows({ kind, route, racers }: RaceView, own: number | null): (Row & { place: number | null })[] {
   return racers.map(({ grid, name, outcome, time, points, progress }, i) => {
     const out = outcome === "out" || (kind === "time" && outcome === "late");
     const detail = out ? "Did not finish"
       : kind === "drift" ? `${formatPoints(points)}${outcome === "late" ? " (did not finish)" : ""}`
-      : time !== null ? formatTime(time) : toGo(FINISH_METRES - progress);
+      : time !== null ? formatTime(time) : toGo(finishOf(route) - progress);
     return { grid, place: out ? null : i + 1, name, detail, you: grid === own };
   });
 }

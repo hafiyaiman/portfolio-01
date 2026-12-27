@@ -5,12 +5,17 @@ import { createRequire } from 'node:module';
 import { Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../../../scripts/lib/glb.mjs';
 import { climbClearance, CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
+import { outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
 import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
 import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
 import { DRIVE_LENGTH, driveFrame } from '../environment/hotelDrive.ts';
 import { BAYS } from '../environment/papanSuhu.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../environment/track.ts';
 import { cellDistance } from '../world/cells.ts';
+import { finishOf, RACE_ROUTES } from '../multiplayer/raceRoutes.ts';
+import { RaceRun } from '../race/raceRun.ts';
+import { soonest } from '../../../realtime/scoreRules.ts';
+import { gridPlace } from './placeCar.ts';
 import { resolveDrive } from './driveDirection.ts';
 import { ParkingBrake } from './parkingBrake.ts';
 import { RouteTracker } from './routeTracker.ts';
@@ -27,10 +32,11 @@ const cars = [];
 const { cells } = JSON.parse(fs.readFileSync(`${root}manifest.json`, 'utf8'));
 
 /** Collision of every cell the car can touch between two route distances. */
-async function course(from, to, margin = 60) {
+const course = (from, to, margin = 60) => around(Array.from({ length: Math.ceil((to - from) / 40) + 1 }, (_, i) => routeFrame(Math.min(to, from + i * 40)).point), margin);
+/** Collision of every cell within `margin` metres of a line of places. */
+async function around(line, margin) {
   const world = new R.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = dt;
-  const line = Array.from({ length: Math.ceil((to - from) / 40) + 1 }, (_, i) => routeFrame(Math.min(to, from + i * 40)).point);
   await Promise.all(cells.filter(cell => line.some(p => cellDistance(cell, p.x, p.z) < margin)).map(async ({ file }) => {
     const { gltf, views } = await readGlb(root + file);
     for (const node of gltf.nodes) if (node.name.startsWith('Col_')) {
@@ -146,6 +152,9 @@ const open = async (from, to) => { const world = await course(from, to); worlds.
 const climb = await open(0, CLIMB_LENGTH + 400), loop = await open(CLIMB_LENGTH + 8100, CLIMB_LENGTH + 9000);
 // The Papan Suhu: its start point, the ramp and the whole yard.
 const suhu = await open(START_POINTS.papanSuhu.distance - 30, START_POINTS.papanSuhu.distance + 120, 330), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
+// The small roads round the resort. Every world is loaded before the first test: a wait between tests would end the run early and free them all.
+const resort = await around([...ROAD_NAMES, 'ring'].flatMap(name => Array.from({ length: Math.ceil(roadLength(name) / 40) }, (_, i) => resortFrame(name, i * 40))), 60);
+worlds.push(resort);
 test.afterEach(() => cars.splice(0).forEach(driver => driver.remove()));
 test.after(() => worlds.forEach(world => world.free()));
 
@@ -319,6 +328,60 @@ test('the drive to the Papan Suhu goes up and down without a snag, and a car may
   }
 });
 
+/** The driver's line along small roads, on the left. `parts` are [road, from, to] in metres; a curve joins each to the next. */
+function onRoads(parts) {
+  const at = (name, s, way) => { const f = resortFrame(name, s); return { p: new Vector3(f.x + f.rx * 2.2 * way, 0, f.z + f.rz * 2.2 * way), t: new Vector3(f.tx * way, 0, f.tz * way) }; }, points = [];
+  let last;
+  for (const [name, from, to] of parts) {
+    const long = Math.abs(to - from), way = Math.sign(to - from), first = at(name, from, way);
+    if (last) {
+      const gap = last.p.distanceTo(first.p), n = Math.max(2, Math.round(gap)), curve = pull => { const a = last.p.clone().addScaledVector(last.t, gap * pull), b = first.p.clone().addScaledVector(first.t, -gap * pull); return Array.from({ length: n - 1 }, (_, i) => { const u = (i + 1) / n, v = 1 - u; return last.p.clone().multiplyScalar(v ** 3).addScaledVector(a, 3 * v * v * u).addScaledVector(b, 3 * v * u * u).addScaledVector(first.p, u ** 3); }); }, room = line => Math.min(...line.map(p => -outsideResort(p.x, p.z)));
+      // Of a few curves, the one that keeps farthest from the kerbs, as a driver would take it.
+      points.push(...[0.4, 0.5, 0.6, 0.7, 0.8].map(curve).sort((a, b) => room(b) - room(a))[0]);
+    }
+    for (let i = 0; i <= long; i++) points.push((last = at(name, from + i * way, way)).p);
+  }
+  return points.map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
+}
+
+test('every small road round the resort drives both ways, round the roundabout and through the tunnels, without a snag', () => {
+  const ends = Object.fromEntries(ROAD_NAMES.map(name => [name, roadLength(name)])), where = (road, name, s) => { const { x, z } = resortFrame(name, s); return resortPlaces(x, z).find(p => p.name === road).s; };
+  const mouth = Object.fromEntries([['park', ends.park], ['link', 0], ['sky', ends.sky], ['tunnel', ends.tunnel]].map(([name, s]) => [name, where('ring', name, s)])), around = ends.ring = roadLength('ring');
+  // Clockwise from one road to another, as traffic that keeps left goes; a full lap more if they are close.
+  const ring = (a, b) => { const from = mouth[a] + 9, to = mouth[b] - 9; return ['ring', from, from + ((to - from) % around + around) % around]; }, on = parts => onRoads(parts.map(([name, from, to]) => [name, from, to]));
+  const branch = where('tunnel', 'arcade', 0), foot = where('park', 'arcade', ends.arcade), CUT = 14;
+  const routes = {
+    'theme park road, roundabout, link': [['park', 12, ends.park - CUT], ring('park', 'link'), ['link', CUT, ends.link - 14]],
+    'link, roundabout, theme park road': [['link', ends.link - 14, CUT], ring('link', 'park'), ['park', ends.park - CUT, 12]],
+    'SkyAvenue road, roundabout, First World tunnel': [['sky', 14, ends.sky - CUT], ring('sky', 'tunnel'), ['tunnel', ends.tunnel - CUT, 6]],
+    'First World tunnel, roundabout, SkyAvenue road': [['tunnel', 6, ends.tunnel - CUT], ring('tunnel', 'sky'), ['sky', ends.sky - CUT, 14]],
+    'First World tunnel, underpass, down the theme park road': [['tunnel', 200, branch - CUT], ['arcade', CUT, ends.arcade - CUT], ['park', foot + CUT, foot + 120]],
+    'up the theme park road, underpass, First World tunnel': [['park', foot + 120, foot + CUT], ['arcade', ends.arcade - CUT, CUT], ['tunnel', branch - CUT, 200]],
+  };
+  for (const [name, parts] of Object.entries(routes)) {
+    const points = on(parts), room = Math.min(...points.map(p => -outsideResort(p.x, p.z)));
+    assert.ok(room > 1.2, `${name}: a car on this line is ${room} m from the edge`);
+    const result = along(resort, points, 14, 200);
+    console.log(name, `${points.length} m`, brief(result));
+    assert.ok(result.jolt < 1.6 && result.off < 3 && result.slowest > 2 && result.upright > 0.9 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
+  }
+});
+
+test('the walls of the tunnels hold a car thrown at them at up to 200 km/h', () => {
+  for (const [name, [from, to]] of Object.entries(TUNNELS)) for (const share of [0.15, 0.5, 0.85]) for (const side of [-1, 1]) for (const speed of [15, 35, 55]) {
+    const s = from + (to - from) * share, f = resortFrame(name, s), driver = car(resort, 0), angle = side * 0.6, dir = new Vector3(f.tx * Math.cos(angle) + f.rx * Math.sin(angle), 0, f.tz * Math.cos(angle) + f.rz * Math.sin(angle));
+    driver.body.setTranslation(new Vector3(f.x, roadSurfaceHeightAt(f.x, f.z) + S15.cgHeight + 0.25, f.z), true);
+    driver.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(dir.x, dir.z)), true);
+    driver.body.setLinvel(dir.multiplyScalar(speed), true);
+    for (let i = 0; i < 1.5 / dt; i++) {
+      driver.step({});
+      const { x, y, z } = driver.position, level = roadSurfaceHeightAt(x, z);
+      assert.ok(outsideResort(x, z) < TUNNEL.wall && y > level - 0.5 && y < level + TUNNEL.clear, `${name} ${s} m at ${speed} m/s: out after ${(i * dt).toFixed(2)} s`);
+    }
+    driver.remove();
+  }
+});
+
 test('the join can be driven from each of its three roads into each other one', () => {
   const E = CLIMB_LENGTH, line = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => routeFrame(from + Math.sign(to - from) * i));
   // Places run towards the join; the last metres are left to the turn itself.
@@ -346,6 +409,35 @@ test('the whole climb drives up, and its upper legs down, without a snag', () =>
     assert.ok(result.off < 4 && result.slowest > 5 && result.upright > 0.95 && result.heave < 0.5 && result.pitch < 0.04, brief(result));
     driver.remove();
   }
+});
+
+test('the full downhill race counts all the way from the resort, and a fast car can stop after its finish', () => {
+  const { end } = RACE_ROUTES.descent, start = gridPlace('descent', 0).distance;
+  const driver = car(climb, start, -1), run = new RaceRun('time', 'descent');
+  let clock = 0;
+  const result = follow(driver, -1, 25, distance => {
+    run.follow(distance, driver.vehicle.forwardSpeed, clock += dt * 1000);
+    assert.equal(run.missed, false, `a missed part at ${distance.toFixed(0)} m`);
+    return run.time !== null;
+  }, 1000);
+  console.log('descent', brief({ ...result, race: run.time / 1000 }));
+  assert.equal(run.farthest, finishOf('descent'));
+  assert.ok(run.time > soonest(finishOf('descent'), 'descent'));
+  // On the inside of the bend at KM 9.66 the way down falls by 19% for a few metres.
+  assert.ok(result.off < 4 && result.slowest > 5 && result.upright > 0.95 && result.heave < 0.7 && result.pitch < 0.04, brief(result));
+  driver.remove();
+
+  const fast = car(climb, end + 1000, -1, 20);
+  follow(fast, -1, 70, distance => distance < end, 200);
+  const speed = fast.vehicle.speed;
+  for (let i = 0; i < 12 / dt && fast.vehicle.speed > 0.5; i++) {
+    // Half a second to notice the finish.
+    if (fast.vehicle.speed < 4) fast.step({ brake: 1 });
+    else fast.towards(drivingFrame(Math.max(0, fast.tracker.distance - 7 - fast.vehicle.speed * 0.45), -1).point, i * dt < 0.5 ? speed : 0);
+  }
+  console.log('finish at', speed.toFixed(1), 'm/s, stopped at', fast.tracker.distance.toFixed(0), 'm');
+  assert.ok(speed > 15 && fast.vehicle.speed <= 0.5 && fast.tracker.distance > 5, `${speed} m/s, ${fast.tracker.distance} m`);
+  fast.remove();
 });
 
 // Several minutes: FULL_ROUTE=-4,0,4 drives those lines of the loop, both ways, and lines a quarter as far beside the driving lane on the climb.

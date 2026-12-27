@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { MeshStandardMaterial, ShaderLib } from 'three';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { yardAt } from '../environment/hotelDrive.ts';
 import { ROUTE_LENGTH, routeFrame, START_POINTS } from '../environment/route.ts';
 import { papanSuhuPlace } from '../environment/track.ts';
 import { airAt, createAir } from './lightingSettings.ts';
-import { LAMPS, LIT, litLamps, REACH } from './nightLights.ts';
+import { CEILING, LAMPS, LAMPS_AT, lightByLamps, LIT, litLamps, REACH } from './nightLights.ts';
 
 const light = color => 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
 const air = (night, dusk, kabus = 0, y = 429) => airAt(y, 650, createAir(), kabus, { night, dusk });
@@ -52,7 +53,7 @@ test('the nearest lamps light the road, and none of them appears or goes at once
   assert.ok(out.every((v, i) => i % 4 < 3 || v === 0));
 });
 
-const { heads } = JSON.parse(fs.readFileSync(new URL(`../../../public${LAMPS.split('?')[0]}`, import.meta.url)));
+const { heads, glows, floods } = JSON.parse(fs.readFileSync(new URL(`../../../public${LAMPS.split('?')[0]}`, import.meta.url)));
 
 test('lamps burn where people are, and the forest keeps dark stretches', () => {
   assert.ok(heads.length % 3 === 0 && heads.length / 3 > 150 && heads.length / 3 < 900, `${heads.length / 3}`);
@@ -67,4 +68,15 @@ test('lamps burn where people are, and the forest keeps dark stretches', () => {
   assert.ok(dark > 1500 && longest >= 150 && longest < 600, `${dark} m dark, ${longest} m at once of ${CLIMB_LENGTH}`);
   // Heads hang about nine metres above the road beside them.
   for (let i = 0; i < heads.length; i += 3) assert.ok(Number.isFinite(heads[i + 1]));
+});
+
+test('the toll is lit: its lamps glow, its signs shine and its light has one source for every surface', () => {
+  assert.ok(floods.length / 3 === 27 && glows.length % 3 === 0);
+  for (let i = 0; i < floods.length; i += 3) assert.ok(Math.hypot(floods[i] - CEILING.x, floods[i + 2] - CEILING.z) < CEILING.half[0] + 4);
+  const compile = glow => { const material = new MeshStandardMaterial(), shader = { uniforms: {}, fragmentShader: ShaderLib.standard.fragmentShader }; lightByLamps(material, glow); material.onBeforeCompile(shader); return [material.customProgramCacheKey(), shader.fragmentShader]; };
+  const [[plainKey, plain], [tollKey, toll]] = [compile(''), compile('toll')];
+  assert.notEqual(plainKey, tollKey);
+  assert.ok(plain.includes('tollLight(lampPlace)') && !plain.includes('vec3 sign ='));
+  assert.ok(toll.includes('vec3 sign =') && LAMPS_AT.includes('tollLight(place)'));
+  assert.doesNotMatch(toll, /NaN|undefined|\[object/);
 });

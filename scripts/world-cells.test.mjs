@@ -11,7 +11,10 @@ import { buildRoads } from './climb/road.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 import { buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
 import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
-import { outsideDrive } from '../components/game/environment/hotelDrive.ts';
+import { DRIVE_LENGTH, outsideYard } from '../components/game/environment/hotelDrive.ts';
+import { PLAZA, terraceAt } from '../components/game/environment/papanSuhu.ts';
+import { resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
 import { TOLL } from '../components/game/environment/toll.ts';
 import { nearestLoopPoint, papanSuhuPlace, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 
@@ -42,7 +45,7 @@ const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
 const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
-const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark' };
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
 const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], weathered: [0.2, 0.2, 0.175], dark: [0.03, 0.032, 0.034] };
 const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
 const drawn = cell => cell.meshes.filter(m => !m.node.startsWith('Col_'));
@@ -85,9 +88,9 @@ test('collision holds every triangle of both roads and their ground', () => {
   let closing = 0;
   for (let i = 0; i < terrain.indices.length; i += 3) if ([0, 1, 2].some(k => terrain.positions[terrain.indices[i + k] * 3 + 1] === bottom)) closing++;
   assert.equal(triangles(all('Col_Pavement')), count('Pavement'));
-  assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall', 'CollisionGround'));
+  assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall', 'CollisionGround', 'TunnelRoad'));
   assert.equal(triangles(all('Col_Terrain')), closing + ground.cells.reduce((sum, c) => sum + c.mesh.indices.length / 3, 0));
-  assert.equal(triangles(all('Col_Rail')), count('CollisionRail', 'CollisionMedian') + toll.solid.indices.length / 3);
+  assert.equal(triangles(all('Col_Rail')), count('CollisionRail', 'CollisionMedian', 'TunnelRoof') + toll.solid.indices.length / 3);
   assert.equal(triangles(all('Pavement')), triangles(all('Col_Pavement')));
 });
 
@@ -103,11 +106,19 @@ test('the loop keeps its old terrain except beside its road and near the climb',
     found.add(`${x},${z}`);
     if (Math.abs(was - y) < 1e-3) { same++; continue; }
     moved++;
-    assert.ok(x < 1000 && z > -520 || nearestLoopPoint(x, z).away < 22 || outsideDrive(x, z) < 16, `Terrain moved at ${x}, ${z}`);
+    assert.ok(x < 1000 && z > -520 || nearestLoopPoint(x, z).away < 22 || outsideSideRoads(x, z) < 16 || terraceAt(x, z).share > 0, `Terrain moved at ${x}, ${z}`);
   }
   console.log(`${same} loop terrain vertices unchanged, ${moved} moved`);
   assert.equal(found.size, heights.size, 'no hole in the ground');
   assert.ok(same > moved * 3);
+});
+
+test('the hill stays below the paving at the Papan Suhu', () => {
+  const { origin, across, front } = papanSuhuPlace();
+  for (let a = -PLAZA.side; a <= PLAZA.side; a += 0.5) for (let b = PLAZA.back; b <= PLAZA.front; b += 0.5) {
+    const x = origin.x + across.x * a + front.x * b, z = origin.z + across.z * a + front.z * b;
+    if (outsideYard(x, z) > 1.7) assert.ok(ground.heightAt(x, z) < origin.y + PLAZA.level, `${a}, ${b}`);
+  }
 });
 
 test('the ground has no crack: every edge inside a cell belongs to two triangles', () => {
@@ -136,6 +147,7 @@ test('every triangle of the roads and of what is kept of the course appears once
   countTriangles(expected, underpass.turf, () => 'Verge');
   const flat = source.map(m => m.material).filter(m => m.pbrMetallicRoughness.baseColorFactor), key = color => color.map(c => Math.round(c * 65535)).join();
   const byColor = new Map([...flat.map(m => [key(m.pbrMetallicRoughness.baseColorFactor.slice(0, 3)), m.name]), ...Object.entries(KERBS).map(([name, color]) => [key(color), name])]);
+  countTriangles(expected, roads.TunnelShell, i => byColor.get(key(Array.from(roads.TunnelShell.colors.subarray(i * 3, i * 3 + 3)))));
   for (const cell of cells) for (const m of drawn(cell)) {
     if (/^(Terrain_|Mat_Roadside|Mat_Resort|Mat_Toll)/.test(m.node)) continue;
     countTriangles(actual, m, i => m.node === 'Flat' ? byColor.get([...m.colors.subarray(i * 4, i * 4 + 3)].join()) : m.node.replace('Mat_', ''));
@@ -150,8 +162,9 @@ test('every triangle of the roads and of what is kept of the course appears once
 
 test('kerbs alternate black with white, and with yellow above the toll, in even shares', () => {
   const [light, yellow, b] = [roads.KerbLight, roads.KerbYellow, roads.KerbDark].map(m => m.indices.length), a = light + yellow;
-  // The climb above the toll has yellow; the climb below it and the whole loop have white.
-  const share = yellow / a, wanted = (CLIMB_LENGTH - TOLL.distance) / (CLIMB_LENGTH + ROAD_LENGTH);
+  // The climb above the toll has yellow, and so have the side roads outside the tunnels; the climb below it and the whole loop have white.
+  const side = [...ROAD_NAMES, 'ring'].reduce((sum, name) => sum + roadLength(name), DRIVE_LENGTH) - Object.values(TUNNELS).reduce((sum, [from, to]) => sum + to - from, 0);
+  const share = yellow / a, wanted = (CLIMB_LENGTH - TOLL.distance + side) / (CLIMB_LENGTH + ROAD_LENGTH + side);
   assert.ok(Math.abs(share - wanted) < 0.03, `${share} yellow, not ${wanted}`);
   assert.ok(a / b > 0.9 && a / b < 1.1, `${a} and ${b}`);
 });
@@ -190,12 +203,12 @@ test('both terrain details share border vertices, and far terrain is lighter', (
   assert.ok(ratio < 0.35, `Far terrain keeps ${(ratio * 100).toFixed(1)}%`);
 });
 
-test('cells draw at most 8 meshes with shared materials', () => {
-  const names = materials.map(m => m.name);
+test('cells draw at most 8 meshes with shared materials, or 9 at the Papan Suhu, the roundabout and in the tunnels', () => {
+  const names = materials.map(m => m.name), island = resortFrame('ring', 0);
   assert.equal(new Set(names).size, names.length);
   for (const cell of cells) {
     // The Papan Suhu stands in cells that already hold towns, roads and signs.
-    const most = drawn(cell).length > 8 && cellDistance(cell.entry, papanSuhuPlace().origin.x, papanSuhuPlace().origin.z) < 120 ? 9 : 8;
+    const most = drawn(cell).some(m => m.node === 'Mat_Tunnel') || cellDistance(cell.entry, island.x, island.z) === 0 || drawn(cell).length > 8 && cellDistance(cell.entry, papanSuhuPlace().origin.x, papanSuhuPlace().origin.z) < 120 ? 9 : 8;
     assert.ok(drawn(cell).length <= most, `${cell.entry.key} draws ${drawn(cell).length}`);
     for (const m of drawn(cell)) {
       const name = m.node.replace(/^Mat_/, '').replace(/^Terrain_\d$/, 'Terrain');

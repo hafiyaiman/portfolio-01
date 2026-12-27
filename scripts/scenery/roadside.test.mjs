@@ -4,6 +4,8 @@ import test from 'node:test';
 import sharp from 'sharp';
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH, outsideClimb } from '../../components/game/environment/climb.ts';
+import { tunnelAt } from '../../components/game/environment/resortRoads.ts';
+import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { isRoadsidePosition, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { railPosts as postsOfRail } from '../climb/road.mjs';
 import { createAtlas } from './signs.mjs';
@@ -106,14 +108,18 @@ test('lamps and rail posts keep their mapped positions', () => {
     expected.forEach((p, i) => assert.ok(Math.hypot(p.x - actual[i].x, p.z - actual[i].z) < 1e-6));
   };
   const mapped = Array.from({ length: Math.floor(ROAD_LENGTH / 55) }, (_, i) => beside(20 + i * 55, RAIL_OFFSET + 1.05)).filter(clear), missing = mapped.filter(p => !lamps.some(l => Math.hypot(p.x - l.p.x, p.z - l.p.z) < 1e-6));
-  same(mapped.filter(p => !missing.includes(p)), lamps.map(l => l.p));
+  same(mapped.filter(p => !missing.includes(p)), lamps.filter(l => !l.road).map(l => l.p));
   // The few that are left out would stand in front of a sign.
   assert.ok(missing.length <= 8, `${missing.length} lamps missing`);
   for (const lamp of missing) assert.ok(signs.some(({ d, heading, p, width }) => Array.from({ length: 23 }, (_, i) => 15 + i * 2.5).some(away => {
     const { point: eye } = frame(d - heading * away), t = (lamp.clone().sub(eye).setY(0).dot(p.clone().sub(eye).setY(0))) / Math.hypot(p.x - eye.x, p.z - eye.z) ** 2;
     return t > 0 && t < 1 && Math.hypot(eye.x + (p.x - eye.x) * t - lamp.x, eye.z + (p.z - eye.z) * t - lamp.z) < width / 2 + 2;
   })), `lamp at ${lamp.toArray()}`);
-  same(postsOfRail().filter(({ road }) => ['loop', 'drive', 'yard'].includes(road)).map(({ p }) => p), railPosts.map(p => p.p));
+  // Along the small roads they stand as far behind the rail, never in a tunnel or a building.
+  const small = lamps.filter(l => l.road);
+  assert.ok(small.length > 30, `${small.length} lamps on the small roads`);
+  for (const { p } of small) assert.ok(clear(p) && outsideSideRoads(p.x, p.z) < RAIL_OFFSET - ROAD_WIDTH / 2 + 1.2 && !tunnelAt(p.x, p.z) && !course.built(p.x, p.z), `lamp at ${p.toArray()}`);
+  same(postsOfRail().filter(({ road }) => !['climb', 'circle'].includes(road)).map(({ p }) => p), railPosts.map(p => p.p));
   assert.ok(railPosts.length > ROAD_LENGTH * 2 / 9 - 60, `${railPosts.length} posts`);
   // The kilometres count from Genting Sempah, so the first post of the loop is 14.
   assert.deepEqual(kilometrePosts.map(post => post.km), [14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);

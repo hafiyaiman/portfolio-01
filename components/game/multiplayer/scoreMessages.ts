@@ -1,21 +1,23 @@
 import type { CarId } from "../garage/catalog.ts";
 import { cleanName, isRoomCode } from "./protocol.ts";
 import type { RaceKind } from "./raceMessages.ts";
+import { isRoute, type RouteId } from "./raceRoutes.ts";
 
 /** Sent as text to POST /scores. `key` is the player's secret, `number` is what others may see of it. */
 export type ScoreRequest =
-  | { t: "list"; key: string; room?: string }
-  | { t: "start"; key: string; kind: RaceKind; car: CarId }
+  | { t: "list"; key: string; route: RouteId; room?: string }
+  | { t: "start"; key: string; kind: RaceKind; route: RouteId; car: CarId }
   | { t: "progress"; key: string; run: string; metres: number; points: number }
   | { t: "finish"; key: string; run: string; name: string; time: number; points: number }
   | { t: "show"; key: string; show: boolean }
   | OwnerRequest;
-export type OwnerRequest = { t: "owner"; owner: string } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: RaceKind });
+export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: RaceKind });
 
 /** `result` is ms or points. */
 export type ScoreRow = { place: number; name: string; number: number | null; car: CarId; result: number; you?: true };
 /** `own` is the player's row when it is too far down for `rows`. */
 export type ScoreList = { rows: ScoreRow[]; own: ScoreRow | null };
+/** Of one route. */
 export type ScoreLists = Record<RaceKind, ScoreList>;
 export type ListReply = { global: ScoreLists; room?: ScoreLists; /** The player wants to be on the global list. */ shown: boolean };
 
@@ -43,18 +45,19 @@ export function parseScoreRequest(text: string): ScoreRequest | null {
   let value: Fields | null;
   try { value = object(JSON.parse(text)); } catch { return null; }
   if (!value) return null;
-  const { t, key, room, kind, car, run, metres, points, time, show, owner, act, number } = value;
+  const { t, key, room, kind, car, run, metres, points, time, show, owner, act, number, route = "full" } = value;
+  if (!isRoute(route)) return null;
   if (t === "owner") {
     if (typeof owner !== "string") return null;
-    if (act === "list") return { t, owner, act };
+    if (act === "list") return { t, owner, route, act };
     if ((act !== "block" && act !== "unblock" && act !== "remove") || !isCount(number)) return null;
-    return { t, owner, act, number, ...(isKind(kind) && { kind }) };
+    return { t, owner, route, act, number, ...(isKind(kind) && { kind }) };
   }
   if (!isKey(key)) return null;
-  if (t === "list") return room === undefined ? { t, key } : isRoomCode(room) ? { t, key, room } : null;
+  if (t === "list") return room === undefined ? { t, key, route } : isRoomCode(room) ? { t, key, route, room } : null;
   if (t === "show") return typeof show === "boolean" ? { t, key, show } : null;
   // The S70 scores no drift points.
-  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car === "s70") ? { t, key, kind, car } : null;
+  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car === "s70") ? { t, key, kind, route, car } : null;
   if (!isRoomCode(run) || !isPositive(points)) return null;
   if (t === "progress") return isPositive(metres) ? { t, key, run, metres, points } : null;
   const name = typeof value.name === "string" ? cleanName(value.name) : "";

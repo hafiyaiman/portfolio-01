@@ -21,6 +21,7 @@ import { friendsRows, keepSelection, roomMessage, roomNews, rowId, type Copying,
 import { createRoom, inviteLink, joinRoom, leaveRoom, setName } from "../multiplayer/connection";
 import { readBests } from "../race/bests";
 import type { RaceKind } from "../multiplayer/raceMessages";
+import type { RouteId } from "../multiplayer/raceRoutes";
 import { leaveRace, startRace, switchToS15 } from "../race/raceControl";
 import { raceRows } from "../race/raceRows";
 import { boardEmpty, boardMessage, boardRows, type BoardPlace } from "../scores/boardRows";
@@ -29,7 +30,7 @@ import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore";
 import { loadScores, showMe } from "../scores/scores";
 import { useScoreStore } from "../scores/useScoreStore";
 import { joinRace } from "../race/useRaceKeys";
-import { racing, startable, useRaceStore, viewOf } from "../race/useRaceStore";
+import { chooseRoute, racing, startable, useRaceStore, viewOf } from "../race/useRaceStore";
 import { teleportTo, whereabouts } from "../multiplayer/teleport";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 
@@ -191,19 +192,19 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
     ask("leave");
   }, [ask]);
   const beginRace = useCallback((kind: "time" | "drift") => {
-    const answer = startRace(kind);
+    const answer = startRace(kind, useRaceStore.getState().route);
     if (answer === "needs-s15") return ask("s15");
     if (answer === "offline") return setNotice("Not connected to the room yet. Try again in a moment.");
     if (answer === "busy") return setNotice("Wait for the race to end.");
-    // The race begins at Sempah, whatever start was chosen here.
+    // The race begins at its own start line, whatever start was chosen here.
     useGameStore.getState().keepRun();
     drive();
   }, [ask]);
 
   const driveRows: PauseRow[] = useMemo(() => {
     const { first, events } = raceRows({
-      view: raceShown, startable: startable(raceNow), kind: raceNow.race?.kind ?? null, together: inRoom(room.status), drifts, bests: readBests(carId),
-    }, { start: beginRace, join: () => { joinRace(); drive(); }, leave: () => askToLeave(nothing) });
+      view: raceShown, startable: startable(raceNow), kind: raceNow.race?.kind ?? null, asked: raceNow.race?.route ?? null, route: raceNow.route, together: inRoom(room.status), drifts, bests: readBests(carId, raceNow.route),
+    }, { start: beginRace, choose: chooseRoute, join: () => { joinRace(); drive(); }, leave: () => askToLeave(nothing) });
     const turnCamera = () => useCameraStore.getState().toggleMode();
     return [
       ...first,
@@ -299,7 +300,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
     { label: "Keep current run", help: question.keepHelp, run: () => { useGameStore.getState().keepRun(); drive(); } },
     { label: question.start, help: question.startHelp, run: drive },
   ] : confirming === "s15" ? [
-    { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); if (startRace("drift") === "needs-s15") switchToS15(); beginRace("drift"); } },
+    { label: "Switch and start", help: "You race in your S15 and keep it afterwards.", run: () => { setConfirming(null); if (startRace("drift", useRaceStore.getState().route) === "needs-s15") switchToS15(); beginRace("drift"); } },
     { label: "Keep the S70", help: "Go back without a race.", run: back },
   ] : confirming === "leave" ? [
     { label: "Keep racing", help: "Go back to the race.", run: drive },
@@ -341,14 +342,15 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
     }, places, racing(raceNow));
   }, [room, copying, places, resume, inRace, askToLeave, raceNow]);
   const { status: scoresStatus, lists } = useScoreStore(), roomCode = inRoom(room.status) ? room.code : null;
-  const [board, setBoard] = useState<{ place: BoardPlace; kind: RaceKind }>({ place: "global", kind: "time" });
-  useEffect(() => { if (tab === "Leaderboard") loadScores(roomCode); }, [tab, roomCode]);
-  const boardNow = { status: scoresStatus, lists, kind: board.kind, together: !!roomCode, place: roomCode ? board.place : "global" as const };
+  const [board, setBoard] = useState<{ place: BoardPlace; kind: RaceKind; route: RouteId }>({ place: "global", kind: "time", route: raceNow.route });
+  useEffect(() => { if (tab === "Leaderboard") loadScores(roomCode, board.route); }, [tab, roomCode, board.route]);
+  const boardNow = { status: scoresStatus, lists, kind: board.kind, route: board.route, together: !!roomCode, place: roomCode ? board.place : "global" as const };
   const scoreRows = boardRows(boardNow, {
     turnPlace: () => setBoard(now => ({ ...now, place: now.place === "global" ? "room" : "global" })),
     turnKind: () => setBoard(now => ({ ...now, kind: now.kind === "time" ? "drift" : "time" })),
-    show: async () => { if (!await showMe(!lists?.shown, roomCode)) setNotice("Nothing has changed. Check your connection, or finish a race first."); },
-    retry: () => loadScores(roomCode),
+    chooseRoute: route => setBoard(now => ({ ...now, route })),
+    show: async () => { if (!await showMe(!lists?.shown)) setNotice("Nothing has changed. Check your connection, or finish a race first."); },
+    retry: () => loadScores(roomCode, board.route),
   });
   const currentRows: PauseRow[] = confirming ? confirmationRows : tab === "Drive" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : tab === "Friends" ? roomRows : tab === "Leaderboard" ? scoreRows : graphicsRows;
   const kept = keepSelection(selection, currentRows.map(rowId));

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, nearestClimb, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
-import { outsideDrive } from '../components/game/environment/hotelDrive.ts';
+import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
 import { bandAt, hasWall, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, plazaExtra, TOLL } from '../components/game/environment/toll.ts';
 import { TOLL_ISLANDS, tollFrame } from './scenery/toll.mjs';
 import { nearestLoopPoint, RAIL_OFFSET, roadFrame, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
@@ -142,12 +142,12 @@ test('rails line both sides and close the lower end', () => {
       const { point, right } = roadFrame(d / ROAD_LENGTH), at = offset => { const p = point.clone().addScaledVector(right, offset); return p.setY(roadSurfaceHeightAt(p.x, p.z) + 0.4); };
       // Inside a hairpin kink the pavement runs on into the other leg, so no edge is there. Just outside it the rail is rounded off farther out.
       for (const side of [-1, 1]) if ([0, 1.5, 3].some(o => { const { x, z } = at(side * (RAIL_OFFSET + o)); return nearestLoopPoint(x, z).away < HALF; })) paved++;
-      // The way in to the hotel.
-      else if ([0, 1.5, 3].some(o => { const { x, z } = at(side * (RAIL_OFFSET + o)); return outsideDrive(x, z) < 1; })) mouth++;
+      // The mouths of the side roads.
+      else if ([0, 1.5, 3].some(o => { const { x, z } = at(side * (RAIL_OFFSET + o)); return outsideSideRoads(x, z) < 1; })) mouth++;
       else assert.ok([5, 7, 10].some(o => blocked(at(side * (o - 1)), at(side * (o + 3)))), `Open edge at ${d} m of the loop`);
     }
     assert.ok(paved <= 6, `${paved} places without an edge`);
-    assert.ok(mouth > 0 && mouth <= 8, `${mouth} places open to the hotel's drive`);
+    assert.ok(mouth > 0 && mouth <= 24, `${mouth} places open to the side roads`);
     // Straight through the join, on both sides of the middle.
     for (const offset of [-3.5, 0, 3.5]) for (let d = CLIMB_LENGTH - 60; d < CLIMB_LENGTH; d += 3) {
       const [a, b] = [d, d + 3].map(at => { const f = climbFrame(at); return f.point.addScaledVector(f.right, offset).add(new Vector3(0, 0.4, 0)); });

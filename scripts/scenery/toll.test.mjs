@@ -7,7 +7,8 @@ import { climbFrame, climbLegs, climbSurfaceAt } from '../../components/game/env
 import { downAt, ISLANDS, MEDIAN, MEDIAN_HALF, medianAt, PLAZA, TOLL, TOLL_LANES } from '../../components/game/environment/toll.ts';
 import { drivingFrame } from '../../components/game/environment/route.ts';
 import { buildTollPlaza, planRoute } from './climbRoadside.mjs';
-import { TOLL_ISLANDS, tollFrame } from './toll.mjs';
+import { CEILING } from '../../components/game/graphics/nightLights.ts';
+import { buildToll, TOLL_ISLANDS, tollFrame } from './toll.mjs';
 
 const { climb } = await planRoute(), { material, meshes: [plaza, rates], tollSolid: solid, atlas } = await buildTollPlaza();
 const { origin, x: left, z: back, heightAt } = tollFrame(), UP = new Vector3(0, 1, 0);
@@ -116,4 +117,29 @@ test('no lettering is mirrored, upside down or turned away from the driver', () 
 test('a board shows the rates before the toll', () => {
   const [board, ...more] = climb.signs.filter(s => s.name === 'tollRates');
   assert.ok(board && !more.length && board.heading === 1);
+});
+
+test('white lamps burn under the roof over every lane, high enough for lorries', () => {
+  const { floods } = buildToll(new Proxy({}, { get: () => ({ u0: 0, v0: 0, u1: 0, v1: 0 }) })), over = floods.map(p => {
+    const from = p.clone().sub(origin), x = from.dot(left), z = from.x * back.x + from.z * back.z;
+    return { x, z, y: p.y - heightAt(x, z) };
+  });
+  for (const { from, to } of TOLL_LANES) assert.equal(over.filter(({ x }) => x < from && x > to).length, 3);
+  for (const { x, y, z } of over) {
+    assert.ok(y > 4.8 && y < 6.2, `${y}`);
+    // The shader knows them by where they are.
+    const seen = tollPlace(x, z);
+    assert.ok(Math.abs(seen.z) < 6.3 && seen.inside, `${x}, ${z}`);
+  }
+});
+
+/** The same sums as tollPlace in nightLights.ts. */
+function tollPlace(x, z) {
+  const p = origin.clone().addScaledVector(left, x).addScaledVector(back, z), [ax, az] = CEILING.across, dx = p.x - CEILING.x, dz = p.z - CEILING.z;
+  return { z: dx * az - dz * ax, inside: Math.abs(dx * ax + dz * az) < CEILING.half[0] };
+}
+
+test('the light of the toll points the way the drivers come from', () => {
+  assert.ok(tollPlace(0, 10).z > 9.9 && tollPlace(0, 10).z < 10.1);
+  assert.ok(Math.abs(CEILING.floor - heightAt(0, 0) - 0) < 0.6);
 });

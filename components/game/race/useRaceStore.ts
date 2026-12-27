@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { Racer, RaceView } from "../multiplayer/raceMessages.ts";
+import { isRoute, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 
 /** Races driven alone count down from -1. Rooms count up. */
@@ -16,8 +17,24 @@ type RaceState = {
   answered: boolean;
   resultOpen: boolean;
   newBest: boolean;
+  /** Chosen for the next race. */
+  route: RouteId;
 };
-export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, resultOpen: false, newBest: false }));
+const ROUTE_KEY = "genting_race_route";
+function savedRoute(): RouteId {
+  try {
+    const saved = localStorage.getItem(ROUTE_KEY);
+    return isRoute(saved) ? saved : "full";
+  } catch {
+    return "full";
+  }
+}
+export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, resultOpen: false, newBest: false, route: savedRoute() }));
+
+export function chooseRoute(route: RouteId) {
+  useRaceStore.setState({ route });
+  try { localStorage.setItem(ROUTE_KEY, route); } catch { /* Not kept. */ }
+}
 
 export const ownRacer = ({ race, own }: RaceState): Racer | null => race?.racers.find(({ grid }) => grid === own) ?? null;
 
