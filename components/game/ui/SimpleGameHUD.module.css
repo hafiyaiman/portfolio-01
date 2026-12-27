@@ -41,8 +41,8 @@
 /* Touch pads. The group reaches a little past its pads, so that a thumb landing beside one still presses it. */
 .pads { display: none; position: absolute; bottom: 0; padding: 20px 14px 14px; gap: 8px; pointer-events: auto; touch-action: none; }
 .steering { left: 0; align-items: end; }
-.signals { left: calc(2 * var(--steer-width) + 36px); }
-.horn { width: 52px; height: 52px; }
+.signals { left: calc(2 * var(--steer-width) + 36px); flex-direction: column; }
+.horn, .highBeam { width: 52px; height: 52px; }
 .pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
 .pad { display: block; padding: 0; border: 0; background: none; color: #fff; touch-action: none; }
 .pad svg { display: block; width: 100%; height: 100%; overflow: visible; }

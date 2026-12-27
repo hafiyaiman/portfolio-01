@@ -15,6 +15,9 @@ export type CarState = {
   reversing: boolean;
   handbrake: boolean;
   horn: boolean;
+  highBeam: boolean;
+  /** Switched off. The high beam can still flash. */
+  lightsOff: boolean;
   /** 0..255. Changes when the car jumps instead of driving. */
   teleport: number;
   /** Server clock in ms, unsigned 32 bit. */
@@ -36,6 +39,10 @@ export type CarState = {
   routeDistance: number | null;
 };
 
+export type Lights = "off" | "low" | "high";
+/** What the headlamps show. */
+export const lightsOf = ({ highBeam, lightsOff }: CarState): Lights => highBeam ? "high" : lightsOff ? "off" : "low";
+
 // Length of the route, repeated here so the room server does not bundle the road.
 const ROUTE_END = 23390.87;
 const UNKNOWN_DISTANCE = 65535;
@@ -49,7 +56,7 @@ export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)
   const view = new DataView(into);
   view.setUint8(0, PROTOCOL);
   view.setUint8(1, state.slot);
-  view.setUint8(2, Number(state.braking) | (Number(state.reversing) << 1) | (Number(state.handbrake) << 2) | (STATUSES.indexOf(state.status) << 3) | (Number(state.horn) << 5));
+  view.setUint8(2, Number(state.braking) | (Number(state.reversing) << 1) | (Number(state.handbrake) << 2) | (STATUSES.indexOf(state.status) << 3) | (Number(state.horn) << 5) | (Number(state.highBeam) << 6) | (Number(state.lightsOff) << 7));
   view.setUint8(3, state.teleport);
   view.setUint32(4, Math.round(state.time), true);
   for (let i = 0; i < 3; i++) {
@@ -87,8 +94,10 @@ export function decodeState(data: ArrayBuffer): CarState | null {
     braking: (flags & 1) !== 0,
     reversing: (flags & 2) !== 0,
     handbrake: (flags & 4) !== 0,
-    // Added later. A page from before it sends 0 and ignores it.
+    // These three were added later. A page from before them sends 0 and ignores them.
     horn: (flags & 32) !== 0,
+    highBeam: (flags & 64) !== 0,
+    lightsOff: (flags & 128) !== 0,
     teleport: view.getUint8(3),
     time: view.getUint32(4, true),
     position,

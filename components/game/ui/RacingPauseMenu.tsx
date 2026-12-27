@@ -231,10 +231,10 @@ export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = fal
     const steer = () => useControllerSettings.setState({ dpadSteering: !dpad });
     const rumble = () => useControllerSettings.setState({ vibration: !vibration });
     return [
-      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks." }]),
+      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks." }]),
       {
         label: "Controller", note: hints.status, run: () => setDiagnostics(true),
-        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,
+        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,
       },
       { label: "D-pad steering", value: onOff(dpad), isCycler: true, help: "Steer with the D-pad as well as the left stick.", run: steer, prev: steer, next: steer },
       { label: "Vibration", value: onOff(vibration), isCycler: true, help: "The controller shakes on kerbs, bumps and slides.", run: rumble, prev: rumble, next: rumble },

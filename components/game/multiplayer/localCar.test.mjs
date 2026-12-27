@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { honk, localCar, SendClock, stopLocalCar } from './localCar.ts';
-import { decodeState, encodeState } from './protocol.ts';
+import { honk, turnBeam, localCar, SendClock, stopLocalCar } from './localCar.ts';
+import { decodeState, encodeState, lightsOf } from './protocol.ts';
 
 const moving = (change = {}) => ({ ...localCar.state, status: 'driving', velocity: [0, 0, 20], throttle: 0.5, steer: 0, teleport: 0, ...change });
 const parked = (change = {}) => moving({ velocity: [0, 0, 0.02], throttle: 0, ...change });
@@ -77,4 +77,29 @@ test('the horn is sent at once, and a quick tap still sounds', () => {
   honk(true, 6000);
   stopLocalCar();
   assert.equal(localCar.state.horn, false, 'pausing ends it');
+});
+
+test('a tap goes from low to high to off, and holding only flashes', () => {
+  const at = (down, now) => { turnBeam(down, now); return lightsOf(localCar.state); };
+  const tap = now => { at(true, now); return at(false, now + 80); };
+  const hold = now => { const seen = at(true, now); assert.equal(at(true, now + 800), seen); return [seen, at(false, now + 816)]; };
+  assert.equal(at(false, 0), 'low');
+  assert.deepEqual(hold(1000), ['high', 'low'], 'a flash');
+  assert.equal(at(true, 3000), 'high', 'at once');
+  assert.equal(at(false, 3080), 'high', 'a tap leaves it on');
+  assert.deepEqual(hold(4000), ['low', 'high'], 'with the high beam on, holding dips it');
+  stopLocalCar();
+  assert.equal(lightsOf(localCar.state), 'high', 'pausing keeps it');
+  assert.equal(tap(6000), 'off');
+  assert.deepEqual(hold(7000), ['high', 'off'], 'dark cars can flash too');
+  assert.equal(tap(9000), 'low');
+});
+
+test('the high beam is sent at once', () => {
+  const clock = new SendClock();
+  assert.ok(clock.due(0, parked({ highBeam: false })));
+  assert.equal(clock.due(66, parked({ highBeam: false })), false);
+  assert.ok(clock.due(100, parked({ highBeam: true })));
+  assert.equal(clock.due(150, parked({ highBeam: true })), false);
+  assert.ok(clock.due(190, parked({ highBeam: false, lightsOff: true })));
 });

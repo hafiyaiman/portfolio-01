@@ -6,9 +6,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { selectedParts, type Build } from "../garage/catalog.ts";
 import type { Car } from "../garage/cars.ts";
 import { lightByLamps } from "../graphics/nightLights.ts";
-import { LAMP_LIGHT } from "../models/carFit.ts";
+import { HEAD_LIGHT, LAMP_LIGHT } from "../models/carFit.ts";
 import { mergeCar } from "../models/mergeCar.ts";
 import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
+import type { Lights } from "./protocol.ts";
 
 const GHOST_OPACITY = 0.35;
 const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0 };
@@ -84,7 +85,7 @@ export type RemoteBody = {
   group: Group;
   paint: MeshStandardMaterial;
   lamps: Mesh;
-  setLamps(braking: boolean, reversing: boolean, night?: boolean): void;
+  setLamps(braking: boolean, reversing: boolean, night?: boolean, headlights?: Lights): void;
   setGhost(on: boolean): void;
   dispose(): void;
 };
@@ -107,7 +108,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       const base = material.color.clone().multiplyScalar(0.25), { count } = geometry.attributes.position;
       const strength = AT_REST[role ?? "head"];
       paintVertices(geometry, base.clone().add(material.emissive.clone().multiplyScalar(strength)));
-      if (role === "tail" || role === "reverse") switched.push({ role, from: lampVertices, count, base, light: material.emissive });
+      if (role) switched.push({ role, from: lampVertices, count, base, light: material.emissive });
       lampVertices += count;
       sorted.lamps.push(geometry);
     } else if (material.name === parts.car.paint) sorted.paint.push(geometry);
@@ -146,13 +147,16 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       colors.needsUpdate = true;
     }
   };
-  let tail: number = LAMP_LIGHT.tail, reversing = false;
+  let tail: number = LAMP_LIGHT.tail, reversing = false, head: Lights = "low";
   return {
     group, paint, lamps,
-    setLamps(brake, reverse, night = false) {
-      const now = brake ? LAMP_LIGHT.braking : night ? LAMP_LIGHT.tailAtNight : LAMP_LIGHT.tail;
+    setLamps(brake, reverse, night = false, headlights = "low") {
+      const now = brake ? LAMP_LIGHT.braking : night && headlights !== "off" ? LAMP_LIGHT.tailAtNight : LAMP_LIGHT.tail;
       if (now !== tail) light("tail", tail = now);
       if (reverse !== reversing) light("reverse", (reversing = reverse) ? LAMP_LIGHT.reversing : 0);
+      if (headlights === head) return;
+      if (headlights === "off" || head === "off") light("signal", headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal);
+      light("head", HEAD_LIGHT[head = headlights]);
     },
     setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[names[i]]; }); },
     dispose() {

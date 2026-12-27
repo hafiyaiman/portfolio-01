@@ -1,0 +1,26 @@
+import type { Lights } from "../multiplayer/protocol.ts";
+
+/** The two beams of a car. `down` and `angle` are in radians: how far the beam looks below the horizon, and half its width. */
+export type Beam = { down: number; out: number; angle: number; penumbra: number; intensity: number; distance: number };
+
+const rad = (degrees: number) => degrees * Math.PI / 180;
+// The upper edge of the low beam lies on the horizon, like the cut-off of a real lamp.
+const LOW = { down: rad(12), out: rad(5), angle: rad(14), penumbra: 0.9 };
+const HIGH = { down: rad(1), out: rad(3), angle: rad(17), penumbra: 0.9 };
+
+export const beamOf = (lights: Lights, night: number): Beam => lights === "high"
+  ? { ...HIGH, intensity: 160 + 740 * night, distance: 80 + 80 * night }
+  : { ...LOW, intensity: lights === "off" ? 0 : 60 + 360 * night, distance: 70 };
+
+/** Half the width in metres of the light in the eyes of someone else. */
+export const GLARE = { low: 0.4, high: 1.3 };
+
+const smooth = (from: number, to: number, value: number) => {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+/** How much a lamp dazzles, 0 to 1. `facing` is 1 for someone straight ahead of it and -1 behind it. */
+export const glareOf = (lights: Lights, night: number, facing: number) => lights === "off" ? 0 : lights === "high"
+  ? (0.6 + 0.4 * night) * smooth(0.3, 0.97, facing)
+  : 0.45 * night * smooth(0.2, 0.95, facing);

@@ -1,4 +1,4 @@
-import type { CarState } from "./protocol.ts";
+import type { CarState, Lights } from "./protocol.ts";
 
 /** This player's car as others should see it. CarController fills it every frame;
  * slot and time are set when it is sent. */
@@ -7,7 +7,7 @@ export const localCar: { state: CarState; ready: boolean; held: boolean } = {
   /** Waiting for the ground to load. */
   held: false,
   state: {
-    slot: 0, status: "driving", braking: false, reversing: false, handbrake: false, horn: false, teleport: 0, time: 0,
+    slot: 0, status: "driving", braking: false, reversing: false, handbrake: false, horn: false, highBeam: false, lightsOff: false, teleport: 0, time: 0,
     position: [0, 0, 0], rotation: [0, 0, 0, 1], velocity: [0, 0, 0], spin: [0, 0, 0],
     steer: 0, contacts: 0, rpm: 950, throttle: 0, rearOmega: 0, routeDistance: null,
   },
@@ -34,6 +34,20 @@ export function honk(down: boolean, now: number) {
   localCar.state.horn = down || now < honkUntil;
 }
 
+const FLASH_MS = 250;
+const AFTER = { low: "high", high: "off", off: "low" } as const;
+let lights: Lights = "low", beamPressed = false, beamSince = 0;
+
+/** Call every frame. One control for all: a tap goes from low to high to off, and holding it flashes. */
+export function turnBeam(down: boolean, now: number) {
+  if (down && !beamPressed) beamSince = now;
+  if (!down && beamPressed && now - beamSince <= FLASH_MS) lights = AFTER[lights];
+  beamPressed = down;
+  // Pressed, it shows the other beam at once, whatever the finger does next.
+  localCar.state.highBeam = down ? lights !== "high" : lights === "high";
+  localCar.state.lightsOff = lights === "off";
+}
+
 export function countJump() {
   localCar.state.teleport = (localCar.state.teleport + 1) % 256;
 }
@@ -46,6 +60,8 @@ export class SendClock {
   private next = -Infinity;
   private teleport = -1;
   private horn = false;
+  private highBeam = false;
+  private lightsOff = false;
 
   due(now: number, state: CarState): boolean {
     if (state.status !== "driving") return false;
@@ -53,7 +69,7 @@ export class SendClock {
     const parked = Math.hypot(...state.velocity) < 0.1 && state.throttle < 0.02 && Math.abs(state.steer) < 0.02;
     const interval = parked ? PARKED_MS : MOVING_MS;
     // `next` runs on its own beat, so the rate does not depend on the frame rate.
-    const due = now >= Math.min(this.next, this.sentAt + interval) || state.teleport !== this.teleport || state.horn !== this.horn;
+    const due = now >= Math.min(this.next, this.sentAt + interval) || state.teleport !== this.teleport || state.horn !== this.horn || state.highBeam !== this.highBeam || state.lightsOff !== this.lightsOff;
     if (!due) return false;
     this.next = Math.max(this.next + interval, now);
     if (this.next > now + interval) this.next = now + interval;
@@ -61,6 +77,8 @@ export class SendClock {
     this.sentAt = now;
     this.teleport = state.teleport;
     this.horn = state.horn;
+    this.highBeam = state.highBeam;
+    this.lightsOff = state.lightsOff;
     return true;
   }
 }
