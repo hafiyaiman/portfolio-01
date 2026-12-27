@@ -26,6 +26,9 @@ export function drivingFrame(distance: number, direction: 1 | -1) {
   return { point, tangent: tangent.multiplyScalar(direction) };
 }
 
+/** A driver this many metres before a billboard. Only on the climb do they come down as well: the loop is one-way, and its distances grow on the way down too. */
+export const readerAt = ({ at, down }: { at: number; down?: boolean }, before: number) => drivingFrame(down ? at + before : at - before, down ? -1 : 1);
+
 /** The way a car belongs to at a place on the route: that of its side of the dividing wall, and the way it faces where nothing divides the road. */
 export function wayAt(distance: number, { x, z }: { x: number; z: number }, facing: 1 | -1): 1 | -1 {
   if (!hasWall(distance)) return facing;

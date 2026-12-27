@@ -8,6 +8,7 @@ import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
 import { carOf } from "./garage/cars";
 import { useGarageStore } from "./garage/useGarageStore";
+import { RoadBillboards } from "./environment/RoadBillboards";
 import { CableCars } from "./environment/CableCars";
 import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
@@ -66,6 +67,7 @@ export default function GameCanvas() {
           <TollGates />
           <SuhuScreen />
           <CableCars />
+          <RoadBillboards />
           <FinishLine />
         </StreamedWorld>
         <CarController key={resetId} route={route} />

@@ -11,7 +11,7 @@ import { PLAZA } from '../components/game/environment/papanSuhu.ts';
 import { papanSuhuPlace, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { CLUMPS, crownRadius, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { POSITION_STEP } from '../components/game/world/climbForest.ts';
-import { CLIMB_REACH, fitLoopTrees, inTheWay, LOOP_REACH, readSite, slopeLookup } from './climb/site.mjs';
+import { billboardFeet, CLIMB_REACH, fitLoopTrees, inTheWay, LOOP_REACH, readSite, slopeLookup } from './climb/site.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 
 const COURSE = 'public/maps/genting/blender/course.glb';
@@ -113,6 +113,7 @@ export async function readCourse() {
 export function readRoadside({ loopPlan: { signs, chevrons, lamps, kilometrePosts, slopes } }) {
   const points = [...chevrons, ...lamps, ...kilometrePosts].map(({ p }) => ({ x: p.x, z: p.z, r: 0 }));
   for (const { p, width } of signs) points.push({ x: p.x, z: p.z, r: width / 2 });
+  points.push(...billboardFeet);
   const sightlines = [];
   const watch = (p, d, side) => {
     const eye = roadFrame(((d + ROAD_LENGTH) % ROAD_LENGTH) / ROAD_LENGTH), x = eye.point.x + eye.right.x * side, z = eye.point.z + eye.right.z * side;

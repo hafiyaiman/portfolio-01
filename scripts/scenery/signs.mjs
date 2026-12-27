@@ -253,8 +253,6 @@ const TOLL_PANELS = {
     if (y % 6 < 1) c = c.map(v => v * 0.95);
     return (y < 2 || x < 2 ? c.map(v => v * 0.72) : c).map(v => v + grain(x, y, 502) * 0.8);
   })],
-  billboardDrift: [480, 272, () => plate(480, 272, '#2b1038', `<circle cx="352" cy="104" r="70" fill="#ff9a3c"/><path d="M0 190 L90 96 L150 150 L232 70 L330 168 L400 120 L480 184 V272 H0 Z" fill="#5a1f5c"/><path d="M0 272 V226 Q240 176 480 232 V272 Z" fill="#15091d"/>${text('GENTING', 34, 62, 52, { anchor: 'start' })}${text('DRIFT', 34, 118, 60, { anchor: 'start', fill: '#ffc83d' })}${saloon(360, 222, 1.7, PAPER)}`)],
-  billboardCare: [480, 272, () => plate(480, 272, '#0f5f73', `<path d="M0 272 V214 L110 132 L190 196 L300 104 L480 220 V272 Z" fill="#0a4150"/>${text('PANDU CERMAT', 240, 92, 54)}${text('JIWA SELAMAT', 240, 152, 46, { fill: '#ffe28a' })}${text('Ingat orang tersayang', 240, 236, 30)}`)],
   tollRates: [320, 400, () => board(320, 400, BLUE, `<rect x="12" y="12" width="296" height="62" rx="6" fill="${PAPER}"/>${text('GENTING HIGHLANDS', 160, 40, 27, { fill: BLUE })}${text('ENTRY', 160, 66, 25, { fill: BLUE })}${text('Stesen Caj Jalan Persendirian', 160, 100, 19)}${
     rates.map(([group, name, fee], i) => `<rect x="16" y="${116 + i * 42}" width="288" height="2" fill="${PAPER}"/>${text(group, 36, 146 + i * 42, 27)}${text(name, 62, 146 + i * 42, 20, { anchor: 'start' })}${text(`RM${fee}`, 300, 146 + i * 42, 26, { anchor: 'end', fill: '#ffe28a' })}`).join('')}<rect x="12" y="334" width="296" height="54" rx="6" fill="${GREEN}"/>${text('BAYARAN TANPA TUNAI', 160, 369, 25)}`)],
 };

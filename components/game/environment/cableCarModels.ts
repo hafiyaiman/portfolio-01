@@ -10,14 +10,14 @@ function paint(geometry: BufferGeometry, color: string) {
   return geometry.setAttribute("color", new Float32BufferAttribute(Array.from({ length: count }, () => [r, g, b]).flat(), 3));
 }
 /** A box from its lowest corner to its highest. */
-const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: string) =>
+export const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: string) =>
   paint(new BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color);
 /** A tube between two places, `a` metres thick at one end and `b` at the other. */
-function tube(from: Vector3, to: Vector3, a: number, b: number, color: string, sides = 12) {
+export function tube(from: Vector3, to: Vector3, a: number, b: number, color: string, sides = 12) {
   const line = to.clone().sub(from), turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), line.clone().normalize());
   return paint(new CylinderGeometry(b, a, line.length(), sides, 1).applyMatrix4(new Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), turn, new Vector3(1, 1, 1))), color);
 }
-function join(parts: BufferGeometry[]) {
+export function join(parts: BufferGeometry[]) {
   const whole = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   return whole;
