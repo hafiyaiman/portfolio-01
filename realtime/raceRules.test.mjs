@@ -220,11 +220,11 @@ test('a racer who is out, or finished and gone, has no slot', () => {
 });
 
 test('impossible numbers change nothing', () => {
-  const { room, id, go } = racing(1, 'drift'), now = go + 200_000;
+  const { room, id, go } = racing(1, 'drift'), now = go + 400_000;
   const refused = [
-    () => room.finish(id, 't0', 130_000, 0, now),
-    () => room.finish(id, 't0', 202_001, 0, now),
-    () => room.finish(id, 't0', 190_000, mostPoints(FINISH_METRES) + 1, now),
+    () => room.finish(id, 't0', 299_000, 0, now),
+    () => room.finish(id, 't0', 402_001, 0, now),
+    () => room.finish(id, 't0', 390_000, mostPoints(FINISH_METRES) + 1, now),
     () => room.progress(id, 't0', FINISH_METRES + 1, 0, now),
     () => room.progress(id, 't0', 1000, mostPoints(1000) + 1, now),
     () => room.progress(id + 1, 't0', 1000, 0, now),
@@ -302,4 +302,42 @@ test('a newcomer who gets the seat of a racer is never taken for them', () => {
   assert.equal(room.back('t0', id, go + 2000, 2), true);
   assert.deepEqual(room.view().racers.map(({ slot }) => slot), [2, 1]);
   assert.equal(room.back('t0', id, go + 2000, 2), false);
+});
+
+/** Racer 0 reports every 2 s at an even speed and finishes after this many ms. */
+function driven(room, id, go, { time = 500_000, late = 0, points = 0, skip = () => false } = {}) {
+  for (let at = 2000; at < time; at += 2000)
+    if (!skip(at)) room.progress(id, 't0', 60 + (FINISH_METRES - 60) * at / time, points * at / time, go + at);
+  return room.finish(id, 't0', time, points, go + time + late);
+}
+
+test('a finish that was watched all the way is for the leaderboard', () => {
+  const { room, id, go } = racing(1);
+  assert.equal(room.fairResult('t0'), null);
+  assert.ok(driven(room, id, go, { late: 400 }));
+  assert.deepEqual(room.fairResult('t0'), { kind: 'time', result: 500_000 });
+  const drift = racing(1, 'drift');
+  driven(drift.room, drift.id, drift.go, { points: 9000 });
+  assert.deepEqual(drift.room.fairResult('t0'), { kind: 'drift', result: 9000 });
+});
+
+test('a finish that was not is only for the race', () => {
+  for (const [why, how] of [['told late', { late: 20_000 }], ['a jump', { skip: at => at > 100_000 && at < 300_000 }]]) {
+    const { room, id, go } = racing(1);
+    assert.ok(driven(room, id, go, how), why);
+    assert.equal(room.fairResult('t0'), null, why);
+  }
+  const { room, id, go } = racing(1);
+  assert.equal(driven(room, id, go, { time: 290_000 }), false, 'nobody is that fast');
+  const drift = racing(1, 'drift');
+  driven(drift.room, drift.id, drift.go);
+  assert.equal(drift.room.fairResult('t0'), null, 'no points');
+});
+
+test('a race from before this version can still finish', () => {
+  const { room, id, go } = racing(1), old = JSON.parse(JSON.stringify(room.race));
+  for (const entrant of old.entrants) { delete entrant.seen; delete entrant.fair; }
+  const again = new RoomRace(old);
+  assert.ok(driven(again, id, go));
+  assert.equal(again.fairResult('t0'), null);
 });

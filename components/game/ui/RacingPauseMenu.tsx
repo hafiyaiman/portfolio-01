@@ -19,8 +19,14 @@ import { isComposing, PAUSE_TABS, PauseMenuView, type PauseQuestion, type PauseR
 import { friendsRows, keepSelection, roomMessage, roomNews, rowId, type Copying, type Places, type Selection } from "./friendsRows";
 import { createRoom, inviteLink, joinRoom, leaveRoom, setName } from "../multiplayer/connection";
 import { readBests } from "../race/bests";
+import type { RaceKind } from "../multiplayer/raceMessages";
 import { leaveRace, startRace, switchToS15 } from "../race/raceControl";
 import { raceRows } from "../race/raceRows";
+import { boardEmpty, boardMessage, boardRows, type BoardPlace } from "../scores/boardRows";
+import { stationOf } from "../radio/stations";
+import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore";
+import { loadScores, showMe } from "../scores/scores";
+import { useScoreStore } from "../scores/useScoreStore";
 import { joinRace } from "../race/useRaceKeys";
 import { racing, startable, useRaceStore, viewOf } from "../race/useRaceStore";
 import { teleportTo, whereabouts } from "../multiplayer/teleport";
@@ -49,19 +55,21 @@ const DRIFT_CAR_HELP = {
   pro: "No help at all. You catch every slide yourself.",
 };
 const HANDLING: Record<AssistLevel, string> = { arcade: "Arcade", sport: "Sport", pro: "Pro" };
-const SETTINGS_TABS = PAUSE_TABS.filter(tab => tab !== "Drive" && tab !== "Friends");
+const SETTINGS_TABS = PAUSE_TABS.filter(tab => tab !== "Drive" && tab !== "Friends" && tab !== "Leaderboard");
 const onOff = (on: boolean) => (on ? "On" : "Off");
 
 const nothing = () => {};
 
-/** The pause menu. With `onClose` it is the settings of the start screen, without a run to go back to. */
-export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: () => void; onClose?: () => void }) {
-  const tabs: readonly PauseTab[] = onClose ? SETTINGS_TABS : PAUSE_TABS;
+const LEADERBOARD_TABS = ["Leaderboard"] as const;
+
+/** The pause menu. With `onClose` it is the settings or the leaderboard of the start screen, without a run to go back to. */
+export function RacingPauseMenu({ onGarage = nothing, onClose, leaderboard = false }: { onGarage?: () => void; onClose?: () => void; leaderboard?: boolean }) {
+  const tabs: readonly PauseTab[] = leaderboard ? LEADERBOARD_TABS : onClose ? SETTINGS_TABS : PAUSE_TABS;
   const { drifts, id: carId } = carOf(useGarageStore(state => state.build));
   const raceNow = useRaceStore(), raceShown = viewOf(raceNow), inRace = raceShown === "racing" || raceShown === "waiting";
   const containerRef = useRef<HTMLDivElement>(null);
   const room = useRoomStore();
-  const [tab, setTab] = useState<PauseTab>(onClose ? "Graphics" : room.status === "solo" || raceShown === "asking" || inRace ? "Drive" : "Friends");
+  const [tab, setTab] = useState<PauseTab>(leaderboard ? "Leaderboard" : onClose ? "Graphics" : room.status === "solo" || raceShown === "asking" || inRace ? "Drive" : "Friends");
   const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
   const setActive = useCallback((index: number) => setSelection({ id: null, index }), []);
   const [copying, setCopying] = useState<Copying | null>(null);
@@ -132,6 +140,8 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
   const audioMuted = useAudioStore((s) => s.muted);
   const audioVolume = useAudioStore((s) => s.volume);
   const audioStatus = useAudioStore((s) => s.status);
+  const engineVolume = useAudioStore((s) => s.engine), setEngine = useAudioStore((s) => s.setEngine);
+  const tireVolume = useAudioStore((s) => s.tires), setTires = useAudioStore((s) => s.setTires);
   const friendsHeard = useAudioStore((s) => s.friends);
 
   const graphicsSettings = useGraphicsStore((s) => s.settings);
@@ -219,10 +229,10 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     const steer = () => useControllerSettings.setState({ dpadSteering: !dpad });
     const rumble = () => useControllerSettings.setState({ vibration: !vibration });
     return [
-      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, R recover the car, Esc pause. J and N answer when a race asks." }]),
+      ...(touch && !controllerConnected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks." }]),
       {
         label: "Controller", note: hints.status, run: () => setDiagnostics(true),
-        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn. Press the right stick to join a race. Press this row to test it.` : hints.help,
+        help: controllerName ? `${controllerName}. Right trigger gas, left trigger brake, left stick steer, LB horn, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,
       },
       { label: "D-pad steering", value: onOff(dpad), isCycler: true, help: "Steer with the D-pad as well as the left stick.", run: steer, prev: steer, next: steer },
       { label: "Vibration", value: onOff(vibration), isCycler: true, help: "The controller shakes on kerbs, bumps and slides.", run: rumble, prev: rumble, next: rumble },
@@ -236,6 +246,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
     ];
   }, [adaptiveTriggerActive, controllerConnected, controllerName, dpad, hints, touch, vibration]);
 
+  const { station: stationId, volume: radioVolume, signal: radioSignal, setVolume: setRadioVolume } = useRadioStore(), radio = stationOf(stationId);
   const audioRows: PauseRow[] = useMemo(() => {
     // Before the first drive there is nothing to unlock yet.
     const locked = audioStatus === "locked" && !onClose;
@@ -253,11 +264,28 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
         run: () => adjustVolume(0.1), prev: () => adjustVolume(-0.05), next: () => adjustVolume(0.05),
       },
       {
+        label: "Engine volume", value: `${Math.round(engineVolume * 100)}%`, isCycler: true, help: "Your engine, turbo and exhaust.",
+        run: () => setEngine(engineVolume + 0.1), prev: () => setEngine(engineVolume - 0.1), next: () => setEngine(engineVolume + 0.1),
+      },
+      {
+        label: "Tyre volume", value: `${Math.round(tireVolume * 100)}%`, isCycler: true, help: "Your tyres when they slide.",
+        run: () => setTires(tireVolume + 0.1), prev: () => setTires(tireVolume - 0.1), next: () => setTires(tireVolume + 0.1),
+      },
+      {
         label: "Friends' sound", value: onOff(friendsHeard), isCycler: true, help: "Horns, engines and tyres of the others in your room.",
         run: useAudioStore.getState().toggleFriends, prev: useAudioStore.getState().toggleFriends, next: useAudioStore.getState().toggleFriends,
       },
+      {
+        label: "Radio", value: radio?.name ?? "Off", isCycler: true,
+        help: radio ? `${radio.plays}. ${onClose ? "It plays while you drive." : radioLine({ signal: radioSignal, volume: radioVolume }, { muted: audioMuted, volume: audioVolume })}` : "Live Malaysian radio from RTM. It uses about 30 MB an hour.",
+        run: () => stepStation(1), prev: () => stepStation(-1), next: () => stepStation(1),
+      },
+      {
+        label: "Radio volume", value: `${Math.round(radioVolume * 100)}%`, isCycler: true, help: "How loud the radio is beside the car.",
+        run: () => setRadioVolume(radioVolume + 0.1), prev: () => setRadioVolume(radioVolume - 0.1), next: () => setRadioVolume(radioVolume + 0.1),
+      },
     ];
-  }, [adjustVolume, audioMuted, audioStatus, audioVolume, friendsHeard, hints, onClose]);
+  }, [engineVolume, setEngine, tireVolume, setTires, radio, radioSignal, radioVolume, setRadioVolume, adjustVolume, audioMuted, audioStatus, audioVolume, friendsHeard, hints, onClose]);
 
   const graphicsRows = useMemo(
     () => buildGraphicsRows({ settings: graphicsSettings, autoLevel }, useGraphicsStore.getState()),
@@ -310,7 +338,17 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
       },
     }, places, racing(raceNow));
   }, [room, copying, places, resume, inRace, askToLeave, raceNow]);
-  const currentRows: PauseRow[] = confirming ? confirmationRows : tab === "Drive" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : tab === "Friends" ? roomRows : graphicsRows;
+  const { status: scoresStatus, lists } = useScoreStore(), roomCode = inRoom(room.status) ? room.code : null;
+  const [board, setBoard] = useState<{ place: BoardPlace; kind: RaceKind }>({ place: "global", kind: "time" });
+  useEffect(() => { if (tab === "Leaderboard") loadScores(roomCode); }, [tab, roomCode]);
+  const boardNow = { status: scoresStatus, lists, kind: board.kind, together: !!roomCode, place: roomCode ? board.place : "global" as const };
+  const scoreRows = boardRows(boardNow, {
+    turnPlace: () => setBoard(now => ({ ...now, place: now.place === "global" ? "room" : "global" })),
+    turnKind: () => setBoard(now => ({ ...now, kind: now.kind === "time" ? "drift" : "time" })),
+    show: async () => { if (!await showMe(!lists?.shown, roomCode)) setNotice("Nothing has changed. Check your connection, or finish a race first."); },
+    retry: () => loadScores(roomCode),
+  });
+  const currentRows: PauseRow[] = confirming ? confirmationRows : tab === "Drive" ? driveRows : tab === "Controls" ? controlsRows : tab === "Audio" ? audioRows : tab === "Friends" ? roomRows : tab === "Leaderboard" ? scoreRows : graphicsRows;
   const kept = keepSelection(selection, currentRows.map(rowId));
   if (kept.id !== selection.id || kept.index !== selection.index) setSelection(kept);
   const active = kept.index;
@@ -379,7 +417,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
         return;
       }
       // Held down, Enter would go on to press whatever row comes next.
-      if (e.key === "Enter" && e.repeat && tab === "Friends") { e.preventDefault(); return; }
+      if (e.key === "Enter" && e.repeat && (tab === "Friends" || tab === "Leaderboard")) { e.preventDefault(); return; }
       if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest("button, a")) return;
 
       if (e.key === "Escape") {
@@ -407,7 +445,7 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
         const row = currentRows[active];
         if (row?.prev) {
           row.prev();
-        } else if (tab !== "Drive") {
+        } else if (tab !== "Drive" && tabs.length > 1) {
           const tabIndex = tabs.indexOf(tab);
           handleTabChange(tabs[(tabIndex - 1 + tabs.length) % tabs.length]);
         }
@@ -552,7 +590,8 @@ export function RacingPauseMenu({ onGarage = nothing, onClose }: { onGarage?: ()
 
   return <PauseMenuView containerRef={containerRef} onKeyDown={handleKeyDown}
     settingsOnly={!!onClose} tabs={tabs} tab={tab} setTab={handleTabChange} active={active} setActive={selectRow}
-    message={tab === "Friends" ? roomMessage(room) : ""} news={roomNews(room)}
+    title={leaderboard ? "Leaderboard" : onClose ? "Settings" : "Paused"}
+    message={tab === "Friends" ? roomMessage(room) : tab === "Leaderboard" ? boardMessage(boardNow) : ""} empty={tab === "Leaderboard" ? boardEmpty(boardNow) : ""} news={tab === "Leaderboard" ? boardMessage(boardNow) || boardEmpty(boardNow) : roomNews(room)}
     rows={currentRows} notice={notice} score={scored ? score : null} controllerConnected={controllerConnected}
     resume={back} question={confirming === "start" ? { ...question, cancel: "Cancel new run" } : confirming === "s15" ? SWITCH : confirming === "leave" ? LEAVE : confirming ? (scored ? RESTART : RESTART_UNSCORED) : null}>
     {diagnostics && <ControllerTest onClose={() => setDiagnostics(false)} />}

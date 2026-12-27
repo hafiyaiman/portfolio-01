@@ -1,4 +1,5 @@
 import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
+import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
 
 export const PROTOCOL = 2, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
@@ -108,7 +109,7 @@ export type Player = { slot: number; name: string; build: string };
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number }
+  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string }
   | RaceRequest
   | { t: "profile"; name: string; build: string }
   | { t: "ping"; at: number };
@@ -117,7 +118,9 @@ export type ServerMessage =
   | { t: "race"; race: RaceView | null }
   | { t: "join" | "profile"; player: Player }
   | { t: "leave"; slot: number }
-  | { t: "pong"; at: number; server: number };
+  | { t: "pong"; at: number; server: number }
+  /** How this player's finished race counts on the leaderboards. */
+  | { t: "scored"; race: number; news: ScoreNews };
 
 export const MAX_NAME = 16;
 
@@ -165,7 +168,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (!profile) return null;
   if (value.t === "profile") return { t: "profile", ...profile };
   if (value.v !== PROTOCOL || typeof value.token !== "string" || !/^[\w-]{8,64}$/.test(value.token)) return null;
-  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }) };
+  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }), ...(isKey(value.key) && { key: value.key }) };
 }
 
 export function parseServerMessage(text: string): ServerMessage | null {
@@ -180,6 +183,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
   if (value.t === "race") {
     const race = parseRace(value.race);
     return race || value.race === null ? { t: "race", race } : null;
+  }
+  if (value.t === "scored") {
+    const news = parseScoreNews(value.news);
+    return news && isNumber(value.race) ? { t: "scored", race: value.race, news } : null;
   }
   if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
   const players = value.players.map(readPlayer);

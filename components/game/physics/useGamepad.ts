@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore.ts";
 import { drivingInput } from "./useDrivingInput.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
+import { turnRadio } from "../radio/useRadioStore.ts";
 import { raceKey } from "../race/useRaceKeys.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 
@@ -162,7 +163,7 @@ export function useGamepad() {
 
 export function pollGamepad() {
   let lastHapticTime = 0;
-  const previous = { pause: false, reset: false, camera: false, yes: false, no: false };
+  const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false };
   let animId: number;
 
   const onConnect = (e: GamepadEvent) => {
@@ -239,6 +240,7 @@ export function pollGamepad() {
       drivingInput.controllerHandbrake = drivingInput.controllerHorn = false;
       previous.reset = !!gp.buttons[8]?.pressed;
       previous.camera = !!gp.buttons[3]?.pressed;
+      previous.radio = !!gp.buttons[2]?.pressed;
       previous.yes = !!gp.buttons[11]?.pressed;
       previous.no = !!gp.buttons[10]?.pressed;
       animId = requestAnimationFrame(poll);
@@ -305,17 +307,16 @@ export function pollGamepad() {
       drivingInput.brakeAxis = 0;
     }
 
-    // --- 4. Handbrake: A (0), B (1), X (2), or RB (5) ---
+    // --- 4. Handbrake: A (0), B (1), or RB (5) ---
     const handbrakePressed =
       !!gp.buttons[0]?.pressed ||
       !!gp.buttons[1]?.pressed ||
-      !!gp.buttons[2]?.pressed ||
       !!gp.buttons[5]?.pressed;
     drivingInput.controllerHandbrake = handbrakePressed;
     // Horn: LB (4).
     drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
 
-    // --- 5. Buttons: Start (Pause), Back/Select (Recover), Y (Camera) ---
+    // --- 5. Buttons: Start (Pause), Back/Select (Recover), Y (Camera), X (Radio) ---
     const resetPressed = !!gp.buttons[8]?.pressed;
     if (resetPressed && !previous.reset) {
       useGameStore.getState().resetInPlace();
@@ -327,6 +328,10 @@ export function pollGamepad() {
       useCameraStore.getState().toggleMode();
     }
     previous.camera = cameraPressed;
+
+    const radioPressed = !!gp.buttons[2]?.pressed;
+    if (radioPressed && !previous.radio) turnRadio(1);
+    previous.radio = radioPressed;
 
     // Pressing a stick answers what a race asks: R3 (11) yes, L3 (10) no.
     const yesPressed = !!gp.buttons[11]?.pressed, noPressed = !!gp.buttons[10]?.pressed;

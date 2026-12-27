@@ -1,0 +1,105 @@
+import type { CarId } from "../garage/catalog.ts";
+import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
+import { START_METRES } from "../multiplayer/raceMessages.ts";
+import { parseListReply, parseScoreNews, type ScoreRequest } from "../multiplayer/scoreMessages.ts";
+import type { RaceRun } from "../race/raceRun.ts";
+import { forgetRoomScore, useScoreStore, type Trouble } from "./useScoreStore.ts";
+
+export { hearRoomScore, waitForRoomScore } from "./useScoreStore.ts";
+
+const ANSWER_WITHIN_MS = 8000, REPORT_EVERY_METRES = 1000;
+const set = useScoreStore.setState;
+
+class ScoreError extends Error {
+  readonly trouble: Trouble;
+  constructor(trouble: Trouble) {
+    super(trouble);
+    this.trouble = trouble;
+  }
+}
+const troubleOf = (error: unknown): Trouble => (error instanceof ScoreError ? error.trouble : "failed");
+
+/** Plain text, so that the browser need not ask the server for permission first. */
+async function ask(message: ScoreRequest): Promise<unknown> {
+  const response = await fetch(scoresUrl(), { method: "POST", body: JSON.stringify(message), signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
+  const answer: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new ScoreError((answer as { error?: unknown } | null)?.error === "daily" ? "daily" : "failed");
+  return answer;
+}
+
+/** The run driven alone. The server times it too, so it hears of the start, of every kilometre and of the finish. */
+let solo: { run: RaceRun; id: Promise<string>; told: number; finished: boolean } | null = null;
+
+async function begin(run: RaceRun, car: CarId): Promise<string> {
+  const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, car }) as { run?: unknown } | null;
+  if (typeof answer?.run !== "string") throw new ScoreError("failed");
+  return answer.run;
+}
+
+/** Called often from Go on, and asks the server now and then. */
+export function followSolo(run: RaceRun, car: CarId, name: string) {
+  if (solo?.run !== run) {
+    solo = { run, id: begin(run, car), told: START_METRES, finished: false };
+    // It is told on the result card, not while driving.
+    solo.id.catch(() => {});
+    forgetRoomScore();
+    set({ news: null });
+  }
+  const mine = solo, points = Math.round(run.points), key = ownKey();
+  if (mine.finished) return;
+  if (run.time === null) {
+    if (run.farthest - mine.told < REPORT_EVERY_METRES) return;
+    const metres = mine.told = Math.round(run.farthest * 10) / 10;
+    // One that gets lost is made up for by the next.
+    mine.id.then(id => ask({ t: "progress", key, run: id, metres, points })).catch(() => {});
+    return;
+  }
+  mine.finished = true;
+  const time = Math.round(run.time);
+  set({ news: "sending" });
+  mine.id.then(
+    id => ask({ t: "finish", key, run: id, name, time, points }).then(answer => parseScoreNews(answer) ?? "failed", error => (troubleOf(error) === "daily" ? "daily" : "unanswered")),
+    troubleOf,
+  )
+    .then(news => { if (solo === mine) set({ news }); });
+}
+
+/** A race in a room has begun, so no answer about a run alone belongs on its card. */
+export const endSoloScore = () => { solo = null; };
+
+let loading = 0, loadedRoom: string | null = null;
+
+/** Both leaderboards, or only the global one without a room. */
+export async function loadScores(room: string | null) {
+  const turn = ++loading;
+  set({ status: "loading", ...(room !== loadedRoom && { lists: null }) });
+  loadedRoom = room;
+  try {
+    const lists = parseListReply(await ask({ t: "list", key: ownKey(), ...(room && { room }) }));
+    if (!lists) throw new ScoreError("failed");
+    if (turn === loading) set({ status: "ready", lists });
+  } catch (error) {
+    if (turn === loading) set({ status: troubleOf(error) });
+  }
+}
+
+let telling = false;
+
+/** Whether this player is on the global leaderboard. False when the server could not be told. */
+export async function showMe(show: boolean, room: string | null): Promise<boolean> {
+  const mark = (shown: boolean) => set(({ lists }) => ({ lists: lists && { ...lists, shown } }));
+  // Pressed again meanwhile, the answers could arrive in the wrong order.
+  if (telling) return true;
+  telling = true;
+  mark(show);
+  try {
+    await ask({ t: "show", key: ownKey(), show });
+  } catch {
+    mark(!show);
+    return false;
+  } finally {
+    telling = false;
+  }
+  await loadScores(room);
+  return true;
+}

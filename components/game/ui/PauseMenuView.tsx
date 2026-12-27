@@ -13,7 +13,7 @@ import { useTouch } from "./useTouch";
 import menu from "./menu.module.css";
 import styles from "./RacingPauseMenu.module.css";
 
-export const PAUSE_TABS = ["Drive", "Friends", "Graphics", "Audio", "Controls"] as const;
+export const PAUSE_TABS = ["Drive", "Friends", "Leaderboard", "Graphics", "Audio", "Controls"] as const;
 export type PauseTab = (typeof PAUSE_TABS)[number];
 export type PauseField = {
   value: string;
@@ -28,6 +28,10 @@ export type PauseRow = {
   input?: PauseField;
   /** Can be selected and read about, but not chosen. */
   unavailable?: boolean;
+  /** Stands in front of the label, on a leaderboard. */
+  place?: number;
+  /** The player's own row on a leaderboard. */
+  own?: boolean;
   /** Short text at the end of the row. */
   note?: string;
   label: string; value?: string; isCycler?: boolean; help: string;
@@ -42,11 +46,14 @@ type Props = {
   onKeyDown: KeyboardEventHandler<HTMLDivElement>;
   /** Opened from the start screen: there is no run yet. */
   settingsOnly: boolean;
+  title: string;
   tabs: readonly PauseTab[]; tab: PauseTab; setTab: (tab: PauseTab) => void;
   active: number; setActive: (index: number) => void; rows: PauseRow[];
   notice: string; score: number | null; controllerConnected: boolean;
   resume: () => void; question: PauseQuestion | null; children?: ReactNode;
   message?: string; news: string;
+  /** Stands in the place of a list that has nothing in it yet. */
+  empty?: string;
 };
 
 /** Safari ends a composition with an ordinary Enter that only the old key code gives away. */
@@ -83,14 +90,14 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
   return <div ref={containerRef} className={`${styles.overlay} ${settingsOnly ? "" : styles.over}`} role="dialog" aria-modal="true"
     aria-labelledby="pause-title" tabIndex={-1} onKeyDown={props.onKeyDown}>
     <Board className={`${styles.sign} ${question ? styles.question : styles.pages}`} titleId="pause-title"
-      title={question?.title ?? (settingsOnly ? "Settings" : "Paused")}
+      title={question?.title ?? props.title}
       about={!question && !settingsOnly && <span className={styles.run}>{car.maker} {car.name}{props.score !== null && <><span className="sr-only">, </span><b>{Math.floor(props.score).toLocaleString("en-US")}</b> points</>}</span>}
       leave={{ label: leaving, run: props.resume, back: settingsOnly }}
-      sections={question ? undefined : { label: "Menu pages", list: props.tabs.map(id => ({ id, label: id })), at: tab, go: id => props.setTab(id as PauseTab) }}
+      sections={question || props.tabs.length < 2 ? undefined : { label: "Menu pages", list: props.tabs.map(id => ({ id, label: id })), at: tab, go: id => props.setTab(id as PauseTab) }}
       foot={keys && <>
         <span className={styles.keys}><kbd>{keys.select}</kbd> Select</span>
         <span className={styles.keys}><kbd>{keys.confirm}</kbd> Confirm</span>
-        {!question && <span className={styles.keys}><kbd>{keys.sections}</kbd> Page</span>}
+        {!question && props.tabs.length > 1 && <span className={styles.keys}><kbd>{keys.sections}</kbd> Page</span>}
         <span className={styles.keys}><kbd>{keys.back}</kbd> {question ? "Cancel" : settingsOnly ? "Back" : "Resume"}</span>
       </>}>
       <div className={`${menu.scroll} ${styles.main}`}>
@@ -98,7 +105,7 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
         {!question && props.message && <p className={`${menu.note} ${styles.message}`}>{props.message}</p>}
         <div className={menu.rows} role="group" aria-label={question ? "Confirm" : `${tab} options`}>
           {rows.map((row, i) => <div key={rowId(row)} data-row={rowId(row)}
-            className={`${menu.row} ${styles.row} ${active === i ? `${menu.picked} ${styles.picked}` : ""} ${row.input ? styles.withField : ""} ${row.isCycler ? styles.stepping : ""}`}
+            className={`${menu.row} ${styles.row} ${active === i ? `${menu.picked} ${styles.picked}` : ""} ${row.input ? styles.withField : ""} ${row.isCycler ? styles.stepping : ""} ${row.own ? styles.own : ""}`}
             // Not mouseenter: rows scrolling under a still pointer would steal the keyboard selection.
             onMouseMove={event => {
               if (active === i) return;
@@ -108,7 +115,8 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
             }}>
             <button type="button" data-pause-row={i} className={styles.action} aria-disabled={row.unavailable || undefined}
               onFocus={() => props.setActive(i)} onClick={row.run} aria-describedby={row.isCycler ? `pause-value-${i} pause-help` : "pause-help"}>
-              {row.label}
+              {row.place !== undefined && <><span className={styles.place}>{row.place}</span> </>}
+              <span className={row.place !== undefined ? styles.driver : undefined}>{row.label}</span>
               {/* The space keeps the words apart in the name of the button. */}
               {row.note && <> <span className={styles.value}>{row.note}</span></>}
             </button>
@@ -121,6 +129,7 @@ export function PauseMenuView({ containerRef, ...props }: Props) {
             </div>}
           </div>)}
         </div>
+        {!question && props.empty && <p className={styles.empty}>{props.empty}</p>}
         {tab === "Drive" && !question && <div className={styles.more}>
           <Link href="/" className={menu.link}>Exit to portfolio</Link>
           <a href="/models/CREDITS.md" target="_blank" rel="noreferrer" className={menu.link}>Credits</a>

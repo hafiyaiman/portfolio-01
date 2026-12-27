@@ -1,0 +1,152 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const stored = new Map();
+globalThis.localStorage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
+globalThis.sessionStorage = { getItem: () => null, setItem() {} };
+globalThis.window = { location: { href: 'http://localhost:3000/game', hostname: 'localhost' } };
+process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
+
+const { ownKey } = await import('../multiplayer/connection.ts');
+const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
+const { followSolo, hearRoomScore, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
+const { useScoreStore } = await import('./useScoreStore.ts');
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const state = () => useScoreStore.getState();
+const asked = [];
+/** Answers by the kind of question. A function may throw, as a lost connection does. */
+function server(answers) {
+  asked.length = 0;
+  globalThis.fetch = async (url, { method, body }) => {
+    assert.deepEqual([url, method], ['https://rooms.test/scores', 'POST']);
+    const message = JSON.parse(body);
+    asked.push(message);
+    const answer = answers[message.t] ?? {}, value = typeof answer === 'function' ? await answer(message) : answer;
+    return value instanceof Response ? value : Response.json(value);
+  };
+}
+const lists = { time: { rows: [], own: null }, drift: { rows: [], own: null } };
+const counted = { counted: true, global: { place: 3, best: 500_000, improved: true }, room: null };
+
+test('the key is made once and kept', () => {
+  const key = ownKey();
+  assert.match(key, /^[a-z0-9]{24}$/);
+  assert.equal(ownKey(), key);
+  assert.ok([...stored.values()].includes(key));
+});
+
+test('a run alone is told at Go, at each kilometre and at the finish', async () => {
+  server({ start: { run: 'abcdefghjkmn' }, finish: counted });
+  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  followSolo(run, 's70', 'Ali');
+  await settle();
+  assert.deepEqual(asked, [{ t: 'start', key: ownKey(), kind: 'time', car: 's70' }]);
+  for (run.farthest = 60; run.farthest < 2500; run.farthest += 10) { followSolo(run, 's70', 'Ali'); await settle(); }
+  assert.deepEqual(asked.slice(1).map(({ t, run, metres }) => [t, run, metres]), [['progress', 'abcdefghjkmn', 1060], ['progress', 'abcdefghjkmn', 2060]]);
+  run.farthest = FINISH_METRES; run.time = 500_000.4;
+  followSolo(run, 's70', 'Ali');
+  followSolo(run, 's70', 'Ali');
+  assert.equal(state().news, 'sending');
+  await settle(); await settle();
+  assert.deepEqual(asked.slice(3), [{ t: 'finish', key: ownKey(), run: 'abcdefghjkmn', name: 'Ali', time: 500_000, points: 0 }]);
+  assert.deepEqual(state().news, counted);
+});
+
+test('without a connection at the start nothing more is sent, and the card can say so', async () => {
+  server({ start: () => { throw new TypeError('offline'); } });
+  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  assert.equal(state().news, null, 'nobody is disturbed while driving');
+  run.farthest = 1500; followSolo(run, 's15', 'Ali');
+  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  assert.equal(asked.length, 1);
+  assert.equal(state().news, 'failed');
+});
+
+test('a lost report is made up for by the next one, and a used up day is told', async () => {
+  let lost = true;
+  server({ start: { run: 'abcdefghjkmn' }, progress: () => { if (lost) throw new TypeError('offline'); return {}; }, finish: () => Response.json({ error: 'daily' }, { status: 503 }) });
+  const run = { kind: 'drift', farthest: 60, points: 0, time: null };
+  followSolo(run, 's15', 'Ali'); await settle();
+  run.farthest = 1100; followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  lost = false;
+  run.farthest = 2100; run.points = 12.4; followSolo(run, 's15', 'Ali'); await settle();
+  assert.deepEqual(asked.filter(({ t }) => t === 'progress').map(({ metres, points }) => [metres, points]), [[1100, 0], [2100, 12]]);
+  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle(); await settle();
+  assert.equal(state().news, 'daily');
+});
+
+test('a finish that was sent and not answered may still have counted', async () => {
+  server({ start: { run: 'abcdefghjkmn' }, finish: () => { throw new TypeError('offline'); } });
+  const run = { kind: 'time', farthest: 60, points: 0, time: null };
+  followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle(); await settle();
+  assert.equal(state().news, 'unanswered');
+});
+
+test('an answer about an earlier run is not shown with a later one', async () => {
+  let answer;
+  server({ start: { run: 'abcdefghjkmn' }, finish: () => new Promise(resolve => { answer = resolve; }) });
+  const first = { kind: 'time', farthest: 60, points: 0, time: null }, second = { ...first };
+  followSolo(first, 's15', 'Ali'); await settle(); await settle();
+  first.time = 500_000; followSolo(first, 's15', 'Ali'); await settle(); await settle();
+  followSolo(second, 's15', 'Ali');
+  assert.equal(state().news, null);
+  answer(counted); await settle(); await settle();
+  assert.equal(state().news, null);
+});
+
+test('a race in a room waits for the word of the room', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  waitForRoomScore(7);
+  assert.equal(state().news, 'sending');
+  hearRoomScore(6, counted);
+  assert.equal(state().news, 'sending', 'another race');
+  hearRoomScore(7, counted);
+  assert.deepEqual(state().news, counted);
+  t.mock.timers.tick(20_000);
+  assert.deepEqual(state().news, counted);
+  waitForRoomScore(8);
+  t.mock.timers.tick(20_000);
+  assert.equal(state().news, 'unanswered');
+});
+
+test('lists are loaded, and fail in words', async () => {
+  server({ list: { global: lists, room: lists, shown: true } });
+  const loading = loadScores('abcdefghjkmn');
+  assert.equal(state().status, 'loading');
+  await loading;
+  assert.deepEqual([asked[0].room, state().status, !!state().lists.room], ['abcdefghjkmn', 'ready', true]);
+  await loadScores(null);
+  assert.equal('room' in asked[1], false);
+  server({ list: () => Response.json({ error: 'daily' }, { status: 503 }) });
+  await loadScores(null);
+  assert.equal(state().status, 'daily');
+  server({ list: { nonsense: 1 } });
+  await loadScores(null);
+  assert.equal(state().status, 'failed');
+});
+
+test('pressing again while hiding is under way does nothing', async () => {
+  server({ list: { global: lists, shown: false } });
+  useScoreStore.setState({ status: 'ready', lists: { global: lists, shown: true } });
+  const first = showMe(false, null);
+  assert.equal(await showMe(true, null), true);
+  await first;
+  assert.deepEqual(asked.filter(({ t }) => t === 'show').map(({ show }) => show), [false]);
+});
+
+test('hiding takes effect at once and is undone when it fails', async () => {
+  server({ list: { global: lists, shown: true } });
+  await loadScores(null);
+  const hiding = showMe(false, null);
+  assert.equal(state().lists.shown, false);
+  await hiding;
+  assert.deepEqual(asked.map(({ t }) => t), ['list', 'show', 'list']);
+  server({ show: () => { throw new TypeError('offline'); } });
+  await loadScores(null).catch(() => {});
+  useScoreStore.setState({ status: 'ready', lists: { global: lists, shown: true } });
+  assert.equal(await showMe(false, null), false);
+  assert.equal(state().lists.shown, true);
+});

@@ -27,6 +27,9 @@ import { disconnect, loadName, openInvite } from "./multiplayer/connection";
 import { leaveRace } from "./race/raceControl";
 import { canStart, useRaceStore } from "./race/useRaceStore";
 import { GameAudio } from "./audio/GameAudio";
+import { loadCarVolumes } from "./audio/useAudioStore";
+import { RadioPlayer } from "./radio/RadioPlayer";
+import { loadRadio } from "./radio/useRadioStore";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
 
@@ -95,6 +98,8 @@ export function GentingDriftGame() {
   useEffect(() => {
     loadGarageBuild();
     loadGraphicsSettings();
+    loadRadio();
+    loadCarVolumes();
     useGarageStore.getState().setOpen(false);
     useGameStore.setState((state) => ({
       ...initialTelemetry,
@@ -136,6 +141,7 @@ export function GentingDriftGame() {
             <DrivingControls />
             <GameCanvas />
             <GameAudio />
+            <RadioPlayer />
             <SimpleGameHUD onGarage={openGarage} />
           </>)}
         </PhoneScreen>

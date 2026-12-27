@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseClientMessage, parseServerMessage, PROTOCOL } from './protocol.ts';
+import { parseListReply, parseScoreNews, parseScoreRequest } from './scoreMessages.ts';
+
+const key = 'k'.repeat(24), run = 'abcdefghjkmn';
+const read = value => parseScoreRequest(JSON.stringify(value));
+
+test('requests are read, and names cleaned', () => {
+  assert.deepEqual(read({ t: 'list', key }), { t: 'list', key });
+  assert.deepEqual(read({ t: 'list', key, room: run }), { t: 'list', key, room: run });
+  assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', car: 's70' });
+  assert.deepEqual(read({ t: 'progress', key, run, metres: 1060, points: 0 }), { t: 'progress', key, run, metres: 1060, points: 0 });
+  assert.deepEqual(read({ t: 'finish', key, run, name: '  Ali\n', time: 500_000, points: 3 }), { t: 'finish', key, run, name: 'Ali', time: 500_000, points: 3 });
+  assert.deepEqual(read({ t: 'show', key, show: false }), { t: 'show', key, show: false });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'block', number: 4821 }), { t: 'owner', owner: 'secret', act: 'block', number: 4821 });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'list' }), { t: 'owner', owner: 'secret', act: 'list' });
+});
+
+test('anything else is refused', () => {
+  for (const bad of [
+    { t: 'list' }, { t: 'list', key: 'short' }, { t: 'list', key: `${key}'` }, { t: 'list', key, room: 'x' }, { t: 'start', key, kind: 'x', car: 's15' }, { t: 'start', key, kind: 'time', car: 'gtr' },
+    { t: 'start', key, kind: 'drift', car: 's70' }, { t: 'progress', key, run, metres: -1, points: 0 }, { t: 'progress', key, run: 1, metres: 1, points: 0 },
+    { t: 'finish', key, run, name: '', time: 1, points: 0 }, { t: 'finish', key, run, name: 'Ali', time: '1', points: 0 }, { t: 'show', key, show: 1 },
+    { t: 'owner', owner: 'secret', act: 'block' }, { t: 'owner', owner: 'secret', act: 'drop', number: 1 }, { t: 'x', key }, null, [],
+  ]) assert.equal(read(bad), null, JSON.stringify(bad));
+  assert.equal(parseScoreRequest('{'), null);
+  assert.equal(parseScoreRequest(JSON.stringify({ t: 'list', key, more: 'x'.repeat(1000) })), null);
+});
+
+const row = { place: 1, name: 'Ali', number: 4821, car: 's15', result: 500_000 };
+const lists = { time: { rows: [{ ...row, you: true }], own: null }, drift: { rows: [], own: null } };
+
+test('lists are read, and broken ones are not', () => {
+  assert.deepEqual(parseListReply({ global: lists, shown: true }), { global: lists, shown: true });
+  assert.deepEqual(parseListReply({ global: lists, room: lists, shown: false }), { global: lists, room: lists, shown: false });
+  for (const bad of [null, {}, { global: lists }, { global: { time: lists.time }, shown: true }, { global: { ...lists, time: { rows: [{ ...row, result: 'x' }], own: null } }, shown: true }])
+    assert.equal(parseListReply(bad), null);
+});
+
+test('news about a result', () => {
+  const good = { counted: true, global: { place: 12, best: 500_000, improved: true }, room: null };
+  assert.deepEqual(parseScoreNews(good), good);
+  assert.equal(parseScoreNews({ ...good, missed: true }).missed, true);
+  assert.deepEqual(parseScoreNews({ counted: false, why: 'paused' }), { counted: false, why: 'paused' });
+  for (const bad of [null, { counted: true }, { counted: false, why: 'x' }, { counted: true, global: { place: 'a' }, room: null }]) assert.equal(parseScoreNews(bad), null);
+  assert.deepEqual(parseServerMessage(JSON.stringify({ t: 'scored', race: 7, news: good })), { t: 'scored', race: 7, news: good });
+  assert.equal(parseServerMessage(JSON.stringify({ t: 'scored', race: 7, news: {} })), null);
+});
+
+test('the key travels in hello, and a bad one keeps nobody out', () => {
+  const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, key })).key, key);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, key: '<b>' })), hello);
+});

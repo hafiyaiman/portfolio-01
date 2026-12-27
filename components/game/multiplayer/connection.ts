@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "three";
 import { decodeBuild, encodeBuild } from "../garage/buildCode.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { raceToResume, receiveRace } from "../race/useRaceStore.ts";
+import { hearRoomScore } from "../scores/useScoreStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
@@ -10,6 +11,7 @@ import {
 } from "./protocol.ts";
 import type { RaceRequest } from "./raceMessages.ts";
 import { newPose, RemoteTrack, type Pose } from "./remoteTrack.ts";
+import { isKey } from "./scoreMessages.ts";
 import { ServerClock } from "./serverClock.ts";
 import { useRoomStore, type RoomStatus } from "./useRoomStore.ts";
 
@@ -27,7 +29,7 @@ export const net = {
   now: () => performance.now(),
 };
 
-const NAME_KEY = "genting_drift_name", TOKEN_KEY = "genting_drift_token";
+const NAME_KEY = "genting_drift_name", TOKEN_KEY = "genting_drift_token", PLAYER_KEY = "genting_drift_player";
 const RETRY_MS = [1000, 2000, 4000, 8000];
 const FIRST_TRIES = 3;
 const PING_EVERY_MS = 10_000, PONG_WITHIN_MS = 5000, WELCOME_WITHIN_MS = 8000;
@@ -59,6 +61,9 @@ function serverUrl(): string {
   return process.env.NODE_ENV === "development" ? `ws://${window.location.hostname}:8787` : LIVE_SERVER;
 }
 
+/** The leaderboards, on the same server as the rooms. */
+export const scoresUrl = () => `${serverUrl().replace(/^ws/, "http")}/scores`;
+
 function read(storage: () => Storage, key: string) {
   try { return storage().getItem(key); } catch { return null; }
 }
@@ -75,6 +80,17 @@ function ownToken() {
     write(() => sessionStorage, TOKEN_KEY, token);
   }
   return token;
+}
+
+let playerKey: string | null = null;
+/** Who this is on the leaderboards. Only the server ever sees it: whoever knows it can drive as this player. */
+export function ownKey(): string {
+  playerKey ??= read(() => localStorage, PLAYER_KEY);
+  if (!isKey(playerKey)) {
+    playerKey = newRoomCode() + newRoomCode();
+    write(() => localStorage, PLAYER_KEY, playerKey);
+  }
+  return playerKey;
 }
 
 export function loadName() {
@@ -171,6 +187,8 @@ function receive(message: ServerMessage) {
     showIfNew();
   } else if (message.t === "race") {
     receiveRace(message.race);
+  } else if (message.t === "scored") {
+    hearRoomScore(message.race, message.news);
   } else if (message.t === "leave") {
     const gone = remotes.get(message.slot);
     remotes.delete(message.slot);
@@ -241,7 +259,7 @@ function connect() {
   opened.onopen = () => {
     serverClock.reset();
     told = JSON.stringify(profile());
-    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume() });
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey() });
     ping();
     pingBurst();
   };

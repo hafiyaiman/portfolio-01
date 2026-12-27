@@ -88,9 +88,9 @@ function JoinForm() {
   </form>;
 }
 
-type View = "home" | "online" | "settings";
+type View = "home" | "online" | "leaderboard" | "settings";
 /** The button that led away from the start, to come back to. The workshop takes the whole screen in between. */
-let used: "online" | "settings" | "workshop" | undefined;
+let used: "online" | "leaderboard" | "settings" | "workshop" | undefined;
 
 /** The first screen of the game. The mountain is only built after a choice. */
 export function StartScreen({ onGarage }: { onGarage: () => void }) {
@@ -104,7 +104,7 @@ export function StartScreen({ onGarage }: { onGarage: () => void }) {
     const find = (what: string) => root.current?.querySelector<HTMLElement>(what);
     (find(`[data-opens=${used}]`) ?? find("[data-first]"))?.focus({ preventScroll: true });
   }, [view]);
-  const open = (next: "online" | "settings" | "workshop") => {
+  const open = (next: "online" | "leaderboard" | "settings" | "workshop") => {
     used = next;
     if (next === "workshop") onGarage();
     else setView(next);
@@ -117,7 +117,7 @@ export function StartScreen({ onGarage }: { onGarage: () => void }) {
 
   return <div className={styles.screen} data-view={view}>
     <div className={styles.backdrop}><Poster><div className={styles.ground} /></Poster><Hero /></div>
-    {view === "settings" ? <RacingPauseMenu onClose={home} /> : <div ref={root} className={styles.content} onMouseMove={point}>
+    {view === "settings" || view === "leaderboard" ? <RacingPauseMenu onClose={home} leaderboard={view === "leaderboard"} /> : <div ref={root} className={styles.content} onMouseMove={point}>
       {view === "online"
         ? <Board key="online" className={styles.sign} title="Play online" about="Drive the same mountain with up to seven friends." leave={{ label: "Back to the start", run: home, back: true }}>
           <div className={styles.online}>
@@ -132,6 +132,7 @@ export function StartScreen({ onGarage }: { onGarage: () => void }) {
             <Choice lead title="Play solo" text="Just you and the mountain." run={playSolo} />
             <Choice title="Play online" text="Create a room or join a friend." opens="online" run={() => open("online")} />
             <Choice title="Workshop" text="Setup, paint and parts." opens="workshop" run={() => open("workshop")} />
+            <Choice title="Leaderboard" text="The best times and drifts." opens="leaderboard" run={() => open("leaderboard")} />
             <Choice title="Settings" text="Graphics, sound and controls." opens="settings" run={() => open("settings")} />
           </div>
           <CarField />

@@ -23,6 +23,7 @@ const { RaceRun } = await import('./raceRun.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
 const { isRacing, ownRacer, useRaceStore } = await import('./useRaceStore.ts');
 const control = await import('./raceControl.ts');
+const { useScoreStore } = await import('../scores/useScoreStore.ts');
 
 const sockets = [];
 let clock = 0;
@@ -264,4 +265,42 @@ test('joining from the menu keeps the score, whatever start was chosen there', t
   control.answerRace(true);
   useGameStore.getState().setPaused(false);
   assert.equal(useGameStore.getState().score, 5000);
+});
+
+test('the leaderboard hears of a run alone from Go to the finish, and says so on the card', async t => {
+  const asked = [], settle = () => new Promise(resolve => setImmediate(resolve));
+  const { fetch } = globalThis;
+  globalThis.fetch = async (_, { body }) => {
+    asked.push(JSON.parse(body));
+    return Response.json(asked.at(-1).t === 'start' ? { run: 'abcdefghjkmn' } : { counted: false, why: 'paused' });
+  };
+  t.after(() => { globalThis.fetch = fetch; });
+  alone(t);
+  control.startRace('time');
+  control.armSolo();
+  const run = new RaceRun('time', 60);
+  clock = 1000;
+  control.report(run);
+  assert.deepEqual(asked, [], 'nothing before Go');
+  clock = 3000;
+  control.report(run);
+  await settle();
+  run.farthest = FINISH_METRES - 5;
+  run.follow(FINISH_METRES, 30, 500_000);
+  control.report(run);
+  await settle(); await settle();
+  assert.deepEqual(asked.map(({ t }) => t), ['start', 'finish']);
+  assert.deepEqual(useScoreStore.getState().news, { counted: false, why: 'paused' });
+});
+
+test('in a room the word of the room is awaited', t => {
+  inRoom(t, race('racing', [racer(0, 2)]));
+  assert.match(latest().of('hello')[0].key, /^[\w-]{24}$/);
+  const run = new RaceRun('time', FINISH_METRES - 5);
+  run.follow(FINISH_METRES, 30, 500_000);
+  clock = 501_000;
+  control.report(run);
+  assert.equal(useScoreStore.getState().news, 'sending');
+  latest().say({ t: 'scored', race: 7, news: { counted: true, global: null, room: { place: 1, best: 500_000, improved: true } } });
+  assert.equal(useScoreStore.getState().news.room.place, 1);
 });
