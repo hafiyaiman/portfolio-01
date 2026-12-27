@@ -42,11 +42,11 @@ export type ShownRow = { id: string; place: number; label: string; note: string;
 export function scoreRows({ rows, own }: ScoreList, kind: RaceKind): ShownRow[] {
   const all = own ? [...rows, own] : rows;
   return all.map(row => {
-    const { place, car, result, you = false } = row, label = showName(row, all), { name } = CARS[car];
+    const { place, car, result, you = false } = row, label = showName(row, all), { name, short } = CARS[car];
     return {
       id: `place-${place}`, place, label, own: you, 
       // Drift points are only for the S15.
-      note: `${kind === "drift" ? "" : car === "s70" ? "S70, " : "S15, "}${inWords(kind, result)}`,
+      note: `${kind === "drift" ? "" : `${short}, `}${inWords(kind, result)}`,
       help: you ? `You are ${ordinal(place)} in the ${name}.` : `${ordinal(place)}: ${label} in the ${name}.`,
     };
   });

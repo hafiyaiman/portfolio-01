@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { CAR_IDS, CARS, setupOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { LoadBoundary } from "../models/LoadBoundary";
@@ -31,12 +31,15 @@ function Choice({ title, text, lead, opens, run }: { title: string; text: string
 
 function CarField() {
   const { build, save } = useGarageStore();
+  const at = CAR_IDS.indexOf(build.car), { maker, name, engine } = CARS[build.car];
+  const turn = (by: number) => save({ ...build, car: CAR_IDS[(at + by + CAR_IDS.length) % CAR_IDS.length] });
   return <fieldset className={styles.cars}>
     <legend className="sr-only">Your car</legend>
-    {CAR_IDS.map(id => <button key={id} type="button" data-item className={`${menu.button} ${styles.car}`}
-      aria-pressed={build.car === id} onClick={() => save({ ...build, car: id })}>
-      <span>{CARS[id].name} <small>{setupOf({ ...build, car: id }).name}</small></span>
-    </button>)}
+    <button type="button" data-item className={`${menu.button} ${styles.turn}`} aria-label="Previous car" onClick={() => turn(-1)}><ChevronLeft size={28} aria-hidden="true" /></button>
+    <p className={`${menu.strip} ${styles.car}`} aria-live="polite" aria-atomic="true">
+      <span>{maker} {name}</span> <small>{engine.name}, {setupOf(build).name}. Car {at + 1} of {CAR_IDS.length}</small>
+    </p>
+    <button type="button" data-item className={`${menu.button} ${styles.turn}`} aria-label="Next car" onClick={() => turn(1)}><ChevronRight size={28} aria-hidden="true" /></button>
   </fieldset>;
 }
 

@@ -38,7 +38,7 @@ export function raceRows({ view, startable, kind, asked, route, together, drifts
   return {
     first: view !== "asking" ? [] : [{
       label: "Join race", run: join,
-      help: kind === "drift" && !drifts ? "The S70 cannot score drift points. You join in your S15." : `${RACE_ROUTES[asked ?? "full"].way}. You are moved to the start line.`,
+      help: kind === "drift" && !drifts ? "Your car cannot score drift points. You join in your S15." : `${RACE_ROUTES[asked ?? "full"].way}. You are moved to the start line.`,
     }],
     events: [
       ...(startable ? [routeRow(route, choose)] : []),

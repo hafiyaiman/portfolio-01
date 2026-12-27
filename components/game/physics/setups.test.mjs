@@ -54,7 +54,7 @@ test('every car offers Stock and Modded, and only cars with driven rear wheels o
 });
 
 test('each car remembers its own setup; one that it cannot have, or an older save, gets the usual one', () => {
-  const build = { ...DEFAULT_BUILD, setups: { s15: 'modded', s70: 'stock' } };
+  const build = { ...DEFAULT_BUILD, setups: { s15: 'modded', s70: 'stock', saga: 'stock', x50: 'modded', axia: 'stock', myvi: 'modded' } };
   assert.deepEqual(validateBuild(JSON.parse(JSON.stringify(build))), build);
   assert.deepEqual(validateBuild({ car: 's70', setups: { s15: 'toString', s70: 'drift' } }).setups, DEFAULT_BUILD.setups);
   const old = { ...build, setups: undefined };

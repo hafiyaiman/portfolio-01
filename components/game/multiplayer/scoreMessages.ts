@@ -1,4 +1,4 @@
-import type { CarId } from "../garage/catalog.ts";
+import { isCar, type CarId } from "../garage/catalog.ts";
 import { cleanName, isRoomCode } from "./protocol.ts";
 import type { RaceKind } from "./raceMessages.ts";
 import { isRoute, type RouteId } from "./raceRoutes.ts";
@@ -33,7 +33,6 @@ type Fields = Record<string, unknown>;
 const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const isKind = (value: unknown): value is RaceKind => value === "time" || value === "drift";
-const isCar = (value: unknown): value is CarId => value === "s15" || value === "s70";
 export const isKey = (value: unknown): value is string => typeof value === "string" && /^[\w-]{24,64}$/.test(value);
 
 function object(value: unknown): Fields | null {
@@ -56,8 +55,8 @@ export function parseScoreRequest(text: string): ScoreRequest | null {
   if (!isKey(key)) return null;
   if (t === "list") return room === undefined ? { t, key, route } : isRoomCode(room) ? { t, key, route, room } : null;
   if (t === "show") return typeof show === "boolean" ? { t, key, show } : null;
-  // The S70 scores no drift points.
-  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car === "s70") ? { t, key, kind, route, car } : null;
+  // Only the S15 scores drift points.
+  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car !== "s15") ? { t, key, kind, route, car } : null;
   if (!isRoomCode(run) || !isPositive(points)) return null;
   if (t === "progress") return isPositive(metres) ? { t, key, run, metres, points } : null;
   const name = typeof value.name === "string" ? cleanName(value.name) : "";

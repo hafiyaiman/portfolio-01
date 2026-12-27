@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { carIn } from "../components/game/garage/buildCode.ts";
 import type { CarId } from "../components/game/garage/catalog.ts";
 import type { RaceKind, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
@@ -132,8 +133,6 @@ function isSilent(socket: WebSocket) {
   const since = attached(socket);
   return typeof since === "number" && Date.now() - since > HELLO_WITHIN_MS;
 }
-/** The first digit of a build is the car. */
-const carIn = (build: string): CarId => (build[0] === "2" ? "s70" : "s15");
 /** What others may know. The token and the key stay here. */
 const playerOf = ({ slot, name, build }: Seat): Player => ({ slot, name, build });
 

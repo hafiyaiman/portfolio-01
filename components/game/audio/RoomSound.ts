@@ -9,7 +9,7 @@ import { steadyFilter } from "./steadyFilter";
 import { ENGINE, hear, HORN, loudness, MOST_ENGINES, slideNoise } from "./hearing";
 
 /** Two notes in Hz, as a real pair of horns. One pair per kind of car, to tell them apart. */
-const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440] };
+const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554] };
 const HORN_LEVEL = 0.6, ENGINE_LEVEL = 0.9, TIRE_LEVEL = 0.9;
 /** A horn must not hang on after the connection stalls. */
 const HORN_SILENT_AFTER = 1200;
@@ -87,7 +87,7 @@ class FriendVoice {
 
   update(wave: PeriodicWave, tireLoop: AudioBuffer | undefined, engineOn: boolean, hornOn: boolean) {
     const { context, remote: { track, pose, player } } = this, state = track.latest!;
-    const id = buildOf(player)?.car ?? "s15", { quiet, spec } = CARS[id];
+    const id = buildOf(player)?.car ?? "s15", { quiet, spec, engine: { cylinders } } = CARS[id];
     const { distance, pan, pitch } = hear(listener, localCar.state.velocity, pose, scratch);
     glide(context, this.pan.pan, pan);
     this.horn.play(hornOn && distance < HORN.range, id, loudness(distance, HORN), pitch, distance);
@@ -95,7 +95,7 @@ class FriendVoice {
     if (!engineOn) return this.stopEngine();
     const engine = (this.engine ??= this.startEngine(wave, state.rpm)), near = loudness(distance, ENGINE);
     const { rpm, throttle } = state, revs = Math.min(1, rpm / 7600);
-    glide(context, engine.firing.frequency, Math.max(850, rpm) / 30 * pitch);
+    glide(context, engine.firing.frequency, Math.max(850, rpm) / 120 * cylinders * pitch);
     glide(context, engine.tone.frequency, (320 + revs * 380 + throttle ** 0.75 * (quiet ? 900 : 2400)) / (1 + distance / 90));
     glide(context, engine.gain.gain, ENGINE_LEVEL * near * (0.28 + revs * 0.22 + throttle * 0.5) * (quiet ? 0.6 : 1));
 

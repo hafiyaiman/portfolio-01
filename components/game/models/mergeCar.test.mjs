@@ -25,8 +25,8 @@ const part = (material, userData = {}) => {
   return mesh;
 };
 
-test('graphics levels map to three car models', () => {
-  assert.deepEqual(['potato', 'low', 'medium', 'high', 'ultra'].map(carDetail), ['low', 'low', 'medium', 'full', 'full']);
+test('only Potato gives the own car the light model', () => {
+  assert.deepEqual(['potato', 'low', 'medium', 'high', 'ultra'].map(carDetail), ['low', 'medium', 'medium', 'full', 'full']);
 });
 
 test('merging keeps every shown triangle and leaves the source alone', () => {

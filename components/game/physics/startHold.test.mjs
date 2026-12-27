@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
-import { S15Vehicle } from './s15Physics.ts';
-import { S70Vehicle } from './s70Physics.ts';
+import { CARS } from '../garage/cars.ts';
+import { DEFAULT_BUILD } from '../garage/catalog.ts';
 import { StartHold } from './startHold.ts';
 
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
 await R.init();
 const dt = 1 / 120;
 
-for (const [name, vehicle] of [['S15', new S15Vehicle('drift')], ['S70', new S70Vehicle('modded')]]) test(`the ${name} revs on the start line, stays there and drives off`, () => {
+for (const { short, create } of Object.values(CARS)) test(`the ${short} revs on the start line, stays there and drives off`, () => {
+  const vehicle = create(DEFAULT_BUILD);
   // The start line lies on a slope.
   const slope = 4 * Math.PI / 180, world = new R.World({ x: 0, y: -9.81 * Math.cos(slope), z: -9.81 * Math.sin(slope) });
   world.timestep = dt;
