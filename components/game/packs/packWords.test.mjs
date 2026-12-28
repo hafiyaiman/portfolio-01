@@ -14,6 +14,8 @@ test('the sender, the target and a third driver each read their own words', () =
   assert.deepEqual(seen(news('blocked', 'kabus', 1, 0)), ['Blocked!', 'Blocked!', null]);
   assert.deepEqual(seen(news('stole', 'turbo', 1, 0)), ["You have Aina's Turbo", 'Ben has your Turbo', null]);
   assert.deepEqual(seen(news('gone', 'kabus', 1, 0)), ['Aina is gone', null, null]);
+  assert.deepEqual(seen(news('gone', 'turbo', 1, 0)), ['Monyet brought a Turbo', null, null], 'the pack it came for was used');
+  assert.deepEqual(seen(news('gone', 'turbo', 1, null)), ['Monyet brought a Turbo', null, null]);
   assert.deepEqual(seen(news('dodged', 'durian', 1, 0)), ['Durian missed Aina', 'Dodged!', null]);
   assert.deepEqual(seen(news('late', 'turbo', 1, null)), ['Too late', null, null]);
   assert.deepEqual(seen(news('nobody', 'kabus', 1, null)), ['No one to hit', null, null]);
@@ -24,6 +26,7 @@ test('beside the pack stands who would be hit, or nothing for a pack without a t
   assert.deepEqual(['turbo', 'payung', 'teh'].map(pack => aimText(pack, null, names)), [null, null, null]);
   assert.equal(aimText('kabus', 0, names), 'to Aina');
   assert.equal(aimText('durian', null, names), 'No one to hit');
+  assert.equal(aimText('monyet', null, names), 'brings a Turbo');
   for (const id of PACK_IDS) assert.ok(PACK_NAMES[id]);
 });
 

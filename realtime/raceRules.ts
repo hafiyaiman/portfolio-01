@@ -5,7 +5,7 @@ import {
 import { finishOf, isRoute, LOOP_METRES, START_METRES, type RaceRouteId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { CarPlace } from "../components/game/multiplayer/protocol.ts";
 import type { PackRequest, PackView } from "../components/game/packs/packMessages.ts";
-import { PackGame, READY, type PackSave } from "../components/game/packs/packRules.ts";
+import { PackGame, type PackSave } from "../components/game/packs/packRules.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
 const MINUTE = 60_000;
@@ -99,15 +99,14 @@ export class RoomRace {
   pack(message: PackRequest, token: string, now: number): boolean {
     const entrant = this.referee && this.racing(token);
     if (!entrant || message.id !== this.current!.id) return false;
-    const changed = message.t === "race-pack-claim" ? this.referee!.claim(entrant.grid, message.row, message.box, now)
-      : message.t === "race-pack-use" && this.referee!.use(entrant.grid, now);
+    const changed = this.referee!.hear(entrant.grid, message, now);
     if (changed) this.untold = "yes";
     return changed;
   }
 
   private callReferee(saved?: PackSave) {
     const { id, entrants } = this.current!;
-    this.referee = new PackGame(id, entrants.map(({ grid }) => grid), { only: READY, saved });
+    this.referee = new PackGame(id, entrants.map(({ grid }) => grid), { saved });
     this.untold = "yes";
   }
 

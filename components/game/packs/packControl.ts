@@ -1,10 +1,13 @@
+import { nearestLoopPoint } from "../environment/track.ts";
+import { routeFrame } from "../environment/route.ts";
+import { FINISH_METRES } from "../multiplayer/raceRoutes.ts";
 import { net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { elapsed } from "../race/raceControl.ts";
 import { activeRun } from "../race/raceRun.ts";
 import { inPackRace, isRacing, isSolo, useRaceStore } from "../race/useRaceStore.ts";
 import type { EffectId, PackRequest } from "./packMessages.ts";
-import { PackGame, READY, type Seen } from "./packRules.ts";
+import { ALONE, PACK, PackGame, type Seen } from "./packRules.ts";
 import { PACK_ROWS } from "./packRows.ts";
 import { ownPacks, receivePacks } from "./usePackStore.ts";
 
@@ -29,7 +32,7 @@ export function practise(place: Seen) {
   const { race } = useRaceStore.getState();
   if (!race || !isSolo(race) || race.kind !== "pack" || !isRacing()) return;
   const now = packNow(), begins = practice?.race !== race.id;
-  if (begins) practice = { race: race.id, game: new PackGame(race.id, [0], { practice: true, only: READY }) };
+  if (begins) practice = { race: race.id, game: new PackGame(race.id, [0], { practice: true, only: ALONE }) };
   const { game } = practice!, over = game.tick(now), passed = game.see(0, place, now);
   if (begins || over || passed) receivePacks(game.view());
 }
@@ -40,7 +43,7 @@ function ask(request: PackRequest) {
   if (!isSolo(race)) return sendRace(request);
   if (practice?.race !== race.id) return;
   const { game } = practice, now = packNow();
-  if (request.t === "race-pack-claim" ? game.claim(0, request.row, request.box, now) : request.t === "race-pack-use" && game.use(0, now)) receivePacks(game.view());
+  if (game.hear(0, request, now)) receivePacks(game.view());
 }
 
 /** Packs this player has touched, which open at once: "row box" to the moment. */
@@ -60,13 +63,50 @@ export function followPacks(metres: number, across: number, now: number) {
   const driven = metres - before.metres;
   if (driven <= 0 || driven > JUMP) return;
   const row = PACK_ROWS.findIndex(place => before.metres < place.metres && place.metres <= metres);
-  if (row < 0 || view.held[own] || (claimedAt !== null && since(now, claimedAt) < ANSWER_MS)) return;
+  if (row < 0 || view.held[own] || view.flights.some(({ pack, by }) => pack === "monyet" && by === own) || (claimedAt !== null && since(now, claimedAt) < ANSWER_MS)) return;
   const there = before.across + (across - before.across) * (PACK_ROWS[row].metres - before.metres) / driven;
   const box = PACK_ROWS[row].across.findIndex(place => Math.abs(place - there) <= TOUCH);
   if (box < 0 || view.taken.some(taken => taken.row === row && taken.box === box && since(taken.back, now) > 0)) return;
   claimedAt = now;
   opened.set(`${row} ${box}`, now);
   ask({ t: "race-pack-claim", id: race.id, row, box });
+}
+
+/** The middle of the car this near to the middle of a spill has a wheel in it. */
+const WHEEL = PACK.spillWide / 2 + 0.5;
+type Spot = { x: number; z: number };
+/** Metres from a point to the way between two places. */
+function beside({ x, z }: Spot, from: Spot, to: Spot) {
+  const dx = to.x - from.x, dz = to.z - from.z, long = dx * dx + dz * dz;
+  const share = long && Math.min(1, Math.max(0, ((x - from.x) * dx + (z - from.z) * dz) / long));
+  return Math.hypot(from.x + dx * share - x, from.z + dz * share - z);
+}
+/** Metres from the middle of the loop to a place on it, measured as for a car. */
+function acrossLoop(x: number, z: number) {
+  const { point, right } = routeFrame(FINISH_METRES + nearestLoopPoint(x, z).distance);
+  return (x - point.x) * right.x + (z - point.z) * right.z;
+}
+
+let seen: { race: number; x: number; z: number } | null = null, rolled = "";
+/** Spills under the car that were told. */
+const under = new Set<number>();
+
+/** Call each frame with the place of this player's car, and its metres from the middle of the road. Only this game knows exactly where the car is, so it tells of spills and of the durian. */
+export function followHits({ x, z }: Spot, across: number, now: number) {
+  const { race, own } = useRaceStore.getState(), before = seen, view = ownPacks();
+  seen = race && { race: race.id, x, z };
+  if (!race || own === null || !view || !isRacing() || race.phase !== "racing" || before?.race !== race.id) return under.clear();
+  const from = Math.hypot(x - before.x, z - before.z) > JUMP ? { x, z } : before;
+  const wet = view.spills.filter(spill => beside({ x: spill.at[0], z: spill.at[2] }, from, { x, z }) <= WHEEL && since(now, spill.until) < 0 && since(now, spill.from) >= (spill.by === own ? PACK.spillOwn : 0));
+  for (const id of under) if (!wet.some(spill => spill.id === id)) under.delete(id);
+  for (const { id } of wet) if (!under.has(id)) {
+    under.add(id);
+    ask({ t: "race-pack-touch", id: race.id, spill: id });
+  }
+  const flight = view.flights.find(one => one.pack === "durian" && one.to === own), key = flight ? `${race.id} ${flight.id} ${flight.lands}` : "";
+  if (!flight?.mark || flight.lands === null || since(now, flight.lands) < 0 || rolled === key) return;
+  rolled = key;
+  ask({ t: "race-pack-durian", id: race.id, flight: flight.id, hit: Math.abs(across - acrossLoop(flight.mark[0], flight.mark[2])) <= PACK.durianReach });
 }
 
 /** The pack button. */

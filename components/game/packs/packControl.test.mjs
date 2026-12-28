@@ -11,10 +11,11 @@ const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts'
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const race = await import('../race/raceControl.ts');
-const { followPacks, openedAt, ownEffect, packNow, practise, tailwind, spendPack, shielded, slotShielded } = await import('./packControl.ts');
+const { followPacks, openedAt, ownEffect, packNow, practise, tailwind, spendPack, shielded, slotShielded, followHits } = await import('./packControl.ts');
 const { ownPacks, receivePacks, usePackStore } = await import('./usePackStore.ts');
 const { PACK_ROWS } = await import('./packRows.ts');
 const { LAP_START, placeOf } = await import('../multiplayer/raceRoutes.ts');
+const { routeFrame } = await import('../environment/route.ts');
 
 let clock = 0, socket;
 net.now = () => clock;
@@ -137,6 +138,7 @@ test('the tailwind is nothing at 400 m, 2 percent at 700 m and 4 percent from 10
 });
 
 test('alone, the page is the referee, and time stands still in the menu', t => {
+  t.mock.method(Math, 'random', () => 0);
   clock = 0;
   useGameStore.setState({ paused: false });
   race.startRace('pack', 'loop', 'dry');
@@ -147,7 +149,7 @@ test('alone, the page is the referee, and time stands still in the menu', t => {
   const place = metres => ({ metres: placeOf('loop', LAP_START + metres), driving: true, teleport: 0, position: [0, 0, 0] });
   for (let metres = 0; metres <= ROW + 3; metres++) { clock += 16; practise(place(metres)); followPacks(metres, FIRST, packNow()); }
   const [held] = ownPacks().held;
-  assert.ok(['turbo', 'payung'].includes(held));
+  assert.equal(held, 'turbo');
   assert.equal(ownPacks().taken.length, 1);
   spendPack();
   const left = () => [...ownPacks().effects, ...ownPacks().shields][0].until - packNow();
@@ -172,4 +174,78 @@ test('a car has an open Payung until its moment, also for the player in that sea
   receivePacks(null);
   assert.equal(slotShielded(4, 4000), false);
   useRaceStore.setState({ race: null, own: null });
+});
+
+/** The own car is here now. */
+const over = (x, z, now, across = 0) => followHits({ x, z }, across, now);
+const hits = kind => socket.sent.filter(({ t }) => t === `race-pack-${kind}`);
+
+test('the own car tells once that it touches a spill, also between two frames', t => {
+  racing(t);
+  const spill = { id: 9, by: 1, at: [0, 0, 0], from: 1000, until: 21_000 };
+  packs({ spills: [spill] });
+  over(0, -9, 2000); over(3, 9, 2016);
+  assert.equal(hits('touch').length, 1, 'the way between them passes 1.5 m beside it');
+  assert.equal(hits('touch')[0].spill, 9);
+  over(3, 9, 2032);
+  over(0, 0, 2050); over(0, 0.5, 2066); over(0, 1, 2082);
+  assert.equal(hits('touch').length, 2, 'once each time it is reached');
+  over(50, 0, 2100); over(2.8, 9, 2200);
+  packs({ spills: [{ ...spill, id: 10, by: 0 }] });
+  over(0, 0, 2999); over(0, 0.2, 2999.5);
+  assert.equal(hits('touch').length, 2, 'the own one is fresh');
+  over(0, 0.4, 3001);
+  assert.equal(hits('touch').length, 3);
+  over(30, 0, 3100);
+  packs({ spills: [{ ...spill, id: 11 }] });
+  over(0, 0, 21_001);
+  assert.equal(hits('touch').length, 3, 'dried up');
+});
+
+for (const [i, [metres, across, hit]] of [[390, 1, true], [390, 3.4, true], [390, 3.6, false], [5133, -1.6, false], [5133, -1.4, true]].entries())
+  test(`the own car, ${across} m from the middle, tells once whether the durian that rolls at 1 m has met it`, t => {
+    // The mark is some way behind the car by now.
+    const { point, right } = routeFrame(placeOf('loop', LAP_START + metres - 40)), mark = { x: point.x + right.x, z: point.z + right.z }, car = mark;
+    racing(t);
+    const flight = { id: 50 + i, pack: 'durian', by: 1, to: 0, used: 1000, lands: 3500, mark: [mark.x, 0, mark.z] };
+    packs({ flights: [{ ...flight, id: 6, to: 1 }, flight] });
+    over(car.x, car.z, 2600, across); over(car.x, car.z, 3499, across);
+    assert.equal(hits('durian').length, 0);
+    over(car.x, car.z, 3501, across); over(car.x, car.z, 3520, across);
+    assert.deepEqual(hits('durian').map(({ flight, hit }) => [flight, hit]), [[50 + i, hit]]);
+    packs({ flights: [{ ...flight, lands: 9000 }] });
+    over(car.x, car.z, 9001, across);
+    assert.equal(hits('durian').length, 2, 'put off, it comes again');
+  });
+
+test('nothing is claimed while the own monkey is on its way', t => {
+  racing(t);
+  packs({ flights: [{ id: 5, pack: 'monyet', by: 0, to: 1, used: 1000, lands: 2500, mark: null }] });
+  pass(FIRST);
+  assert.equal(asked().length, 0);
+});
+
+test('alone, only packs that work without another driver are drawn, and the monkey brings a Turbo', t => {
+  let share = 0;
+  t.mock.method(Math, 'random', () => share);
+  const drawn = new Set();
+  for (; share < 1; share += 0.124) {
+    clock = 0;
+    useGameStore.setState({ paused: false });
+    race.startRace('pack', 'loop', 'dry');
+    race.armSolo();
+    clock = 4000;
+    useRaceStore.setState(({ race: now }) => ({ race: { ...now, id: -100 - Math.round(share * 1000), phase: 'racing' } }));
+    const place = metres => ({ metres: placeOf('loop', LAP_START + metres), driving: true, teleport: 0, position: [0, 0, 0] });
+    for (let metres = 0; metres <= ROW + 3; metres++) { clock += 16; practise(place(metres)); followPacks(metres, FIRST, packNow()); }
+    const [held] = ownPacks().held;
+    drawn.add(held);
+    spendPack();
+    assert.equal(ownPacks().held[0], null, `${held} is used`);
+    clock += 1600;
+    practise(place(ROW + 4));
+    if (held === 'monyet') assert.equal(ownPacks().held[0], 'turbo');
+    race.leaveRace();
+  }
+  assert.deepEqual([...drawn], ['turbo', 'payung', 'teh', 'monyet']);
 });

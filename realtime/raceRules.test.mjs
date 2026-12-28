@@ -497,10 +497,11 @@ test('the referee hears of claims and uses, of this race and from its racers onl
   assert.equal(room.pack(claim(id + 1, 0), 't0', now), false, 'another race');
   assert.equal(room.pack(claim(id, 0), 'stranger', now), false);
   assert.ok(room.pack(claim(id, 0), 't0', now));
-  assert.ok(['turbo', 'payung'].includes(room.packs.held[0]), 'the others wait for their rules');
+  assert.ok(room.packs.held[0]);
   assert.ok(room.pack({ t: 'race-pack-use', id }, 't0', now + 100));
   assert.equal(room.packs.held[0], null);
-  assert.equal(room.packs.effects.length + room.packs.shields.length, 1);
+  // The first never draws one that needs a target.
+  assert.equal(room.packs.effects.length + room.packs.shields.length + room.packs.spills.length, 1);
 });
 
 test('the news of the packs is told once, and a changed order not on every state', () => {

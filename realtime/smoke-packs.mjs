@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { encodeState, newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
 import { finishOf, LAP_START, placeOf, START_METRES } from '../components/game/multiplayer/raceRoutes.ts';
 import { since } from '../components/game/multiplayer/serverClock.ts';
+import { routeFrame } from '../components/game/environment/route.ts';
 import { PACK_ROWS } from '../components/game/packs/packRows.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787', FINISH = finishOf('loop');
@@ -12,6 +13,7 @@ async function until(check, what, seconds = 5) {
   for (let i = 0; i < seconds * 20; i++) { if (check()) return; await wait(50); }
   throw new Error(`Waited too long for ${what}`);
 }
+const placeAt = metres => routeFrame(metres).point.toArray();
 async function join(code, name, { race, packs = true, client = {} } = {}) {
   const socket = new WebSocket(`${base}/room/${code}`);
   Object.assign(client, { name, socket, slot: null, closed: null, race: null, packs: null, kinds: new Set() });
@@ -28,7 +30,7 @@ async function join(code, name, { race, packs = true, client = {} } = {}) {
   };
   socket.onclose = ({ code: reason }) => { client.closed = reason; };
   client.say = message => socket.readyState === 1 && socket.send(JSON.stringify(message));
-  client.drive = routeDistance => socket.readyState === 1 && socket.send(encodeState({ slot: 0, status: 'driving', teleport: 0, time: Date.now() % 2 ** 32, position: [0, 0, 0], rotation: [0, 0, 0, 1], velocity: [0, 0, 0], spin: [0, 0, 0], steer: 0, contacts: 15, rpm: 0, throttle: 0, rearOmega: 0, routeDistance }));
+  client.drive = (routeDistance, status = 'driving') => socket.readyState === 1 && socket.send(encodeState({ slot: 0, status, teleport: 0, time: Date.now() % 2 ** 32, position: client.position = placeAt(routeDistance), rotation: [0, 0, 0, 1], velocity: [0, 0, 0], spin: [0, 0, 0], steer: 0, contacts: 15, rpm: 0, throttle: 0, rearOmega: 0, routeDistance }));
   await until(() => client.slot !== null, `${name} to be welcomed`);
   return client;
 }
@@ -61,13 +63,24 @@ console.log('eight drivers, one Go');
 const seconds = () => since(Date.now(), all[0].race.go) / 1000;
 /** Neighbours pass each other on the way. */
 const progressOf = ({ grid }) => Math.min(FINISH, START_METRES + 30 - grid * 3 + seconds() * (67 + grid * 0.35));
-const counts = { claimed: 0, late: 0, turbo: 0, payung: 0, same: 0 }, passed = new Map(), owners = new Map(), heard = new Set();
+const counts = { claimed: 0, late: 0, turbo: 0, payung: 0, teh: 0, kabus: 0, monyet: 0, durian: 0, same: 0, touched: 0 }, passed = new Map(), owners = new Map(), heard = new Set();
 let settled = null, kept = null;
 const LOSER = 3;
+let pause = null;
 function step(one) {
   if (one.done || one.away) return;
   const metres = progressOf(one);
-  one.drive(placeOf('loop', metres));
+  // The first one that something flies to on purpose goes into the menu for 2 s.
+  const { flights, spills } = one.packs, coming = flights.find(({ to }) => to === one.grid);
+  if (one.grid !== LOSER && !pause && coming?.lands && since(coming.lands, Date.now()) > 300) pause = { grid: one.grid, id: coming.id, pack: coming.pack, due: coming.lands, until: Date.now() + 2000, off: false };
+  const paused = pause?.grid === one.grid && Date.now() < pause.until;
+  one.drive(placeOf('loop', metres), paused ? 'paused' : 'driving');
+  if (paused && coming?.id === pause.id && coming.lands === null) pause.off = true;
+  if (pause?.grid === one.grid && coming?.id === pause.id && coming.lands) pause.lands = coming.lands;
+  if (paused) return;
+  if (coming?.mark && coming.lands && since(Date.now(), coming.lands) >= 0 && one.met !== coming.id) { one.met = coming.id; one.say({ t: 'race-pack-durian', id, flight: coming.id, hit: coming.id % 3 > 0 }); }
+  one.wet ??= new Set();
+  for (const { id: spill, by, at, from } of spills) if (!one.wet.has(spill) && (by !== one.grid || since(Date.now(), from) > 2100) && Math.hypot(...at.map((value, i) => value - one.position[i])) < 6) { one.wet.add(spill); counts.touched++; one.say({ t: 'race-pack-touch', id, spill }); }
   if (seconds() - (one.told ?? 0) > 2) { one.told = seconds(); one.say({ t: 'race-progress', id, metres: Math.floor(metres), points: 0 }); }
   const row = PACK_ROWS.findIndex((place, i) => !passed.get(`${one.grid} ${i}`) && metres >= LAP_START + place.metres);
   if (row >= 0) {
@@ -76,7 +89,9 @@ function step(one) {
     if (!one.packs.held[one.grid]) { one.say({ t: 'race-pack-claim', id, row, box: Math.floor(one.grid / 2) % PACK_ROWS[row].across.length }); one.claimed = { row, at: Date.now() }; }
   }
   const held = one.packs.held[one.grid];
-  if (one.claimed && held) { owners.set(`${one.claimed.row} ${one.grid}`, held); counts.claimed++; counts[held]++; one.claimed = null; one.useAt = seconds() + 1 + one.grid % 3; }
+  if (one.claimed && held) { owners.set(`${one.claimed.row} ${one.grid}`, held); counts.claimed++; counts[held]++; one.claimed = null; }
+  // Also what a monkey brought, and again when there was nobody to hit.
+  if (held && !one.useAt) one.useAt = seconds() + 1 + one.grid % 3;
   if (one.useAt && seconds() > one.useAt && !(one.grid === LOSER && !kept)) { one.useAt = null; one.say({ t: 'race-pack-use', id }); one.say({ t: 'race-pack-use', id }); }
   if (metres >= FINISH) { one.done = true; one.say({ t: 'race-finish', id, time: Math.round(seconds() * 1000), points: 0 }); }
 }
@@ -93,12 +108,16 @@ async function sameForAll() {
 }
 const loser = all.find(({ grid }) => grid === LOSER);
 let lostAt = null;
+const happened = {};
 while (all.some(({ race }) => race.phase !== 'finished')) {
-  if (seconds() > 220) throw new Error('The race does not end');
+  assert.ok(all.every(({ closed, away }) => away || closed === null), 'the server has closed a connection: was it restarted?');
+  if (seconds() > 220) throw new Error(`The race does not end: ${JSON.stringify(all[0].race.racers)}`);
   await wait(1000);
   await sameForAll();
   const { packs } = all[0];
-  for (const { id: news, what } of packs.news) if (!heard.has(news)) { heard.add(news); if (what === 'late') counts.late++; }
+  for (const { packs: { news } } of all) for (const { id: one, what, pack } of news) if (!heard.has(one)) { heard.add(one); const key = `${what} ${pack}`; happened[key] = (happened[key] ?? 0) + 1; if (what === 'late') counts.late++; }
+  assert.equal(new Set(packs.flights.map(({ to }) => to).filter(to => to !== null)).size, packs.flights.filter(({ to }) => to !== null).length, 'one on its way to each');
+  assert.ok([...packs.held, ...packs.flights.map(({ pack }) => pack)].filter(pack => pack === 'durian').length < 2, 'one durian');
   assert.equal(new Set(packs.taken.map(({ row, box }) => `${row} ${box}`)).size, packs.taken.length, 'a pack is taken once');
   const have = packs.held[LOSER];
   if (lostAt === null && have && seconds() > 20) {
@@ -121,7 +140,12 @@ while (all.some(({ race }) => race.phase !== 'finished')) {
 clearInterval(driving);
 await settled;
 assert.deepEqual(all[0].race.racers.map(({ outcome }) => outcome), Array(8).fill('finished'));
-assert.ok(counts.claimed > 60 && counts.late > 5 && counts.turbo > 0 && counts.payung > 0, JSON.stringify(counts));
+assert.ok(counts.claimed > 60 && counts.late > 5 && counts.turbo > 0 && counts.payung > 0 && counts.touched > 0, JSON.stringify(counts));
+const did = (what, ...packs) => packs.reduce((sum, pack) => sum + (happened[`${what} ${pack}`] ?? 0), 0);
+assert.ok(did('hit', 'teh') && did('hit', 'kabus') && did('stole', 'turbo', 'payung', 'teh', 'kabus', 'durian') + did('gone', 'turbo') && did('blocked', 'teh', 'kabus', 'monyet', 'durian'), JSON.stringify(happened));
+assert.ok(pause?.off, 'a pause puts the hit off');
+if (pause.lands) assert.ok(since(pause.lands, pause.until) >= 800, 'it lands a second after driving on');
+console.log(`a pause put off a ${pause.pack}. What happened: ${JSON.stringify(happened)}`);
 console.log(`all eight finished, first in ${(all[0].race.racers[0].time / 1000).toFixed(1)} s. ${JSON.stringify(counts)}`);
 console.log('all pack checks passed');
 process.exit(0);

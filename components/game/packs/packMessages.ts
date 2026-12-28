@@ -6,7 +6,7 @@ const WHATS = ["hit", "blocked", "stole", "gone", "dodged", "late", "nobody"] as
 const EFFECTS = ["turbo", "slide", "mist", "spin"] as const;
 export type EffectId = (typeof EFFECTS)[number];
 
-export type Flight = { id: number; pack: (typeof FLYING)[number]; by: number; to: number; used: number; /** Null while the target is paused. */ lands: number | null; /** Where the durian will pass. */ mark: At | null };
+export type Flight = { id: number; pack: (typeof FLYING)[number]; by: number; /** Null for a monkey that found nobody with a pack. */ to: number | null; used: number; /** Null while the target is paused. */ lands: number | null; /** Where the durian will pass. */ mark: At | null };
 export type News = { id: number; at: number; what: (typeof WHATS)[number]; pack: PackId; by: number; to: number | null };
 /** Everything about the packs of a race that a page has to know. Drivers are named by their `grid`, and moments are the server clock in ms, unsigned 32 bit. */
 export type PackView = {
@@ -51,7 +51,7 @@ const isView = shape({
   taken: listOf(shape({ row: row => isCount(row, PACK_ROW_COUNT), box: box => isCount(box, MOST_BOXES), back: isMoment })),
   shields: listOf(shape({ grid: isGrid, until: isMoment })),
   spills: listOf(shape({ id: isCount, by: isGrid, at: isAt, from: isMoment, until: isMoment })),
-  flights: listOf(shape({ id: isCount, pack: pack => isOneOf(FLYING, pack), by: isGrid, to: isGrid, used: isMoment, lands: orNull(isMoment), mark: orNull(isAt) })),
+  flights: listOf(shape({ id: isCount, pack: pack => isOneOf(FLYING, pack), by: isGrid, to: orNull(isGrid), used: isMoment, lands: orNull(isMoment), mark: orNull(isAt) })),
   effects: listOf(shape({ grid: isGrid, what: what => isOneOf(EFFECTS, what), from: isMoment, until: isMoment })),
   news: listOf(shape({ id: isCount, at: isMoment, what: what => isOneOf(WHATS, what), pack: isPack, by: isGrid, to: orNull(isGrid) })),
 });
