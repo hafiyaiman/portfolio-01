@@ -1,4 +1,4 @@
-# Genting Drift
+# Puncak Racing
 
 A driving game combining the original GPX mountain road and Malaysian-style kilometre posts with the user-supplied Maps3D scenery. Units are metres, kilograms, seconds and radians; car-local +Z is forward, +X is left from the chase camera, +Y is up. Positive yaw steers left; right input produces negative yaw. In the world +X is east and -Z is north, as on a map seen from above; `environment/handedness.test.mjs` compares both roads with their mapped sources, so the course cannot turn into its mirror image.
 
@@ -173,7 +173,7 @@ The start screen and the workshop show the player's own car live (`garage/CarSta
 
 ## Home screen app
 
-`public/genting-drift.webmanifest` makes `/game` an app of its own on a phone's home screen. It is the only way to hide Safari's bars on an iPhone, which has no fullscreen for pages; `HomeScreenTip.tsx` says so there. The game reaches under the notch, so anything pinned to an edge must sit inside a container that uses `--safe` from `GentingDriftGame.tsx`. There is no service worker: the game needs a connection.
+`public/genting-drift.webmanifest` makes `/game` an app of its own on a phone's home screen. It is the only way to hide Safari's bars on an iPhone, which has no fullscreen for pages; `HomeScreenTip.tsx` says so there. The game reaches under the notch, so anything pinned to an edge must sit inside a container that uses `--safe` from `GentingDriftGame.tsx`. There is no service worker: the game needs a connection. The icons are drawn by `node scripts/build-game-icons.mjs` from `ui/badgeArt.ts`, the club badge that `ui/Logo.tsx` also shows on Home with the name across it; low windows get the same parts side by side.
 
 ## Online rooms
 

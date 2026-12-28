@@ -442,7 +442,7 @@ export function GameHUD() {
             MALAYSIA / TOUGE 01
           </p>
           <h1 className="mt-1 font-heading text-xl uppercase sm:text-3xl">
-            Genting Drift
+            Puncak Racing
           </h1>
           <p className="mt-2 text-[10px] uppercase tracking-widest">
             Mountain loop / free run

@@ -80,3 +80,16 @@ test('the home screen app opens the game, and its icons exist', async () => {
   // Without it the controls would lose their edges.
   assert.match(await fs.readFile(new URL('../GentingDriftGame.tsx', import.meta.url), 'utf8'), /"--safe": "env\(safe-area-inset-top/);
 });
+
+test('the game has one name wherever a player reads it', async () => {
+  const read = name => fs.readFile(new URL(`../../../${name}`, import.meta.url), 'utf8');
+  const app = JSON.parse(await read('public/genting-drift.webmanifest'));
+  assert.deepEqual([app.name, app.short_name], ['Puncak Racing', 'Puncak'], 'a phone cuts a longer name under its icon');
+  for (const name of ['app/game/page.tsx', 'components/game/GentingDriftGame.tsx', 'components/game/ui/PhoneScreen.tsx', 'data/projects-data.ts', 'data/project-journals.ts'])
+    assert.match(await read(name), /Puncak Racing/, name);
+  assert.match(await read('components/game/ui/StartScreen.tsx'), /<Logo /);
+  const logo = await read('components/game/ui/Logo.tsx');
+  for (const part of [/>Puncak Racing</, /word="PUNCAK"/, /word="RACING"/]) assert.match(logo, part);
+  for (const name of ['app/game/page.tsx', 'public/genting-drift.webmanifest', 'components/game/GentingDriftGame.tsx', 'components/game/ui/PhoneScreen.tsx', 'components/game/ui/GameHUD.tsx', 'components/game/README.md', 'data/projects-data.ts', 'data/project-journals.ts'])
+    assert.doesNotMatch(await read(name), /Genting Drift\b/, name);
+});
