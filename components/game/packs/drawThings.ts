@@ -74,7 +74,7 @@ export function createThings(ground: Texture) {
   const tea = teaPictures(), ribbed = glassPicture(), hair = furPicture(), puff = puffPicture();
   const wet = weatherLit(new MeshStandardMaterial({ map: tea.map, roughnessMap: tea.surface, bumpMap: tea.surface, bumpScale: 0.25, roughness: 1, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ground, "sheet");
   // It shines a little by itself, as the tins do, so that it is seen in time at night.
-  Object.assign(wet, { emissiveMap: tea.map, emissiveIntensity: 0.1, envMapIntensity: 1.4 });
+  Object.assign(wet, { emissiveMap: tea.map, emissiveIntensity: 0.1, envMapIntensity: 0.6 });
   wet.emissive.set("#ffffff");
   const clear = weatherLit(new MeshStandardMaterial({ map: ribbed, roughness: 0.08, metalness: 0, vertexColors: true, transparent: true, side: DoubleSide }), ground, "sheet");
   const fur = weatherLit(new MeshStandardMaterial({ map: hair, bumpMap: hair, bumpScale: 1.5, roughness: 0.93, vertexColors: true }), ground, "sheet");
