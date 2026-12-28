@@ -1,8 +1,9 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from "three";
-import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
+import { climbSurfaceAt } from "../environment/climb.ts";
 import { hasWall, lowerWallAt, medianAt, plazaExtra } from "../environment/toll.ts";
-import { ROAD_WIDTH } from "../environment/track.ts";
-import { directionOf, RACE_ROUTES, type RouteId } from "../multiplayer/raceRoutes.ts";
+import { routeFrame } from "../environment/route.ts";
+import { ROAD_WIDTH, roadSurfaceHeightAt } from "../environment/track.ts";
+import { directionOf, RACE_ROUTES, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 
 /** Two rows of squares, half a metre before the line. */
 const SQUARE = 0.75, ROWS = 2, ABOVE = 0.03;
@@ -13,13 +14,14 @@ const LOW = 5.6, HIGH = 6.8;
 export const NIGHT = "#0b2530", SUN = "#ff4b2b";
 
 /** The line across the road, as its driver sees it: `at(metres to the left, metres ahead, height)`. Where a wall divides the road it crosses the driver's side only. */
-export function lineOf(route: RouteId) {
-  const direction = directionOf(route), distance = RACE_ROUTES[route].end - 0.01, { point, right, tangent } = climbFrame(distance);
+export function lineOf(route: RaceRouteId) {
+  const direction = directionOf(route), distance = RACE_ROUTES[route].end - 0.01, { point, right, tangent } = routeFrame(distance);
   const along = tangent.clone().setY(0).normalize().multiplyScalar(direction), left = right.clone().multiplyScalar(direction);
+  const surface = (ahead: number, { x, z }: Vector3) => (route === "loop" ? roadSurfaceHeightAt(x, z) : climbSurfaceAt(distance + direction * ahead, x, z));
   const edge = ROAD_WIDTH / 2 + plazaExtra(distance, direction), wall = hasWall(distance) ? direction * (direction > 0 ? medianAt(distance) : lowerWallAt(distance)) : null;
   const at = (across: number, ahead: number, y?: number) => {
     const place = point.clone().addScaledVector(left, across).addScaledVector(along, ahead);
-    return place.setY(y === undefined ? climbSurfaceAt(distance + direction * ahead, place.x, place.z) + ABOVE : point.y + y);
+    return place.setY(y === undefined ? surface(ahead, place) + ABOVE : point.y + y);
   };
   // One post stands on the wall, where there is one.
   return { point, at, from: wall === null ? -edge : wall + WALL_SIDE, to: edge, posts: [wall ?? -edge - BESIDE, edge + BESIDE] };

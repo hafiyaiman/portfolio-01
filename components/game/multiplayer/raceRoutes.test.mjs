@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbFrame } from '../environment/climb.ts';
 import { drivingFrame, START_POINTS } from '../environment/route.ts';
 import { hasWall, lowerWallAt, medianAt, plazaExtra } from '../environment/toll.ts';
-import { ROAD_WIDTH } from '../environment/track.ts';
+import { ROAD_LENGTH, ROAD_WIDTH, thirdLaneAt } from '../environment/track.ts';
 import { gridPlace } from '../physics/placeCar.ts';
 import { RaceRun } from '../race/raceRun.ts';
-import { boardOf, BOARDS, directionOf, finishOf, FINISH_METRES, kindOf, lengthOf, placeOf, progressAt, RACE_ROUTES, ROUTE_IDS, roadOf, routeOf, START_METRES } from './raceRoutes.ts';
+import { boardOf, BOARDS, directionOf, finishOf, FINISH_METRES, isRaceRoute, isRoute, kindOf, LAP_START, lengthOf, LOOP_LINE, LOOP_METRES, placeOf, progressAt, progressNear, RACE_ROUTES, ROUTE_IDS, roadOf, routeOf, START_METRES } from './raceRoutes.ts';
 import { soonest, possible } from '../../../realtime/scoreRules.ts';
 
 test('the routes lie on the climb, between places of the game', () => {
@@ -100,4 +100,54 @@ test('wet races have boards of their own, and the names of the dry ones never ch
     assert.deepEqual([kindOf(board), routeOf(board), roadOf(board)], [kind, route, road]);
   }
   assert.equal(boardOf('time', 'half'), 'time@half');
+});
+
+test('the loop is one lap with one line, on three lanes and a straight', () => {
+  assert.ok(Math.abs(LOOP_METRES - ROAD_LENGTH) < 0.01);
+  assert.equal(thirdLaneAt(LOOP_LINE), 1);
+  assert.ok(Math.abs(finishOf('loop') - LAP_START - LOOP_METRES) < 0.01);
+  assert.equal(directionOf('loop'), 1);
+  assert.deepEqual(ROUTE_IDS, ['full', 'half', 'sprint', 'descent', 'downhill']);
+  assert.deepEqual([isRoute('loop'), isRaceRoute('loop'), isRaceRoute('half'), isRaceRoute('lap')], [false, true, true, false]);
+});
+
+test('a place on the loop is never beyond its end', () => {
+  for (let p = START_METRES; p <= finishOf('loop'); p += 7) {
+    const place = placeOf('loop', p);
+    assert.ok(place >= FINISH_METRES && place < FINISH_METRES + LOOP_METRES, `${p}: ${place}`);
+    assert.ok(Math.abs(progressNear('loop', place, p) - p) < 1e-6);
+  }
+  assert.ok(Math.abs(placeOf('loop', LAP_START) - FINISH_METRES - LOOP_LINE) < 1e-6);
+  assert.ok(Math.abs(placeOf('loop', finishOf('loop')) - FINISH_METRES - LOOP_LINE) < 1e-6);
+});
+
+test('progress grows through the place where the metres of the loop start again', () => {
+  const run = new RaceRun('pack', 'loop');
+  for (let p = START_METRES; p < finishOf('loop') + 5; p += 20) run.follow(placeOf('loop', p), 30, 1000 + p * 30);
+  assert.ok(run.time !== null && !run.missed);
+});
+
+test('rolling back at the start is not a lap, and the climb is not the loop', () => {
+  assert.equal(Math.round(progressNear('loop', placeOf('loop', START_METRES) - 5, START_METRES)), START_METRES - 5);
+  assert.equal(progressNear('loop', 9000, START_METRES), null);
+  const run = new RaceRun('pack', 'loop');
+  run.follow(9000, 10, 5000);
+  assert.ok(run.missed && run.time === null);
+  assert.ok(run.leftOut(9000));
+});
+
+test('rolling back over the line counts nothing, and driving on does', () => {
+  const run = new RaceRun('pack', 'loop');
+  for (const p of [80, 95, 84, 61, 40, 20]) run.follow(placeOf('loop', p), 5, 3000);
+  assert.deepEqual([Math.round(run.farthest), run.missed, run.time], [95, false, null]);
+  run.follow(placeOf('loop', 120), 5, 9000);
+  assert.equal(Math.round(run.farthest), 120);
+});
+
+test('a part of the loop left out is missed, also across its end', () => {
+  const run = new RaceRun('pack', 'loop', 9100);
+  run.follow(placeOf('loop', 9200), 30, 1000);
+  assert.deepEqual([run.missed, run.farthest], [true, 9100]);
+  assert.ok(Math.abs(run.place.distance - placeOf('loop', 9100)) < 1e-6);
+  assert.equal(run.place.direction, 1);
 });

@@ -3,7 +3,7 @@ import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
 import { START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { parseListReply, parseScoreNews, type ListReply, type ScoreRequest } from "../multiplayer/scoreMessages.ts";
 import type { Road } from "../multiplayer/raceMessages.ts";
-import type { RaceRun } from "../race/raceRun.ts";
+import type { ScoredRun } from "../race/raceRun.ts";
 import { forgetRoomScore, useScoreStore, type News, type Trouble } from "./useScoreStore.ts";
 
 export { hearRoomScore, waitForRoomScore } from "./useScoreStore.ts";
@@ -29,9 +29,9 @@ async function ask(message: ScoreRequest): Promise<unknown> {
 }
 
 /** The run driven alone. The server times it too, so it hears of the start, of every kilometre and of the finish. */
-let solo: { run: RaceRun; /** Null: the server cannot count it. */ id: Promise<string | null>; told: number; finished: boolean } | null = null;
+let solo: { run: ScoredRun; /** Null: the server cannot count it. */ id: Promise<string | null>; told: number; finished: boolean } | null = null;
 
-async function begin(run: RaceRun, car: CarId): Promise<string | null> {
+async function begin(run: ScoredRun, car: CarId): Promise<string | null> {
   const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, route: run.route, road: run.road, car }) as { run?: unknown; road?: unknown } | null;
   if (typeof answer?.run !== "string") throw new ScoreError("failed");
   // An older server would put it among the dry ones.
@@ -39,7 +39,7 @@ async function begin(run: RaceRun, car: CarId): Promise<string | null> {
 }
 
 /** Called often from Go on, and asks the server now and then. */
-export function followSolo(run: RaceRun, car: CarId, name: string) {
+export function followSolo(run: ScoredRun, car: CarId, name: string) {
   if (solo?.run !== run) {
     solo = { run, id: begin(run, car), told: START_METRES, finished: false };
     // It is told on the result card, not while driving.

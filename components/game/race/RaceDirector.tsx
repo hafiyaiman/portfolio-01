@@ -13,6 +13,7 @@ import { useRaceChoice } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun, RaceRun } from "./raceRun";
 import { nextStep } from "./raceSteps";
+import { isRoute } from "../multiplayer/raceRoutes";
 import { chooseRoute, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
@@ -60,7 +61,7 @@ export function RaceDirector() {
         activeRun.current = new RaceRun(race.kind, race.route, undefined, race.road);
         // The Race screen and the leaderboard open on the race last driven.
         useRaceChoice.setState({ kind: race.kind });
-        chooseRoute(race.route);
+        if (isRoute(race.route)) chooseRoute(race.route);
       }
       placed.current = { race: race.id, car };
       startHold.on = elapsed < 0;

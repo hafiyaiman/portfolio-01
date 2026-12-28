@@ -1,4 +1,4 @@
-import { isRoute, type RouteId } from "./raceRoutes.ts";
+import { isRoute, type RaceRouteId, type RouteId } from "./raceRoutes.ts";
 
 export { FINISH_METRES, START_METRES } from "./raceRoutes.ts";
 export const JOIN_MS = 15_000, COUNTDOWN_MS = 8000, HELD_SEAT_MS = 60_000;
@@ -28,7 +28,7 @@ export type Racer = {
   outcome: Outcome;
 };
 /** `closes` and `go` are server clock in ms, unsigned 32 bit. `racers` are in order, best first. */
-export type RaceView = { id: number; kind: RaceKind; route: RouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
+export type RaceView = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
 export type RaceRequest =
   | { t: "race-start"; kind: RaceKind; route: RouteId; road: Road }
   | { t: "race-answer"; id: number; join: boolean }

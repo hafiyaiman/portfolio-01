@@ -4,7 +4,7 @@ import type { CarId } from "../garage/catalog.ts";
 import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
-import type { RouteId } from "../multiplayer/raceRoutes.ts";
+import { isRoute, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { closeScreens, openScreen } from "../ui/menuStore.ts";
@@ -25,14 +25,14 @@ export function turnCar(by: 1 | -1) {
 }
 
 /** Begins with the player's own car, the event of the last race and the road as it is now, where none is named. */
-export function openRace(wanted: { kind?: RaceKind; route?: RouteId; road?: Road } = {}) {
-  if (wanted.route) chooseRoute(wanted.route);
+export function openRace(wanted: { kind?: RaceKind; route?: RaceRouteId; road?: Road } = {}) {
+  if (isRoute(wanted.route)) chooseRoute(wanted.route);
   useRaceChoice.setState({ car: useGarageStore.getState().build.car, road: wanted.road ?? roadNow(), ...(wanted.kind && { kind: wanted.kind }) });
   openScreen("race");
 }
 
 /** Fits the car and starts. When that cannot be, nothing changes. */
-export function startChosen(choice: RaceChoice, route: RouteId): "started" | "busy" | "offline" {
+export function startChosen(choice: RaceChoice, route: RaceRouteId): "started" | "busy" | "offline" {
   const { status } = useRoomStore.getState(), { build, save } = useGarageStore.getState(), game = useGameStore.getState();
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";

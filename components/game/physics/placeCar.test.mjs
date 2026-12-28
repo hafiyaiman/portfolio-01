@@ -5,7 +5,8 @@ import { drivingFrame } from '../environment/route.ts';
 import { carBody, movedCar } from './carBody.ts';
 import { climbFrame, climbSurfaceAt } from '../environment/climb.ts';
 import { hasWall, lowerWallAt, medianAt } from '../environment/toll.ts';
-import { ROUTE_IDS } from '../multiplayer/raceRoutes.ts';
+import { nearestLoopPoint, ROAD_WIDTH, roadSurfaceHeightAt } from '../environment/track.ts';
+import { FINISH_METRES, LOOP_LINE, ROUTE_IDS } from '../multiplayer/raceRoutes.ts';
 import { gridPlace, placeCar } from './placeCar.ts';
 
 const calls = {};
@@ -59,4 +60,18 @@ test('impossible places are refused', () => {
   assert.throws(() => placeCar(NaN, 0));
   carBody.current = null;
   assert.throws(() => placeCar(10, 0));
+});
+
+test('eight cars stand behind the line of the loop, on the asphalt and apart', () => {
+  const placed = Array.from({ length: 8 }, (_, grid) => {
+    const { distance, direction, aside } = gridPlace('loop', grid);
+    assert.ok(distance < FINISH_METRES + LOOP_LINE - 4, `${grid}: ${distance}`);
+    placeCar(distance, 0, direction, true, aside);
+    const { x, y, z } = calls.at, near = nearestLoopPoint(x, z);
+    assert.ok(near.away + 1 < ROAD_WIDTH / 2, `${grid}: ${near.away} m aside`);
+    assert.ok(near.distance < LOOP_LINE - 4);
+    assert.ok(Math.abs(y - carBody.cgHeight - 0.25 - roadSurfaceHeightAt(x, z)) < 0.1, `${grid}`);
+    return calls.at;
+  });
+  placed.forEach((a, i) => placed.slice(i + 1).forEach(b => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 2.5)));
 });

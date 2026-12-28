@@ -3,14 +3,14 @@ import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
-import { finishOf, START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
+import { finishOf, START_METRES, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
 import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest, readBests } from "./bests.ts";
-import type { RaceRun } from "./raceRun.ts";
+import { isScored, type RaceRun } from "./raceRun.ts";
 import { canStart, isRacing, isSolo, useRaceStore } from "./useRaceStore.ts";
 
 const REPORT_EVERY_MS = 2000;
@@ -29,7 +29,7 @@ function endSolo() {
   solo.since = null;
 }
 
-function startSolo(kind: RaceKind, route: RouteId, road: Road) {
+function startSolo(kind: RaceKind, route: RaceRouteId, road: Road) {
   endSolo();
   solo.gone = -SOLO_COUNTDOWN_MS - 1;
   const { name } = useRoomStore.getState();
@@ -75,12 +75,12 @@ export function elapsed(): number {
 }
 
 /** "needs-s15": the car on the road cannot score drift points. */
-export function startRace(kind: RaceKind, route: RouteId, road: Road): "started" | "needs-s15" | "busy" | "offline" {
+export function startRace(kind: RaceKind, route: RaceRouteId, road: Road): "started" | "needs-s15" | "busy" | "offline" {
   const { status } = useRoomStore.getState();
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
-  if (status === "joined") sendRace({ t: "race-start", kind, route, road });
+  if (status === "joined") sendRace({ t: "race-start", kind, route: route as RouteId, road });
   else startSolo(kind, route, road);
   return "started";
 }
@@ -128,15 +128,17 @@ export function report(run: RaceRun) {
     reported.kept = true;
     reported.at = -Infinity;
     const { id } = carOf(useGarageStore.getState().build);
-    set({ before: readBests(id, race.route, race.road)[race.kind] ?? null });
-    set({ newBest: keepBest(id, race.kind, race.route, race.road, race.kind === "time" ? Math.round(run.time) : points) });
+    if (isScored(run)) {
+      set({ before: readBests(id, run.route, run.road)[run.kind] ?? null });
+      set({ newBest: keepBest(id, run.kind, run.route, run.road, run.kind === "time" ? Math.round(run.time!) : points) });
+    }
     if (!isSolo(race)) {
       endSoloScore();
-      waitForRoomScore(race.id);
+      if (isScored(run)) waitForRoomScore(race.id);
     }
   }
   if (isSolo(race)) {
-    if (elapsed() >= 0) followSolo(run, carOf(useGarageStore.getState().build).id, useRoomStore.getState().name);
+    if (elapsed() >= 0 && isScored(run)) followSolo(run, carOf(useGarageStore.getState().build).id, useRoomStore.getState().name);
     return reportSolo(run, points, metres);
   }
   // Not stored as told while there is no connection, so it goes out with the next one.
