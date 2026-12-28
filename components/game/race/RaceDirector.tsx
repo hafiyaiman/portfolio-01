@@ -14,6 +14,9 @@ import * as control from "./raceControl";
 import { activeRun, RaceRun } from "./raceRun";
 import { nextStep } from "./raceSteps";
 import { isRoute } from "../multiplayer/raceRoutes";
+import { localStatus } from "../multiplayer/connection";
+import { followPacks, packNow, practise } from "../packs/packControl";
+import { packPlace } from "../packs/packPlace";
 import { chooseRoute, drivesLevelled, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
@@ -77,7 +80,13 @@ export function RaceDirector() {
       const { x, z } = car!.translation();
       if (worldGround.ready(x, z) && !localCar.held) control.armSolo();
     }
-    control.report(activeRun.current!);
+    const run = activeRun.current!;
+    control.report(run);
+    if (race.kind !== "pack") return;
+    const { routeDistance, teleport } = localCar.state, { x, y, z } = car!.translation(), now = packNow();
+    practise({ metres: routeDistance, driving: localStatus() === "driving", teleport, position: [x, y, z] });
+    const place = routeDistance === null || localCar.held ? null : packPlace(routeDistance, { x, z }, run.farthest);
+    if (place) followPacks(place.metres, place.across, now);
   }, -3.2);
   return null;
 }

@@ -225,9 +225,9 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     const rpm = Math.max(coupled, engine.idle + (engine.launch - engine.idle) * input.throttle);
     const spooled = engine.turbo && input.throttle > 0.05 ? clamp((rpm - 1100) / 900, 0, 1) * Math.min(1, input.throttle * 1.3) : 0;
     this.boost += (spooled - this.boost) * (1 - Math.exp(-dt / (spooled > this.boost ? 0.3 : 0.12)));
-    const full = engineTorque(engine, rpm) * (1 - engine.turbo + engine.turbo * this.boost);
+    const full = engineTorque(engine, rpm) * (1 - engine.turbo + engine.turbo * this.boost) * this.strength;
     const limit = input.direction === -1 ? clamp(1 - Math.max(0, -this.forwardSpeed) / 8, 0, 1)
-      : clamp((engine.topSpeed - this.forwardSpeed) / 1.5, 0, 1);
+      : clamp((engine.topSpeed * Math.cbrt(this.strength) - this.forwardSpeed) / 1.5, 0, 1);
     // In a bend a steered wheel covers more road than the car does along its own length.
     const spins = this.wheels.slice(0, 2).map(({ contact, omega, velocity }) => {
       const road = contact ? Math.abs(velocity.dot(this.forward) * Math.cos(this.steer) + velocity.dot(this.right) * Math.sin(this.steer)) : speed;

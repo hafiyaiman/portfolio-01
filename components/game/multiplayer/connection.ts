@@ -1,3 +1,4 @@
+import { receivePacks } from "../packs/usePackStore.ts";
 import { Quaternion, Vector3 } from "three";
 import { decodeBuild, encodeBuild } from "../garage/buildCode.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
@@ -199,7 +200,7 @@ function receive(message: ServerMessage) {
   } else if (message.t === "race") {
     receiveRace(message.race);
   } else if (message.t === "packs") {
-    // Nothing shows them yet.
+    receivePacks(message.packs);
   } else if (message.t === "scored") {
     hearRoomScore(message.race, message.news);
   } else if (message.t === "leave") {

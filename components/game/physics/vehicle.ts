@@ -81,6 +81,8 @@ export abstract class Vehicle {
   boost = 0;
   /** Share of its dry grip that the road leaves the tires. */
   surface = 1;
+  /** How strong the engine is, as a share of what it was built for. Only front-driven cars know it. */
+  strength = 1;
   /** Driving aids at work in the last step, for the lamps on the dashboard. */
   aids = { abs: false, stability: false };
   protected p = new Vector3();

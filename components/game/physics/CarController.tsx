@@ -13,6 +13,7 @@ import {
 } from "@react-three/rapier";
 import { Group, Quaternion, Vector3 } from "three";
 import type { DrivingRoute } from "../environment/importedWorld";
+import { CLIMB_LENGTH } from "../environment/climb";
 import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
@@ -37,6 +38,9 @@ import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
 import { levelledCar } from "../packs/levelled";
+import { ownEffect, ownTailwind, packNow } from "../packs/packControl";
+import { pushCar, strengthOf } from "../packs/packDrive";
+import { safeSpeed } from "../packs/safeSpeed";
 import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
 import { resolveDrive } from "./driveDirection";
@@ -359,6 +363,7 @@ export function CarController({ route }: Props) {
     controls.current.handbrake = isHandbrake;
 
     v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));
+    v.strength = strengthOf(ownTailwind());
     const touched = rawThrottle > 0 || rawBrake > 0 || isHandbrake;
     v.step(
       rb,
@@ -376,6 +381,9 @@ export function CarController({ route }: Props) {
       },
       dt,
     );
+    const { turbo } = ownEffect(packNow());
+    if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
+      pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
     if (waiting) startLine.step(rb);
     else {
       startLine.release();
