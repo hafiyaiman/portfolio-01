@@ -1,3 +1,4 @@
+import { mistShare } from "../graphics/thickMist.ts";
 import { nearestLoopPoint } from "../environment/track.ts";
 import { routeFrame } from "../environment/route.ts";
 import { FINISH_METRES } from "../multiplayer/raceRoutes.ts";
@@ -8,6 +9,7 @@ import { activeRun } from "../race/raceRun.ts";
 import { inPackRace, isRacing, isSolo, useRaceStore } from "../race/useRaceStore.ts";
 import type { EffectId, PackRequest } from "./packMessages.ts";
 import { ALONE, PACK, PackGame, type Seen } from "./packRules.ts";
+import { LEAPS } from "./pathOf.ts";
 import { PACK_ROWS } from "./packRows.ts";
 import { ownPacks, receivePacks } from "./usePackStore.ts";
 
@@ -124,6 +126,12 @@ export function slotShielded(slot: number, now: number): boolean {
   return !!racer && shielded(racer.grid, now);
 }
 
+/** Whether something stands on the roof of the player in a seat: an open Payung, or a monkey that jumps on it. */
+export function slotTopped(slot: number, now: number): boolean {
+  const racer = useRaceStore.getState().race?.racers.find(one => one.slot === slot);
+  return !!racer && (shielded(racer.grid, now) || !!ownPacks()?.flights.some(({ pack, to, lands }) => pack === "monyet" && to === racer.grid && lands !== null && since(lands, now) < LEAPS));
+}
+
 export type OwnEffect = { /** Share of its time that is left. */ turbo: number; slide: boolean; /** Share of its time that is left. */ mist: number; /** Share of its time that has passed. Null when the car does not spin. */ spin: number | null };
 const NOTHING: OwnEffect = { turbo: 0, slide: false, mist: 0, spin: null };
 
@@ -137,6 +145,12 @@ export function ownEffect(now: number): OwnEffect {
   };
   const left = (what: EffectId) => { const share = passed(what); return share === null ? 0 : 1 - share; };
   return { turbo: left("turbo"), slide: passed("slide") !== null, mist: left("mist"), spin: passed("spin") };
+}
+
+/** How thick the mist round this player's car is, 0 to 1. */
+export function ownMist(now: number): number {
+  const { own } = useRaceStore.getState(), mist = own === null ? undefined : ownPacks()?.effects.find(({ grid, what }) => grid === own && what === "mist");
+  return mist ? mistShare(since(now, mist.from), since(mist.until, now)) : 0;
 }
 
 const BEHIND = { from: 400, full: 1000, most: 0.04 };

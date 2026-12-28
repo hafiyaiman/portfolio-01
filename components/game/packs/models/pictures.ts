@@ -1,4 +1,8 @@
 import { CanvasTexture, SRGBColorSpace, type Texture } from "three";
+import { FUR_AREA, PALE_AREA, SKIN_AREA } from "./monkey.ts";
+import type { Area } from "./shapes.ts";
+import { PACK } from "../packRules.ts";
+import { SPILL_WIDE } from "./spill.ts";
 import { ENAMEL_AREA, STEEL_AREA } from "./tiffin.ts";
 
 type Draw = CanvasRenderingContext2D;
@@ -157,4 +161,113 @@ export function lightPicture(): Texture {
     }
     draw.putImageData(image, 0, 0);
   });
+}
+
+/** The coat of a macaque, hair by hair: brown and olive on its back, pale on its belly, and next to it bare skin. */
+export function furPicture(): Texture {
+  const SIZE = 1024;
+  return picture(SIZE, SIZE, draw => {
+    const random = dice(61), coat = ([u0, u1]: Area, ground: string, hairs: string[], many: number) => {
+      const from = u0 * SIZE - 5, wide = (u1 - u0) * SIZE + 10;
+      draw.save();
+      draw.beginPath(); draw.rect(from, 0, wide, SIZE); draw.clip();
+      draw.fillStyle = ground; draw.fillRect(from, 0, wide, SIZE);
+      // Darker and lighter tufts first, then single hairs that all lie about the same way.
+      for (let i = 0; i < 150; i++) {
+        const x = from + random() * wide, y = random() * SIZE, r = 20 + random() * 50, blot = draw.createRadialGradient(x, y, 0, x, y, r);
+        blot.addColorStop(0, random() < 0.55 ? "rgba(30,18,8,.2)" : "rgba(235,205,150,.13)"); blot.addColorStop(1, "rgba(0,0,0,0)");
+        draw.fillStyle = blot; draw.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+      for (let i = 0; i < many; i++) {
+        const x = from + random() * wide, y = random() * SIZE, long = 16 + random() * 30, lean = (random() - 0.5) * 14 + 5 * Math.sin(y * 0.02 + x * 0.013);
+        draw.strokeStyle = hairs[Math.floor(random() * hairs.length)]; draw.globalAlpha = 0.25 + random() * 0.5; draw.lineWidth = 0.8 + random() * 1.5;
+        draw.beginPath(); draw.moveTo(x, y); draw.quadraticCurveTo(x + lean * 0.3, y + long * 0.5, x + lean, y + long); draw.stroke();
+      }
+      draw.restore();
+    };
+    coat(FUR_AREA, "#7a5f3f", ["#3c2a18", "#54402a", "#9a7a4e", "#b8955f", "#d2b27c", "#6b5a38"], 15000);
+    coat(PALE_AREA, "#c2b39a", ["#e9dfca", "#f3ecdb", "#a08d70", "#8a775c", "#d8c8a8"], 5200);
+    const from = SKIN_AREA[0] * SIZE - 8, wide = SIZE - from;
+    draw.fillStyle = "#c98f7c"; draw.fillRect(from, 0, wide, SIZE);
+    for (let i = 0; i < 900; i++) { draw.fillStyle = random() < 0.5 ? "rgba(120,60,48,.14)" : "rgba(246,206,186,.14)"; draw.beginPath(); draw.arc(from + random() * wide, random() * SIZE, 2 + random() * 9, 0, 7); draw.fill(); }
+    draw.lineWidth = 1.4;
+    for (let i = 0; i < 90; i++) { const x = from + random() * wide, y = random() * SIZE; draw.strokeStyle = "rgba(92,44,36,.35)"; draw.beginPath(); draw.moveTo(x, y); draw.quadraticCurveTo(x + 14, y + (random() - 0.5) * 12, x + 26 + random() * 20, y + (random() - 0.5) * 10); draw.stroke(); }
+  });
+}
+
+/** Spilled teh tarik from above: a pool with a ragged edge, splashes round it, and foam that has drifted together. `surface` is how rough it is, in green, and its relief, in red. */
+export function teaPictures(): { map: Texture; surface: Texture } {
+  const SIZE = 1024, HALF = SIZE / 2, POOL = HALF * PACK.spillWide / SPILL_WIDE;
+  const edge = (angle: number) => POOL * (0.93 + 0.05 * Math.sin(angle * 3 + 1) + 0.035 * Math.sin(angle * 7 + 2.4) + 0.025 * Math.sin(angle * 13));
+  const pool = (draw: Draw, by: number) => { draw.beginPath(); for (let i = 0; i <= 160; i++) { const a = i / 160 * Math.PI * 2, r = edge(a) * by; draw.lineTo(HALF + Math.cos(a) * r, HALF + Math.sin(a) * r); } draw.closePath(); };
+  const random = dice(97);
+  const drops = Array.from({ length: 46 }, () => ({ a: random() * Math.PI * 2, out: 1.0 + random() * random() * 0.2, r: 4 + random() * random() * 24, long: 1 + random() * 1.4 }));
+  // Foam drifts together in patches, most of them along the edge.
+  const patches = Array.from({ length: 17 }, (_, i) => ({ a: i * 2.4 + random(), out: i < 11 ? 0.72 + random() * 0.16 : random() * 0.55, wide: 0.1 + random() * 0.3, deep: 14 + random() * 30 }));
+  const foam = patches.flatMap(({ a, out, wide, deep }) => Array.from({ length: 20 + Math.round(wide * 120) }, () => {
+    const angle = a + (random() + random() - 1) * wide / Math.max(0.3, out), r = edge(angle) * out + (random() + random() - 1) * deep;
+    return { x: HALF + Math.cos(angle) * r, y: HALF + Math.sin(angle) * r, r: 2 + random() ** 3 * 14 };
+  }));
+  const splash = (draw: Draw, fill: string) => {
+    draw.fillStyle = fill;
+    for (const { a, out, r, long } of drops) {
+      const away = edge(a) * out; draw.beginPath(); draw.ellipse(HALF + Math.cos(a) * away, HALF + Math.sin(a) * away, r * long, r, a, 0, 7); draw.fill();
+    }
+  };
+  const map = picture(SIZE, SIZE, draw => {
+    splash(draw, "rgba(98,58,20,.92)");
+    // Thin at the edge, where the road shows through, and milky where it is deep.
+    pool(draw, 1); draw.fillStyle = "rgba(62,34,10,.86)"; draw.fill();
+    pool(draw, 0.965); draw.fillStyle = "rgba(110,66,22,.96)"; draw.fill();
+    draw.save(); pool(draw, 0.965); draw.clip();
+    const deep = draw.createRadialGradient(HALF * 0.9, HALF * 1.05, POOL * 0.1, HALF, HALF, POOL);
+    deep.addColorStop(0, "rgba(158,102,42,1)"); deep.addColorStop(0.6, "rgba(136,84,32,.85)"); deep.addColorStop(1, "rgba(110,66,22,0)");
+    draw.fillStyle = deep; draw.fillRect(0, 0, SIZE, SIZE);
+    // Condensed milk that has not mixed yet.
+    draw.lineCap = "round";
+    for (let i = 0; i < 26; i++) {
+      const start = random() * 6.3, r = POOL * (0.15 + random() * 0.7); draw.strokeStyle = `rgba(200,154,90,${0.08 + random() * 0.18})`; draw.lineWidth = 3 + random() * 15;
+      draw.beginPath(); for (let k = 0; k <= 14; k++) { const a = start + k * 0.1, away = r + k * 4 + Math.sin(k * 0.7 + i) * 9; draw.lineTo(HALF + Math.cos(a) * away, HALF + Math.sin(a) * away); } draw.stroke();
+    }
+    draw.restore();
+    for (const { x, y, r } of foam) {
+      draw.fillStyle = "rgba(222,194,146,.6)"; draw.beginPath(); draw.arc(x, y, r, 0, 7); draw.fill();
+      if (r > 4) { draw.strokeStyle = "rgba(100,62,24,.7)"; draw.lineWidth = 1.3; draw.stroke(); draw.fillStyle = "rgba(255,253,244,.95)"; draw.beginPath(); draw.arc(x - r * 0.3, y - r * 0.3, r * 0.28, 0, 7); draw.fill(); }
+    }
+  });
+  const surface = picture(SIZE, SIZE, draw => {
+    draw.fillStyle = "rgb(60,26,0)"; draw.fillRect(0, 0, SIZE, SIZE);
+    for (const { x, y, r } of foam) { draw.fillStyle = "rgb(150,120,0)"; draw.beginPath(); draw.arc(x, y, r, 0, 7); draw.fill(); if (r > 4) { draw.fillStyle = "rgb(210,90,0)"; draw.beginPath(); draw.arc(x, y, r * 0.55, 0, 7); draw.fill(); } }
+  }, false);
+  return { map, surface };
+}
+
+/** A ribbed glass above, and tea with foam on it below. */
+export function glassPicture(): Texture {
+  const WIDTH = 512, HEIGHT = 512;
+  return picture(WIDTH, HEIGHT, draw => {
+    const random = dice(19);
+    for (let i = 0; i < 16; i++) {
+      const x = i / 16 * WIDTH, wide = WIDTH / 16, rib = draw.createLinearGradient(x, 0, x + wide, 0);
+      rib.addColorStop(0, "rgba(120,150,150,.85)"); rib.addColorStop(0.18, "rgba(240,252,250,.9)"); rib.addColorStop(0.4, "rgba(190,214,212,.42)"); rib.addColorStop(0.85, "rgba(170,196,194,.42)"); rib.addColorStop(1, "rgba(105,135,134,.85)");
+      draw.fillStyle = rib; draw.fillRect(x, 0, wide + 1, HEIGHT / 2);
+    }
+    // Tea has dried in runs on the glass.
+    for (let i = 0; i < 44; i++) { draw.fillStyle = `rgba(178,112,62,${0.2 + random() * 0.4})`; draw.beginPath(); draw.ellipse(random() * WIDTH, random() * HEIGHT / 2, 5 + random() * 12, 14 + random() * 44, 0, 0, 7); draw.fill(); }
+    draw.fillStyle = "#c08550"; draw.fillRect(0, HEIGHT / 2, WIDTH, HEIGHT / 2);
+    for (let i = 0; i < 240; i++) { draw.fillStyle = random() < 0.4 ? "rgba(250,234,206,.8)" : "rgba(146,88,46,.3)"; draw.beginPath(); draw.arc(random() * WIDTH, HEIGHT / 2 + 8 + random() * HEIGHT / 2, 2 + random() * 9, 0, 7); draw.fill(); }
+  });
+}
+
+/** One puff of mist: soft at its edge, with thicker and thinner places. */
+export function puffPicture(): Texture {
+  const SIZE = 256;
+  return picture(SIZE, SIZE, draw => {
+    const random = dice(29);
+    for (let i = 0; i < 130; i++) {
+      const a = random() * 6.3, away = random() ** 0.7 * SIZE * 0.27, x = SIZE / 2 + Math.cos(a) * away, y = SIZE / 2 + Math.sin(a) * away, r = 18 + random() * 40, puff = draw.createRadialGradient(x, y, 0, x, y, r);
+      puff.addColorStop(0, "rgba(255,255,255,.11)"); puff.addColorStop(0.5, "rgba(255,255,255,.05)"); puff.addColorStop(1, "rgba(255,255,255,0)");
+      draw.fillStyle = puff; draw.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+  }, false);
 }

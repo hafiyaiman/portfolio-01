@@ -15,7 +15,7 @@ import type { CarId } from "../garage/catalog";
 import { LoadBoundary } from "../models/LoadBoundary";
 import { carBody } from "../physics/carBody";
 import { Bots, botPlayers } from "./bots";
-import { packNow, slotShielded } from "../packs/packControl";
+import { packNow, slotShielded, slotTopped } from "../packs/packControl";
 import { buildOf, listener, remotes, serverClock, type Remote } from "./connection";
 import { FriendLights, fogDensity } from "./friendLights";
 import { localCar } from "./localCar";
@@ -220,9 +220,9 @@ function Cars({ bots: botCount }: { bots: number }) {
       }
       const tag = tags.current.get(slot), { pose } = remote, state = remote.track.latest;
       const tagged = remote.drawn && pose.position.distanceTo(camera.position) < TAG_DISTANCE;
-      // Above an open Payung, which others have to see before they throw something.
+      // Others have to see an open Payung before they throw something.
       const payung = tagged && slotShielded(slot, packNow());
-      if (tag?.place) tag.place.position.copy(pose.position).y += payung ? 0.9 : 0;
+      if (tag?.place) tag.place.position.copy(pose.position).y += tagged && slotTopped(slot, packNow()) ? 0.9 : 0;
       if (tag?.label) {
         tag.label.style.display = tagged ? "" : "none";
         tag.label.dataset.payung = String(payung);

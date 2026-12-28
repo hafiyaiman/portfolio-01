@@ -6,7 +6,7 @@ import { FINISH_METRES, LAP_START, LOOP_METRES, placeOf } from '../multiplayer/r
 import { brief, car, dt, follow, open, R, tidy, worlds } from '../physics/climbDriver.mjs';
 import { gripOf } from '../physics/roadGrip.ts';
 import { levelledCar } from './levelled.ts';
-import { pushCar, strengthOf } from './packDrive.ts';
+import { gripUnder, pushCar, strengthOf } from './packDrive.ts';
 import { PACK } from './packRules.ts';
 import { PACK_ROWS } from './packRows.ts';
 import { safeSpeed } from './safeSpeed.ts';
@@ -74,4 +74,8 @@ test('4 percent more speed is 4 percent', () => {
   const plain = topSpeed(0), more = topSpeed(0.04);
   console.log(`${(plain * 3.6).toFixed(1)} km/h, with a full tailwind ${(more * 3.6).toFixed(1)} km/h`);
   assert.ok(more / plain > 1.03 && more / plain < 1.05, `${more / plain}`);
+});
+
+test('spilled tea takes half of the grip, and only while the car slides', () => {
+  assert.deepEqual([gripUnder(1, true), gripUnder(0.75, true), gripUnder(1, false), gripUnder(0.75, false)], [0.5, 0.375, 1, 0.75]);
 });

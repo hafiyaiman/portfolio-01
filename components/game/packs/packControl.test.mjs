@@ -11,7 +11,7 @@ const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts'
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const race = await import('../race/raceControl.ts');
-const { followPacks, openedAt, ownEffect, packNow, practise, tailwind, spendPack, shielded, slotShielded, followHits } = await import('./packControl.ts');
+const { followPacks, openedAt, ownEffect, ownMist, slotTopped, packNow, practise, tailwind, spendPack, shielded, slotShielded, followHits } = await import('./packControl.ts');
 const { ownPacks, receivePacks, usePackStore } = await import('./usePackStore.ts');
 const { PACK_ROWS } = await import('./packRows.ts');
 const { LAP_START, placeOf } = await import('../multiplayer/raceRoutes.ts');
@@ -248,4 +248,22 @@ test('alone, only packs that work without another driver are drawn, and the monk
     race.leaveRace();
   }
   assert.deepEqual([...drawn], ['turbo', 'payung', 'teh', 'monyet']);
+});
+
+test('the mist closes in and lifts in 0.4 s, only for the driver who is in it', t => {
+  racing(t);
+  packs({ effects: [{ grid: 0, what: 'mist', from: 1000, until: 4000 }] });
+  assert.deepEqual([900, 1200, 2500, 3800, 4100].map(ownMist), [0, 0.5, 1, 0.5, 0]);
+  packs({ effects: [{ grid: 1, what: 'mist', from: 1000, until: 4000 }] });
+  assert.equal(ownMist(2500), 0);
+});
+
+test('a name stands higher above an open Payung, and while a monkey jumps on the roof', t => {
+  racing(t);
+  const slot = useRaceStore.getState().race.racers.find(racer => racer.grid === 1).slot;
+  assert.equal(slotTopped(slot, 1000), false);
+  packs({ shields: [{ grid: 1, until: 2000 }] });
+  assert.deepEqual([1000, 2100].map(now => slotTopped(slot, now)), [true, false]);
+  packs({ flights: [{ id: 1, pack: 'monyet', by: 0, to: 1, used: 1000, lands: 2500, mark: null }] });
+  assert.deepEqual([1500, 2150, 2300, 2500].map(now => slotTopped(slot, now)), [false, false, true, true]);
 });

@@ -17,6 +17,7 @@ import { isRoute } from "../multiplayer/raceRoutes";
 import { localStatus } from "../multiplayer/connection";
 import { followHits, followPacks, packNow, practise } from "../packs/packControl";
 import { packPlace } from "../packs/packPlace";
+import { usePackStore } from "../packs/usePackStore";
 import { chooseRoute, drivesLevelled, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
@@ -30,7 +31,7 @@ export function RaceDirector() {
 
   useEffect(() => {
     const probe = new URLSearchParams(window.location.search).has("perf");
-    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore };
+    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore, packs: usePackStore };
     return letGo;
   }, []);
 

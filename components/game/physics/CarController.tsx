@@ -39,7 +39,7 @@ import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
 import { levelledCar } from "../packs/levelled";
 import { ownEffect, ownTailwind, packNow } from "../packs/packControl";
-import { pushCar, strengthOf } from "../packs/packDrive";
+import { gripUnder, pushCar, strengthOf } from "../packs/packDrive";
 import { safeSpeed } from "../packs/safeSpeed";
 import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
@@ -362,7 +362,8 @@ export function CarController({ route }: Props) {
     controls.current.braking = drive.braking || isHandbrake;
     controls.current.handbrake = isHandbrake;
 
-    v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));
+    const { turbo, slide } = ownEffect(packNow());
+    v.surface = gripUnder(grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState())), slide);
     v.strength = strengthOf(ownTailwind());
     const touched = rawThrottle > 0 || rawBrake > 0 || isHandbrake;
     v.step(
@@ -381,7 +382,6 @@ export function CarController({ route }: Props) {
       },
       dt,
     );
-    const { turbo } = ownEffect(packNow());
     if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
       pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
     if (waiting) startLine.step(rb);
@@ -425,7 +425,8 @@ export function CarController({ route }: Props) {
       multiplier: score.multiplier,
       drifting: score.active,
       grounded: v.grounded,
-      grip: v.surface,
+      // Of the road itself: spilled tea does not make it wet.
+      grip: grip.grip,
       abs: state.absLamp > 0,
       stability: state.stabilityLamp > 0,
     });

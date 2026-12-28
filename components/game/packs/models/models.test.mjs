@@ -4,7 +4,10 @@ import { Box3 } from 'three';
 import { CAR_IDS } from '../../garage/cars.ts';
 import { TIFFIN_HEIGHT, tiffinGeometry } from './tiffin.ts';
 import { ROOFS, UMBRELLA_WIDE, umbrellaGeometry } from './umbrella.ts';
+import { MONKEY_LONG, monkeyGeometry } from './monkey.ts';
+import { glassGeometry, spillGeometry } from './spill.ts';
 import { bob, popSize } from './../packPop.ts';
+import { PACK } from '../packRules.ts';
 import { PACK_ROWS } from './../packRows.ts';
 import { boxPhase } from './../boxPhase.ts';
 
@@ -65,4 +68,27 @@ test('a pack opens on touch, is gone after 0.3 s and comes back', () => {
   assert.equal(boxPhase(taken, 900, 4999), 1);
   assert.equal(boxPhase(taken, 900, 5000), 0, 'back by the clock');
   assert.equal(boxPhase({ ...taken, back: 100 }, null, 2 ** 32 - 3000), 1, 'while the clock begins again at 0');
+});
+
+test('the monkey is about 0.6 m from nose to rump, stands on the road, looks ahead and gallops', () => {
+  const geometry = monkeyGeometry(), { min, max } = closed(geometry), { position } = geometry.attributes, [second] = geometry.morphAttributes.position;
+  assert.ok(MONKEY_LONG > 0.55 && MONKEY_LONG < 0.7);
+  assert.ok(triangles(geometry) <= 3000, `${triangles(geometry)}`);
+  assert.ok(Math.abs(min.y) < 0.03 && max.y > 0.35 && max.y < 0.75, `${min.y} to ${max.y}`);
+  // Its tail is as long as itself.
+  assert.ok(max.z > 0.3 && min.z < -0.6, `${min.z} to ${max.z}`);
+  assert.ok(geometry.attributes.uv && geometry.attributes.color);
+  let lowest = Infinity, moved = 0;
+  for (let i = 0; i < position.count; i++) { lowest = Math.min(lowest, second.getY(i)); moved = Math.max(moved, Math.abs(second.getZ(i) - position.getZ(i))); }
+  assert.ok(Math.abs(lowest) < 0.05 && moved > 0.2, 'its legs reach out and gather');
+});
+
+test('the tea lies flat, 3 m wide, with a glass on its side', () => {
+  const { min, max } = closed(spillGeometry());
+  assert.ok(max.x - min.x >= PACK.spillWide && max.x - min.x < PACK.spillWide + 0.8 && max.y - min.y < 0.03);
+  assert.ok(spillGeometry().attributes.normal.getY(0) > 0.9);
+  const glass = closed(glassGeometry());
+  assert.ok(Math.abs(glass.min.y) < 0.01 && glass.max.x - glass.min.x > glass.max.y, 'it lies');
+  // Drawn in one shape only.
+  for (const geometry of [spillGeometry(), glassGeometry()]) assert.deepEqual(geometry.morphAttributes, {});
 });

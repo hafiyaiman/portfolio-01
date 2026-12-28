@@ -30,6 +30,7 @@ import {
   type WebGLRenderTarget,
 } from "three";
 import { gloomAir } from "../hunt/gloom";
+import { ownMist, packNow } from "../packs/packControl";
 import { startFrame } from "../environment/route";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
@@ -64,6 +65,7 @@ import { daylight, daylightStep, nightUniforms } from "./nightLights";
 import { StreetLamps } from "./StreetLamps";
 import { Rain } from "./Rain";
 import { sunlight, turnSun } from "./sunlight";
+import { thickenAir } from "./thickMist";
 import { wetAir, wetUniforms } from "./wetRoad";
 import { createSkyUniforms, REFLECTION_LAYER, Ridges, Sky, type SkyUniforms } from "./Sky";
 import { useQuality } from "./useGraphicsStore";
@@ -192,8 +194,11 @@ function Air({ sun, uniforms, viewDistance, fine }: {
     airAt(y, viewDistance, air.current, skies, day);
     setDaylight(day, skies, air.current.cover);
     gloomAir(air.current, seconds);
+    // The mist of a pack hides the sky as well.
+    const thick = ownMist(packNow());
+    thickenAir(air.current, thick);
     flash(uniforms, air.current, skies.storm, still);
-    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, skies);
+    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, thick > 0 ? { ...skies, mist: Math.max(skies.mist ?? 0, thick) } : skies);
     showNight(uniforms, fine);
     setRain(skies, air.current, seconds, fine);
   }, PRIORITY);

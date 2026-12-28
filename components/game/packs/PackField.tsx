@@ -2,24 +2,21 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
-import { Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, TextureLoader, Vector3, type BufferGeometry, type Camera, type Material, type Texture } from "three";
+import { Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, TextureLoader, Vector3, type BufferGeometry, type Camera, type Material, type Scene, type Texture } from "three";
 import { routeFrame } from "../environment/route";
 import { roadSurfaceHeightAt } from "../environment/track";
-import { CARS } from "../garage/cars";
-import type { CarId } from "../garage/catalog";
-import { useGarageStore } from "../garage/useGarageStore";
 import { borrowSky, returnSky, useDaylightStep } from "../graphics/Lighting";
+import { useReducedMotion } from "../graphics/useReducedMotion";
 import { weatherLit } from "../graphics/weathering";
-import { buildOf, remotes } from "../multiplayer/connection";
-import { localCar } from "../multiplayer/localCar";
 import { MAX_PLAYERS } from "../multiplayer/protocol";
 import { LAP_START, placeOf } from "../multiplayer/raceRoutes";
 import { useRaceStore, type RaceState } from "../race/useRaceStore";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { boxPhase } from "./boxPhase";
+import { carOf, createThings, drawMist, drawMonkeys, drawSpills, toRoof, type Things } from "./drawThings";
 import { batikPicture, lightPicture, tiffinPictures } from "./models/pictures";
 import { tiffinGeometry } from "./models/tiffin";
-import { ROOF_BEHIND, ROOFS, umbrellaGeometry } from "./models/umbrella";
+import { umbrellaGeometry } from "./models/umbrella";
 import { openedAt, packNow, shielded } from "./packControl";
 import { bob, popSize, spring } from "./packPop";
 import { PACK_ROWS } from "./packRows";
@@ -28,6 +25,8 @@ import { ownPacks } from "./usePackStore";
 const ABOVE_ROAD = 0.45, TURN_SECONDS = 4, SEEN = 420;
 /** Seconds in which a pack comes back, and in which an umbrella opens or folds. */
 const GROWS = 0.35, OPENS = 0.35;
+/** Room for the tins that monkeys carry. */
+const CARRIED = 16;
 
 /** While the packs lie on the road for this player. */
 const packsOut = ({ race, own }: RaceState) => race?.kind === "pack" && own !== null && (race.phase === "countdown" || race.phase === "racing");
@@ -44,7 +43,7 @@ function createParts(ground: Texture) {
   const { map, surface } = tiffinPictures(), batik = batikPicture(), light = lightPicture();
   const metal = () => weatherLit(new MeshStandardMaterial({ map, roughnessMap: surface, metalnessMap: surface, roughness: 1, metalness: 1, vertexColors: true, side: DoubleSide }), ground, "sheet");
   const tin = metal(), frame = metal(), cloth = weatherLit(new MeshStandardMaterial({ map: batik, roughness: 0.82, vertexColors: true, side: DoubleSide }), ground, "sheet");
-  const tins = instanced(tiffinGeometry(), tin, PACK_ROWS.length * 4), umbrellas = instanced(umbrellaGeometry(), [cloth, frame], MAX_PLAYERS);
+  const tins = instanced(tiffinGeometry(), tin, PACK_ROWS.length * 4 + CARRIED), umbrellas = instanced(umbrellaGeometry(), [cloth, frame], MAX_PLAYERS);
   // It shines a little by itself, so that shade and night do not hide it.
   tin.emissiveMap = map;
   tin.emissive = new Color("#ffffff");
@@ -78,30 +77,20 @@ const matrix = new Matrix4(), turn = new Quaternion(), place = new Vector3(), si
 
 /** Where the roof of a driver's car is, in `place` and `turn`. False when the car is not seen. */
 function findRoof(grid: number): boolean {
-  const { race, own } = useRaceStore.getState();
-  let car: CarId | undefined;
-  if (grid === own) {
-    car = useGarageStore.getState().build.car;
-    place.fromArray(localCar.state.position);
-    turn.fromArray(localCar.state.rotation);
-  } else {
-    const slot = race!.racers.find(racer => racer.grid === grid)?.slot, friend = slot === null || slot === undefined ? undefined : remotes.get(slot);
-    if (!friend?.drawn) return false;
-    car = buildOf(friend.player)?.car;
-    place.copy(friend.pose.position);
-    turn.copy(friend.pose.rotation);
-  }
-  if (!car) return false;
-  place.add(size.set(0, ROOFS[car] - CARS[car].spec.cgHeight, -ROOF_BEHIND).applyQuaternion(turn));
-  return true;
+  const car = carOf(grid, place, turn);
+  if (car) toRoof(car, place, turn);
+  return car !== null;
 }
 
 /** Says how far one instance has moved into its second shape. */
 const shape = new Mesh();
-function add(mesh: InstancedMesh, moved: number) {
-  mesh.setMatrixAt(mesh.count, matrix);
+function addShape(mesh: InstancedMesh, moved: number) {
   shape.morphTargetInfluences = [moved];
   mesh.setMorphAt(mesh.count++, shape);
+}
+function add(mesh: InstancedMesh, moved: number) {
+  mesh.setMatrixAt(mesh.count, matrix);
+  addShape(mesh, moved);
 }
 
 /** Room for the shapes of all instances, which `dispose` takes away. three makes as much room as there are instances just then. */
@@ -138,7 +127,6 @@ function drawPacks({ tins, halo, pool }: Parts, boxes: Box[], { position: eye, q
     matrix.compose(place, spin.setFromAxisAngle(OUT, seconds * 0.35 + box.box).premultiply(facing), size.setScalar(Math.max(0.01, shine * 1.7)));
     halo.setMatrixAt(halo.count++, matrix);
   }
-  finish(tins);
   for (const mesh of [halo, pool]) {
     mesh.visible = mesh.count > 0;
     mesh.instanceMatrix.needsUpdate = true;
@@ -167,32 +155,46 @@ function finish(mesh: InstancedMesh) {
   mesh.morphTexture!.needsUpdate = true;
 }
 
-function reflect({ shiny }: Parts, sky: Texture) {
+/** Spills, monkeys and mist. The tins that monkeys carry stand behind those on the road in the same list. */
+function drawThings(things: Things, { tins }: Parts, { position: eye }: Camera, scene: Scene, seconds: number, still: boolean) {
+  drawSpills(things, eye);
+  drawMonkeys(things, eye, seconds, addShape, at => { matrix.copy(at); add(tins, 0); });
+  drawMist(things, scene.fog?.color ?? null, seconds, still);
+  finish(tins);
+}
+
+function reflect({ shiny }: { shiny: MeshStandardMaterial[] }, sky: Texture) {
   for (const material of shiny) material.envMap = sky;
 }
 
-/** The packs on the road and the umbrellas over the cars. Nothing collides with them. */
+/** The packs on the road and what comes out of them. Nothing collides with them. */
 function Field() {
   const ground = useLoader(TextureLoader, GROUND_TEXTURE), three = useThree(state => state.get), step = useDaylightStep();
+  const still = useReducedMotion(), things = useMemo(() => createThings(ground), [ground]);
   const parts = useMemo(() => createParts(ground), [ground]), boxes = useMemo(() => placesOfPacks(), []), open = useRef(new Map<number, number>());
   useEffect(() => {
     const sky = borrowSky(three().gl, step);
     reflect(parts, sky.target.texture);
+    reflect(things, sky.target.texture);
     return () => returnSky(sky);
-  }, [parts, step, three]);
+  }, [parts, things, step, three]);
   useEffect(() => {
     const { gl, camera, scene } = three();
     // Made ready before the first of them is seen.
-    for (const mesh of [parts.tins, parts.umbrellas]) { makeRoom(mesh); gl.compile(mesh, camera, scene); }
-    for (const mesh of [parts.halo, parts.pool]) gl.compile(mesh, camera, scene);
-    return () => parts.dispose();
-  }, [parts, three]);
-  useFrame(({ camera, clock }, dt) => {
+    for (const mesh of [parts.tins, parts.umbrellas, things.monkeys]) { makeRoom(mesh); gl.compile(mesh, camera, scene); }
+    for (const mesh of [parts.halo, parts.pool, things.spills, things.glasses, things.bank.mesh]) gl.compile(mesh, camera, scene);
+    return () => { parts.dispose(); things.dispose(); };
+  }, [parts, things, three]);
+  useFrame(({ camera, clock, scene }, dt) => {
     drawPacks(parts, boxes, camera, clock.elapsedTime, dt);
     drawUmbrellas(parts.umbrellas, open.current, dt);
+    drawThings(things, parts, camera, scene, clock.elapsedTime, still);
     // After the cars have their places (-2.6 and -2.5), before the camera (-2).
   }, -2.4);
-  return <><primitive object={parts.pool} dispose={null} /><primitive object={parts.halo} dispose={null} /><primitive object={parts.tins} dispose={null} /><primitive object={parts.umbrellas} dispose={null} /></>;
+  return <>
+    <primitive object={parts.pool} dispose={null} /><primitive object={parts.halo} dispose={null} /><primitive object={parts.tins} dispose={null} /><primitive object={parts.umbrellas} dispose={null} />
+    {[things.spills, things.glasses, things.monkeys, things.bank.mesh].map(mesh => <primitive key={mesh.name} object={mesh} dispose={null} />)}
+  </>;
 }
 
 export function PackField() {
