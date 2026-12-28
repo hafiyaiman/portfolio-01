@@ -18,6 +18,7 @@ import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
+import { HuntDirector } from "./hunt/HuntDirector";
 import { FinishLine } from "./race/FinishLine";
 import { RaceDirector } from "./race/RaceDirector";
 import { useGameStore } from "./stores/useGameStore";
@@ -72,6 +73,7 @@ export default function GameCanvas() {
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <RaceDirector />
+        <HuntDirector />
         <StateSender />
         <RemoteCars />
       </Physics>

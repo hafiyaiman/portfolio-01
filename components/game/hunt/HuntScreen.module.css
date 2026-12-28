@@ -1,0 +1,46 @@
+.hunt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 372px); align-items: start; gap: 24px; padding: 4px 8px 8px; }
+.nights { grid-column: 1 / -1; display: grid; gap: 12px; }
+.nights .night { justify-content: space-between; gap: 6px 20px; min-height: 64px; padding: 8px 24px; text-align: left; }
+.night strong { display: block; font-weight: 700; }
+.night small { display: block; margin-top: 3px; font-size: var(--size-note); font-weight: 500; color: var(--soft); }
+.state { display: flex; flex-shrink: 0; align-items: center; gap: 8px; max-width: 50%; font-size: var(--size-note); font-weight: 600; font-variant-numeric: tabular-nums; }
+.state svg { flex-shrink: 0; }
+/* The furthest open night */
+.nights .lead { min-height: 92px; }
+.lead strong { font: 400 30px/1.05 var(--display); }
+.lead small { color: inherit; font-weight: 600; }
+/* It can be read, but not started. */
+.nights .locked { color: var(--soft); cursor: default; }
+.nights .night.locked::before { border-style: dashed; background: var(--ink); }
+.nights .night.locked:active { translate: none; }
+.scares { display: grid; gap: 10px; }
+.scares p { padding: 0 14px; text-wrap: balance; }
+.hunt .car > p { flex: 1; width: auto; min-width: 0; }
+
+/* A phone on its side: the nights on the left, the rest beside them. */
+@media (max-height: 480px) {
+  .hunt { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px 20px; padding-block: 0 4px; }
+  .nights { grid-column: 1; grid-row: 1 / -1; gap: 8px; }
+  /* What was done stands beside the name, so that the line below has the whole width. */
+  .nights .night { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 1px 14px; min-height: 52px; padding: 5px 18px; }
+  .words { display: contents; }
+  .night small { grid-area: 2 / 1 / auto / -1; margin: 0; }
+  .nights .lead { min-height: 68px; }
+  .lead strong { font-size: 22px; }
+  .state { grid-area: 1 / 2; justify-self: end; max-width: 100%; text-align: right; text-wrap: balance; }
+  .scares { gap: 6px; }
+}
+/* A small phone on its side: beside the large name there is no room left. */
+@media (max-height: 480px) and (max-width: 760px) {
+  .lead .state { grid-area: 3 / 1 / auto / -1; justify-self: start; text-align: left; }
+}
+@media (max-width: 700px) and (min-height: 481px), (max-width: 560px) {
+  .hunt { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .nights { grid-row: auto; }
+}
+/* Upright: what was done stands below the words. */
+@media (max-width: 560px) and (min-height: 481px) {
+  .hunt { gap: 18px; padding-inline: 4px; }
+  .nights .night { flex-direction: column; align-items: flex-start; justify-content: center; padding-inline: 20px; }
+  .state { max-width: 100%; }
+}

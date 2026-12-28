@@ -4,6 +4,8 @@ import { isRoomCode } from "../multiplayer/protocol.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
 import { clearDrivingInput } from "../physics/useDrivingInput.ts";
+import { leaveHunt, startHunt } from "../hunt/huntControl.ts";
+import type { Night } from "../hunt/nights.ts";
 import { closeResult, leaveRace, startRace } from "../race/raceControl.ts";
 import { canStart, useRaceStore } from "../race/useRaceStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
@@ -30,6 +32,7 @@ export const playSolo = () => drive(false);
 /** Takes the road down and keeps the run and the room. */
 export function goHome() {
   clearDrivingInput();
+  leaveHunt();
   // Someone who joined and is not back in time would start from here.
   if (useRaceStore.getState().own !== null && !canStart()) leaveRace();
   closeResult();
@@ -41,6 +44,7 @@ export function goHome() {
 /** From pause to the workshop. Leaving it without saving comes back to the menu. */
 export function openWorkshop() {
   clearDrivingInput();
+  leaveHunt();
   closeResult();
   useGameStore.getState().park(carPlace.read());
   useGarageStore.getState().setOpen(true);
@@ -59,6 +63,14 @@ export function driveToRace(wish: RaceWish) {
   if (useRoomStore.getState().status === "joined") useStage.setState({ wish });
   else startRace(wish.kind, wish.route, wish.road);
   drive(false);
+}
+
+/** From the Yellow Car screen to the hunt. False for a locked night, and in a room, because it is for one player. */
+export function driveToHunt(night: Night): boolean {
+  if (!startHunt(night)) return false;
+  closeScreens();
+  drive(false);
+  return true;
 }
 
 /** What the big button of Home does. */

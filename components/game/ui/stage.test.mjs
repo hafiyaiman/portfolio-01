@@ -11,13 +11,14 @@ const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useGarageStore } = await import('../garage/useGarageStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
-const { continueDriving, driveToRace, goHome, grantWish, homeLead, hostOnline, joinOnline, openStage, openWorkshop, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
+const { leaveHunt, useHuntStore } = await import('../hunt/huntControl.ts');
+const { continueDriving, driveToHunt, driveToRace, goHome, grantWish, homeLead, hostOnline, joinOnline, openStage, openWorkshop, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
 
 const { closeScreens, openScreen, useMenu } = await import('./menuStore.ts');
 const CODE = 'abcdefghjkmn';
 let opened;
 net.open = url => { opened = url; return { close() {}, readyState: 0 }; };
-test.beforeEach(() => { closeScreens(); leaveRoom(); opened = null; useStage.setState({ stage: 'opening', joining: false, waiting: false, wish: null }); useGameStore.setState({ paused: false, score: 0, resumeAt: null }); useRaceStore.setState({ race: null, own: null, resultOpen: false }); });
+test.beforeEach(() => { closeScreens(); leaveRoom(); leaveHunt(); opened = null; useStage.setState({ stage: 'opening', joining: false, waiting: false, wish: null }); useGameStore.setState({ paused: false, score: 0, resumeAt: null }); useRaceStore.setState({ race: null, own: null, resultOpen: false }); });
 test.after(() => leaveRoom());
 
 test('the game opens with the start screen, an invitation goes straight to its room', () => {
@@ -165,4 +166,23 @@ test('the game opened anew has no screen left open', () => {
   openScreen('settings');
   openStage(false);
   assert.deepEqual(useMenu.getState().stack, []);
+});
+
+test('a night drives off and leaves no menu behind', () => {
+  openStage(false);
+  openScreen('hunt');
+  assert.equal(driveToHunt(1), true);
+  assert.deepEqual([useStage.getState().stage, useMenu.getState().stack, useHuntStore.getState().night, useHuntStore.getState().view, useGameStore.getState().paused], ['drive', [], 1, 'starting', false]);
+});
+
+test('a locked night, and a night in a room, stay in the menu', () => {
+  openStage(false);
+  openScreen('hunt');
+  const stays = night => {
+    assert.equal(driveToHunt(night), false);
+    assert.deepEqual([useStage.getState().stage, useMenu.getState().stack, useHuntStore.getState().view], ['start', ['hunt'], 'off']);
+  };
+  stays(2);
+  useRoomStore.setState({ status: 'joined' });
+  stays(1);
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveHunt } from "./hunt/huntControl";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -116,7 +117,7 @@ export function GentingDriftGame() {
       useGameStore.setState({ paused: true });
       openScreen("friends");
     }
-    return disconnect;
+    return () => { leaveHunt(); disconnect(); };
   }, []);
   useEffect(followWeather, []);
   // The mountain downloads while the player chooses.

@@ -8,12 +8,17 @@ import { liftOverRoad } from "./roadClearance";
 import { mayLook, swingBack } from "./lookAround";
 import { keepInTunnel } from "./tunnelView";
 import { useCameraStore } from "./useCameraStore";
+import { isHunting } from "../hunt/huntControl";
 import { useGameStore } from "../stores/useGameStore";
 
 type OrbitControlsRef = ComponentRef<typeof OrbitControls>;
 
 /** Metres before the car at which the camera behind it looks. */
 const AHEAD = 1.6;
+/** Metres that it stands above the car. */
+const HEIGHT = 3.4;
+/** In a hunt it stands lower and looks up by this much more, or the mirror would cover the road ahead. */
+const HUNTED = { lower: 0.7, up: 0.7 };
 
 export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   const controls = useRef<OrbitControlsRef>(null);
@@ -23,6 +28,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   /** The camera behind the car turns with a drag while the car stands, and swings back once it drives. */
   const view = useRef<"behind" | "around" | "returning">("behind");
   const ahead = useRef(AHEAD);
+  /** 0 is the usual place, 1 the lower one of a hunt. */
+  const low = useRef(0);
   const mode = useCameraStore((state) => state.mode);
   const scratch = useRef({
     position: new Vector3(),
@@ -79,12 +86,15 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       view.current = "returning";
     }
     ahead.current += ((view.current === "around" ? 0 : AHEAD) - ahead.current) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
+    const hunted = isHunting() ? 1 : 0;
+    low.current = reset.current ? hunted : low.current + (hunted - low.current) * (1 - Math.exp(-3 * Math.min(dt, 0.1)));
+    const height = HEIGHT - HUNTED.lower * low.current;
     if (reset.current) {
       // Clear any pending drag inertia before returning to the rear view.
       orbit.enableDamping = false;
       orbit.reset();
       camera.position.copy(s.position).addScaledVector(s.forward, -8.5);
-      camera.position.y += 3.4;
+      camera.position.y += height;
       liftOverRoad(camera.position, useGameStore.getState().routeDistance);
       keepInTunnel(camera.position, s.position);
       orbit.target.copy(s.position);
@@ -101,7 +111,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       s.desired
         .copy(s.position)
         .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)));
-      s.desired.y += 3.4;
+      s.desired.y += height;
       liftOverRoad(s.desired, useGameStore.getState().routeDistance);
       keepInTunnel(s.desired, s.position);
       if (view.current === "returning") {
@@ -113,6 +123,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       } else camera.position.lerp(s.desired, 1 - Math.exp(-4 * Math.min(dt, 0.1)));
       orbit.target.copy(s.position);
       s.look.copy(s.position).addScaledVector(s.forward, ahead.current);
+      s.look.y += HUNTED.up * low.current * ahead.current / AHEAD;
       camera.lookAt(s.look);
     } else {
       // Translate both ends equally: follow the car without overwriting the orbit.
@@ -133,7 +144,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     if (mode === "free") return;
     // The tick looks straight at the car. The camera behind it looks a little ahead.
     const { look, forward } = scratch.current;
-    camera.lookAt(look.copy(orbit.target).addScaledVector(forward, ahead.current));
+    look.copy(orbit.target).addScaledVector(forward, ahead.current).y += HUNTED.up * low.current * ahead.current / AHEAD;
+    camera.lookAt(look);
   }, -0.9);
 
   return (

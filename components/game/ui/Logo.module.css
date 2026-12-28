@@ -1,4 +1,4 @@
-.logo { position: relative; margin: 0; font: 400 1px/1 var(--display); }
+.logo { position: relative; font: 400 1px/1 var(--display); }
 .logo svg { display: block; overflow: visible; }
 .logo .round { width: auto; height: min(27vw, 35vh, 380px); }
 .logo .wide { display: none; }

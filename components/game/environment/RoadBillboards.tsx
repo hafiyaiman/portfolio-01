@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { BufferGeometry, DataTexture, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Texture, TextureLoader, Vector3 } from "three";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
+import { signsLit } from "../hunt/gloom";
 import { daylight, lightByLamps } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { weatherLit } from "../graphics/weathering";
@@ -79,7 +80,7 @@ export function RoadBillboards() {
   }, [parts]);
 
   useFrame(({ camera }) => {
-    parts.glass.color.set("#fff1d6").multiplyScalar(0.35 + 0.9 * daylight.night);
+    parts.glass.color.set("#fff1d6").multiplyScalar((0.35 + 0.9 * daylight.night) * signsLit());
     parts.boards.forEach(({ plan, at, materials }, i) => {
       const group = groups.current[i], held = pictures.current[i], away = camera.position.distanceTo(at);
       if (!group || !held) return;
@@ -99,7 +100,7 @@ export function RoadBillboards() {
       }
       if (!group.visible) return;
       for (const material of materials) {
-        if (material instanceof MeshStandardMaterial) material.emissiveIntensity = LAMPLIT * daylight.night;
+        if (material instanceof MeshStandardMaterial) material.emissiveIntensity = LAMPLIT * daylight.night * signsLit();
         else material.color.setScalar(DAY + (1 - DAY) * daylight.night);
       }
     });

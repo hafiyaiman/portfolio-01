@@ -3,6 +3,7 @@
 import type { PointerEvent } from "react";
 import { RotateCcw } from "lucide-react";
 import { useCrash } from "../physics/crashJokes";
+import { useHuntStore } from "../hunt/huntControl";
 import { useRaceStore, viewOf } from "../race/useRaceStore";
 import { useGameStore } from "../stores/useGameStore";
 import { useTouch } from "./useTouch";
@@ -16,10 +17,11 @@ const lift = (event: PointerEvent) => { if (event.pointerType === "touch") reset
 /** After an accident: a joke, and the way back onto the road without the pause menu. */
 export function CrashSign() {
   const joke = useCrash(state => state.joke), result = useRaceStore(state => viewOf(state) === "result");
+  const hunted = useHuntStore(({ view }) => view);
   const touch = useTouch(), controller = useGameStore(state => state.controllerConnected);
-  // The result of a race stands in the same place.
-  const shown = result ? null : joke;
-  return <div className={styles.crash}>
+  // The result of a race and of a hunt stand in the same place.
+  const shown = result || hunted === "caught" || hunted === "escaped" ? null : joke;
+  return <div className={styles.crash} data-hunt={hunted !== "off" || undefined}>
     <div role="status">{shown && <p lang="ms">{shown}</p>}</div>
     {/* A button that keeps the focus would take the next press of Space, which is the handbrake. */}
     {shown && <button type="button" className={`${menu.button} ${menu.primary} ${styles.reset}`} onMouseDown={event => event.preventDefault()} onPointerUp={lift} onClick={reset}>

@@ -101,6 +101,18 @@ test('a tap goes from low to high to off, and holding only flashes', () => {
   assert.equal(tap(12000), 'low');
 });
 
+test('in a hunt every tap is a flash, and the lights are as before afterwards', () => {
+  const at = (down, now, hunting) => { turnBeam(down, now, hunting); return lightsOf(localCar.state); };
+  const before = at(false, 20000, false);
+  for (const now of [21000, 22000, 23000]) {
+    assert.equal(at(true, now, true), 'high');
+    assert.equal(at(false, now + 50, true), 'high', 'long enough to see');
+    assert.equal(at(false, now + 500, true), 'low');
+  }
+  at(true, 24000, true);
+  assert.equal(at(false, 24050, false), before, 'the hunt ended while it was pressed');
+});
+
 test('the high beam is sent at once', () => {
   const clock = new SendClock();
   assert.ok(clock.due(0, parked({ highBeam: false })));

@@ -1,0 +1,46 @@
+/* Part of the driving screen, whose variables and edge around words it uses. The mirror over it is drawn by mirror.ts, which has the same sizes. */
+.top, .danger { --mirror: calc(min(40vw, 380px) / 3.6 + 10px); position: absolute; left: 50%; translate: -50%; margin: 0; text-shadow: var(--edge); white-space: nowrap; }
+.top { bottom: 40px; display: flex; align-items: center; gap: 18px; }
+.top p { margin: 0; }
+.left { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.left strong { font-size: 30px; font-weight: 500; font-style: italic; letter-spacing: -.02em; }
+.flashes { display: flex; gap: 7px; }
+.flashes svg { width: 25px; fill: none; stroke: #6db1ff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 2px #0b1417); }
+.flashes svg[data-used] { stroke: #fff; opacity: .4; stroke-dasharray: 2 5; }
+.danger { top: calc(var(--mirror) + 8px); font: 400 clamp(26px, 4.6vh, 40px)/1.1 var(--display); color: var(--pick); animation: appear 100ms ease-out; }
+/* The road ahead stays free, because the car stands there. */
+.danger[data-front] { top: auto; bottom: 88px; }
+.danger[data-calm] { font: 600 22px/1.2 var(--font-text), Arial, sans-serif; color: #fff; }
+.danger kbd, .read kbd, .choices kbd { font: 700 .72em/1 var(--font-text), Arial, sans-serif; padding: 3px 7px; border: 1px solid currentColor; border-radius: 4px; }
+.read, .card { background: #0b2530f2; border-radius: 10px; text-shadow: none; animation: appear 150ms ease-out; }
+.read { position: absolute; top: 46%; left: 50%; translate: -50% -50%; width: min(440px, 100% - 24px); box-sizing: border-box; padding: 18px 24px; }
+.read h2, .card h2 { margin: 0 0 6px; font: 400 40px/1.1 var(--display); color: var(--pick); }
+.read p, .card p { margin: 6px 0 0; font-size: 17px; line-height: 1.4; }
+.over { position: absolute; inset: 0; display: grid; place-items: center; }
+/* The lights go out first, and the words come after. */
+.black::before { content: ""; position: absolute; inset: -60px; background: #020507; opacity: .93; animation: none; }
+/* Two lamps go on in the dark, right in front. */
+.black::after { content: ""; position: absolute; inset: -60px; background: radial-gradient(circle at calc(50% - 21vmin) 44%, #fff6dc 0 2.4vmin, #ffdf9a66 4.5vmin, #ffcf7a1f 13vmin, transparent 26vmin), radial-gradient(circle at calc(50% + 21vmin) 44%, #fff6dc 0 2.4vmin, #ffdf9a66 4.5vmin, #ffcf7a1f 13vmin, transparent 26vmin); animation: lamps 1500ms linear both; }
+/* Hidden, so that a tap cannot answer what nobody has seen. */
+.black .card { animation: card 250ms ease-out 1500ms backwards; }
+.card { position: relative; z-index: 1; font-variant-numeric: tabular-nums; width: min(430px, 100% - 24px); box-sizing: border-box; padding: 22px 26px 24px; pointer-events: auto; }
+/* Three buttons in one row. */
+.card:has(button:nth-child(3)) { width: min(530px, 100% - 24px); }
+.card .small { font-size: 15px; color: var(--soft); }
+.choices { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 18px; padding-left: 4px; }
+@keyframes appear { from { opacity: 0; } }
+@keyframes card { from { opacity: 0; visibility: hidden; } }
+@keyframes lamps { 0%, 45% { opacity: 0; } 50%, 92% { opacity: 1; } 100% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .danger, .read, .card, .black .card { animation: none; } .black::after { animation: none; opacity: .3; } }
+@media (max-height: 480px) {
+  .top, .danger { --mirror: calc(min(32vw, 380px) / 3.6 + 6px); }
+  .left strong { font-size: 22px; }
+  .left { font-size: 13px; }
+  .danger { top: calc(var(--mirror) + 2px); }
+  .danger[data-front] { bottom: 70px; }
+  .read, .card { width: min(400px, 100% - 24px); padding: 12px 18px 14px; }
+  .card:has(button:nth-child(3)) { width: min(470px, 100% - 24px); }
+  .read h2, .card h2 { font-size: 26px; }
+  .read p, .card p { font-size: 15px; line-height: 1.3; }
+  .choices { margin-top: 10px; }
+}

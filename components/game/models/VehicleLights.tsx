@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Object3D, SpotLight } from "three";
 import { daylight } from "../graphics/nightLights";
+import { hunt } from "../hunt/huntControl";
 import { localCar } from "../multiplayer/localCar";
 import { lightsOf } from "../multiplayer/protocol";
 import { useGameStore } from "../stores/useGameStore";
@@ -26,7 +27,7 @@ export function VehicleLights({ height, front }: { height: number; front: number
       const back = reversing && i === 1, now = back ? reverseBeamOf(daylight.night) : reversing ? joined(head) : head;
       const side = i ? 1 : -1, x = reversing ? 0 : side * 0.5, z = back ? BACK : front;
       beam.position.set(x, 0, z);
-      beam.intensity = now.intensity;
+      beam.intensity = now.intensity * hunt.lamp;
       beam.distance = now.distance;
       beam.angle = now.angle;
       beam.penumbra = now.penumbra;

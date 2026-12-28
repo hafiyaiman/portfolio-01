@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Group, Matrix3, Matrix4, Mesh, Vector3, type InterleavedBufferAttribute, type Material, type Object3D } from "three";
+import { BufferAttribute, BufferGeometry, Group, Matrix3, Matrix4, Mesh, Vector3, type InterleavedBufferAttribute, type Material, type MeshStandardMaterial, type Object3D } from "three";
 import { CATALOG, CUSTOM_PARTS } from "../garage/catalog.ts";
 import type { Level } from "../graphics/quality.ts";
 
@@ -52,10 +52,12 @@ export function mergeCar(root: Object3D, selected: ReadonlySet<number>): { group
   let triangles = 0;
   for (const { material, role, meshes, vertices, indices } of batches.values()) {
     const positions = new Float32Array(vertices * 3), normals = new Float32Array(vertices * 3);
+    // Only a picture needs a place on it.
+    const uvs = (material as MeshStandardMaterial).map ? new Float32Array(vertices * 2) : null;
     const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
     let vertex = 0, corner = 0;
     for (const mesh of meshes) {
-      const { position, normal } = mesh.geometry.attributes, source = mesh.geometry.index!;
+      const { position, normal, uv } = mesh.geometry.attributes, source = mesh.geometry.index!;
       matrix.multiplyMatrices(toRoot, mesh.matrixWorld);
       // The car files store assembled coordinates, so this path keeps a mid-run change short.
       if (matrix.equals(IDENTITY) && isPacked(position) && isPacked(normal)) {
@@ -68,6 +70,7 @@ export function mergeCar(root: Object3D, selected: ReadonlySet<number>): { group
           vector.fromBufferAttribute(normal, i).applyNormalMatrix(normalMatrix).toArray(normals, (vertex + i) * 3);
         }
       }
+      if (uvs) for (let i = 0; i < uv.count; i++) uvs.set([uv.getX(i), uv.getY(i)], (vertex + i) * 2);
       for (let i = 0; i < source.count; i++) index[corner + i] = source.array[i] + vertex;
       vertex += position.count;
       corner += source.count;
@@ -75,6 +78,7 @@ export function mergeCar(root: Object3D, selected: ReadonlySet<number>): { group
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new BufferAttribute(positions, 3));
     geometry.setAttribute("normal", new BufferAttribute(normals, 3));
+    if (uvs) geometry.setAttribute("uv", new BufferAttribute(uvs, 2));
     geometry.setIndex(new BufferAttribute(index, 1));
     const merged = new Mesh(geometry, material);
     merged.name = role ? `${material.name} (${role})` : material.name;

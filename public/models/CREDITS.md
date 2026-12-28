@@ -19,6 +19,18 @@ Changes for this game: assembled selected components from the exploded parts kit
 
 `silvia-drive-medium.glb` and `silvia-drive-low.glb` are simplified copies of the two files above, made by `scripts/build-car-lods.mjs` from the same Silvia S15 kit by ZapupaNekra (CC BY 4.0).
 
+# Volkswagen Beetle
+
+Original model: **68 VW Beetle Bumblebee Skin GMOD** by **Pipogame**.
+
+- Creator: https://sketchfab.com/joseclaudio162001
+- Source: https://sketchfab.com/3d-models/68-vw-beetle-bumblebee-skin-gmod-c0755aa173044afbaf2998ba389d4461
+- License: Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+
+The original GLB was supplied by the user. Its embedded asset metadata identifies the creator, source and license above.
+
+Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`: left out the cabin; scaled the car to the wheelbase of a real Beetle and turned it round; kept one wheel, which the game draws four times; kept the pictures of the paint and the wheel, saved again as JPEG; replaced all other materials with plain ones; made the windows dark and solid; split the lamps into headlights, tail lights, indicators and covers. The game darkens the paint. The creator does not endorse these modifications or this game.
+
 # Buildings Along the Climb
 
 The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/scenery/towns.mjs`. Their walls, signs and textures are drawn in `scripts/scenery/resort.mjs`; no photograph, logo or other model was used.
