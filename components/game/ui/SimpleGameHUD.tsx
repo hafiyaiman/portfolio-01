@@ -2,11 +2,13 @@
 
 import { useEffect, useId, useRef, type Ref } from "react";
 import { Pause, Users, Volume2 } from "lucide-react";
-import { useGameStore, initAssistFromStorage, type Telemetry } from "../stores/useGameStore";
+import { useGameStore, type Telemetry } from "../stores/useGameStore";
 import { clearDrivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
-import { RacingPauseMenu } from "./RacingPauseMenu";
+import { MenuScreens } from "./MenuScreens";
+import { closeScreens } from "./menuStore";
+import { PauseMenu } from "./PauseMenu";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useAudioStore } from "../audio/useAudioStore";
@@ -244,22 +246,23 @@ function RacingTelemetry() {
   </>;
 }
 
-export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
+export function SimpleGameHUD() {
   const paused = useGameStore(state => state.paused);
   const audioStatus = useAudioStore(state => state.status);
   const raceOn = useRaceStore(othersRace), race = useRaceStore(viewOf);
   const badge = useRoomStore(room => roomBadge(room, raceOn));
   const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
-  useEffect(() => { initAssistFromStorage(); }, []);
   useEffect(() => {
     if (paused) clearDrivingInput();
+    // However the game went on, pause opens at its buttons the next time.
+    else closeScreens();
   }, [paused]);
   return <div className={styles.hud} data-race={race ?? undefined}>
     {!paused && <>
       <RacingTelemetry />
       <TollNotice />
-      <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause and settings" title="Pause (Esc)"><Pause size={20} /></button>
+      <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause" title="Pause (Esc)"><Pause size={20} /></button>
       <RadioButton className={`${styles.pause} ${styles.radio}`} />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
@@ -274,6 +277,6 @@ export function SimpleGameHUD({ onGarage }: { onGarage: () => void }) {
     </>}
     {/* The menu hides this one from screen readers and has its own. */}
     <p className="sr-only" role="status">{news}</p>
-    {paused && <RacingPauseMenu onGarage={onGarage} />}
+    {paused && <MenuScreens root={<PauseMenu />} />}
   </div>;
 }

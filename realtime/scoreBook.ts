@@ -9,6 +9,8 @@ import { possible, soonest } from "./scoreRules.ts";
 export type Sql = <T>(query: string, ...values: (string | number | null)[]) => T[];
 
 const SHOWN = 50;
+/** For a player further down, so many above and below them. */
+const AROUND = 2;
 const RUN_FORGOTTEN_MS = 3_600_000, SWEEP_EVERY_MS = 600_000;
 /** The game reports every kilometre, so anything closer is not from it. */
 const CLOSEST_REPORT = 500;
@@ -23,13 +25,19 @@ export type RaceResult = { key: string; name: string; kind: RaceKind; /** Withou
 /** Results of the full climb stay in the table they were always in. The other routes have one of their own, so that a server from before them can still open the first. */
 const tableOf = (board: BoardId) => (routeOf(board) === "full" ? "results" : "route_results");
 const TABLES = ["results", "route_results"] as const;
+type Kept = Result & { kind: BoardId };
 
+const emptyBoards = () => Object.fromEntries(BOARDS.map(board => [board, [] as Result[]])) as Record<BoardId, Result[]>;
 const isBetter = (board: BoardId, a: number, b: number) => (kindOf(board) === "time" ? a < b : a > b);
 
-/** The best result of each player, for both kinds of race on every route. The column `kind` holds the BoardId. The order is kept in memory, so looking costs no storage. */
+/** The best result of each player, over all cars and in each car, for both kinds of race on every route. The column `kind` holds the BoardId. The order is kept in memory, so looking costs no storage. */
 export class ResultTable {
   private readonly sql: Sql;
-  private readonly order = Object.fromEntries(BOARDS.map(board => [board, [] as Result[]])) as Record<BoardId, Result[]>;
+  private readonly order = emptyBoards();
+  /** The best in each car, all cars in one list. Whoever is here is in `order` too. */
+  private readonly inCars = emptyBoards();
+  /** Known only from the results over all cars. Written with the next result, since looking must not write. */
+  private unsaved: Kept[] = [];
 
   constructor(sql: Sql) {
     this.sql = sql;
@@ -37,15 +45,48 @@ export class ResultTable {
       sql(`CREATE TABLE IF NOT EXISTS ${table} (kind TEXT NOT NULL, key TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, car TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key)) WITHOUT ROWID`);
       for (const { kind, ...result } of sql<Result & { kind: BoardId }>(`SELECT kind, key, number, name, car, result, at FROM ${table}`)) this.order[kind]?.push(result);
     }
-    for (const kind of BOARDS) this.sort(kind);
+    sql("CREATE TABLE IF NOT EXISTS car_results (kind TEXT NOT NULL, key TEXT NOT NULL, car TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key, car)) WITHOUT ROWID");
+    const cars = sql<Kept>("SELECT kind, key, number, name, car, result, at FROM car_results");
+    for (const kind of BOARDS) {
+      const best = new Map(this.order[kind].map(entry => [entry.key, entry]));
+      // An older server may have been at work since: it renames and removes in the other tables only.
+      for (const { kind: board, ...result } of cars) {
+        const known = board === kind && best.get(result.key);
+        if (known) this.inCars[kind].push({ ...result, name: known.name, number: known.number });
+      }
+      const kept = new Map(this.inCars[kind].map(entry => [`${entry.key} ${entry.car}`, entry]));
+      for (const entry of this.order[kind]) {
+        const old = kept.get(`${entry.key} ${entry.car}`);
+        if (old && !isBetter(kind, entry.result, old.result)) continue;
+        if (old) Object.assign(old, entry);
+        else this.inCars[kind].push({ ...entry });
+        this.unsaved.push({ ...entry, kind });
+      }
+      this.sort(kind);
+    }
   }
 
   put(kind: BoardId, next: Result): Standing {
+    for (const entry of this.unsaved) this.saveInCar(entry);
+    this.unsaved = [];
     const list = this.order[kind], old = list.find(({ key }) => key === next.key), improved = !old || isBetter(kind, next.result, old.result);
     for (const other of BOARDS) for (const entry of this.order[other]) if (entry.key === next.key && (entry.name !== next.name || entry.number !== (next.number ?? entry.number))) {
       entry.name = next.name;
       entry.number = next.number ?? entry.number;
       this.sql(`UPDATE ${tableOf(other)} SET name = ?, number = ? WHERE kind = ? AND key = ?`, entry.name, entry.number, other, entry.key);
+    }
+    for (const other of BOARDS) for (const entry of this.inCars[other]) if (entry.key === next.key && (entry.name !== next.name || entry.number !== (next.number ?? entry.number))) {
+      entry.name = next.name;
+      entry.number = next.number ?? entry.number;
+      this.saveInCar({ ...entry, kind: other });
+    }
+    const inCar = this.inCars[kind].find(({ key, car }) => key === next.key && car === next.car);
+    if (!inCar || isBetter(kind, next.result, inCar.result)) {
+      const entry = { ...next, number: next.number ?? old?.number ?? null };
+      if (inCar) Object.assign(inCar, entry);
+      else this.inCars[kind].push(entry);
+      this.saveInCar({ ...entry, kind });
+      this.sort(kind);
     }
     if (improved) {
       if (old) Object.assign(old, next, { number: next.number ?? old.number });
@@ -57,13 +98,14 @@ export class ResultTable {
     return { place: this.placeOf(kind, next.key), best: improved ? next.result : old!.result, improved };
   }
 
-  /** Without the players who are not to be seen. */
-  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full"): ScoreLists {
+  /** Without the players who are not to be seen. With a car, the best of each player in that car. */
+  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId): ScoreLists {
     const list = (kind: BoardId): ScoreList => {
-      const seen = hidden ? this.order[kind].filter(({ key }) => !hidden(key)) : this.order[kind];
+      const all = inCar ? this.inCars[kind].filter(({ car }) => car === inCar) : this.order[kind], seen = hidden ? all.filter(({ key }) => !hidden(key)) : all;
       const row = ({ key, number, name, car, result }: Result, i: number): ScoreRow => ({ place: i + 1, name, number, car, result, ...(key === viewer && { you: true as const }) });
       const at = seen.findIndex(({ key }) => key === viewer);
-      return { rows: seen.slice(0, shown).map(row), own: at >= shown ? row(seen[at], at) : null };
+      const from = at - AROUND, near = at >= shown && { near: seen.slice(from, at + AROUND + 1).map((entry, i) => row(entry, from + i)) };
+      return { rows: seen.slice(0, shown).map(row), own: at >= shown ? row(seen[at], at) : null, of: seen.length, ...near };
     };
     return { time: list(boardOf("time", route)), drift: list(boardOf("drift", route)) };
   }
@@ -80,18 +122,24 @@ export class ResultTable {
   remove(key: string, only?: BoardId) {
     for (const kind of BOARDS) {
       if (only && only !== kind) continue;
-      this.order[kind] = this.order[kind].filter(entry => entry.key !== key);
-      this.sql(`DELETE FROM ${tableOf(kind)} WHERE kind = ? AND key = ?`, kind, key);
+      for (const boards of [this.order, this.inCars]) boards[kind] = boards[kind].filter(entry => entry.key !== key);
+      for (const table of [tableOf(kind), "car_results"]) this.sql(`DELETE FROM ${table} WHERE kind = ? AND key = ?`, kind, key);
     }
+    this.unsaved = this.unsaved.filter(entry => entry.key !== key || (only && only !== entry.kind));
   }
 
   clear() {
-    for (const kind of BOARDS) this.order[kind] = [];
-    for (const table of TABLES) this.sql(`DELETE FROM ${table}`);
+    for (const kind of BOARDS) { this.order[kind] = []; this.inCars[kind] = []; }
+    this.unsaved = [];
+    for (const table of [...TABLES, "car_results"]) this.sql(`DELETE FROM ${table}`);
+  }
+
+  private saveInCar({ kind, key, car, number, name, result, at }: Kept) {
+    this.sql("INSERT OR REPLACE INTO car_results (kind, key, car, number, name, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)", kind, key, car, number, name, result, at);
   }
 
   private sort(kind: BoardId) {
-    this.order[kind].sort((a, b) => (kindOf(kind) === "time" ? a.result - b.result : b.result - a.result) || a.at - b.at);
+    for (const boards of [this.order, this.inCars]) boards[kind].sort((a, b) => (kindOf(kind) === "time" ? a.result - b.result : b.result - a.result) || a.at - b.at);
   }
 }
 
@@ -117,8 +165,8 @@ export class ScoreBook {
     this.results = new ResultTable(sql);
   }
 
-  list(key: string, route: RouteId = "full"): ListReply {
-    return { global: this.results.lists(key, this.hidden, SHOWN, route), shown: !this.hidden(key) };
+  list(key: string, route: RouteId = "full", car?: CarId): ListReply {
+    return { global: this.results.lists(key, this.hidden, SHOWN, route, car), shown: !this.hidden(key) };
   }
 
   /** Who the owner has blocked. Only for the server itself: these are the players' secrets. */

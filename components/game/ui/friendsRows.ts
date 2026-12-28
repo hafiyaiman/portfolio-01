@@ -1,7 +1,8 @@
+import { inRoom } from "../multiplayer/useRoomStore.ts";
 import { MAX_NAME, numberedName, type Player } from "../multiplayer/protocol.ts";
 import type { Unreachable, Whereabouts } from "../multiplayer/teleport.ts";
 import type { RoomState, RoomStatus } from "../multiplayer/useRoomStore.ts";
-import type { PauseRow } from "./PauseMenuView";
+import type { MenuRow } from "./RowList";
 
 export type FriendsActions = {
   create(): void; join(): void; retry(): void; cancel(): void; leave(): void;
@@ -51,12 +52,18 @@ export function roomBadge({ status, players }: RoomState, raceOn = false): strin
   return status === "reconnecting" ? "Reconnecting" : "Not connected";
 }
 
+/** The same on Home, where there is room to say what it is about. */
+export function homeBadge(room: RoomState, raceOn = false): string | null {
+  const badge = roomBadge(room, raceOn);
+  return badge && `${inRoom(room.status) ? "In a room" : "Your room"}: ${badge}`;
+}
+
 /** How copying went. The link is shown when the browser refused. */
 export type Copying = { link: string | null; copied: boolean };
 
 const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => string }> = {
   unknown: { note: "No position", help: name => `The game does not know yet where ${name} is.` },
-  workshop: { note: "Workshop", help: name => `${name} is in the workshop. You can go there once they drive again.` },
+  workshop: { note: "In the menus", help: name => `${name} is in the menus. You can go there once they drive again.` },
   away: { note: "Away", help: name => `${name} has left the game window. You can go there once they are back.` },
   silent: { note: "No signal", help: name => `${name} has lost the connection. Try again in a moment.` },
   loading: { note: "Loading", help: name => `Your car is still loading. Then you can go to ${name}.` },
@@ -64,8 +71,10 @@ const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => s
 
 const inWords = (metres: number) => (metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`);
 
-function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions["teleport"], locked: boolean): PauseRow {
+function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions["teleport"], locked: boolean, onRoad: boolean): MenuRow {
   const { slot, name } = player, row = { id: `player-${slot}`, label: numberedName(player) };
+  // On Home the own car is not there, so nobody's distance is known.
+  if (!onRoad && (!("reason" in place) || place.reason === "loading")) return { ...row, help: "Continue driving to go to them.", unavailable: true, run: () => {} };
   if ("reason" in place) {
     const { note, help } = UNREACHABLE[place.reason];
     return { ...row, note, help: help(name), unavailable: true, run: () => {} };
@@ -78,15 +87,15 @@ function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions[
 /** Where each friend is, by slot. */
 export type Places = Partial<Record<number, Whereabouts>>;
 
-export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places, locked = false): PauseRow[] {
-  const name: PauseRow = {
+export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places, locked = false, onRoad = true): MenuRow[] {
+  const name: MenuRow = {
     id: "name", label: "Name", help: "Friends see this name above your car.", run: () => actions.edit("name"),
     input: { value: room.name, maxLength: MAX_NAME, onCommit: actions.rename },
   };
-  const create: PauseRow = { id: "create", label: "Create room", help: "Start a private room. Only people with the link can join.", run: actions.create };
-  const join: PauseRow = { id: "join", label: "Join room", help: "Drive with everyone in this room.", run: actions.join };
-  const retry: PauseRow = { id: "retry", label: "Try again", help: "Try to join the room again.", run: actions.retry };
-  const alone: PauseRow = { id: "alone", label: "Drive alone", help: "Drive without friends.", run: actions.driveAlone };
+  const create: MenuRow = { id: "create", label: "Create room", help: "Start a private room. Only people with the link can join.", run: actions.create };
+  const join: MenuRow = { id: "join", label: "Join room", help: "Drive with everyone in this room.", run: actions.join };
+  const retry: MenuRow = { id: "retry", label: "Try again", help: "Try to join the room again.", run: actions.retry };
+  const alone: MenuRow = { id: "alone", label: "Drive alone", help: "Drive without friends.", run: actions.driveAlone };
   switch (room.status) {
     case "solo": return [create, name];
     case "invited": case "replaced": return [join, name, alone];
@@ -102,13 +111,13 @@ export function friendsRows(room: RoomState, copying: Copying | null, actions: F
         ...(copying?.link && { input: { value: copying.link, readOnly: true } }),
       },
       name,
-      ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport, locked)),
+      ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport, locked, onRoad)),
       { id: "leave", label: "Leave room", help: "Your friends stay. You drive on alone.", run: actions.leave },
     ];
   }
 }
 
-export const rowId = (row: PauseRow) => row.id ?? row.label;
+export const rowId = (row: MenuRow) => row.id ?? row.label;
 
 /** Which row is selected. Without an id, whatever is at the index. */
 export type Selection = { id: string | null; index: number };

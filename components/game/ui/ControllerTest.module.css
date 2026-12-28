@@ -1,4 +1,4 @@
-.overlay { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; padding: var(--safe); background: #061820c0; }
+.overlay { position: fixed; inset: 0; z-index: 999; pointer-events: auto; text-shadow: none; display: grid; place-items: center; padding: var(--safe); background: #061820c0; }
 .sign { width: min(520px, calc(100% - 24px)); max-height: calc(100dvh - 24px); }
 .empty { margin: 0; padding-block: 12px; font-size: var(--size-body); line-height: 1.5; }
 .pad { padding-block: 12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }

@@ -5,13 +5,15 @@ import { useFrame } from "@react-three/fiber";
 import { localCar } from "../multiplayer/localCar";
 import { carBody } from "../physics/carBody";
 import { gridPlace, placeCar } from "../physics/placeCar";
+import { grantWish, useStage } from "../ui/stage";
 import { startHold } from "../physics/startHold";
 import { notifyCameraReset, useGameStore } from "../stores/useGameStore";
 import { worldGround } from "../world/ground";
+import { useRaceChoice } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun, RaceRun } from "./raceRun";
 import { nextStep } from "./raceSteps";
-import { isSolo, ownRacer, useRaceStore } from "./useRaceStore";
+import { chooseRoute, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
   startHold.on = false;
@@ -30,6 +32,10 @@ export function RaceDirector() {
 
   // Before physics (-3).
   useFrame(() => {
+    if (useStage.getState().wish && localCar.ready && !localCar.held && carBody.current) {
+      const { x, z } = carBody.current.translation();
+      if (worldGround.ready(x, z)) grantWish();
+    }
     const state = useRaceStore.getState(), { race } = state;
     if (!race) {
       if (activeRun.current) letGo();
@@ -52,6 +58,9 @@ export function RaceDirector() {
       else {
         placeCar(distance, 0, direction, true, aside);
         activeRun.current = new RaceRun(race.kind, race.route);
+        // The Race screen and the leaderboard open on the race last driven.
+        useRaceChoice.setState({ kind: race.kind });
+        chooseRoute(race.route);
       }
       placed.current = { race: race.id, car };
       startHold.on = elapsed < 0;

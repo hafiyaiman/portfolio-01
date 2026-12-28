@@ -9,12 +9,14 @@ Object.assign(globalThis, {
 const { net, leaveRoom } = await import('../multiplayer/connection.ts');
 const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
-const { hostOnline, joinOnline, openStage, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
+const { useRaceStore } = await import('../race/useRaceStore.ts');
+const { continueDriving, driveToRace, goHome, grantWish, homeLead, hostOnline, joinOnline, openStage, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
 
+const { closeScreens, openScreen, useMenu } = await import('./menuStore.ts');
 const CODE = 'abcdefghjkmn';
 let opened;
 net.open = url => { opened = url; return { close() {}, readyState: 0 }; };
-test.beforeEach(() => { leaveRoom(); opened = null; useStage.setState({ stage: 'opening', joining: false }); useGameStore.setState({ paused: false }); });
+test.beforeEach(() => { closeScreens(); leaveRoom(); opened = null; useStage.setState({ stage: 'opening', joining: false, waiting: false, wish: null }); useGameStore.setState({ paused: false, score: 0, resumeAt: null }); useRaceStore.setState({ race: null, own: null, resultOpen: false }); });
 test.after(() => leaveRoom());
 
 test('the game opens with the start screen, an invitation goes straight to its room', () => {
@@ -33,6 +35,7 @@ test('solo drives off without a room', () => {
 test('a new room waits in the menu, where the invite link is', () => {
   hostOnline();
   assert.deepEqual([useStage.getState().stage, useStage.getState().joining, useGameStore.getState().paused, useRoomStore.getState().status], ['drive', false, true, 'connecting']);
+  assert.deepEqual(useMenu.getState().stack, ['friends']);
 });
 
 test('a friend drives off once the room answers', () => {
@@ -51,4 +54,101 @@ test('the room is found however the link was copied', () => {
   for (const text of [CODE, ` ${CODE}\n`, `https://example.com/game?room=${CODE}`, `example.com/game?x=1&room=${CODE}#top`, `Come drive! https://example.com/game?room=${CODE} now`])
     assert.equal(roomCodeIn(text), CODE, text);
   assert.equal(roomCodeIn(`https://example.com/game?room=${CODE}x`), null);
+});
+
+test('going home keeps the run, and continuing goes back to it', () => {
+  const place = { distance: 4200, direction: 1, score: 1500 };
+  playSolo();
+  useGameStore.setState({ score: 1500, resumeAt: place });
+  goHome();
+  assert.deepEqual([useStage.getState().stage, useStage.getState().waiting, useGameStore.getState().paused, useGameStore.getState().score], ['start', true, true, 1500]);
+  assert.equal(useGameStore.getState().resumeAt, place);
+  continueDriving();
+  assert.deepEqual([useStage.getState().stage, useStage.getState().waiting, useGameStore.getState().paused, useGameStore.getState().score], ['drive', false, false, 1500]);
+  assert.equal(useGameStore.getState().resumeAt, place);
+});
+
+test('going home keeps the room, and a run goes on alone whatever became of the room', () => {
+  hostOnline();
+  useRoomStore.setState({ status: 'joined' });
+  goHome();
+  assert.equal(useRoomStore.getState().status, 'joined');
+  for (const change of [leaveRoom, () => useRoomStore.setState({ status: 'reconnecting' }), () => useRoomStore.setState({ status: 'full' })]) {
+    change();
+    continueDriving();
+    assert.deepEqual([useStage.getState().stage, useGameStore.getState().paused], ['drive', false]);
+    goHome();
+  }
+});
+
+test('a finished race is put away on the way home', () => {
+  playSolo();
+  useRaceStore.setState({ race: { id: -1, kind: 'time', route: 'full', phase: 'finished', racers: [] }, own: 0, resultOpen: true });
+  goHome();
+  assert.equal(useRaceStore.getState().resultOpen, false);
+});
+
+test('alone a race from home starts at once', () => {
+  openStage(false);
+  driveToRace({ kind: 'time', route: 'sprint' });
+  const { race } = useRaceStore.getState();
+  assert.deepEqual([race.kind, race.route, race.phase, useStage.getState().stage, useStage.getState().wish, useGameStore.getState().paused], ['time', 'sprint', 'countdown', 'drive', null, false]);
+});
+
+test('in a room the others are asked once the road is there', () => {
+  const sent = [];
+  net.open = () => ({ close() {}, readyState: 1, send: text => sent.push(JSON.parse(text)) });
+  hostOnline();
+  useRoomStore.setState({ status: 'joined' });
+  goHome();
+  driveToRace({ kind: 'time', route: 'half' });
+  const races = () => sent.filter(({ t }) => t === 'race-start');
+  assert.deepEqual([useStage.getState().stage, useStage.getState().wish, races()], ['drive', { kind: 'time', route: 'half' }, []]);
+  grantWish();
+  grantWish();
+  assert.deepEqual([useStage.getState().wish, races()], [null, [{ t: 'race-start', kind: 'time', route: 'half' }]]);
+});
+
+test('a race that somebody else began meanwhile stands', () => {
+  hostOnline();
+  useRoomStore.setState({ status: 'joined' });
+  goHome();
+  driveToRace({ kind: 'time', route: 'half' });
+  const race = { id: 4, kind: 'drift', route: 'full', phase: 'joining', racers: [] };
+  useRaceStore.setState({ race });
+  grantWish();
+  assert.deepEqual([useStage.getState().wish, useRaceStore.getState().race], [null, race]);
+});
+
+test('Home says whether a run waits', () => {
+  assert.deepEqual(homeLead({ waiting: false, startPoint: 'gohtong' }), { title: 'Drive', text: 'Free drive from Gohtong Jaya.' });
+  assert.deepEqual(homeLead({ waiting: true, startPoint: 'gohtong' }), { title: 'Continue driving', text: 'Your place and score are kept.' });
+});
+
+test('Home opens at its buttons, whatever was open in pause', () => {
+  playSolo();
+  openScreen('settings');
+  goHome();
+  assert.deepEqual(useMenu.getState().stack, []);
+});
+
+test('a race asked for on Home is still asked for after a lost connection', () => {
+  const sent = [];
+  net.open = () => ({ close() {}, readyState: 1, send: text => sent.push(JSON.parse(text)) });
+  hostOnline();
+  useRoomStore.setState({ status: 'joined' });
+  goHome();
+  driveToRace({ kind: 'time', route: 'half' });
+  useRoomStore.setState({ status: 'reconnecting' });
+  grantWish();
+  assert.deepEqual(useStage.getState().wish, { kind: 'time', route: 'half' });
+  useRoomStore.setState({ status: 'joined' });
+  grantWish();
+  assert.deepEqual([useStage.getState().wish, sent.filter(({ t }) => t === 'race-start').length], [null, 1]);
+});
+
+test('the game opened anew has no screen left open', () => {
+  openScreen('settings');
+  openStage(false);
+  assert.deepEqual(useMenu.getState().stack, []);
 });

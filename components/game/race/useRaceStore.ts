@@ -17,6 +17,8 @@ type RaceState = {
   answered: boolean;
   resultOpen: boolean;
   newBest: boolean;
+  /** The best before the race that is over, in the same car. */
+  before: number | null;
   /** Chosen for the next race. */
   route: RouteId;
 };
@@ -29,7 +31,7 @@ function savedRoute(): RouteId {
     return "full";
   }
 }
-export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, resultOpen: false, newBest: false, route: savedRoute() }));
+export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, resultOpen: false, newBest: false, before: null, route: savedRoute() }));
 
 export function chooseRoute(route: RouteId) {
   useRaceStore.setState({ route });
@@ -66,9 +68,9 @@ export function raceToResume(): number | undefined {
   return race && !isSolo(race) && own !== null ? race.id : undefined;
 }
 
-export type RaceScreen = "asking" | "waiting" | "racing" | "result";
+export type RaceScreenView = "asking" | "waiting" | "racing" | "result";
 /** What the driving screen shows of the race, or null for nothing. */
-export function viewOf(state: RaceState): RaceScreen | null {
+export function viewOf(state: RaceState): RaceScreenView | null {
   if (state.race?.phase === "joining") return state.own !== null ? "waiting" : state.answered ? null : "asking";
   return racing(state) ? "racing" : state.resultOpen && ownRacer(state) ? "result" : null;
 }

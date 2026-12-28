@@ -1,4 +1,5 @@
 import { CARS } from "../garage/cars.ts";
+import type { CarId } from "../garage/catalog.ts";
 import type { RaceKind } from "../multiplayer/raceMessages.ts";
 import type { ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
 import { formatPoints, formatTime } from "../race/raceText.ts";
@@ -38,16 +39,38 @@ export function showName({ name, number }: ScoreRow, rows: ScoreRow[]): string {
   return number !== null && rows.filter(other => other.name === name).length > 1 ? `${name} #${number}` : name;
 }
 
-export type ShownRow = { id: string; place: number; label: string; note: string; help: string; own: boolean };
-export function scoreRows({ rows, own }: ScoreList, kind: RaceKind): ShownRow[] {
-  const all = own ? [...rows, own] : rows;
-  return all.map(row => {
-    const { place, car, result, you = false } = row, label = showName(row, all), { name, short } = CARS[car];
-    return {
-      id: `place-${place}`, place, label, own: you, 
-      // Drift points are only for the S15.
-      note: `${kind === "drift" ? "" : `${short}, `}${inWords(kind, result)}`,
-      help: you ? `You are ${ordinal(place)} in the ${name}.` : `${ordinal(place)}: ${label} in the ${name}.`,
-    };
-  });
+/** The list with the rows around the player, who may be far below its end. Each place once. */
+export function everyRow({ rows, own, near }: ScoreList): ScoreRow[] {
+  const last = rows.at(-1)?.place ?? 0;
+  return [...rows, ...(near ?? (own ? [own] : [])).filter(({ place }) => place > last)];
+}
+
+/** The distance between two rows. Times are cut off as on the screen, so that it agrees with them. */
+export function aheadBy(kind: RaceKind, better: ScoreRow, worse: ScoreRow): string {
+  if (kind === "drift") return formatPoints(better.result - worse.result);
+  return ((Math.floor(worse.result / 100) - Math.floor(better.result / 100)) / 10).toFixed(1);
+}
+
+export type Standings = {
+  heading: string | null;
+  /** "7th of 23", on the list the rows are from. */
+  place: string | null;
+  /** The player, and who is next above and below. */
+  rows: ScoreRow[];
+  line: string;
+};
+
+/** Where a run alone stands among the others. Null when only `scoreLine` can be said, as with an older server. */
+export function resultStanding({ news, kind, car, result, all, inCar }: { news: News; kind: RaceKind; car: CarId; result: number; all: ScoreList | null; inCar: ScoreList | null }): Standings | null {
+  if (!news || typeof news === "string" || !news.counted || !news.global || news.room) return null;
+  const { improved } = news.global, list = improved ? all : inCar, rows = list ? everyRow(list) : [], at = rows.findIndex(({ you }) => you), mine = rows[at];
+  if (!mine || list?.of === undefined) return null;
+  const place = `${ordinal(mine.place)} of ${list.of}`, name = CARS[car].short;
+  if (mine.result !== result) return improved ? null : { heading: null, place: null, rows: [], line: `Your best in the ${name} is still ${inWords(kind, mine.result)}, ${place}.` };
+  const above = rows[at - 1];
+  return {
+    heading: improved ? null : `In the ${name}`, place,
+    rows: rows.filter(row => Math.abs(row.place - mine.place) <= 1),
+    line: mine.place === 1 ? (kind === "time" ? "Nobody is faster." : "Nobody has more points.") : above ? `Next to beat: ${showName(above, rows)}, ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} ahead.` : "",
+  };
 }

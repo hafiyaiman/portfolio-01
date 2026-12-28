@@ -15,20 +15,19 @@
 .name span + span { margin-left: .62em; color: var(--pick); }
 
 /* What to do. Every line is a big target. */
-.home { display: grid; justify-items: start; gap: 8px; width: min(440px, 100%); }
-.go { justify-content: space-between; width: 100%; min-height: 56px; padding: 6px 18px 6px 24px; text-align: left; font-size: var(--size-lead); line-height: 1.05; }
-.home .go:nth-child(3) { margin-left: 0; }
+.home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(480px, 100%); }
+.home > :is(.lead, .room) { grid-column: 1 / -1; }
+.go { justify-content: space-between; width: 100%; min-height: 56px; padding: 6px 18px 6px 24px; text-align: left; font-size: 22px; line-height: 1.05; }
 .go::before { border: 0; }
 .go small { display: block; margin-top: 3px; font-size: var(--size-note); font-weight: 600; line-height: 1.2; color: var(--soft); }
 .go svg { flex-shrink: 0; opacity: 0; }
 .lead { min-height: 76px; font: 400 30px/1.05 var(--display); }
 .lead small { font-family: var(--font-text), Arial, sans-serif; }
 /* The one that Enter opens, or else the first. */
-.go:focus, .go:active, :is(.home, .online):not(:has(.go:focus)) .lead { color: var(--on-pick); }
-:is(.go:focus, .go:active, :is(.home, .online):not(:has(.go:focus)) .lead)::before { background: var(--pick); box-shadow: 6px 6px 0 var(--ink-deep); }
-.online :is(.go:focus, .go:active, .lead)::before { box-shadow: 5px 5px 0 var(--sun); }
-:is(.go:focus, .go:active, :is(.home, .online):not(:has(.go:focus)) .lead) small { color: inherit; }
-:is(.go:focus, .go:active, :is(.home, .online):not(:has(.go:focus)) .lead) svg { opacity: 1; }
+.go:focus, .go:active, .home:not(:has(.go:focus)) .lead { color: var(--on-pick); }
+:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead)::before { background: var(--pick); box-shadow: 6px 6px 0 var(--ink-deep); }
+:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead) small { color: inherit; }
+:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead) svg { opacity: 1; }
 
 .cars { position: absolute; right: clamp(16px, 4vw, 64px); bottom: 20px; display: flex; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .car { display: grid; align-content: center; width: 268px; min-height: 60px; margin: 0; padding: 6px 20px; color: var(--ink); font-weight: 700; line-height: 1.15; }
@@ -36,20 +35,20 @@
 .car small { margin-top: 2px; font-size: var(--size-note); font-weight: 600; }
 .turn { min-width: 52px; padding-inline: 10px; }
 
-.sign { width: min(520px, 100%); --back: var(--pick); }
-.online { display: grid; gap: 16px; }
-.field { margin-top: 4px; }
-.join { display: flex; align-items: end; gap: 14px; margin-top: 4px; }
+.room { display: flex; align-items: center; gap: 8px; justify-self: start; margin: 4px 0 0; padding: 6px 18px; font-size: var(--size-note); font-weight: 600; line-height: 1.3; }
+/* Somebody asks for a race: beside the name, over the sky. */
+.invitation { position: absolute; z-index: 2; top: 12px; right: clamp(12px, 4vw, 64px); left: 12px; pointer-events: none; }
+.invitation > * { width: min(520px, 100%); margin: 0 0 0 auto; pointer-events: auto; }
 .tip { max-width: 440px; margin: 12px 0; padding: 10px 18px; font-size: var(--size-note); line-height: 1.4; }
 /* It ends where the car picker begins. */
 .footer { grid-row: -2; position: relative; max-width: calc(100% - 420px); display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .go { transition: translate 160ms var(--out); }
-  .home .go:focus { translate: 14px 0; }
-  .name span { animation: slam 380ms var(--out) backwards; }
-  .name span + span { animation-delay: 70ms; }
-  .home .go { animation: slam 320ms var(--out) backwards; animation-delay: calc(60ms + var(--at, 0) * 45ms); }
+  .home .go:focus { translate: 6px 0; }
+  .entering .name span { animation: slam 380ms var(--out) backwards; }
+  .entering .name span + span { animation-delay: 70ms; }
+  .entering .home .go { animation: slam 320ms var(--out) backwards; animation-delay: calc(60ms + var(--at, 0) * 45ms); }
   .home .go:nth-child(2) { --at: 1; } .home .go:nth-child(3) { --at: 2; } .home .go:nth-child(4) { --at: 3; } .home .go:nth-child(5) { --at: 4; }
   @keyframes slam { from { opacity: 0; transform: translateX(-30vw); } }
   /* It slides in tail out and stops on the brakes. */
@@ -67,18 +66,15 @@
   .content { padding-top: 10px; padding-bottom: 2px; }
   .name { margin: 14px 0 10px; font-size: clamp(34px, 13.5vh, 56px); display: flex; gap: .25em; }
   .name span + span { margin-left: 0; }
-  .home { gap: 5px; width: min(270px, 48%); }
+  .home { gap: 6px; width: min(340px, 50%); }
   .home .go { min-height: 44px; padding-block: 2px; font-size: 19px; }
   .home .lead { min-height: 54px; font-size: 22px; }
   .home small { display: none; }
+  .room { margin: 0; padding: 3px 14px; }
   .hero { width: 66vw; height: 72vh; right: -4vw; bottom: 3vh; }
   .cars { bottom: 8px; right: 14px; }
   .car { width: 232px; min-height: 46px; padding: 3px 14px; }
   .turn { min-width: 46px; min-height: 46px; }
-  .sign { width: min(440px, 60%); }
-  .online { gap: 8px; }
-  .online .lead { min-height: 52px; font-size: 20px; }
-  .online .lead small { font-size: 13px; }
   .footer a { min-height: 28px; }
   .footer p { display: none; }
 }
@@ -92,19 +88,16 @@
   .car { flex: 1; width: auto; min-width: 0; }
   .hero { width: 118vw; height: 62vw; right: -14vw; bottom: auto; top: 26vh; }
   .ground { bottom: 0; height: 52%; }
-  .sign { grid-row: 1 / 4; align-self: start; }
   .home .go:focus { translate: none; }
   .home .go:not(:focus, :active, .lead)::before { background: var(--ink-raised); }
 }
 @media (max-width: 480px) and (orientation: portrait) { .cars { gap: 4px; } .car { font-size: 16px; padding-inline: 8px; } .home .go { min-height: 48px; } .home .lead { min-height: 60px; } .home .go:not(.lead) small { display: none; } }
 @media (max-height: 345px) {
-  [data-view=online] .footer { display: none; }
   .content { padding-top: 4px; padding-bottom: 0; }
   .name { margin: 11px 0 5px; font-size: 38px; }
   .home { gap: 2px; }
   .home .lead { min-height: 46px; }
 }
-@media (max-height: 480px) and (max-width: 640px) { .sign { width: min(440px, 100%); } }
 @media (forced-colors: active) {
   .name { forced-color-adjust: none; }
   .car[aria-pressed=true] { outline: 2px solid Highlight; }

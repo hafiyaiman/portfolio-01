@@ -8,7 +8,7 @@ import {
   type Quality,
 } from "../graphics/quality.ts";
 import type { WeatherMode } from "../weather/useWeatherStore.ts";
-import type { PauseRow } from "./PauseMenuView";
+import type { MenuRow } from "./RowList";
 
 type Actions = {
   setPreset: (preset: Preset) => void;
@@ -33,12 +33,12 @@ function step<T>(options: readonly T[], current: T, direction: 1 | -1): T {
   return options[(index + direction + options.length) % options.length];
 }
 
-function cycler<T>(label: string, help: string, value: string, options: readonly T[], current: T, set: (value: T) => void): PauseRow {
+function cycler<T>(label: string, help: string, value: string, options: readonly T[], current: T, set: (value: T) => void): MenuRow {
   const next = () => set(step(options, current, 1));
   return { label, help, value, isCycler: true, run: next, next, prev: () => set(step(options, current, -1)) };
 }
 
-function toggle(label: string, help: string, on: boolean, set: (on: boolean) => void): PauseRow {
+function toggle(label: string, help: string, on: boolean, set: (on: boolean) => void): MenuRow {
   return cycler(label, help, on ? "On" : "Off", [true, false], on, set);
 }
 
@@ -50,8 +50,7 @@ function frameLimitName(limit: FrameLimit) {
 export function buildGraphicsRows(
   { settings, autoLevel }: { settings: GraphicsSettings; autoLevel: Level },
   { setPreset, setQuality, setOption }: Actions,
-  { mode, setMode }: { mode: WeatherMode; setMode: (mode: WeatherMode) => void },
-): PauseRow[] {
+): { rows: MenuRow[]; advanced: MenuRow[] } {
   const quality = resolveQuality(settings, autoLevel);
   const preset = settings.preset === "auto" ? `Auto (${autoLevel})` : capital(settings.preset);
   const scale = (change: number) => () => {
@@ -59,13 +58,15 @@ export function buildGraphicsRows(
     if (resolutionScale !== quality.resolutionScale) setQuality({ resolutionScale });
   };
 
-  return [
-    cycler("Preset", "Sets everything below at once. Auto adjusts while you drive.",
+  const rows = [
+    cycler("Quality", "Sets everything under Advanced at once. Auto picks what suits this device and adjusts while you drive.",
       preset, PRESETS, settings.preset, setPreset),
-    cycler("Time and weather", mode === "real" ? "Genting as it is now: the hour, the cold and the kabus. Only on your screen." : "Always a clear afternoon. Only on your screen.",
-      mode === "real" ? "Real Genting" : "Clear day", ["real", "clear"] as const, mode, setMode),
     cycler("Frame limit", "Match display is smoothest, up to 60 on a phone with Potato. Lower limits save battery and heat.",
       frameLimitName(settings.frameLimit), FRAME_LIMITS, settings.frameLimit, frameLimit => setOption({ frameLimit })),
+    toggle("Show FPS", "Shows the frame rate while driving.",
+      settings.showFps, showFps => setOption({ showFps })),
+  ];
+  const advanced: MenuRow[] = [
     toggle("Adaptive resolution", "Lowers sharpness briefly when the frame rate drops.",
       settings.adaptiveResolution, adaptiveResolution => setOption({ adaptiveResolution })),
     {
@@ -82,7 +83,10 @@ export function buildGraphicsRows(
       capital(quality.reflections), REFLECTIONS, quality.reflections, reflections => setQuality({ reflections })),
     cycler("Effects", "Amount of tyre smoke and mist.",
       capital(quality.effects), EFFECTS, quality.effects, effects => setQuality({ effects })),
-    toggle("Show FPS", "Shows the frame rate while driving.",
-      settings.showFps, showFps => setOption({ showFps })),
   ];
+  return { rows, advanced };
 }
+
+export const weatherRow = (mode: WeatherMode, setMode: (mode: WeatherMode) => void): MenuRow =>
+  cycler("Time and weather", mode === "real" ? "Genting as it is now: the hour, the cold and the kabus. Only on your screen." : "Always a clear afternoon. Only on your screen.",
+    mode === "real" ? "Real Genting" : "Clear day", ["real", "clear"] as const, mode, setMode);

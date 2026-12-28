@@ -1,33 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Users } from "lucide-react";
 import { CAR_IDS, CARS, setupOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { LoadBoundary } from "../models/LoadBoundary";
-import { MAX_NAME } from "../multiplayer/protocol";
-import { setName } from "../multiplayer/connection";
 import { useRoomStore } from "../multiplayer/useRoomStore";
-import { Board } from "./Board";
+import { openRace } from "../race/raceChoice";
+import { RaceInvitation } from "../race/RaceInvitation";
+import { othersRace, useRaceStore } from "../race/useRaceStore";
+import { useGameStore } from "../stores/useGameStore";
+import { homeBadge } from "./friendsRows";
 import { HomeScreenTip } from "./HomeScreenTip";
 import { MapCredits } from "./MapCredits";
+import { MenuScreens } from "./MenuScreens";
+import { led, openScreen, useMenu, type Screen } from "./menuStore";
 import { Poster } from "./Poster";
-import { RacingPauseMenu } from "./RacingPauseMenu";
-import { hostOnline, joinOnline, playSolo } from "./stage";
-import { useMenuKeys } from "./useMenuKeys";
+import { continueDriving, homeLead, playSolo, useStage } from "./stage";
+import { followPointer, useMenuKeys } from "./useMenuKeys";
 import menu from "./menu.module.css";
 import styles from "./StartScreen.module.css";
 
 const CarStage = dynamic(() => import("../garage/CarStage"), { ssr: false });
-
-function Choice({ title, text, lead, opens, run }: { title: string; text: string; lead?: boolean; opens?: string; run: () => void }) {
-  return <button type="button" data-item data-first={lead || undefined} data-opens={opens} className={`${menu.button} ${styles.go} ${lead ? styles.lead : ""}`} onClick={run}>
-    <span>{title} <small>{text}</small></span>
-    <ChevronRight size={28} aria-hidden="true" />
-  </button>;
-}
 
 function CarField() {
   const { build, save } = useGarageStore();
@@ -59,93 +55,51 @@ function Hero() {
   </div>;
 }
 
-function NameField() {
-  const name = useRoomStore(state => state.name);
-  const [text, setText] = useState<string | null>(null);
-  return <label className={menu.label}>Your name
-    <input data-item className={`${menu.field} ${styles.field}`} value={text ?? name} maxLength={MAX_NAME} autoComplete="off" spellCheck={false} enterKeyHint="done"
-      onChange={event => setText(event.target.value)}
-      // An empty name keeps the old one.
-      onBlur={() => { if (text !== null) setName(text); setText(null); }}
-      onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-  </label>;
-}
+/** Home slides in once. Coming back to it must not make anyone wait. */
+let seen = false;
 
-function JoinForm() {
-  const field = useRef<HTMLInputElement>(null);
-  const [problem, setProblem] = useState(false);
-  const join = (event: FormEvent) => {
-    event.preventDefault();
-    if (joinOnline(field.current!.value)) return;
-    setProblem(true);
-    field.current!.focus();
-  };
-  return <form onSubmit={join} noValidate>
-    <label className={menu.label} htmlFor="invite">Invite link from a friend</label>
-    <div className={styles.join}>
-      <input ref={field} id="invite" data-item className={`${menu.field} ${styles.field}`} autoComplete="off" autoCapitalize="off" spellCheck={false} inputMode="url" enterKeyHint="go"
-        placeholder="Paste the link" aria-invalid={problem} aria-describedby="invite-problem" onChange={() => setProblem(false)} />
-      <button type="submit" data-item className={menu.button}>Join</button>
-    </div>
-    <p id="invite-problem" role="alert" className={menu.problem}>{problem && "This is not a complete invite link. Ask your friend to copy it again."}</p>
-  </form>;
-}
-
-type View = "home" | "online" | "leaderboard" | "settings";
-/** The button that led away from the start, to come back to. The workshop takes the whole screen in between. */
-let used: "online" | "leaderboard" | "settings" | "workshop" | undefined;
-
-/** The first screen of the game. The mountain is only built after a choice. */
-export function StartScreen({ onGarage }: { onGarage: () => void }) {
-  const root = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<View>("home");
-  const home = useCallback(() => setView("home"), []);
-  // The settings have keys of their own.
-  useMenuKeys(root, view === "online" ? home : undefined);
-
+/** Home. The mountain is only built once the player drives, and a run that was left waits here. */
+function Home({ onGarage }: { onGarage: () => void }) {
+  const root = useRef<HTMLDivElement>(null), [entering] = useState(!seen);
+  const waiting = useStage(state => state.waiting), startPoint = useGameStore(state => state.startPoint);
+  const raceOn = useRaceStore(othersRace), badge = useRoomStore(room => homeBadge(room, raceOn));
+  const { title, text } = homeLead({ waiting, startPoint });
+  useMenuKeys(root);
   useEffect(() => {
     const find = (what: string) => root.current?.querySelector<HTMLElement>(what);
-    (find(`[data-opens=${used}]`) ?? find("[data-first]"))?.focus({ preventScroll: true });
-  }, [view]);
-  const open = (next: "online" | "leaderboard" | "settings" | "workshop") => {
-    used = next;
-    if (next === "workshop") onGarage();
-    else setView(next);
-  };
+    (find(`[data-opens=${useMenu.getState().used}]`) ?? find("[data-first]"))?.focus({ preventScroll: true });
+    seen = true;
+  }, []);
+  const go = (title: string, opens: Screen | "workshop", run: () => void) => <button type="button" data-item data-opens={opens} className={`${menu.button} ${styles.go}`} onClick={() => { led(opens); run(); }}>{title}</button>;
+  return <div ref={root} className={`${styles.content} ${entering ? styles.entering : ""}`} onMouseMove={followPointer}>
+    <div className={styles.invitation}><RaceInvitation /></div>
+    <h1 className={styles.name}><span>Genting</span> <span>Drift</span></h1>
+    <div className={styles.home}>
+      <button type="button" data-item data-first className={`${menu.button} ${styles.go} ${styles.lead}`} onClick={waiting ? continueDriving : playSolo}>
+        <span>{title} <small>{text}</small></span>
+        <ChevronRight size={28} aria-hidden="true" />
+      </button>
+      {go("Race", "race", () => openRace())}
+      {go("Friends", "friends", () => openScreen("friends"))}
+      {go("Workshop", "workshop", onGarage)}
+      {go("Leaderboard", "leaderboard", () => openScreen("leaderboard"))}
+      {go("Settings", "settings", () => openScreen("settings"))}
+      {badge && <p className={`${menu.strip} ${styles.room}`}><Users size={16} aria-hidden="true" /> {badge}</p>}
+    </div>
+    <CarField />
+    <HomeScreenTip className={`${menu.strip} ${styles.tip}`} />
+    <footer className={styles.footer}>
+      <Link href="/" className={menu.link}>Exit to portfolio</Link>
+      <a href="/models/CREDITS.md" target="_blank" rel="noreferrer" className={menu.link}>Credits</a>
+      <MapCredits className={menu.credits} />
+    </footer>
+  </div>;
+}
 
-  // Yellow follows the pointer as well as the keys, so that there is always one answer to what Enter does.
-  const point = ({ target }: MouseEvent) => {
-    if (!(document.activeElement instanceof HTMLInputElement)) (target as Element).closest<HTMLElement>("button[data-item]")?.focus({ preventScroll: true });
-  };
-
-  return <div className={styles.screen} data-view={view}>
+/** The first screen of the game, and the hub of its menus. */
+export function StartScreen({ onGarage }: { onGarage: () => void }) {
+  return <div className={styles.screen}>
     <div className={styles.backdrop}><Poster><div className={styles.ground} /></Poster><Hero /></div>
-    {view === "settings" || view === "leaderboard" ? <RacingPauseMenu onClose={home} leaderboard={view === "leaderboard"} /> : <div ref={root} className={styles.content} onMouseMove={point}>
-      {view === "online"
-        ? <Board key="online" className={styles.sign} title="Play online" about="Drive the same mountain with up to seven friends." leave={{ label: "Back to the start", run: home, back: true }}>
-          <div className={styles.online}>
-            <NameField />
-            <Choice lead title="Create a room" text="You get a link to send to your friends." run={hostOnline} />
-            <JoinForm />
-          </div>
-        </Board>
-        : <>
-          <h1 className={styles.name}><span>Genting</span> <span>Drift</span></h1>
-          <div className={styles.home}>
-            <Choice lead title="Play solo" text="Just you and the mountain." run={playSolo} />
-            <Choice title="Play online" text="Create a room or join a friend." opens="online" run={() => open("online")} />
-            <Choice title="Workshop" text="Setup, paint and parts." opens="workshop" run={() => open("workshop")} />
-            <Choice title="Leaderboard" text="The best times and drifts." opens="leaderboard" run={() => open("leaderboard")} />
-            <Choice title="Settings" text="Graphics, sound and controls." opens="settings" run={() => open("settings")} />
-          </div>
-          <CarField />
-          <HomeScreenTip className={`${menu.strip} ${styles.tip}`} />
-        </>}
-      <footer className={styles.footer}>
-        <Link href="/" className={menu.link}>Exit to portfolio</Link>
-        <a href="/models/CREDITS.md" target="_blank" rel="noreferrer" className={menu.link}>Credits</a>
-        <MapCredits className={menu.credits} />
-      </footer>
-    </div>}
+    <MenuScreens root={<Home onGarage={onGarage} />} />
   </div>;
 }

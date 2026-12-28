@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { friendsRows, keepSelection, roomBadge, roomMessage, roomNews, rowId } from './friendsRows.ts';
+import { friendsRows, homeBadge, keepSelection, roomBadge, roomMessage, roomNews, rowId } from './friendsRows.ts';
 
 const calls = [];
 const actions = Object.fromEntries(['create', 'join', 'retry', 'leave', 'cancel', 'driveAlone', 'copy', 'reload', 'edit'].map(name => [name, () => calls.push(name)]));
@@ -127,4 +127,17 @@ test('the badge tells the others of a race', () => {
   assert.equal(roomBadge(room('joined', [player(1), player(2)])), '3 drivers');
   assert.equal(roomBadge(room('reconnecting'), true), 'Reconnecting');
   assert.equal(roomBadge(room('solo'), true), null);
+});
+
+test('from Home nobody can be joined on the road, and the row says how', () => {
+  const at = place => friendsRows(room('joined', [player(1)]), null, actions, { 1: place }, false, false)[2];
+  for (const place of [{ metres: 300 }, { reason: 'loading' }]) assert.deepEqual([at(place).unavailable, at(place).help], [true, 'Continue driving to go to them.']);
+  assert.deepEqual([at({ reason: 'workshop' }).note, at({ reason: 'workshop' }).help], ['In the menus', 'Ali is in the menus. You can go there once they drive again.']);
+});
+
+test('Home says that the room is there, but not when it is lost', () => {
+  assert.equal(homeBadge(room('joined', [player(1)]), true), 'In a room: 2 drivers, race running');
+  assert.equal(homeBadge(room('reconnecting')), 'In a room: Reconnecting');
+  assert.equal(homeBadge(room('full')), 'Your room: Not connected');
+  assert.equal(homeBadge(room('solo')), null);
 });

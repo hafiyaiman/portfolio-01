@@ -8,7 +8,7 @@ import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
 import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
-import { keepBest } from "./bests.ts";
+import { keepBest, readBests } from "./bests.ts";
 import type { RaceRun } from "./raceRun.ts";
 import { canStart, isRacing, isSolo, useRaceStore } from "./useRaceStore.ts";
 
@@ -129,7 +129,9 @@ export function report(run: RaceRun) {
   if (run.time !== null && !reported.kept) {
     reported.kept = true;
     reported.at = -Infinity;
-    set({ newBest: keepBest(carOf(useGarageStore.getState().build).id, race.kind, race.route, race.kind === "time" ? Math.round(run.time) : points) });
+    const { id } = carOf(useGarageStore.getState().build);
+    set({ before: readBests(id, race.route)[race.kind] ?? null });
+    set({ newBest: keepBest(id, race.kind, race.route, race.kind === "time" ? Math.round(run.time) : points) });
     if (!isSolo(race)) {
       endSoloScore();
       waitForRoomScore(race.id);

@@ -47,6 +47,19 @@ export const overviewPath = LINES.map((line) => {
   return `M${kept.map((p) => p.map((v) => v.toFixed(1)).join(",")).join("L")}`;
 }).join("");
 
+/** Where the climb is on the overview, in metres from Sempah. */
+export function overviewAt(metres: number): Point {
+  const [climb] = LINES, at = Math.max(0, Math.min(climb.length - 1, metres / CLIMB_SPACING)), i = Math.min(climb.length - 2, Math.floor(at)), part = at - i;
+  const [a, b] = [climb[i], climb[i + 1]];
+  return overviewPoint(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part);
+}
+
+/** The climb between two places on the overview, in the direction it is driven. */
+export function routePart(from: number, to: number): string {
+  const steps = Math.ceil(Math.abs(to - from) / 40);
+  return `M${Array.from({ length: steps + 1 }, (_, i) => overviewAt(from + (to - from) * i / steps).map((v) => v.toFixed(2)).join(",")).join("L")}`;
+}
+
 /** Units per metre on the round map, which is 200 units wide and shows 318 m each way. */
 export const ROUND_SCALE = 0.28;
 export const FRIEND_DOT = 12;

@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const store = () => ({ getItem: () => null, setItem() {} });
+Object.assign(globalThis, {
+  window: Object.assign(new EventTarget(), { location: { href: 'https://example.com/game' } }), history: { state: null, replaceState() {} },
+  document: Object.assign(new EventTarget(), { hidden: false }), localStorage: store(), sessionStorage: store(),
+});
+const { DEFAULT_BUILD } = await import('../garage/catalog.ts');
+const { useGarageStore } = await import('../garage/useGarageStore.ts');
+const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
+const { useGameStore } = await import('../stores/useGameStore.ts');
+const { useStage } = await import('../ui/stageStore.ts');
+const { backScreen, closeScreens, openScreen, useMenu } = await import('../ui/menuStore.ts');
+const { useRaceStore } = await import('./useRaceStore.ts');
+const { openRace, shownCar, startChosen, turnCar, useRaceChoice } = await import('./raceChoice.ts');
+
+const choice = () => useRaceChoice.getState(), build = () => useGarageStore.getState().build, race = () => useRaceStore.getState().race;
+const mine = { ...DEFAULT_BUILD, car: 'myvi', paint: '#123456', setups: { ...DEFAULT_BUILD.setups, s15: 'stock' } };
+test.beforeEach(() => {
+  useGarageStore.setState({ build: mine });
+  useRoomStore.setState({ status: 'solo' });
+  useRaceStore.setState({ race: null, own: null, resultOpen: false });
+  useStage.setState({ stage: 'drive', wish: null });
+  useGameStore.setState({ paused: true });
+  useRaceChoice.setState({ kind: 'time' });
+  closeScreens();
+  openRace();
+});
+
+test('a drift race is driven in the S15, and turning back brings the chosen car', () => {
+  assert.equal(shownCar(choice()), 'myvi');
+  turnCar(1);
+  const other = shownCar(choice());
+  assert.notEqual(other, 'myvi');
+  useRaceChoice.setState({ kind: 'drift' });
+  assert.equal(shownCar(choice()), 's15');
+  useRaceChoice.setState({ kind: 'time' });
+  assert.equal(shownCar(choice()), other);
+  assert.equal(build(), mine, 'nothing counts before Start race');
+});
+
+test('a look at the leaderboard keeps the choice, opening Race again begins with the own car', () => {
+  turnCar(1);
+  const { car } = choice();
+  openScreen('leaderboard');
+  backScreen();
+  assert.equal(choice().car, car);
+  closeScreens();
+  openRace();
+  assert.equal(choice().car, 'myvi');
+});
+
+test('on the road the race begins in the chosen car, whose setup is kept', () => {
+  const { resetId } = useGameStore.getState();
+  useRaceChoice.setState({ kind: 'drift' });
+  assert.equal(startChosen(choice(), 'half'), 'started');
+  assert.deepEqual([build().car, build().setups.s15, race().kind, race().route], ['s15', 'stock', 'drift', 'half']);
+  assert.deepEqual([useGameStore.getState().resetId, useGameStore.getState().paused, useMenu.getState().stack], [resetId + 1, false, []]);
+});
+
+test('the same car is not built again', () => {
+  const { resetId } = useGameStore.getState();
+  startChosen(choice(), 'full');
+  assert.deepEqual([useGameStore.getState().resetId, build()], [resetId, mine]);
+});
+
+test('from Home the road comes first', () => {
+  useStage.setState({ stage: 'start' });
+  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'sprint'), 'started');
+  assert.deepEqual([useStage.getState().stage, build().car, race().route, useMenu.getState().stack], ['drive', 'saga', 'sprint', []]);
+});
+
+test('a race that cannot start changes nothing', () => {
+  useRoomStore.setState({ status: 'reconnecting' });
+  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'full'), 'offline');
+  useRoomStore.setState({ status: 'joined' });
+  useRaceStore.setState({ race: { id: 3, kind: 'time', route: 'full', phase: 'racing', racers: [] } });
+  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'full'), 'busy');
+  assert.deepEqual([build(), useGameStore.getState().paused, useMenu.getState().stack], [mine, true, ['race']]);
+});

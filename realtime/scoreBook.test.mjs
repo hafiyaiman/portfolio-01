@@ -199,7 +199,7 @@ test('a room list needs no players table', () => {
   table.put('time', { key: keyOf('Ali'), number: 4821, name: 'Ali', car: 's15', result: 510_000, at: 2 });
   assert.equal(new ResultTable(sql).lists(keyOf('Ali')).time.rows[0].number, 4821, 'the number may be known later');
   table.clear();
-  for (const kept of [table, new ResultTable(sql)]) assert.deepEqual(kept.lists('').time.rows, []);
+  for (const kept of [table, new ResultTable(sql)]) for (const car of [undefined, 's15']) assert.deepEqual(kept.lists('', undefined, 50, 'full', car).time.rows, []);
 });
 
 test('each route has lists of its own, and results from before the routes stay on the full climb', () => {
@@ -236,4 +236,75 @@ test('the table that a server from before the routes reads holds the full climb 
   race(book, 'Ahmad', 190_000, 3, { route: 'sprint', kind: 'time' });
   assert.deepEqual(sql('SELECT kind FROM results'), [{ kind: 'time' }]);
   assert.equal(sql('SELECT kind FROM route_results').length, 2);
+});
+
+const inCar = (book, car, viewer = 'nobody') => book.list(keyOf(viewer), 'full', car).global.time.rows.map(({ place, name, result }) => `${place} ${name} ${result}`);
+
+test('each car keeps its own best, and the list of all cars stays as it was', () => {
+  const { book, sql } = open();
+  race(book, 'Ali', 480_000, 1);
+  race(book, 'Ali', 600_000, 2, { car: 'myvi' });
+  race(book, 'Ali', 590_000, 3, { car: 'myvi' });
+  race(book, 'Ali', 595_000, 4, { car: 'myvi' });
+  race(book, 'Mei', 580_000, 5, { car: 'myvi' });
+  assert.deepEqual(inCar(book, 'myvi'), ['1 Mei 580000', '2 Ali 590000']);
+  assert.deepEqual(names(book), ['1 Ali 480000', '2 Mei 580000']);
+  assert.deepEqual(inCar(new ScoreBook(sql), 'myvi'), ['1 Mei 580000', '2 Ali 590000'], 'after a sleep');
+});
+
+test('results from before are in the list of their car, and looking writes nothing', () => {
+  const { book, sql } = open();
+  race(book, 'Ali', 480_000, 1, { car: 's70' });
+  sql('DELETE FROM car_results');
+  const again = new ScoreBook(sql);
+  assert.deepEqual(inCar(again, 's70'), ['1 Ali 480000']);
+  assert.equal(sql('SELECT * FROM car_results').length, 0);
+  race(again, 'Mei', 500_000, 2);
+  assert.equal(sql('SELECT * FROM car_results').length, 2);
+});
+
+test('a better result that an older server stored counts for its car', () => {
+  const { book, sql } = open();
+  race(book, 'Ali', 480_000, 1);
+  sql('UPDATE results SET result = 470000');
+  assert.deepEqual(inCar(new ScoreBook(sql), 's15'), ['1 Ali 470000']);
+});
+
+test('names, hiding, blocking and removing reach the lists of the cars', () => {
+  const { book } = open(), number = name => book.list(keyOf('x'), 'full', 'myvi').global.time.rows.find(row => row.name === name)?.number;
+  for (const [i, name] of ['Ali', 'Mei', 'Siti'].entries()) { race(book, name, 480_000 + i, i); race(book, name, 600_000 + i, i, { car: 'myvi' }); }
+  book.race({ key: keyOf('Ali'), name: 'Ali B', kind: 'time', car: 's15', result: 700_000 }, 9);
+  book.show(keyOf('Mei'), false);
+  assert.deepEqual(inCar(book, 'myvi'), ['1 Ali B 600000', '2 Siti 600002']);
+  book.owner({ act: 'remove', number: number('Siti'), kind: 'time', route: 'full' });
+  assert.deepEqual(inCar(book, 'myvi'), ['1 Ali B 600000']);
+  book.owner({ act: 'block', number: number('Ali B'), route: 'full' });
+  assert.deepEqual(inCar(book, 'myvi'), []);
+});
+
+test('a player below the 50 sees who is around them, and how many there are', () => {
+  const { book } = open();
+  for (let i = 1; i <= 60; i++) race(book, `P${i}`, 400_000 + i * 1000, i);
+  const { time } = book.list(keyOf('P55')).global;
+  assert.deepEqual([time.rows.length, time.of, time.own.place, time.near.map(({ place }) => place)], [50, 60, 55, [53, 54, 55, 56, 57]]);
+  assert.deepEqual(book.list(keyOf('P60')).global.time.near.map(({ place }) => place), [58, 59, 60]);
+  assert.equal(book.list(keyOf('P50')).global.time.near, undefined);
+});
+
+test('who an older server has removed or renamed is so in the lists of the cars too', () => {
+  const { book, sql } = open();
+  for (const name of ['Ali', 'Mei']) race(book, name, 480_000, 1, { car: 'myvi' });
+  sql('DELETE FROM results WHERE name = ?', 'Ali');
+  sql('UPDATE results SET name = ?', 'Mei B');
+  assert.deepEqual(inCar(new ScoreBook(sql), 'myvi'), ['1 Mei B 480000']);
+});
+
+test('a player removed before the first new result does not come back with it', () => {
+  const { book, sql } = open();
+  race(book, 'Ali', 480_000, 1);
+  sql('DELETE FROM car_results');
+  const again = new ScoreBook(sql);
+  again.owner({ act: 'remove', number: again.list('x').global.time.rows[0].number, route: 'full' });
+  race(again, 'Mei', 500_000, 2);
+  assert.deepEqual(sql('SELECT name FROM car_results'), [{ name: 'Mei' }]);
 });

@@ -2,6 +2,8 @@ import { finishOf, FINISH_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes.
 import type { RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
 
+export const EVENTS = { time: "Time attack", drift: "Drift race" } as const;
+
 export const formatPoints = (points: number) => Math.round(points).toLocaleString("en-US");
 
 /** "04:12.6". Cut off, so a time never looks slower than it was. */

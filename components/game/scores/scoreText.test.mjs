@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ordinal, scoreLine, scoreRows, showName } from './scoreText.ts';
+import { ordinal, resultStanding, scoreLine, showName } from './scoreText.ts';
 
 const at = (place, best, improved = true) => ({ place, best, improved });
 const line = (global, room = null, kind = 'time') => scoreLine({ counted: true, global, room }, kind);
@@ -37,14 +37,36 @@ test('a number is added only where a name stands twice', () => {
   assert.deepEqual(rows.map(one => showName(one, rows)), ['Ali #4821', 'Mei', 'Ali #77', 'ali']);
 });
 
-test('the rows of a list, with the own one under a long list', () => {
-  const list = { rows: [row(1, 'Mei', 1000), row(2, 'Ali', 1001, { car: 's70' })], own: row(80, 'Siti', 1002, { you: true }) };
-  const rows = scoreRows(list, 'time');
-  assert.deepEqual(rows.map(({ place, label, note, own }) => [place, label, note, own]), [
-    [1, 'Mei', 'S15, 08:20.0', false], [2, 'Ali', 'S70, 08:20.0', false], [80, 'Siti', 'S15, 08:20.0', true],
-  ]);
-  assert.equal(rows[1].help, '2nd: Ali in the S70 R3.');
-  assert.equal(rows[2].help, 'You are 80th in the Silvia S15.');
-  assert.equal(new Set(rows.map(({ id }) => id)).size, 3);
-  assert.equal(scoreRows({ rows: [{ ...row(1, 'Mei', 1), result: 12_480 }], own: null }, 'drift')[0].note, '12,480');
+const placed = (place, result, more) => ({ place, name: `P${place}`, number: place, car: 's15', result, ...more });
+const standing = more => resultStanding({ news: { counted: true, global: { place: 7, best: 541_200, improved: true }, room: null }, kind: 'time', car: 'myvi', result: 541_200, all: null, inCar: null, ...more });
+const mine = { car: 'myvi', you: true };
+test('a new best stands between its neighbours of all cars', () => {
+  const all = { rows: [placed(5, 530_000), placed(6, 536_800, { name: 'Farah' }), placed(7, 541_200, mine), placed(8, 544_000), placed(9, 550_000)], own: null, of: 23 };
+  const { heading, rows, line, place } = standing({ all });
+  assert.deepEqual([heading, rows.map(row => row.place), line, place], [null, [6, 7, 8], 'Next to beat: Farah, 4.4 s ahead.', '7th of 23']);
+  const first = standing({ all: { rows: [placed(1, 541_200, mine), placed(2, 550_000)], own: null, of: 2 } });
+  assert.deepEqual([first.rows.length, first.line], [2, 'Nobody is faster.']);
+  const far = { rows: [placed(1, 480_000)], own: placed(60, 541_200, mine), of: 80, near: [58, 59, 60, 61].map(place => placed(place, 480_000 + place * 1020, place === 60 ? mine : {})) };
+  assert.deepEqual(standing({ all: far }).rows.map(row => row.place), [59, 60, 61]);
+});
+
+const slower = { counted: true, global: { place: 2, best: 500_000, improved: false }, room: null };
+test('the best in this car only stands on the list of the car', () => {
+  const inCar = { rows: [placed(1, 540_000, { car: 'myvi' }), placed(2, 541_200, mine)], own: null, of: 9 };
+  const { heading, rows, place } = standing({ news: slower, inCar });
+  assert.deepEqual([heading, rows.length, place], ['In the Myvi', 2, '2nd of 9']);
+});
+
+test('a slower run names the best in this car', () => {
+  const inCar = { rows: [placed(3, 520_000, mine)], own: null, of: 9 };
+  assert.deepEqual(standing({ news: slower, inCar }), { heading: null, place: null, rows: [], line: 'Your best in the Myvi is still 08:40.0, 3rd of 9.' });
+});
+
+test('otherwise the line of before is shown', () => {
+  const all = { rows: [placed(7, 541_200, mine)], own: null, of: 23 };
+  for (const more of [
+    { all: null }, { all: { rows: all.rows, own: null } }, { all: { ...all, rows: [placed(1, 1)] } }, { news: 'sending', all }, { news: { counted: false, why: 'paused' }, all },
+    { news: { counted: true, global: null, room: null }, all }, { news: { counted: true, global: { place: 7, best: 541_200, improved: true }, room: { place: 1, best: 541_200, improved: true } }, all },
+    { news: slower, inCar: null },
+  ]) assert.equal(standing(more), null, JSON.stringify(more));
 });

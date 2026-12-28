@@ -10,7 +10,7 @@ import {
   type Level,
   type Preset,
   type Quality,
-} from "./quality";
+} from "./quality.ts";
 
 const STORAGE_KEY = "genting_drift_graphics";
 
