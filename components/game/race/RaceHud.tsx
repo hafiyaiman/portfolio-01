@@ -81,6 +81,7 @@ function Waiting({ race }: { race: RaceView }) {
 
 function aim({ kind, route, racers }: RaceView) {
   const { goal } = RACE_ROUTES[route];
+  if (kind === "pack") return racers.length === 1 ? "A practice lap round the resort" : `${racers.length} drivers. First round the resort wins`;
   if (racers.length === 1) return kind === "time" ? `Beat the clock to ${goal}` : `Drift all the way to ${goal}`;
   return `${racers.length} drivers. ${kind === "time" ? `First to ${goal} wins` : "Most drift points wins"}`;
 }
@@ -134,7 +135,7 @@ function gained({ kind }: RaceView, result: number, before: number | null) {
 
 /** The run alone: its result, and who is next to beat. */
 function Own({ race, result, newBest, standing, score }: { race: RaceView; result: number; newBest: boolean; standing: Standings | null; score: string | null }) {
-  const before = useRaceStore(state => state.before), inWords = (result: number) => (race.kind === "time" ? formatTime(result) : formatPoints(result)), more = newBest ? gained(race, result, before) : null;
+  const before = useRaceStore(state => state.before), inWords = (result: number) => (race.kind === "drift" ? formatPoints(result) : formatTime(result)), more = newBest ? gained(race, result, before) : null;
   return <div className={`${styles.own} ${standing?.rows.length ? styles.among : ""}`}>
     <div>
       <p className={styles.big}>{inWords(result)}{standing?.place && <span> {standing.place}</span>}</p>
@@ -158,7 +159,7 @@ function Result({ race, own, newBest, standing, score }: { race: RaceView; own: 
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
     <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
-    {alone ? <Own race={race} result={race.kind === "time" ? me.time! : me.points} newBest={newBest} standing={standing} score={score} /> : <>
+    {alone ? <Own race={race} result={race.kind === "drift" ? me.points : me.time!} newBest={newBest} standing={standing} score={score} /> : <>
       {score && <p className={styles.score}>{score}</p>}
       <ol className={styles.places} tabIndex={0} aria-label="Places">
         {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
@@ -168,7 +169,7 @@ function Result({ race, own, newBest, standing, score }: { race: RaceView; own: 
     </>}
     <div className={styles.choices}>
       <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
-      <Choice hint={null} run={() => changeRace(race)}>Change car or route</Choice>
+      <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
     </div>
   </section>;

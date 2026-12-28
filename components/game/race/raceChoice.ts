@@ -35,11 +35,12 @@ export function openRace(wanted: { kind?: RaceKind; route?: RaceRouteId; road?: 
 }
 
 /** Fits the car and starts. When that cannot be, nothing changes. */
-export function startChosen(choice: RaceChoice, route: RaceRouteId): "started" | "busy" | "offline" {
+export function startChosen(choice: RaceChoice, chosen: RaceRouteId): "started" | "busy" | "offline" {
   const { status } = useRoomStore.getState(), { build, save } = useGarageStore.getState(), game = useGameStore.getState();
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   const car = shownCar(choice), onRoad = useStage.getState().stage === "drive", { kind, road } = choice;
+  const route = kind === "pack" ? "loop" : chosen;
   if (onRoad) fitCar(car);
   else if (car !== build.car) save({ ...build, car });
   closeScreens();

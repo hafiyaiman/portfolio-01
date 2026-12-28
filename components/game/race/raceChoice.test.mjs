@@ -61,6 +61,20 @@ test('on the road the race begins in the chosen car, whose setup is kept', () =>
   assert.deepEqual([useGameStore.getState().resetId, useGameStore.getState().paused, useMenu.getState().stack], [resetId + 1, false, []]);
 });
 
+test('Kelam Kabut is raced round the resort in any car, and the route for the other events is kept', () => {
+  useRaceStore.setState({ route: 'half' });
+  turnCar(1);
+  useRaceChoice.setState({ kind: 'pack' });
+  const { car } = choice();
+  assert.equal(shownCar(choice()), car);
+  assert.equal(startChosen(choice(), 'half'), 'started');
+  assert.deepEqual([race().kind, race().route, build().car, useRaceStore.getState().route], ['pack', 'loop', car, 'half']);
+  useRaceStore.setState({ race: null, own: null });
+  useStage.setState({ stage: 'start' });
+  startChosen(choice(), 'half');
+  assert.equal(race().route, 'loop', 'from Home too');
+});
+
 test('the same car is not built again', () => {
   const { resetId } = useGameStore.getState();
   startChosen(choice(), 'full');

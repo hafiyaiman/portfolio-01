@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES } from '../multiplayer/raceMessages.ts';
-import { formatTime, listRows, popupText, clockText, resultRows, resultTitle, toGo } from './raceText.ts';
+import { finishOf } from '../multiplayer/raceRoutes.ts';
+import { EVENTS, formatTime, listRows, popupText, clockText, resultRows, resultTitle, toGo } from './raceText.ts';
 
 const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
 const race = (racers, more = {}) => ({ id: 7, kind: 'time', route: 'full', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
@@ -63,6 +64,18 @@ test('the clock stops at the finish line, before the room has heard of it', () =
   assert.deepEqual(clockText('time', { elapsed: 70_000, time: 65_000, points: 0, farthest: FINISH_METRES }), ['01:05.0', 'Finished']);
   assert.deepEqual(clockText('drift', { elapsed: 65_000, time: null, points: 1200, farthest: FINISH_METRES - 1200 }), ['1,200', '01:05.0, 1.2 km to go']);
   assert.deepEqual(clockText('drift', { elapsed: 70_000, time: 65_000, points: 1200, farthest: FINISH_METRES }), ['1,200', '01:05.0, finished']);
+});
+
+test('a pack race reads as what it is, in every car', () => {
+  const pack = (racers, more) => race(racers, { kind: 'pack', route: 'loop', ...more });
+  assert.equal(EVENTS.pack, 'Kelam Kabut');
+  assert.deepEqual(popupText(pack([]), 0, false), { title: 'Ali wants to race: Kelam Kabut', text: 'Once round the resort. Grab packs, use them on your friends. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(pack([], { road: 'wet' }), 0, true).text, 'Once round the resort, wet road. Grab packs, use them on your friends. Starts in 12 s');
+  assert.deepEqual(clockText('pack', { elapsed: 65_000, time: null, points: 0, farthest: finishOf('loop') - 1200, finish: finishOf('loop') }), ['01:05.0', '1.2 km to go']);
+  const racers = [racer(0, { outcome: 'finished', time: 521_200 }), racer(1, { outcome: 'late' })];
+  assert.deepEqual(resultRows(pack(racers), 0).map(row => [row.place, row.detail]), [[1, '08:41.2'], [null, 'Did not finish']]);
+  assert.equal(listRows(pack([racer(0, { progress: 5100 }), racer(1)]), 1, 8)[0].detail, '+100 m');
+  assert.equal(resultTitle(pack([racers[0], racer(1)]), 0), 'You won', 'the first over the line has won');
 });
 
 test('an invitation to a wet race says so', () => {

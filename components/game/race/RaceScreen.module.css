@@ -19,13 +19,14 @@
 @media (max-height: 480px) {
   .race { grid-template-columns: minmax(0, 1fr) minmax(0, 170px); gap: 14px; }
   .choose { gap: 2px; }
-  /* Four in a row, so that nothing scrolls. */
-  .switches { grid-template-columns: 1.25fr 1fr; gap: 6px; }
+  /* All in one row, so that nothing scrolls. */
+  .switches { grid-template-columns: 1.7fr 1fr; gap: 6px; }
   .switches button { padding-inline: 4px; }
   .facts { min-height: 1.5em; padding-block: 0 4px; }
   .map { height: calc(100dvh - 150px); }
 }
 @media (max-width: 560px) {
+  .switches button { padding-inline: 4px; }
   .race { grid-template-columns: minmax(0, 1fr); }
   .map { position: static; order: -1; height: 24dvh; }
 }

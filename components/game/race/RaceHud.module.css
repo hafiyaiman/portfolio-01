@@ -29,7 +29,7 @@
 .result h2 { margin: 0 0 4px; font: 400 28px/1.1 var(--display); color: var(--paper); }
 .result .score { margin-top: 8px; font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--pick); font-variant-numeric: tabular-nums; }
 .result .choices { flex-wrap: wrap; gap: 10px 14px; padding-left: 4px; }
-.own { min-height: 0; margin: 10px 0 14px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sun) transparent; }
+.own { min-height: 0; margin: 6px 0 6px; padding-block: 4px 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--sun) transparent; }
 .own .places { margin: 8px 0; overflow: visible; }
 .own .places li, .own .places li:first-child { font-size: 17px; font-weight: 500; border-left: 5px solid transparent; padding-left: 8px; }
 .own .places .you, .own .places .you:first-child { border-left-color: var(--pick); font-weight: 700; }

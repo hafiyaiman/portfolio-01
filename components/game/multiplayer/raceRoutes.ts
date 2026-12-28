@@ -37,7 +37,7 @@ export const RACE_ROUTES: Record<RaceRouteId, RaceRoute> = {
 };
 
 /** The way in the middle of a sentence. */
-export const wayOf = (route: RaceRouteId) => RACE_ROUTES[route].way.replace(/^The/, "the");
+export const wayOf = (route: RaceRouteId) => RACE_ROUTES[route].way.replace(/^(The|Once)/, first => first.toLowerCase());
 
 /** 1 for the way up, -1 for the way down. */
 export const directionOf = (route: RaceRouteId): 1 | -1 => (RACE_ROUTES[route].end > RACE_ROUTES[route].begin ? 1 : -1);

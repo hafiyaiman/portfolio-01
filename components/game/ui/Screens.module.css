@@ -48,7 +48,7 @@
 }
 
 /* Two choices of which one holds */
-.switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.switch { display: grid; gap: 6px; }
 .switch button { justify-content: center; text-align: center; }
 .switch button:not([aria-pressed=true])::before { border: 1px solid var(--line); }
 

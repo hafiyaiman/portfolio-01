@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { drivingFrame, ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
-import { RACE_ROUTES } from '../multiplayer/raceRoutes.ts';
+import { FINISH_METRES, LOOP_METRES, RACE_ROUTES, ROUTE_IDS } from '../multiplayer/raceRoutes.ts';
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewAt, overviewPath, overviewPoint, roundMapPoint, routePart } from './routeMap.ts';
 
 const lines = path => path.split('M').slice(1).map(line => line.split('L').map(p => p.split(',').map(Number)));
@@ -60,7 +60,8 @@ test('a friend far away stays on the rim, in their direction', () => {
 
 test('each race route lies on the road, from its start to its finish', () => {
   const far = ([ax, ay], [bx, by]) => Math.hypot(ax - bx, ay - by);
-  for (const [id, { begin, end }] of Object.entries(RACE_ROUTES)) {
+  for (const id of ROUTE_IDS) {
+    const { begin, end } = RACE_ROUTES[id];
     const [points] = lines(routePart(begin, end));
     assert.ok(points.length > 10, id);
     assert.ok(far(points[0], overviewAt(begin)) < 0.1 && far(points.at(-1), overviewAt(end)) < 0.1, id);
@@ -69,4 +70,18 @@ test('each race route lies on the road, from its start to its finish', () => {
   assert.ok(far(overviewAt(RACE_ROUTES.descent.begin), overviewAt(RACE_ROUTES.full.end)) < 1.5);
   const { x, z } = routeFrame(5000).point;
   assert.ok(far(overviewAt(5000), overviewPoint(x, z)) < 0.2, 'metres from Sempah');
+});
+
+test('the lap of a pack race is closed, and no part of the climb', () => {
+  const { begin, end } = RACE_ROUTES.loop, far = ([ax, ay], [bx, by]) => Math.hypot(ax - bx, ay - by), [points] = lines(routePart(begin, end));
+  assert.ok(far(points[0], points.at(-1)) < 0.5, 'it ends where it began');
+  const longest = Math.max(...points.map((p, i) => (i ? far(p, points[i - 1]) : 0)));
+  assert.ok(longest < 0.7, `a jump of ${longest}`);
+  for (let at = 0; at < LOOP_METRES; at += 100) {
+    const { x, z } = routeFrame(CLIMB_LENGTH + at).point;
+    assert.ok(far(overviewAt(FINISH_METRES + at), overviewPoint(x, z)) < 0.4, `${at} m along the loop`);
+    assert.ok(away(routePart(begin, end), ...overviewPoint(x, z)) < 0.4, `${at} m is on the lap`);
+  }
+  const { x, z } = routeFrame(7000).point;
+  assert.ok(away(routePart(begin, end), ...overviewPoint(x, z)) > 5, 'the climb is not');
 });

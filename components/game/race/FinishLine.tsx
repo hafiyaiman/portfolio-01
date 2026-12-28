@@ -12,7 +12,7 @@ import { seesFinish, useRaceStore } from "./useRaceStore";
 const SEEN = 420;
 const PAPER = "#fff1dc";
 
-function bannerTexture() {
+function bannerTexture(words: string) {
   const canvas = document.createElement("canvas"), draw = canvas.getContext("2d")!;
   canvas.width = 1024; canvas.height = 88;
   draw.fillStyle = NIGHT;
@@ -22,11 +22,11 @@ function bannerTexture() {
     draw.fillRect(left + (i % 4) * 22, (i >> 2) * 22, 22, 22);
   }
   draw.fillStyle = PAPER;
-  draw.font = "900 64px Impact, 'Arial Black', sans-serif";
+  draw.font = `900 ${words.length > 6 ? 56 : 64}px Impact, 'Arial Black', sans-serif`;
   draw.textAlign = "center";
   draw.textBaseline = "middle";
   draw.letterSpacing = "14px";
-  draw.fillText("FINISH", 519, 47);
+  draw.fillText(words, 519, 47);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = 8;
@@ -38,7 +38,7 @@ export function FinishLine() {
   const group = useRef<Group>(null), route = useRaceStore(({ race }) => race?.route ?? "full"), hunted = useHuntStore(({ view }) => view !== "off");
   const ground = useLoader(TextureLoader, GROUND_TEXTURE);
   const parts = useMemo(() => {
-    const texture = bannerTexture(), line = lineOf(hunted ? "full" : route);
+    const line = lineOf(hunted ? "full" : route), texture = bannerTexture(!hunted && route === "loop" ? "START AND FINISH" : "FINISH");
     return {
       point: line.point,
       line: lineGeometry(line), banner: bannerGeometry(line), texture,

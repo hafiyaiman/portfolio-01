@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { CARS } from "../garage/cars";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
-import { lengthOf, RACE_ROUTES, ROUTE_IDS, type RouteId } from "../multiplayer/raceRoutes";
+import { lengthOf, LOOP_METRES, RACE_ROUTES, ROUTE_IDS, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes";
 import { isScoredKind, type Road } from "../multiplayer/raceMessages";
 import type { ScoreLists } from "../multiplayer/scoreMessages";
 import { fetchList } from "../scores/scores";
@@ -20,20 +20,21 @@ import { EVENTS, formatPoints, formatTime } from "./raceText";
 import { chooseRoute, startable, useRaceStore } from "./useRaceStore";
 import styles from "./RaceScreen.module.css";
 
-const KINDS = [{ id: "time", label: EVENTS.time }, { id: "drift", label: EVENTS.drift }] as const;
+const KINDS = [{ id: "time", label: EVENTS.time }, { id: "drift", label: EVENTS.drift }, { id: "pack", label: EVENTS.pack }] as const;
 
 const ROADS = [{ id: "dry", label: "Dry road" }, { id: "wet", label: "Wet road" }] as const;
 
 const NoMap = () => <div className={styles.map} />;
 /** The points of the road stay out of the first page load. A race can be chosen before they are there, and without them. */
-const RouteMap = dynamic<{ route: RouteId }>(() => import("./RouteMap").then(({ RouteMap }) => RouteMap, () => NoMap), { ssr: false, loading: NoMap });
+const RouteMap = dynamic<{ route: RaceRouteId }>(() => import("./RouteMap").then(({ RouteMap }) => RouteMap, () => NoMap), { ssr: false, loading: NoMap });
 
 /** Chooses the event, the route and the car. Nothing counts before Start race. */
 export function RaceScreen({ onBack }: { onBack: () => void }) {
-  const choice = useRaceChoice(), { kind, road } = choice, car = shownCar(choice);
+  const choice = useRaceChoice(), { kind, road } = choice, car = shownCar(choice), pack = kind === "pack";
   const route = useRaceStore(state => state.route), free = useRaceStore(startable), together = useRoomStore(({ status }) => inRoom(status));
   const [notice, setNotice] = useState(""), [fastest, setFastest] = useState<{ route: RouteId; road: Road; lists: ScoreLists } | null>(null);
   useEffect(() => {
+    if (pack) return;
     let gone = false;
     // Turning through the routes asks only for the one it stops at.
     const timer = setTimeout(async () => {
@@ -41,7 +42,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
       if (!gone && answer) setFastest({ route, road, lists: answer.global });
     }, 300);
     return () => { gone = true; clearTimeout(timer); };
-  }, [route, road]);
+  }, [pack, route, road]);
 
   const inWords = (result: number) => (kind === "time" ? formatTime(result) : formatPoints(result));
   const rows = fastest?.route === route && fastest.road === road && isScoredKind(kind) ? fastest.lists[kind].rows : [], best = isScoredKind(kind) ? readBests(car, route, road)[kind] : undefined;
@@ -51,19 +52,22 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
     if (!free) return;
     if (startChosen(choice, route) === "offline") setNotice("Not connected to the room yet. Try again in a moment.");
   };
-  return <MenuScreen size="wide" title="Race" about={best === undefined ? `No result of yours here in the ${CARS[car].short} yet` : `Your best here in the ${CARS[car].short}: ${inWords(best)}`} onBack={onBack}>
+  return <MenuScreen size="wide" title="Race" about={pack ? "One lap for fun. It counts on no leaderboard" : best === undefined ? `No result of yours here in the ${CARS[car].short} yet` : `Your best here in the ${CARS[car].short}: ${inWords(best)}`} onBack={onBack}>
     <div className={styles.race}>
       <div className={styles.choose}>
         <div className={styles.switches}>
           <Switch label="Event" options={KINDS} at={kind} choose={kind => useRaceChoice.setState({ kind })} />
           <Switch label="Road" options={ROADS} at={road} choose={road => useRaceChoice.setState({ road })} />
         </div>
-        <RowList aside label="Route and car" rows={[
-          turning("Route", RACE_ROUTES[route].label, "", turnRoute),
+        <RowList aside label={pack ? "Car" : "Route and car"} rows={[
+          ...(pack ? [] : [turning("Route", RACE_ROUTES[route].label, "", turnRoute)]),
           kind === "drift" ? { label: "Car", note: CARS.s15.name, unavailable: true, help: "", run: () => {} } : turning("Car", CARS[car].name, "", turnCar),
         ]} />
         <div className={styles.facts} role="status">
-          <p>{RACE_ROUTES[route].way}, {(lengthOf(route) / 1000).toFixed(1)} km.{rows[0] && ` ${kind === "time" ? "Fastest" : "Most points"}: ${showName(rows[0], rows)}, ${inWords(rows[0].result)}.`}</p>
+          {pack ? <>
+            <p>{RACE_ROUTES.loop.way}, {(LOOP_METRES / 1000).toFixed(1)} km. Every car is equally fast.</p>
+            {!together && <p>Alone this is practice.</p>}
+          </> : <p>{RACE_ROUTES[route].way}, {(lengthOf(route) / 1000).toFixed(1)} km.{rows[0] && ` ${kind === "time" ? "Fastest" : "Most points"}: ${showName(rows[0], rows)}, ${inWords(rows[0].result)}.`}</p>}
           {kind === "drift" && <p>Only the S15 scores drift points.</p>}
           {together && <p>Your friends are asked to join.</p>}
           {notice && <p className={styles.notice}>{notice}</p>}
@@ -73,7 +77,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
           <button type="button" data-item className={menu.button} onClick={() => openScreen("leaderboard")}>Leaderboard</button>
         </div>
       </div>
-      <RouteMap route={route} />
+      <RouteMap route={pack ? "loop" : route} />
     </div>
   </MenuScreen>;
 }
