@@ -1,24 +1,24 @@
 import { isCar, type CarId } from "../garage/catalog.ts";
 import { cleanName, isRoomCode } from "./protocol.ts";
-import { isRoad, type RaceKind, type Road } from "./raceMessages.ts";
+import { isRoad, type ScoredKind, type Road } from "./raceMessages.ts";
 import { isRoute, type RouteId } from "./raceRoutes.ts";
 
 /** Sent as text to POST /scores. `key` is the player's secret, `number` is what others may see of it. */
 export type ScoreRequest =
   | { t: "list"; key: string; route: RouteId; road: Road; room?: string; /** Only the results in this car. */ car?: CarId }
-  | { t: "start"; key: string; kind: RaceKind; route: RouteId; road: Road; car: CarId }
+  | { t: "start"; key: string; kind: ScoredKind; route: RouteId; road: Road; car: CarId }
   | { t: "progress"; key: string; run: string; metres: number; points: number }
   | { t: "finish"; key: string; run: string; name: string; time: number; points: number }
   | { t: "show"; key: string; show: boolean }
   | OwnerRequest;
-export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId; road: Road } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: RaceKind });
+export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId; road: Road } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: ScoredKind });
 
 /** `result` is ms or points. */
 export type ScoreRow = { place: number; name: string; number: number | null; car: CarId; result: number; you?: true };
 /** `own` is the player's row when it is too far down for `rows`, and `near` is that row among its neighbours. `of`: how many there are. An older server leaves out `of` and `near`. */
 export type ScoreList = { rows: ScoreRow[]; own: ScoreRow | null; of?: number; near?: ScoreRow[] };
 /** Of one route. */
-export type ScoreLists = Record<RaceKind, ScoreList>;
+export type ScoreLists = Record<ScoredKind, ScoreList>;
 export type ListReply = { global: ScoreLists; room?: ScoreLists; /** The player wants to be on the global list. */ shown: boolean; /** Which road the lists are of. An older server knows dry ones only and leaves it out. */ road?: Road };
 
 /** `improved`: the run was the player's best on this list. */
@@ -32,7 +32,7 @@ export type ScoreNews =
 type Fields = Record<string, unknown>;
 const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
-const isKind = (value: unknown): value is RaceKind => value === "time" || value === "drift";
+const isKind = (value: unknown): value is ScoredKind => value === "time" || value === "drift";
 export const isKey = (value: unknown): value is string => typeof value === "string" && /^[\w-]{24,64}$/.test(value);
 
 function object(value: unknown): Fields | null {

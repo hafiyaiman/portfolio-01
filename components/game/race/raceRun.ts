@@ -1,4 +1,4 @@
-import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
+import { isScoredKind, type RaceKind, type Road, type ScoredKind } from "../multiplayer/raceMessages.ts";
 import { directionOf, finishOf, placeOf, progressNear, START_METRES, isRoute, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 /** A place this far beyond the farthest one was not driven to. */
@@ -59,8 +59,8 @@ export class RaceRun {
 }
 
 /** A run whose result belongs on a list. */
-export type ScoredRun = RaceRun & { route: RouteId };
-export const isScored = (run: RaceRun): run is ScoredRun => isRoute(run.route);
+export type ScoredRun = RaceRun & { kind: ScoredKind; route: RouteId };
+export const isScored = (run: RaceRun): run is ScoredRun => isScoredKind(run.kind) && isRoute(run.route);
 
 /** The run being driven, for the physics step. Null while driving freely. */
 export const activeRun: { current: RaceRun | null } = { current: null };

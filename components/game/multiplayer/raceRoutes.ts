@@ -1,4 +1,4 @@
-import type { RaceKind, Road } from "./raceMessages.ts";
+import type { ScoredKind, Road } from "./raceMessages.ts";
 
 /** Places are repeated here in metres from Genting Sempah, so the room server does not bundle the road. */
 export const START_METRES = 60, FINISH_METRES = 13176.95;
@@ -60,12 +60,12 @@ export function placeOf(route: RaceRouteId, progress: number) {
   return route === "loop" ? FINISH_METRES + (((place - FINISH_METRES) % LOOP_METRES) + LOOP_METRES) % LOOP_METRES : place;
 }
 
-type DryBoard = RaceKind | `${RaceKind}@${Exclude<RouteId, "full">}`;
-type WetBoard = `${RaceKind}@${RouteId}~wet`;
+type DryBoard = ScoredKind | `${ScoredKind}@${Exclude<RouteId, "full">}`;
+type WetBoard = `${ScoredKind}@${RouteId}~wet`;
 /** The list that results of a race belong to. Those from before there were routes are of the full climb, and those from before the rain are dry. */
 export type BoardId = DryBoard | WetBoard;
-export const boardOf = (kind: RaceKind, route: RouteId, road: Road = "dry"): BoardId => (road === "wet" ? `${kind}@${route}~wet` : route === "full" ? kind : `${kind}@${route}`);
-export const kindOf = (board: BoardId) => board.split("@")[0] as RaceKind;
+export const boardOf = (kind: ScoredKind, route: RouteId, road: Road = "dry"): BoardId => (road === "wet" ? `${kind}@${route}~wet` : route === "full" ? kind : `${kind}@${route}`);
+export const kindOf = (board: BoardId) => board.split("@")[0] as ScoredKind;
 export const routeOf = (board: BoardId) => (board.split(/[@~]/)[1] ?? "full") as RouteId;
 export const roadOf = (board: BoardId): Road => (board.endsWith("~wet") ? "wet" : "dry");
 export const BOARDS: readonly BoardId[] = (["dry", "wet"] as const).flatMap(road => ROUTE_IDS.flatMap(route => [boardOf("time", route, road), boardOf("drift", route, road)]));

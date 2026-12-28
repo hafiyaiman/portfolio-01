@@ -6,7 +6,7 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { net, serverClock } from "../multiplayer/connection";
 import { useRoomStore } from "../multiplayer/useRoomStore";
-import type { RaceView } from "../multiplayer/raceMessages";
+import { isScoredKind, type RaceView } from "../multiplayer/raceMessages";
 import { finishOf, RACE_ROUTES, wayOf } from "../multiplayer/raceRoutes";
 import { useGameStore } from "../stores/useGameStore";
 import { resultStanding, scoreLine, showName, type Standings } from "../scores/scoreText";
@@ -179,8 +179,9 @@ export function RaceHud() {
   useRaceKeys();
   const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no] = useKeyHints();
   const { news: scored, around } = useScoreStore(), car = useGarageStore(({ build }) => build.car), me = ownRacer(state);
-  const standing = view === "result" && me?.outcome === "finished" && around ? resultStanding({ news: scored, kind: race!.kind, car, result: race!.kind === "time" ? me.time! : me.points, ...around }) : null;
-  const score = view === "result" && ownRacer(state)?.outcome === "finished" ? scoreLine(scored, race!.kind) : null;
+  const kind = view === "result" && me?.outcome === "finished" && isScoredKind(race!.kind) ? race!.kind : null;
+  const standing = kind && around ? resultStanding({ news: scored, kind, car, result: kind === "time" ? me!.time! : me!.points, ...around }) : null;
+  const score = kind && scoreLine(scored, kind);
   // Said once. The seconds are only shown.
   const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}` : "";
   return <>

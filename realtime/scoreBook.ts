@@ -1,6 +1,6 @@
 import type { CarId } from "../components/game/garage/catalog.ts";
 import { newRoomCode } from "../components/game/multiplayer/protocol.ts";
-import type { RaceKind, Road } from "../components/game/multiplayer/raceMessages.ts";
+import type { ScoredKind, Road } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, BOARDS, finishOf, kindOf, roadOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
 import { possible, soonest } from "./scoreRules.ts";
@@ -20,7 +20,7 @@ const LATE_MS = 10_000;
 const MOST_UNKNOWN = 1000;
 
 export type Result = { key: string; number: number | null; name: string; car: CarId; result: number; at: number };
-export type RaceResult = { key: string; name: string; kind: RaceKind; /** Without one it is of the full climb. */ route?: RouteId; /** Without one it is dry. */ road?: Road; car: CarId; result: number };
+export type RaceResult = { key: string; name: string; kind: ScoredKind; /** Without one it is of the full climb. */ route?: RouteId; /** Without one it is dry. */ road?: Road; car: CarId; result: number };
 
 /** Dry results of the full climb stay in the table they were always in. The other lists share one, so that a server from before them can still open the first. */
 const tableOf = (board: BoardId) => (routeOf(board) === "full" && roadOf(board) === "dry" ? "results" : "route_results");
@@ -184,7 +184,7 @@ export class ScoreBook {
     return true;
   }
 
-  start(key: string, kind: RaceKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry"): string {
+  start(key: string, kind: ScoredKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry"): string {
     const id = newRoomCode();
     // This reads every run, so not each time.
     if (now - this.swept >= SWEEP_EVERY_MS) {
@@ -224,7 +224,7 @@ export class ScoreBook {
     return { number, blocked: false, standing: player.hidden ? null : { ...standing, place: this.results.placeOf(board, key, this.hidden) } };
   }
 
-  owner({ route = "full", road = "dry", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: RaceKind; route?: RouteId; road?: Road }): OwnerReply {
+  owner({ route = "full", road = "dry", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: ScoredKind; route?: RouteId; road?: Road }): OwnerReply {
     const player = [...this.players.values()].find(({ number }) => number === request.number);
     if (player) {
       if (request.act === "block" || request.act === "unblock") this.change({ ...player, blocked: request.act === "block" ? 1 : 0 });

@@ -1,14 +1,16 @@
 import {
-  COUNTDOWN_MS, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints,
-  type RaceKind, type RacePhase, type Racer, type RaceView, type Road,
+  COUNTDOWN_MS, HELD_SEAT_MS, inOrder, isScoredKind, JOIN_MS, mostPoints,
+  type RaceKind, type RacePhase, type Racer, type RaceView, type Road, type ScoredKind,
 } from "../components/game/multiplayer/raceMessages.ts";
-import { finishOf, START_METRES, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
+import { finishOf, isRoute, LOOP_METRES, START_METRES, type RaceRouteId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
 const MINUTE = 60_000;
 /** Without this much new road in this time a racer is out, so nobody blocks the next race. */
 const MOVES_METRES = 50, MOVES_WITHIN_MS = 90_000;
-const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE };
+const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE, pack: 3 * MINUTE };
+/** Nobody laps the loop faster than this all the way, in m/s. */
+const LOOP_PACE = 70;
 const LONGEST_MS = 40 * MINUTE;
 /** A finish told later than this was not watched, such as one from before a lost connection. */
 const FINISH_TOLD_MS = 5000;
@@ -28,12 +30,21 @@ export type Entrant = Racer & {
   fair?: boolean;
 };
 /** All moments are Date.now(). */
-export type Race = { id: number; kind: RaceKind; route: RouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
-type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean };
+export type Race = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
+type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean; /** The page knows pack races. */ packs?: boolean };
+type Knows = Pick<Seated, "wet" | "packs">;
+/** What a page has to know for a race. */
+const canDrive = ({ kind, road }: Pick<Race, "kind" | "road">, { wet, packs }: Knows) => (road !== "wet" || !!wet) && (kind !== "pack" || !!packs);
+/** Milliseconds from Go before which nobody has finished. */
+const quickest = (route: RaceRouteId) => (isRoute(route) ? soonest(finishOf(route), route) : LOOP_METRES / LOOP_PACE * 1000);
 
 /** The race as a page is told of it. The invitation of an older page shows only who asks, so that is where it reads what to do. */
-export const viewFor = (view: RaceView | null, wet: boolean): RaceView | null =>
-  view && !wet && view.road === "wet" && view.phase === "joining" ? { ...view, by: `Reload to join. ${view.by}` } : view;
+export function viewFor(view: RaceView | null, knows: Knows): RaceView | null {
+  if (!view || canDrive(view, knows)) return view;
+  const asked = view.phase === "joining" ? { ...view, by: `Reload to join. ${view.by}` } : null;
+  // A kind of race it does not know it would drop without a word.
+  return view.kind === "pack" ? asked && { ...asked, kind: "time", route: "full", road: "dry" } : asked ?? view;
+}
 
 /** Has not come back in time. */
 const isGone = ({ outcome, lostAt }: Entrant, now: number) => outcome === "racing" && lostAt !== null && now >= lostAt + HELD_SEAT_MS;
@@ -49,9 +60,9 @@ export class RoomRace {
 
   get race() { return this.current; }
 
-  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RouteId = "full", road: Road = "dry"): boolean {
+  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RaceRouteId = "full", road: Road = "dry"): boolean {
     const last = this.current;
-    if ((last && last.phase !== "finished") || (road === "wet" && !by.wet)) return false;
+    if ((last && last.phase !== "finished") || !canDrive({ kind, road }, by)) return false;
     // An emptied room forgets its races, but a page that was away may still remember one.
     const id = last ? last.id + 1 : 1 + Math.floor(now / 1000);
     this.current = { id, kind, route, road, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
@@ -64,7 +75,7 @@ export class RoomRace {
     const race = this.current;
     if (race?.id !== id || race.phase !== "joining") return false;
     // Not an answer yet, so that there is time to reload the page.
-    if (join && race.road === "wet" && !who.wet) return false;
+    if (join && !canDrive(race, who)) return false;
     const entered = race.entrants.some(({ token }) => token === who.token);
     if (join ? entered : !entered && race.declined.includes(who.token)) return false;
     race.declined = race.declined.filter(token => token !== who.token);
@@ -103,7 +114,7 @@ export class RoomRace {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
     const finish = finishOf(race.route);
-    if (time < soonest(finish, race.route) || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(finish)) return false;
+    if (time < quickest(race.route) || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(finish)) return false;
     this.watch(entrant, finish, points, now);
     if (now - race.go - time > FINISH_TOLD_MS) entrant.fair = false;
     if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
@@ -113,16 +124,16 @@ export class RoomRace {
   }
 
   /** What a finished racer may put on the leaderboards. */
-  fairResult(token: string): { kind: RaceKind; route: RouteId; road: Road; result: number } | null {
+  fairResult(token: string): { kind: ScoredKind; route: RouteId; road: Road; result: number } | null {
     const race = this.current, entrant = race?.entrants.find(one => one.token === token);
     if (!race || entrant?.outcome !== "finished" || !entrant.fair) return null;
-    const result = race.kind === "time" ? entrant.time! : entrant.points;
-    return result >= 1 ? { kind: race.kind, route: race.route, road: race.road, result } : null;
+    const { kind, route, road } = race, result = kind === "time" ? entrant.time! : entrant.points;
+    return isScoredKind(kind) && isRoute(route) && result >= 1 ? { kind, route, road, result } : null;
   }
 
   private watch(entrant: Entrant, metres: number, points: number, now: number) {
     const { go, route } = this.current!, { progress, points: before, seen } = entrant;
-    if (seen === undefined || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go, route)) entrant.fair = false;
+    if (seen === undefined || !isRoute(route) || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go, route)) entrant.fair = false;
     entrant.seen = now;
   }
 

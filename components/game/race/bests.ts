@@ -1,9 +1,9 @@
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
+import type { ScoredKind, Road } from "../multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 const KEY = "genting_drift_bests";
-export type Bests = { [kind in RaceKind]?: number };
+export type Bests = { [kind in ScoredKind]?: number };
 
 function readAll(): Record<string, unknown> {
   try {
@@ -25,7 +25,7 @@ export function readBests(car: CarId, route: RouteId, road: Road): Bests {
 }
 
 /** True when it is a new best. */
-export function keepBest(car: CarId, kind: RaceKind, route: RouteId, road: Road, result: number): boolean {
+export function keepBest(car: CarId, kind: ScoredKind, route: RouteId, road: Road, result: number): boolean {
   const best = readBests(car, route, road)[kind];
   if (result <= 0 || (best !== undefined && (kind === "time" ? result >= best : result <= best))) return false;
   const all = readAll();

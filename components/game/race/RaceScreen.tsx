@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { CARS } from "../garage/cars";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 import { lengthOf, RACE_ROUTES, ROUTE_IDS, type RouteId } from "../multiplayer/raceRoutes";
-import type { Road } from "../multiplayer/raceMessages";
+import { isScoredKind, type Road } from "../multiplayer/raceMessages";
 import type { ScoreLists } from "../multiplayer/scoreMessages";
 import { fetchList } from "../scores/scores";
 import { showName } from "../scores/scoreText";
@@ -44,7 +44,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
   }, [route, road]);
 
   const inWords = (result: number) => (kind === "time" ? formatTime(result) : formatPoints(result));
-  const rows = fastest?.route === route && fastest.road === road ? fastest.lists[kind].rows : [], best = readBests(car, route, road)[kind];
+  const rows = fastest?.route === route && fastest.road === road && isScoredKind(kind) ? fastest.lists[kind].rows : [], best = isScoredKind(kind) ? readBests(car, route, road)[kind] : undefined;
   const turnRoute = (by: 1 | -1) => { setNotice(""); chooseRoute(ROUTE_IDS[(ROUTE_IDS.indexOf(route) + by + ROUTE_IDS.length) % ROUTE_IDS.length]); };
   const turning = (label: string, value: string, help: string, turn: (by: 1 | -1) => void) => ({ label, value, help, isCycler: true, run: () => turn(1), next: () => turn(1), prev: () => turn(-1) });
   const start = () => {

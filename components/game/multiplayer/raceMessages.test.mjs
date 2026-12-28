@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { START_POINTS } from '../environment/route.ts';
-import { FINISH_METRES, parseRace, parseRaceRequest, START_METRES } from './raceMessages.ts';
+import { FINISH_METRES, inOrder, parseRace, parseRaceRequest, START_METRES } from './raceMessages.ts';
 
 const racer = grid => ({ grid, slot: grid, name: 'Sixteen letters!', progress: 12345.6, points: 1234567, time: 1234567, outcome: 'finished' });
 const race = { id: 1798000000, kind: 'drift', route: 'downhill', road: 'wet', phase: 'racing', by: 'Sixteen letters!', closes: 4294967295, go: 4294967295, racers: Array.from({ length: 8 }, (_, i) => racer(i)) };
@@ -47,4 +47,23 @@ test('a race without a road is dry, and an unknown road is refused', () => {
   assert.equal(parseRace({ ...race, road: 'wet' }).road, 'wet');
   assert.equal(parseRace({ ...race, road: 'snow' }), null);
   assert.equal(parseRaceRequest({ t: 'race-start', kind: 'time' }).road, 'dry');
+});
+
+test('a pack race is on the loop, and nothing else is', () => {
+  const ask = (kind, route) => parseRaceRequest({ t: 'race-start', kind, route, road: 'dry' });
+  assert.deepEqual(ask('pack', 'loop'), { t: 'race-start', kind: 'pack', route: 'loop', road: 'dry' });
+  assert.equal(ask('pack', 'full'), null);
+  assert.equal(ask('pack'), null);
+  assert.equal(ask('time', 'loop'), null);
+  assert.equal(ask('drift', 'loop'), null);
+  const packs = { ...race, kind: 'pack', route: 'loop' };
+  assert.deepEqual(parseRace(packs), packs);
+  assert.equal(parseRace({ ...race, route: 'loop' }), null);
+  assert.equal(parseRace({ ...race, kind: 'pack' }), null);
+});
+
+test('a pack race is ordered by time, then by how far the others came', () => {
+  const done = (grid, time) => ({ ...racer(grid), time, progress: 10_196 }), late = (grid, progress) => ({ ...racer(grid), time: null, progress, outcome: 'late' });
+  const racers = [{ ...racer(0), outcome: 'out', time: null }, late(1, 4000), done(2, 420_000), late(3, 9000), done(4, 400_000)];
+  assert.deepEqual(inOrder('pack', racers).map(({ grid }) => grid), [4, 2, 3, 1, 0]);
 });

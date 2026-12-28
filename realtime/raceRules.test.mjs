@@ -407,14 +407,14 @@ test('the invitation tells an old page to reload, and only while it can still jo
   const all = wetSeats(true, false), room = new RoomRace();
   room.start('time', { ...all[0], name: 'Hafiy' }, all, 0, 'full', 'wet');
   const view = room.view();
-  assert.equal(viewFor(view, true), view);
-  assert.deepEqual(viewFor(view, false), { ...view, by: 'Reload to join. Hafiy' });
-  assert.equal(viewFor(null, false), null);
+  assert.equal(viewFor(view, { wet: true }), view);
+  assert.deepEqual(viewFor(view, {}), { ...view, by: 'Reload to join. Hafiy' });
+  assert.equal(viewFor(null, {}), null);
   room.tick(all, 15_000);
-  assert.equal(viewFor(room.view(), false).by, 'Hafiy');
+  assert.equal(viewFor(room.view(), {}).by, 'Hafiy');
   const dry = new RoomRace();
   dry.start('time', all[0], all, 0);
-  assert.equal(viewFor(dry.view(), false).by, 'P0');
+  assert.equal(viewFor(dry.view(), {}).by, 'P0');
 });
 
 test('the leaderboards hear which road a result is from', () => {
@@ -425,4 +425,46 @@ test('the leaderboards hear which road a result is from', () => {
   Object.assign(room.race.entrants[0], { outcome: 'finished', time: 700_000, fair: true });
   assert.deepEqual(room.fairResult(all[0].token), { kind: 'time', route: 'full', road: 'wet', result: 700_000 });
   assert.equal(room.race.id, id);
+});
+
+const packSeats = count => seats(count).map(seat => ({ ...seat, wet: true, packs: true }));
+/** A pack race in the asked phase. */
+function packRace(phase, count = 2) {
+  const all = packSeats(count), room = new RoomRace();
+  all[0].name = 'Aina';
+  assert.equal(room.start('pack', all[0], all, 0, 'loop'), true);
+  const { id } = room.race;
+  if (phase !== 'joining') all.slice(1).forEach(seat => room.answer(id, seat, true, all, 0));
+  if (phase === 'racing') room.tick(all, room.race.go);
+  assert.equal(room.race.phase, phase);
+  return { room, all, id, go: room.race.go };
+}
+
+test('an older page reads what to do, joins nothing and stays in the room', () => {
+  const { room, all, id } = packRace('joining'), view = room.view(), old = { ...all[1], packs: undefined };
+  assert.equal(viewFor(view, { wet: true, packs: true }), view);
+  const shown = viewFor(view, { wet: true });
+  assert.deepEqual([shown.kind, shown.route, shown.by, shown.phase], ['time', 'full', 'Reload to join. Aina', 'joining']);
+  assert.equal(viewFor(view, {}).by, 'Reload to join. Aina');
+  for (const phase of ['countdown', 'racing']) assert.equal(viewFor(packRace(phase).room.view(), { wet: true }), null, phase);
+  assert.equal(room.answer(id, old, true, all, 1000), false);
+  assert.equal(room.race.phase, 'joining');
+  assert.equal(new RoomRace().start('pack', old, all, 0, 'loop'), false);
+  assert.equal(room.answer(id, all[1], true, all, 2000), true, 'and once it is reloaded it joins');
+});
+
+test('a pack race gives no result for a leaderboard', () => {
+  const { room, id, go } = packRace('racing');
+  for (let s = 10; s < 400; s += 10) room.progress(id, 't0', 60 + s * 25, 0, go + s * 1000);
+  assert.equal(room.finish(id, 't0', 400_000, 0, go + 400_000), true);
+  assert.equal(room.view().racers[0].outcome, 'finished');
+  assert.equal(room.fairResult('t0'), null);
+});
+
+test('nobody laps the loop faster than 70 m/s all the way', () => {
+  const { room, id, go } = packRace('racing');
+  assert.equal(room.finish(id, 't0', 143_900, 0, go + 143_900), false);
+  assert.equal(room.finish(id, 't0', 200_000, 0, go + 200_000), true);
+  assert.equal(room.race.ends, go + 200_000 + 3 * MINUTE);
+  assert.equal(room.view().racers[0].progress, finishOf('loop'));
 });

@@ -271,7 +271,7 @@ function connect() {
   opened.onopen = () => {
     serverClock.reset();
     told = JSON.stringify(profile());
-    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true });
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true, packs: true });
     ping();
     pingBurst();
   };

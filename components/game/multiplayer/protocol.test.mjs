@@ -108,4 +108,6 @@ test('race messages pass both ways, and older sides are understood', () => {
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, wet: true })).wet, true);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, wet: 'yes' })), hello);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, race: 'x' })), hello);
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, packs: true })).packs, true);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, packs: 1 })), hello);
 });

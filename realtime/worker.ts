@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { carIn } from "../components/game/garage/buildCode.ts";
 import type { CarId } from "../components/game/garage/catalog.ts";
-import type { RaceKind, Road, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
+import type { Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
@@ -195,7 +195,7 @@ export class Scores extends DurableObject<Env> {
   list(key: string, route: RouteId, car: CarId | undefined, road: Road) { return this.book.list(key, route, car, road); }
   blocked() { return this.book.blockedKeys(); }
   show(key: string, show: boolean) { return this.book.show(key, show); }
-  start(key: string, kind: RaceKind, car: CarId, route: RouteId, road: Road) { return this.book.start(key, kind, car, Date.now(), route, road); }
+  start(key: string, kind: ScoredKind, car: CarId, route: RouteId, road: Road) { return this.book.start(key, kind, car, Date.now(), route, road); }
   progress(key: string, run: string, metres: number, points: number) { this.book.progress(key, run, metres, points, Date.now()); }
   finish(key: string, run: string, name: string, time: number, points: number) { return this.book.finish(key, run, name, time, points, Date.now()); }
   race(result: RaceResult) { return { ...this.book.race(result, Date.now()), away: this.book.blockedKeys() }; }
@@ -274,7 +274,7 @@ export class Room extends DurableObject<Env> {
     else this.ctx.storage.kv.delete("race");
     this.raceTold = Date.now();
     const view = this.race.view();
-    for (const { socket, seat } of this.seated()) send(socket, { t: "race", race: viewFor(view, !!seat.wet) });
+    for (const { socket, seat } of this.seated()) send(socket, { t: "race", race: viewFor(view, seat) });
     this.wakeForNext();
   }
 
@@ -385,7 +385,7 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, race, key, wet }: { token: string; name: string; build: string; race?: number; key?: string; wet?: true }) {
+  private async join(socket: WebSocket, { token, name, build, race, key, wet, packs }: { token: string; name: string; build: string; race?: number; key?: string; wet?: true; packs?: true }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -401,11 +401,11 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(key && { key }), ...(wet && { wet }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), !!wet) });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat) });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();
     // Nothing else would ever close them, since a sleeping room has no timers.

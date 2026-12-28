@@ -1,6 +1,6 @@
 import { CARS } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { ScoredKind } from "../multiplayer/raceMessages.ts";
 import type { ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
 import { formatPoints, formatTime } from "../race/raceText.ts";
 import type { News } from "./useScoreStore.ts";
@@ -10,7 +10,7 @@ export function ordinal(place: number): string {
   return `${place}${teen ? "th" : (["th", "st", "nd", "rd"][place % 10] ?? "th")}`;
 }
 
-const inWords = (kind: RaceKind, result: number) => (kind === "time" ? formatTime(result) : formatPoints(result));
+const inWords = (kind: ScoredKind, result: number) => (kind === "time" ? formatTime(result) : formatPoints(result));
 
 const WHY_NOT = {
   paused: "the game was paused, or the connection was too slow.",
@@ -22,7 +22,7 @@ const WHY_NOT = {
 };
 
 /** Where a finished run stands, or null when there is nothing to say. */
-export function scoreLine(news: News, kind: RaceKind): string | null {
+export function scoreLine(news: News, kind: ScoredKind): string | null {
   if (!news) return null;
   if (news === "sending") return "Checking your place on the leaderboard.";
   if (news === "unanswered") return "The server has not answered yet. Look at the leaderboard later.";
@@ -46,7 +46,7 @@ export function everyRow({ rows, own, near }: ScoreList): ScoreRow[] {
 }
 
 /** The distance between two rows. Times are cut off as on the screen, so that it agrees with them. */
-export function aheadBy(kind: RaceKind, better: ScoreRow, worse: ScoreRow): string {
+export function aheadBy(kind: ScoredKind, better: ScoreRow, worse: ScoreRow): string {
   if (kind === "drift") return formatPoints(better.result - worse.result);
   return ((Math.floor(worse.result / 100) - Math.floor(better.result / 100)) / 10).toFixed(1);
 }
@@ -61,7 +61,7 @@ export type Standings = {
 };
 
 /** Where a run alone stands among the others. Null when only `scoreLine` can be said, as with an older server. */
-export function resultStanding({ news, kind, car, result, all, inCar }: { news: News; kind: RaceKind; car: CarId; result: number; all: ScoreList | null; inCar: ScoreList | null }): Standings | null {
+export function resultStanding({ news, kind, car, result, all, inCar }: { news: News; kind: ScoredKind; car: CarId; result: number; all: ScoreList | null; inCar: ScoreList | null }): Standings | null {
   if (!news || typeof news === "string" || !news.counted || !news.global || news.room) return null;
   const { improved } = news.global, list = improved ? all : inCar, rows = list ? everyRow(list) : [], at = rows.findIndex(({ you }) => you), mine = rows[at];
   if (!mine || list?.of === undefined) return null;

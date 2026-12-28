@@ -3,7 +3,7 @@ import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
-import { finishOf, START_METRES, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes.ts";
+import { finishOf, START_METRES, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
@@ -80,7 +80,7 @@ export function startRace(kind: RaceKind, route: RaceRouteId, road: Road): "star
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
-  if (status === "joined") sendRace({ t: "race-start", kind, route: route as RouteId, road });
+  if (status === "joined") sendRace({ t: "race-start", kind, route, road });
   else startSolo(kind, route, road);
   return "started";
 }
