@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MeshStandardMaterial, ShaderLib } from 'three';
 import { EFFECTS } from './lightingSettings.ts';
-import { BOX, rainGeometry, streak } from './rainDrops.ts';
+import { BOX, LOOP, rainGeometry, STREAK } from './rainDrops.ts';
 import { wetCar } from './wetCar.ts';
 import { wetUniforms } from './wetRoad.ts';
 
 test('every quality has its number of drops, spread over the whole box and the same each time', () => {
-  assert.deepEqual(Object.values(EFFECTS).map(({ rainDrops }) => rainDrops), [600, 1800, 3600]);
+  assert.deepEqual(Object.values(EFFECTS).map(({ rainDrops }) => rainDrops), [1600, 3200, 8000]);
   assert.deepEqual(Object.values(BOX), [30, 18, 30]);
   for (const { rainDrops } of Object.values(EFFECTS)) {
     const geometry = rainGeometry(rainDrops), { array } = geometry.attributes.drop;
@@ -23,15 +23,41 @@ test('every quality has its number of drops, spread over the whole box and the s
   }
 });
 
-test('drops are longer the faster the car, but never needles or poles', () => {
-  let before = 0;
-  for (const speed of [0, 5, 15, 30, 50, 80]) {
-    const long = streak(9, speed);
-    assert.ok(long >= before && long >= 0.25 && long <= 2.5, `${speed} m/s: ${long}`);
-    before = long;
+test('no drop stands in a row with others', () => {
+  const { array } = rainGeometry(3600).attributes.drop, wrapped = v => v - Math.round(v);
+  // In a lattice, drops that are a number of places apart in the list lie the same way apart in the air.
+  for (let lag = 1; lag <= 400; lag++) {
+    let x = 0, y = 0;
+    for (let i = 0; i + lag < 1200; i++) { const step = 2 * Math.PI * wrapped(array[(i + lag) * 4] - array[i * 4]); x += Math.cos(step); y += Math.sin(step); }
+    assert.ok(Math.hypot(x, y) / (1200 - lag) < 0.2, `every drop has another one the same way beside it, ${lag} places on`);
   }
-  assert.ok(streak(9, 30) > 2 * streak(9, 0));
-  assert.equal(streak(0, 0), 0.25);
+});
+
+test('each drop falls in its own way, big ones faster, and the rain goes on without a jump', () => {
+  const { drop, falls } = rainGeometry(1800).attributes, speeds = new Set();
+  let small = 0, big = 0;
+  for (let i = 0; i < 1800; i++) {
+    const [turns, x, z] = falls.array.subarray(i * 3, i * 3 + 3), size = drop.array[i * 4 + 3], speed = turns * BOX.y / LOOP;
+    // Whole boxes in each loop, so its end is its beginning.
+    assert.ok([turns, x, z].every(Number.isInteger));
+    assert.ok(speed >= 5 && speed <= 11, `${speed} m/s`);
+    assert.ok(Math.hypot(x * BOX.x, z * BOX.z) / LOOP < 2.5, 'a light wind');
+    speeds.add(falls.array.subarray(i * 3, i * 3 + 3).join());
+    if (size < 0.2) small = Math.max(small, speed); else if (size > 0.8) big = big ? Math.min(big, speed) : speed;
+  }
+  assert.ok(speeds.size > 60, `${speeds.size} ways to fall`);
+  assert.ok(big > small, `${big} and ${small} m/s`);
+});
+
+test('there are many more fine drops than big ones', () => {
+  const { array } = rainGeometry(3600).attributes.drop, sizes = Array.from({ length: 3600 }, (_, i) => array[i * 4 + 3]);
+  assert.ok(sizes.filter(s => s < 0.3).length > 3 * sizes.filter(s => s > 0.7).length);
+  assert.ok(sizes.some(s => s > 0.9));
+});
+
+test('drops never look like needles or poles', () => {
+  assert.ok(STREAK.shortest >= 0.15 && STREAK.longest <= 2.5);
+  assert.ok(Math.hypot(9, 30) * STREAK.exposure > 2 * 9 * STREAK.exposure);
 });
 
 test('rain wets the paint of a car, and a dry one stays as it was', () => {

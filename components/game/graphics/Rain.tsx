@@ -9,40 +9,49 @@ import { carBody } from "../physics/carBody";
 import { EFFECTS } from "./lightingSettings";
 import { LAMPS_AT, nightUniforms, TOLL_ROOF } from "./nightLights";
 import type { Quality } from "./quality";
-import { BOX, rainGeometry, streak } from "./rainDrops";
+import { BOX, LOOP, rainGeometry, STREAK } from "./rainDrops";
 import type { SkyUniforms } from "./Sky";
 import { useReducedMotion } from "./useReducedMotion";
 import { wetUniforms } from "./wetRoad";
 
-// Below this much rain nothing is drawn. Heavy drops fall at about 9 m/s; a light wind takes them along.
-const LEAST = 0.02, FALL = 9, WIND = new Vector3(1.1, 0, 0.6);
+// Below this much rain nothing is drawn.
+const LEAST = 0.02;
 // A camera that moves faster than any car has jumped.
 const JUMP = 120;
 
 const VERTEX = /* glsl */ `
 attribute vec4 drop;
-uniform vec3 uFallen, uStreak, uBeamAt, uBeamWay;
-uniform float uRain, uOpen, uPixel, uBeam;
+attribute vec3 falls;
+uniform vec3 uPass, uBeamAt, uBeamWay;
+uniform float uLoop, uOpen, uPixel, uBeam;
 varying float vStrength;
 varying float vLit;
 varying vec2 vPlace;
 ${LAMPS_AT}
 void main() {
   const vec3 box = vec3(${BOX.x.toFixed(1)}, ${BOX.y.toFixed(1)}, ${BOX.z.toFixed(1)});
-  vec3 low = cameraPosition - box * 0.5, place = low + mod(drop.xyz * box + uFallen - low, box);
+  vec3 low = cameraPosition - box * 0.5, way = vec3(falls.y, -falls.x, falls.z), place = (drop.xyz + way * uLoop) * box;
+  // Each time it comes in again from above, a drop falls somewhere else.
+  float turn = floor(mod(floor((place.y - low.y) / box.y), falls.x) + 0.5);
+  place.xz += fract(turn * vec2(0.7548777, 0.5698403)) * box.xz;
+  place = low + mod(place - low, box);
   float d = distance(place, cameraPosition);
   vec3 toll = abs(tollPlace(place));
   // Gone before the end of the box, right before the eye, and under the roof of the toll.
-  vStrength = uOpen * smoothstep(${(BOX.x / 2).toFixed(1)}, ${(BOX.x / 2 - 5).toFixed(1)}, d) * smoothstep(0.7, 2.2, d) * (0.55 + 0.45 * drop.w);
+  vStrength = uOpen * smoothstep(${(BOX.x / 2).toFixed(1)}, ${(BOX.x / 2 - 5).toFixed(1)}, d) * smoothstep(0.7, 2.2, d) * (0.5 + 0.5 * drop.w);
   if (toll.x < ${TOLL_ROOF.across.toFixed(3)} && toll.z < ${TOLL_ROOF.along.toFixed(3)}) vStrength = 0.0;
   if (vStrength < 0.01) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
     return;
   }
-  vec3 way = uStreak * (0.75 + 0.5 * drop.w), eye = place - cameraPosition;
+  // Its way through the air as the eye sees it: it falls, the wind takes it, and the car drives into it.
+  way = uPass - way * box / ${LOOP.toFixed(1)};
+  float speed = length(way);
+  way *= clamp(speed * ${STREAK.exposure}, ${STREAK.shortest}, ${STREAK.longest}) / max(speed, 0.001);
+  vec3 eye = place - cameraPosition;
   vec3 aside = cross(way, eye);
   // Never thinner than a pixel, only fainter.
-  float real = 0.005 + 0.005 * drop.w, wide = max(real, 0.75 * uPixel * d);
+  float real = 0.0035 + 0.0075 * drop.w, wide = max(real, 0.75 * uPixel * d);
   vStrength *= min(1.0, 0.45 + 0.55 * real / wide);
   vLit = lampsAt(place);
   vec3 lamp = place - uBeamAt;
@@ -71,20 +80,13 @@ function createRainMaterial({ uHaze, uCloud }: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, side: DoubleSide,
     uniforms: {
-      ...nightUniforms, uRain: wetUniforms.uRain, uHaze, uCloud, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uBeam: { value: 0 },
-      uFallen: { value: new Vector3() }, uStreak: { value: new Vector3(0, 0.4, 0) }, uBeamAt: { value: new Vector3() }, uBeamWay: { value: new Vector3(0, 0, 1) },
+      ...nightUniforms, uHaze, uCloud, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uBeam: { value: 0 },
+      uLoop: { value: 0 }, uPass: { value: new Vector3() }, uBeamAt: { value: new Vector3() }, uBeamWay: { value: new Vector3(0, 0, 1) },
     },
   });
 }
 
 const turn = { x: 0, y: 0, z: 0, w: 1 }, moved = new Vector3();
-
-/** The drops' way through the air as the eye sees it: they fall, the wind takes them, and the car drives into them. */
-function setStreak(out: Vector3, speed: Vector3) {
-  out.set(speed.x - WIND.x, speed.y + FALL, speed.z - WIND.z);
-  const across = Math.hypot(out.x, out.z);
-  out.setLength(streak(out.y, across));
-}
 
 function setBeam({ uBeam, uBeamAt, uBeamWay }: ShaderMaterial["uniforms"]) {
   const body = carBody.current, { lightsOff, highBeam } = localCar.state;
@@ -93,6 +95,11 @@ function setBeam({ uBeam, uBeamAt, uBeamWay }: ShaderMaterial["uniforms"]) {
   Object.assign(turn, body.rotation());
   (uBeamWay.value as Vector3).set(0, -0.03, 1).normalize().applyQuaternion(turn as never);
   (uBeamAt.value as Vector3).copy(body.translation()).addScaledVector(uBeamWay.value, 1.6);
+}
+
+function setFall({ uLoop, uPass }: ShaderMaterial["uniforms"], dt: number, speed: Vector3) {
+  uLoop.value = (uLoop.value + dt / LOOP) % 1;
+  uPass.value.copy(speed);
 }
 
 function setView({ uOpen, uPixel }: ShaderMaterial["uniforms"], open: number, share: number, pixel: number) {
@@ -128,9 +135,7 @@ export function Rain({ uniforms, effects }: { uniforms: SkyUniforms; effects: Qu
       if (moved.length() < JUMP) speed.lerp(moved, 1 - Math.exp(-10 * dt));
     }
     at.copy(camera.position);
-    const fallen = u.uFallen.value as Vector3;
-    fallen.set((fallen.x + WIND.x * dt) % BOX.x, (fallen.y - FALL * dt) % BOX.y, (fallen.z + WIND.z * dt) % BOX.z);
-    setStreak(u.uStreak.value, speed);
+    setFall(u, dt, speed);
     setBeam(u);
     // In a tunnel no drop is seen; at its mouth some are.
     const car = carBody.current?.translation() ?? at;

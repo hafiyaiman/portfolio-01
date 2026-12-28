@@ -44,9 +44,9 @@ test('the tables hold exactly the menu options, with the planned values', () => 
     high: { size: 256, everyFrames: 1 },
   });
   assert.deepEqual(EFFECTS, {
-    low: { smokeParticles: 48, rainDrops: 600 },
-    medium: { smokeParticles: 100, rainDrops: 1800 },
-    high: { smokeParticles: 160, rainDrops: 3600 },
+    low: { smokeParticles: 48, rainDrops: 1600 },
+    medium: { smokeParticles: 100, rainDrops: 3200 },
+    high: { smokeParticles: 160, rainDrops: 8000 },
   });
   for (const preset of Object.values(PRESETS)) {
     assert.ok(preset.shadows in SHADOWS);
