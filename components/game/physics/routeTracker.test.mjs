@@ -68,6 +68,19 @@ test('recovery keeps the direction of travel, uphill and downhill', () => {
   assert.ok(facing(end.recover(climbFrame(5).point), 5) > 0.9, 'faces the road at the closed lower end');
 });
 
+test('in a race recovery faces the way of the race, after a spin and from the other side of the wall', () => {
+  for (const way of [1, -1]) for (let d = 100; d < CLIMB_LENGTH - 20; d += 60) {
+    const { point, tangent, right } = routeFrame(d), other = point.clone().addScaledVector(right, way > 0 ? downAt(d) : SPLIT), own = drivingFrame(d, way).point;
+    const tracker = new RouteTracker(d);
+    tracker.place(d, way);
+    for (let i = 0; i < 12; i++) tracker.follow(other, { x: -way * tangent.x * 10, z: -way * tangent.z * 10 }, 10, 0.1);
+    const back = tracker.recover(other, way);
+    assert.ok(facing(back, back.distance) * way > 0.8, `${d} faces the wrong way`);
+    assert.ok(back.point.distanceTo(own) < 6, `${d}: on its own side`);
+    assert.equal(tracker.direction, way);
+  }
+});
+
 test('a car goes back to its own side of the wall, whichever way it faces', () => {
   const places = [...LAYBYS.map(({ side, from, to }) => [(from + to) / 2, side]), [6440, 1], [6440, -1], [2924, 1], [2924, -1]];
   for (const [d, side] of places) for (const way of [1, -1]) {
