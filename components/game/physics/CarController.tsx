@@ -166,7 +166,7 @@ export function CarController({ route }: Props) {
     if (!rb) return;
     const from = standingAt(rb), run = activeRun.current;
     const facing = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation()));
-    let frame: { point: Vector3; tangent: Vector3 } = tracker?.recover(from) ?? nearestRoadFrame(from);
+    let frame: { point: Vector3; tangent: Vector3 } = tracker?.recover(from, run?.place.direction) ?? nearestRoadFrame(from);
     // At the Papan Suhu the car stays there. In a race it goes back to the road.
     const spot = tracker && !run ? spotAt(from, facing) : null;
     if (spot) frame = spotFrame(spot);

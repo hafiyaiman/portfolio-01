@@ -78,13 +78,14 @@ export class RouteTracker {
     }
   }
 
-  /** Road to put the car back on: its own side of the wall, or facing the way it was driving where there is none. */
-  recover(position: Vector3) {
+  /** Road to put the car back on: its own side of the wall, or facing the way it was driving where there is none.
+   * `race` is the way of the race, which holds on the climb whatever side the car ended on and however it spun. */
+  recover(position: Vector3, race?: 1 | -1) {
     const near = this.nearby(position), found = nearestRoute(position);
     // Where the route runs over the same pavement twice, stay on the leg being driven.
     const own = near.off <= offRoad(found, position) + 1 || (atJoin(near.distance) && near.off < LOST);
     this.distance = own ? near.distance : found.distance;
-    this.direction = this.distance < LOWER_END ? 1 : wayAt(this.distance, position, this.direction);
+    this.direction = this.distance < LOWER_END ? 1 : race && this.distance < CLIMB_LENGTH ? race : wayAt(this.distance, position, this.direction);
     this.against = 0;
     return { ...drivingFrame(this.distance, this.direction), distance: this.distance };
   }
