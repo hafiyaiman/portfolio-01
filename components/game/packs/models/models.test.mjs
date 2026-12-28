@@ -4,6 +4,8 @@ import { Box3 } from 'three';
 import { CAR_IDS } from '../../garage/cars.ts';
 import { TIFFIN_HEIGHT, tiffinGeometry } from './tiffin.ts';
 import { ROOFS, UMBRELLA_WIDE, umbrellaGeometry } from './umbrella.ts';
+import { bob, popSize } from './../packPop.ts';
+import { PACK_ROWS } from './../packRows.ts';
 import { boxPhase } from './../boxPhase.ts';
 
 /** Its size in its first shape. */
@@ -23,6 +25,23 @@ test('the tiffin is 0.8 m tall, has at most 1500 triangles, a picture on every p
   assert.ok(Math.abs(min.y) < 0.02 && Math.abs(max.y - 0.8) < 0.03, `${max.y}`);
   assert.ok(geometry.attributes.uv && geometry.morphAttributes.position[0].count === geometry.attributes.position.count);
   assert.ok(outward(geometry) > 0.3, 'its faces look outwards');
+});
+
+test('a tin stands out: as tall as a car when near, and seldom smaller on the screen when far', () => {
+  assert.ok(TIFFIN_HEIGHT * popSize(8) >= 1.4 && TIFFIN_HEIGHT * popSize(8) <= 1.7);
+  // Seen from 100 m it looks at least as tall as a tin of 0.8 m does from 30 m.
+  assert.ok(popSize(100) / 100 >= 1 / 30, `${popSize(100)}`);
+  for (let d = 1; d < 420; d++) assert.ok(popSize(d) >= popSize(d - 1));
+  {
+    const { min, max } = closed(tiffinGeometry()), wide = Math.max(max.x - min.x, max.z - min.z) * popSize(1000);
+    for (const { across } of PACK_ROWS) for (let i = 1; i < across.length; i++) assert.ok(wide < across[i] - across[i - 1], 'those side by side stay apart');
+  }
+});
+
+test('it floats up and down, never down to the road, and those of a row take turns', () => {
+  const heights = box => Array.from({ length: 200 }, (_, i) => bob(i / 20, box));
+  for (const box of [0, 1, 2, 3]) assert.ok(Math.min(...heights(box)) > -0.2 && Math.max(...heights(box)) > 0.1);
+  assert.notEqual(bob(1, 0), bob(1, 1));
 });
 
 test('the umbrella is 2.4 m wide and stands on the roof of every car', () => {

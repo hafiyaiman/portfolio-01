@@ -141,3 +141,20 @@ export function batikPicture(): Texture {
     for (let i = 0; i < SIZE; i += 3) { draw.fillStyle = i % 2 ? "rgba(255,240,210,.05)" : "rgba(20,0,5,.07)"; draw.fillRect(i, 0, 1, SIZE); draw.fillRect(0, i, SIZE, 1); }
   });
 }
+
+/** Warm light round a pack: a soft glow with rays, some longer than others. */
+export function lightPicture(): Texture {
+  const SIZE = 256, HALF = SIZE / 2;
+  return picture(SIZE, SIZE, draw => {
+    const random = dice(23), image = draw.createImageData(SIZE, SIZE);
+    const rays = Array.from({ length: 14 }, (_, i) => ({ at: (i + random() * 0.6) / 14 * Math.PI * 2, long: 0.62 + random() * 0.36, thin: 90 + random() * 160 }));
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      const dx = (x + 0.5 - HALF) / HALF, dy = (y + 0.5 - HALF) / HALF, away = Math.hypot(dx, dy), angle = Math.atan2(dy, dx);
+      const soft = Math.max(0, 1 - away) ** 1.7;
+      const ray = rays.reduce((sum, { at, long, thin }) => sum + Math.max(0, Math.cos(angle - at)) ** thin * Math.max(0, 1 - away / long) ** 0.8, 0);
+      const alpha = Math.min(1, soft * 0.95 + ray * 0.5 * Math.min(1, away * 4)), pale = Math.max(0, 1 - away * 2.2);
+      image.data.set([255, 196 + 50 * pale, 46 + 150 * pale, 255 * alpha], (y * SIZE + x) * 4);
+    }
+    draw.putImageData(image, 0, 0);
+  });
+}

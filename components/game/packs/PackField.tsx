@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
-import { DoubleSide, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, TextureLoader, Vector3, type BufferGeometry, type Material, type Texture } from "three";
+import { Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, TextureLoader, Vector3, type BufferGeometry, type Camera, type Material, type Texture } from "three";
 import { routeFrame } from "../environment/route";
 import { roadSurfaceHeightAt } from "../environment/track";
 import { CARS } from "../garage/cars";
@@ -17,16 +17,17 @@ import { LAP_START, placeOf } from "../multiplayer/raceRoutes";
 import { useRaceStore, type RaceState } from "../race/useRaceStore";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { boxPhase } from "./boxPhase";
-import { batikPicture, tiffinPictures } from "./models/pictures";
+import { batikPicture, lightPicture, tiffinPictures } from "./models/pictures";
 import { tiffinGeometry } from "./models/tiffin";
 import { ROOF_BEHIND, ROOFS, umbrellaGeometry } from "./models/umbrella";
 import { openedAt, packNow, shielded } from "./packControl";
+import { bob, popSize, spring } from "./packPop";
 import { PACK_ROWS } from "./packRows";
 import { ownPacks } from "./usePackStore";
 
-const ABOVE_ROAD = 0.3, TURN_SECONDS = 4, SEEN = 420;
+const ABOVE_ROAD = 0.45, TURN_SECONDS = 4, SEEN = 420;
 /** Seconds in which a pack comes back, and in which an umbrella opens or folds. */
-const GROWS = 0.3, OPENS = 0.35;
+const GROWS = 0.35, OPENS = 0.35;
 
 /** While the packs lie on the road for this player. */
 const packsOut = ({ race, own }: RaceState) => race?.kind === "pack" && own !== null && (race.phase === "countdown" || race.phase === "racing");
@@ -40,26 +41,40 @@ function instanced(geometry: BufferGeometry, material: Material | Material[], co
 }
 
 function createParts(ground: Texture) {
-  const { map, surface } = tiffinPictures(), batik = batikPicture();
+  const { map, surface } = tiffinPictures(), batik = batikPicture(), light = lightPicture();
   const metal = () => weatherLit(new MeshStandardMaterial({ map, roughnessMap: surface, metalnessMap: surface, roughness: 1, metalness: 1, vertexColors: true, side: DoubleSide }), ground, "sheet");
   const tin = metal(), frame = metal(), cloth = weatherLit(new MeshStandardMaterial({ map: batik, roughness: 0.82, vertexColors: true, side: DoubleSide }), ground, "sheet");
   const tins = instanced(tiffinGeometry(), tin, PACK_ROWS.length * 4), umbrellas = instanced(umbrellaGeometry(), [cloth, frame], MAX_PLAYERS);
+  // It shines a little by itself, so that shade and night do not hide it.
+  tin.emissiveMap = map;
+  tin.emissive = new Color("#ffffff");
+  tin.emissiveIntensity = 0.2;
+  const glow = (on: boolean) => new MeshBasicMaterial({ map: light, transparent: true, opacity: on ? 0.6 : 0.85, depthWrite: false, toneMapped: false, ...(on && { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) });
+  const [halo, pool] = [false, true].map(on => {
+    const mesh = new InstancedMesh(new PlaneGeometry(1, 1), glow(on), PACK_ROWS.length * 4);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    return mesh;
+  });
   tins.name = "Packs"; umbrellas.name = "Umbrellas";
   return {
-    tins, umbrellas, shiny: [tin, frame],
+    tins, umbrellas, halo, pool, shiny: [tin, frame],
     dispose() {
-      for (const mesh of [tins, umbrellas]) { mesh.geometry.dispose(); mesh.dispose(); }
-      for (const one of [tin, frame, cloth, map, surface, batik]) one.dispose();
+      for (const mesh of [tins, umbrellas, halo, pool]) { mesh.geometry.dispose(); mesh.dispose(); }
+      for (const one of [tin, frame, cloth, map, surface, batik, light, halo.material as Material, pool.material as Material]) one.dispose();
     },
   };
 }
 
 const placesOfPacks = () => PACK_ROWS.flatMap(({ metres, across }, row) => across.map((side, box) => {
   const { point, right } = routeFrame(placeOf("loop", LAP_START + metres)), place = point.clone().addScaledVector(right, side);
-  return { row, box, place: place.setY(roadSurfaceHeightAt(place.x, place.z) + ABOVE_ROAD), grown: 1 };
+  const height = (x: number, z: number) => roadSurfaceHeightAt(x, z), road = height(place.x, place.z);
+  // Lies on the road, which leans and climbs.
+  const up = new Vector3(height(place.x - 0.8, place.z) - height(place.x + 0.8, place.z), 1.6, height(place.x, place.z - 0.8) - height(place.x, place.z + 0.8)).normalize();
+  return { row, box, place: place.setY(road), flat: new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), up), grown: 1 };
 }));
 
-const matrix = new Matrix4(), turn = new Quaternion(), place = new Vector3(), size = new Vector3(), UP = new Vector3(0, 1, 0);
+const matrix = new Matrix4(), turn = new Quaternion(), place = new Vector3(), size = new Vector3(), UP = new Vector3(0, 1, 0), look = new Vector3(), spin = new Quaternion(), OUT = new Vector3(0, 0, 1);
 
 /** Where the roof of a driver's car is, in `place` and `turn`. False when the car is not seen. */
 function findRoof(grid: number): boolean {
@@ -100,21 +115,34 @@ function makeRoom(mesh: InstancedMesh) {
 type Parts = ReturnType<typeof createParts>;
 type Box = ReturnType<typeof placesOfPacks>[number];
 
-function drawPacks(tins: InstancedMesh, boxes: Box[], eye: Vector3, seconds: number, dt: number) {
+function drawPacks({ tins, halo, pool }: Parts, boxes: Box[], { position: eye, quaternion: facing }: Camera, seconds: number, dt: number) {
   const view = ownPacks(), now = packNow();
-  tins.count = 0;
+  tins.count = halo.count = pool.count = 0;
   turn.setFromAxisAngle(UP, seconds / TURN_SECONDS * Math.PI * 2);
   for (const box of boxes) {
-    if (box.place.distanceToSquared(eye) > SEEN * SEEN) continue;
+    const away = box.place.distanceTo(eye);
+    if (away > SEEN) continue;
     const phase = boxPhase(view?.taken.find(taken => taken.row === box.row && taken.box === box.box) ?? null, openedAt(box.row, box.box), now);
     box.grown = phase === 1 ? 0 : phase > 0 ? 1 : Math.min(1, box.grown + dt / GROWS);
     if (box.grown === 0) continue;
     // First it opens, then it goes up and away.
     const gone = Math.max(0, phase * 2 - 1);
-    matrix.compose(place.copy(box.place).setY(box.place.y + 0.5 * gone), turn, size.setScalar(Math.max(0.01, box.grown * (1 - gone))));
+    const large = popSize(away), scale = Math.max(0.01, large * spring(box.grown) * (1 - gone)), lift = ABOVE_ROAD + bob(seconds, box.box) + 0.9 * gone;
+    matrix.compose(place.copy(box.place).setY(box.place.y + lift), turn, size.setScalar(scale));
     add(tins, Math.min(1, phase * 2));
+    // The light flares while the tin opens.
+    const shine = large * box.grown * (1 + phase) * (1 - gone);
+    matrix.compose(place.copy(box.place), box.flat, size.setScalar(Math.max(0.01, shine * 1.5)));
+    pool.setMatrixAt(pool.count++, matrix);
+    place.setY(box.place.y + lift + 0.4 * scale).add(look.copy(place).sub(eye).normalize().multiplyScalar(0.35 * large));
+    matrix.compose(place, spin.setFromAxisAngle(OUT, seconds * 0.35 + box.box).premultiply(facing), size.setScalar(Math.max(0.01, shine * 1.7)));
+    halo.setMatrixAt(halo.count++, matrix);
   }
   finish(tins);
+  for (const mesh of [halo, pool]) {
+    mesh.visible = mesh.count > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 /** `open` holds how far each driver's umbrella has opened. */
@@ -156,14 +184,15 @@ function Field() {
     const { gl, camera, scene } = three();
     // Made ready before the first of them is seen.
     for (const mesh of [parts.tins, parts.umbrellas]) { makeRoom(mesh); gl.compile(mesh, camera, scene); }
+    for (const mesh of [parts.halo, parts.pool]) gl.compile(mesh, camera, scene);
     return () => parts.dispose();
   }, [parts, three]);
   useFrame(({ camera, clock }, dt) => {
-    drawPacks(parts.tins, boxes, camera.position, clock.elapsedTime, dt);
+    drawPacks(parts, boxes, camera, clock.elapsedTime, dt);
     drawUmbrellas(parts.umbrellas, open.current, dt);
     // After the cars have their places (-2.6 and -2.5), before the camera (-2).
   }, -2.4);
-  return <><primitive object={parts.tins} dispose={null} /><primitive object={parts.umbrellas} dispose={null} /></>;
+  return <><primitive object={parts.pool} dispose={null} /><primitive object={parts.halo} dispose={null} /><primitive object={parts.tins} dispose={null} /><primitive object={parts.umbrellas} dispose={null} /></>;
 }
 
 export function PackField() {

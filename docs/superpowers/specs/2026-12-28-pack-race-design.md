@@ -65,7 +65,7 @@ The server does not simulate cars. It decides claims, contents, targets, blocks 
 ## Packs on the road
 
 - **Rows:** one about every 400 m, 25 in all; none in the first 300 m, in tunnels, or in the last 200 m. Four packs in a row where the road has three lanes, three where it has two. Rows stand on straighter pieces, never at the tightest point of a bend.
-- **What it looks like (our call):** a closed *mangkuk tingkat* (stacked steel food carrier), about 0.8 m tall, turning slowly just above the road. Steel, enamel and wear like everything else in the game, lit by lamps and headlights at night. You do not see what is inside.
+- **What it looks like (our call):** a closed *mangkuk tingkat* (stacked steel food carrier), drawn about 1.5 m tall and larger still from far away, so that it is easy to see (it was 0.8 m; the user found that hard to see). It turns and floats up and down over the road in a warm golden light. Steel, enamel and wear like everything else in the game, lit by lamps and headlights at night. You do not see what is inside.
 - **Claiming:** drive through it with empty hands. It opens at once with a sound; what you got appears when the server confirms, normally within a quarter of a second. If someone else was first, it says "Too late". A taken pack is back after 4 seconds.
 - **Hands full:** you drive through and nothing is taken.
 - **Using it:** one button. **Our call:** G or Enter on a keyboard, RB on a controller (in this mode only; A and B stay the handbrake), a round pad on a touch screen that shows the pack. Shift is avoided because Windows opens Sticky Keys on it.
