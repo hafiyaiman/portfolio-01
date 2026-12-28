@@ -198,6 +198,8 @@ function receive(message: ServerMessage) {
     showIfNew();
   } else if (message.t === "race") {
     receiveRace(message.race);
+  } else if (message.t === "packs") {
+    // Nothing shows them yet.
   } else if (message.t === "scored") {
     hearRoomScore(message.race, message.news);
   } else if (message.t === "leave") {

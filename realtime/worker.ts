@@ -346,7 +346,8 @@ export class Room extends DurableObject<Env> {
     const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now, message.route, message.road)
       : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now)
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
-      : this.race.finish(message.id, token, message.time, message.points, now);
+      : message.t === "race-finish" ? this.race.finish(message.id, token, message.time, message.points, now)
+      : false;
     if (changed) this.raceChanged();
     if (changed && message.t === "race-finish") this.ctx.waitUntil(this.score(socket, seat, message.id));
   }

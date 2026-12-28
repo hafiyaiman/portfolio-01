@@ -1,3 +1,4 @@
+import { parsePackRequest, type PackRequest } from "../packs/packMessages.ts";
 import { isRaceRoute, type RaceRouteId } from "./raceRoutes.ts";
 
 export { FINISH_METRES, START_METRES } from "./raceRoutes.ts";
@@ -39,7 +40,8 @@ export type RaceRequest =
   | { t: "race-answer"; id: number; join: boolean }
   | { t: "race-leave"; id: number }
   | { t: "race-progress"; id: number; metres: number; points: number }
-  | { t: "race-finish"; id: number; time: number; points: number };
+  | { t: "race-finish"; id: number; time: number; points: number }
+  | PackRequest;
 
 export function inOrder<T extends Racer>(kind: RaceKind, racers: T[]): T[] {
   const group = ({ outcome }: T) => outcome === "out" ? 2 : kind !== "drift" && outcome !== "finished" ? 1 : 0;
@@ -61,6 +63,7 @@ export const isRoad = (value: unknown): value is Road => isOneOf(ROADS, value);
 export function parseRaceRequest(value: Fields): RaceRequest | null {
   const { t, id, kind, route = "full", road = "dry", join, metres, points, time } = value;
   if (t === "race-start") return isOneOf(KINDS, kind) && isRaceRoute(route) && fits(kind, route) && isRoad(road) ? { t, kind, route, road } : null;
+  if (typeof t === "string" && t.startsWith("race-pack-")) return parsePackRequest(value);
   if (!isCount(id)) return null;
   if (t === "race-answer") return typeof join === "boolean" ? { t, id, join } : null;
   if (t === "race-leave") return { t, id };
