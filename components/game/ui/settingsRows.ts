@@ -59,7 +59,7 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
   return {
     Driving: { rows: [
       turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
-      turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car." : "Drag to look around the car.", toggleMode),
+      turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),
     ] },

@@ -12,6 +12,12 @@ export const beamOf = (lights: Lights, night: number): Beam => lights === "high"
   ? { ...HIGH, intensity: 160 + 740 * night, distance: 80 + 80 * night }
   : { ...LOW, intensity: lights === "off" ? 0 : 60 + 360 * night, distance: 70 };
 
+/** Both headlights as one beam from the middle of the car, which leaves the other light for the reverse lamps. */
+export const joined = (beam: Beam): Beam => ({ ...beam, out: 0, angle: beam.angle * 1.25, intensity: beam.intensity * 2 });
+
+/** The reverse lamps: two small bulbs that show others the car is backing up, and just reach the road behind it. */
+export const reverseBeamOf = (night: number): Beam => ({ down: rad(28), out: 0, angle: rad(52), penumbra: 1, intensity: 0.8 + 3.2 * night, distance: 12 });
+
 /** Half the width in metres of the light in the eyes of someone else. */
 export const GLARE = { low: 0.4, high: 1.3 };
 

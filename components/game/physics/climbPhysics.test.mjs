@@ -56,9 +56,30 @@ test('an untouched car stays where it was put, on every slope', () => {
   }
 });
 
+test('a car that was stopped stays there when the pedals are let go, on the steepest slope', () => {
+  let steepest = 0, at = 0;
+  for (let d = 100; d < CLIMB_LENGTH - 200; d += 10) {
+    const grade = Math.abs(climbFrame(d + 30).point.y - climbFrame(d).point.y) / 30;
+    if (grade > steepest) { steepest = grade; at = d; }
+  }
+  for (const id of ['s15', 'myvi']) for (const along of [1, -1]) {
+    const driver = car(climb, at, along, 6, CARS[id].create({ ...DEFAULT_BUILD, car: id }));
+    driver.parking = new ParkingBrake();
+    driver.parking.set(false);
+    for (let i = 0; i < 60 || (driver.vehicle.speed > 0.7 && i < 6 / dt); i++) driver.step({ brake: 0.8 });
+    const stopped = driver.position;
+    for (let i = 0; i < 20 / dt; i++) driver.step({ steer: i % 400 < 200 ? 1 : -1 });
+    const moved = driver.position.distanceTo(stopped);
+    assert.ok(moved < 0.5, `${id} rolled ${moved} m`);
+    for (let i = 0; i < 3 / dt; i++) driver.step({ throttle: 1 });
+    assert.ok(driver.vehicle.forwardSpeed > 3, `${id} drives off again`);
+    driver.remove();
+  }
+});
+
 test('the parking brake changes nothing once the driver does something', () => {
   const drive = i => ({ throttle: i < 500 ? Math.min(1, (i + 1) / 40) : 0, steer: i > 200 && i < 420 ? 0.4 : 0, brake: i > 560 ? 0.7 : 0 });
-  for (const first of [{ throttle: 0.005 }, { brake: 0.01 }, { steer: -1 }]) for (const { distance } of Object.values(START_POINTS)) {
+  for (const first of [{ throttle: 0.005 }, { brake: 0.01 }]) for (const { distance } of Object.values(START_POINTS)) {
     const [path, parked] = [null, new ParkingBrake()].map(parking => {
       const driver = car(worldAt(distance), distance), states = [];
       driver.parking = parking;

@@ -72,7 +72,7 @@ export function car(world, distance, along = 1, speed = 0, vehicle = new S15Vehi
       }
       const own = drive.braking ? drive.brakeAmount || 1 : 0;
       vehicle.step(body, world, R, { steer, throttle: drive.throttle, direction: drive.direction,
-        braking: state.parking ? state.parking.step(throttle > 0 || brake > 0 || steer !== 0, own) : own,
+        braking: state.parking ? state.parking.step(throttle > 0 || brake > 0, own, vehicle.speed) : own,
         handbrake: false, gear, shifting: cooldown > 0.25, assistLevel: state.assist }, dt);
       world.step();
       if (Math.round(time / dt) % 12 === 0) {

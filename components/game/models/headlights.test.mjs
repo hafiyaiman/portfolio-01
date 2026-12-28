@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { beamOf, GLARE, glareOf } from './headlights.ts';
+import { LAMP_LIGHT } from './carFit.ts';
+import { beamOf, GLARE, glareOf, joined, reverseBeamOf } from './headlights.ts';
 
 /** How much of the lamp's light leaves it at this many degrees above the horizon. */
 const sent = ({ down, angle, penumbra }, degrees) => {
@@ -29,4 +30,17 @@ test('only someone in front of a car is dazzled, by the high beam far more', () 
   assert.ok(GLARE.high > GLARE.low);
   assert.equal(glareOf('off', 1, 1), 0);
   assert.equal(beamOf('off', 1).intensity, 0);
+});
+
+test('reverse lamps are a weak, short glow, and the headlights stay on in front', () => {
+  for (const night of [0, 1]) {
+    const back = reverseBeamOf(night), low = beamOf('low', night), front = joined(low);
+    assert.ok(back.intensity > 0 && back.intensity <= low.intensity * 0.015, `${back.intensity} of ${low.intensity}`);
+    assert.ok(back.distance <= 14, 'it ends a few metres behind the car');
+    assert.ok(back.angle > low.angle * 2 && back.penumbra === 1, 'wide, without an edge');
+    assert.equal(front.intensity, low.intensity * 2, 'one beam for both headlights');
+    assert.equal(front.out, 0);
+  }
+  assert.equal(joined(beamOf('off', 1)).intensity, 0);
+  assert.ok(LAMP_LIGHT.reversing < LAMP_LIGHT.braking, 'the glass glows less than a brake lamp');
 });
