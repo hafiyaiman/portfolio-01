@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import { CAR_IDS } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
+import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import type { RaceKind } from "../multiplayer/raceMessages.ts";
 import type { RouteId } from "../multiplayer/raceRoutes.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
-import { carPlace } from "../physics/carBody.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { closeScreens, openScreen } from "../ui/menuStore.ts";
 import { driveToRace, useStage } from "../ui/stage.ts";
@@ -36,10 +36,8 @@ export function startChosen(choice: RaceChoice, route: RouteId): "started" | "bu
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   const car = shownCar(choice), onRoad = useStage.getState().stage === "drive", { kind } = choice;
-  if (car !== build.car) {
-    save({ ...build, car });
-    if (onRoad) game.rebuildCar(carPlace.read());
-  }
+  if (onRoad) fitCar(car);
+  else if (car !== build.car) save({ ...build, car });
   closeScreens();
   if (!onRoad) {
     driveToRace({ kind, route });

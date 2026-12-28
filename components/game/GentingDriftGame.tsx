@@ -136,7 +136,7 @@ export function GentingDriftGame() {
     >
       <GameBoundary>
         <PhoneScreen>
-          {stage !== "opening" && (garageOpen ? <Garage onLeave={closeGarage} onDrive={driveOn} driving={waiting} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
+          {stage !== "opening" && (garageOpen ? <Garage onLeave={closeGarage} onDrive={driveOn} driving={waiting || stage === "drive"} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
             <DrivingControls />
             <GameCanvas />
             <GameAudio />

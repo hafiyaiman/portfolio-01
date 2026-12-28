@@ -16,7 +16,7 @@ const { START_NAMES } = await import('./startNames.ts');
 const game = useGameStore.getState;
 
 test('what pause offers', () => {
-  const free = ['resume', 'race', 'restart', 'recover', 'friends', 'settings', 'home'];
+  const free = ['resume', 'car', 'race', 'restart', 'recover', 'friends', 'settings', 'home'];
   for (const [view, solo, buttons] of [
     [null, true, free], [null, false, free], ['result', true, free], ['result', false, free],
     ['racing', true, ['resume', 'restart-race', 'recover', 'leave', 'settings']],

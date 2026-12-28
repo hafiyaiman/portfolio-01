@@ -1,3 +1,4 @@
+import { useGarageStore } from "../garage/useGarageStore.ts";
 import { createRoom, joinRoom } from "../multiplayer/connection.ts";
 import { isRoomCode } from "../multiplayer/protocol.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
@@ -37,9 +38,18 @@ export function goHome() {
   useStage.setState({ stage: "start", joining: false, waiting: true, wish: null });
 }
 
+/** From pause to the workshop. Leaving it without saving comes back to the menu. */
+export function openWorkshop() {
+  clearDrivingInput();
+  closeResult();
+  useGameStore.getState().park(carPlace.read());
+  useGarageStore.getState().setOpen(true);
+}
+
 /** Back to the run that waits. */
 export function continueDriving() {
   clearDrivingInput();
+  closeScreens();
   useGameStore.getState().leaveWorkshop();
   drive(false);
 }

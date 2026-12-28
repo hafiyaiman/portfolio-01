@@ -21,12 +21,12 @@ const recover = () => {
   resume();
 };
 const RUN: Record<PauseButton, () => void> = {
-  resume, join: joinFromMenu, recover, race: () => openRace(), home: goHome,
+  resume, join: joinFromMenu, recover, race: () => openRace(), car: () => openScreen("car"), home: goHome,
   restart: () => openScreen("restart"), leave: () => openScreen("leave"), friends: () => openScreen("friends"), settings: () => openScreen("settings"),
   "restart-race": () => { restartRace(); resume(); },
 };
 const NAMES: Record<Exclude<PauseButton, "resume">, string> = {
-  join: "Join race", race: "Race", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Friends", settings: "Settings", home: "Home",
+  join: "Join race", race: "Race", car: "Change car", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Friends", settings: "Settings", home: "Home",
 };
 
 /** What is needed in the middle of a drive, one press away. */
@@ -46,7 +46,7 @@ export function PauseMenu() {
         {button === "resume" ? (inRace ? "Resume race" : "Resume driving") : NAMES[button]}<ChevronRight size={28} aria-hidden="true" />
       </button>)}
       <div className={`${styles.grid} ${rest.length === 4 ? styles.four : ""}`}>
-        {rest.map(button => <button key={button} type="button" data-item data-first={button === first || undefined} className={menu.button} onClick={press(button)}>{NAMES[button as keyof typeof NAMES]}</button>)}
+        {rest.map(button => <button key={button} type="button" data-item data-first={button === first || undefined} className={`${menu.button} ${button === "car" ? styles.car : ""}`} onClick={press(button)}>{NAMES[button as keyof typeof NAMES]}{button === "car" && <> <small>{car.name}</small></>}</button>)}
       </div>
     </div>
   </MenuScreen>;

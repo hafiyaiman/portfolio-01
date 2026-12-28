@@ -57,9 +57,11 @@
 .pause { display: grid; gap: 14px; padding: 0 8px 8px; }
 .lead { justify-content: space-between; min-height: 76px; padding-inline: 28px; font: 400 30px/1.05 var(--display); text-align: left; }
 .lead:not(:focus) svg { opacity: 0; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid button { justify-content: flex-start; min-height: 64px; padding-inline: 24px; text-align: left; }
+.grid .car { grid-column: span 2; justify-content: space-between; gap: 12px; }
+.car small { overflow: hidden; font-size: var(--size-note); font-weight: 500; text-align: right; }
 .grid button:focus { color: var(--on-pick); }
 .grid button:focus::before, .grid button:focus:hover::before, .lead:focus::before { border-color: var(--pick); background: var(--pick); box-shadow: 5px 5px 0 var(--sun); }
 .lead:focus { color: var(--on-pick); }
@@ -67,6 +69,9 @@
 .pause:has(button:focus) .lead:not(:focus) { color: var(--text); }
 .pause:has(button:focus) .lead:not(:focus)::before { border-color: var(--control-line); background: var(--ink); box-shadow: none; }
 .answers { display: flex; flex-wrap: wrap; gap: 14px; padding: 4px 8px 8px; }
+
+/* Change car: seven rows, and the help is one line on a wide screen. */
+.carList .help { min-height: 0; margin-top: 0; padding-top: 3px; }
 
 /* Friends */
 .invite { margin-top: 16px; }

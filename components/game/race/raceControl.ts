@@ -1,4 +1,5 @@
 import { carOf } from "../garage/cars.ts";
+import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import type { RaceKind } from "../multiplayer/raceMessages.ts";
@@ -86,10 +87,7 @@ export function startRace(kind: RaceKind, route: RouteId): "started" | "needs-s1
 
 /** Puts the player in the S15 they last built, at the same place. */
 export function switchToS15() {
-  const { build, save } = useGarageStore.getState();
-  if (build.car === "s15") return;
-  save({ ...build, car: "s15" });
-  useGameStore.getState().rebuildCar(carPlace.read());
+  fitCar("s15");
 }
 
 export function answerRace(join: boolean, switchCar = false) {
