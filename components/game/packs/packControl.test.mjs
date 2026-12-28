@@ -11,7 +11,7 @@ const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts'
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const race = await import('../race/raceControl.ts');
-const { followPacks, openedAt, ownEffect, packNow, practise, tailwind, spendPack } = await import('./packControl.ts');
+const { followPacks, openedAt, ownEffect, packNow, practise, tailwind, spendPack, shielded, slotShielded } = await import('./packControl.ts');
 const { ownPacks, receivePacks, usePackStore } = await import('./usePackStore.ts');
 const { PACK_ROWS } = await import('./packRows.ts');
 const { LAP_START, placeOf } = await import('../multiplayer/raceRoutes.ts');
@@ -161,4 +161,15 @@ test('alone, the page is the referee, and time stands still in the menu', t => {
   clock += 20_000;
   practise(place(ROW + 4));
   assert.deepEqual([ownPacks().effects, ownPacks().shields, ownPacks().taken], [[], [], []]);
+});
+
+test('a car has an open Payung until its moment, also for the player in that seat of the room', () => {
+  const racer = (grid, slot) => ({ grid, slot, name: 'A', progress: 60, points: 0, time: null, outcome: 'racing' });
+  useRaceStore.setState({ race: { id: 71, kind: 'pack', route: 'loop', road: 'dry', phase: 'racing', by: 'A', closes: 0, go: 0, racers: [racer(1, 4), racer(0, null)] }, own: 0 });
+  receivePacks({ race: 71, order: [0, 1], held: [null, null], aim: [null, null], taken: [], shields: [{ grid: 1, until: 5000 }], spills: [], flights: [], effects: [], news: [] });
+  assert.deepEqual([shielded(1, 4999), shielded(1, 5000), shielded(0, 4000)], [true, false, false]);
+  assert.deepEqual([4, 1].map(slot => slotShielded(slot, 4000)), [true, false]);
+  receivePacks(null);
+  assert.equal(slotShielded(4, 4000), false);
+  useRaceStore.setState({ race: null, own: null });
 });

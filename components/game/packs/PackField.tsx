@@ -14,14 +14,13 @@ import { buildOf, remotes } from "../multiplayer/connection";
 import { localCar } from "../multiplayer/localCar";
 import { MAX_PLAYERS } from "../multiplayer/protocol";
 import { LAP_START, placeOf } from "../multiplayer/raceRoutes";
-import { since } from "../multiplayer/serverClock";
 import { useRaceStore, type RaceState } from "../race/useRaceStore";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { boxPhase } from "./boxPhase";
 import { batikPicture, tiffinPictures } from "./models/pictures";
 import { tiffinGeometry } from "./models/tiffin";
 import { ROOF_BEHIND, ROOFS, umbrellaGeometry } from "./models/umbrella";
-import { openedAt, packNow } from "./packControl";
+import { openedAt, packNow, shielded } from "./packControl";
 import { PACK_ROWS } from "./packRows";
 import { ownPacks } from "./usePackStore";
 
@@ -120,11 +119,11 @@ function drawPacks(tins: InstancedMesh, boxes: Box[], eye: Vector3, seconds: num
 
 /** `open` holds how far each driver's umbrella has opened. */
 function drawUmbrellas(umbrellas: InstancedMesh, open: Map<number, number>, dt: number) {
-  const view = ownPacks(), now = packNow();
+  const now = packNow();
   umbrellas.count = 0;
   for (const { grid } of useRaceStore.getState().race?.racers ?? []) {
-    const shielded = !!view?.shields.some(shield => shield.grid === grid && since(now, shield.until) < 0), before = open.get(grid) ?? 0;
-    const share = Math.min(1, Math.max(0, before + (shielded ? dt : -dt) / OPENS));
+    const before = open.get(grid) ?? 0;
+    const share = Math.min(1, Math.max(0, before + (shielded(grid, now) ? dt : -dt) / OPENS));
     open.set(grid, share);
     if (share === 0 || !findRoof(grid)) continue;
     matrix.compose(place, turn, size.setScalar(0.4 + 0.6 * Math.min(1, share * 2)));

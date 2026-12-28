@@ -76,6 +76,14 @@ export function spendPack() {
   ask({ t: "race-pack-use", id: race.id });
 }
 
+/** Whether a car has an open Payung. */
+export const shielded = (grid: number, now: number) => !!ownPacks()?.shields.some(shield => shield.grid === grid && since(now, shield.until) < 0);
+/** The same for the player in a seat of the room. */
+export function slotShielded(slot: number, now: number): boolean {
+  const racer = useRaceStore.getState().race?.racers.find(one => one.slot === slot);
+  return !!racer && shielded(racer.grid, now);
+}
+
 export type OwnEffect = { /** Share of its time that is left. */ turbo: number; slide: boolean; /** Share of its time that is left. */ mist: number; /** Share of its time that has passed. Null when the car does not spin. */ spin: number | null };
 const NOTHING: OwnEffect = { turbo: 0, slide: false, mist: 0, spin: null };
 
