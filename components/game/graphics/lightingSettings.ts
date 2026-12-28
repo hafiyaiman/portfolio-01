@@ -36,9 +36,9 @@ export const REFLECTIONS: Record<Quality["reflections"], { size: number; everyFr
 };
 
 export const EFFECTS: Record<Quality["effects"], { smokeParticles: number; rainDrops: number }> = {
-  low: { smokeParticles: 48, rainDrops: 600 },
-  medium: { smokeParticles: 100, rainDrops: 1800 },
-  high: { smokeParticles: 160, rainDrops: 3600 },
+  low: { smokeParticles: 48, rainDrops: 1600 },
+  medium: { smokeParticles: 100, rainDrops: 3200 },
+  high: { smokeParticles: 160, rainDrops: 8000 },
 };
 
 /** Mist wisps drawn, as a share of those placed along the road. */
