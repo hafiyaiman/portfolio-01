@@ -154,7 +154,8 @@ test('buildings stay over cells that have ground', () => {
 
 test('footprints cover everything the towns stand on', async () => {
   const prints = await townFootprints(ground);
-  assert.equal(prints.length, buildings.length + forecourts.length + 1);
+  // And the roundabout bed and the lawn at Genting Sempah.
+  assert.equal(prints.length, buildings.length + forecourts.length + 2);
   for (const { outline } of prints) assert.ok(outline.length >= 3 && outline.flat().every(Number.isFinite));
   for (const { prism } of buildings) assert.ok(prints.some(({ outline }) => outline === prism.loop));
 });

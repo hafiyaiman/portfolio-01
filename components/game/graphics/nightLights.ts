@@ -1,11 +1,12 @@
 import { Color, Vector4, type Material } from "three";
 import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
 import { PLAZA, TOLL } from "../environment/toll.ts";
+import { ENTRANCE_LIGHTS } from "./entranceLights.ts";
 import { allowPlain } from "./plainShading.ts";
 import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
-export const LAMPS = "/maps/genting/scenery/lamps.json?v=5";
+export const LAMPS = "/maps/genting/scenery/lamps.json?v=6";
 /** How many lamps light the road at once, and how far one reaches. */
 export const LIT = 6, REACH = 32;
 
@@ -138,9 +139,10 @@ if (uNight > 0.0) {
   }
 }
 `;
-const GLOWS = { "": "", windows: WINDOWS, toll: TOLL_SIGNS };
+// The entrance at Genting Sempah is painted from the picture of the toll.
+const GLOWS = { "": "", windows: WINDOWS, toll: TOLL_SIGNS + ENTRANCE_LIGHTS };
 
-/** For materials without a shader of their own. `glow` also lights rooms behind glass, or the signs of the toll. */
+/** For materials without a shader of their own. `glow` also lights rooms behind glass, or the signs of the toll and the entrance. */
 export function lightByLamps(material: Material, glow: keyof typeof GLOWS = "") {
   material.onBeforeCompile = shader => {
     addLamps(shader, GLOWS[glow]);

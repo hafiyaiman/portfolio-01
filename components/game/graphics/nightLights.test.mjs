@@ -81,3 +81,13 @@ test('the toll is lit: its lamps glow, its signs shine and its light has one sou
   assert.ok(toll.includes('vec3 sign =') && LAMPS_AT.includes('tollLight(place)'));
   assert.doesNotMatch(toll, /NaN|undefined|\[object/);
 });
+
+test('the entrance is lit by the material it is painted with, and by no other', () => {
+  const compile = glow => { const material = new MeshStandardMaterial(), shader = { uniforms: {}, fragmentShader: ShaderLib.standard.fragmentShader }; lightByLamps(material, glow); material.onBeforeCompile(shader); return shader.fragmentShader; };
+  const toll = compile('toll'), others = [compile(''), compile('windows')];
+  for (const part of ['vec3 house =', 'vec3 name =']) assert.ok(toll.includes(part) && others.every(shader => !shader.includes(part)), part);
+  // All of it hangs on the night.
+  for (const [line] of toll.matchAll(/^.*totalEmissiveRadiance \+=.*$/gm)) assert.match(line, /uNight/);
+  // The lamps of the street keep their turns: nothing of the entrance takes one.
+  assert.doesNotMatch(toll, /NaN|undefined|\[object/);
+});

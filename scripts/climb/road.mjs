@@ -6,6 +6,7 @@ import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideLane, outsideYard, YARD_ED
 import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, inTunnel, RESORT_HALF, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
+import { ISLAND } from './entrance.mjs';
 import { buildTunnels } from './tunnels.mjs';
 import { UNDERPASS, underpassAt } from './underpass.mjs';
 
@@ -193,16 +194,19 @@ let edges;
 const pavedEdge = () => edges ??= outline();
 
 /** Round the yard at the hotel and the island of the roundabout a hedge hides the barrier, so nothing of it is drawn. */
-const isHedge = ({ road, x, z, ox, oz }) => road === 'yard' || road === 'ring' && ox * (RING.x - x) + oz * (RING.z - z) > 0;
+const isHedge = place => isYardHedge(place) || isLawn(place);
+/** Before the lawn at Genting Sempah stands the hedge of scenery/entrance.mjs. */
+const isLawn = ({ road, d, x, z, ox, oz }) => road === 'climb' && d > 59 && d < 101 && ox * climbFrame(d).right.x + oz * climbFrame(d).right.z > 0;
+const isYardHedge = ({ road, x, z, ox, oz }) => road === 'yard' || road === 'ring' && ox * (RING.x - x) + oz * (RING.z - z) > 0;
 /** Whether a place on the edge of the pavement has a wall of a tunnel beside it. */
 const isWalled = ({ road, d, mix }) => inTunnel(road, d) && (!mix || inTunnel(mix.road, mix.d));
 /** The edge of the asphalt where a hedge stands, as runs of neighbouring places. */
 export const hedgeRuns = () => pavedEdge().flatMap(({ places }) => {
-  const first = places.findIndex(place => !isHedge(place)), runs = [];
+  const first = places.findIndex(place => !isYardHedge(place)), runs = [];
   if (first < 0) return [[...places, places[0]]];
   for (let i = 0, run = null; i < places.length; i++) {
     const place = places[(first + i) % places.length];
-    if (!isHedge(place)) run = null; else if (run) run.push(place); else runs.push(run = [place]);
+    if (!isYardHedge(place)) run = null; else if (run) run.push(place); else runs.push(run = [place]);
   }
   return runs.filter(run => run.length > 1);
 });
@@ -244,11 +248,14 @@ function buildWall(meshes) {
     if (hasGround(d)) from ??= d;
     else if (from !== null) { runs.push([from, d - 0.5, lowerWallAt]); from = null; }
   }
-  for (const [from, to, wallAt] of runs) {
+  // Round the guardhouse at Genting Sempah a kerb takes their place, which scenery/entrance.mjs draws. Cars run into the same shape.
+  const pieces = runs.flatMap(([from, to, wallAt]) => from < ISLAND.to ? [[from, ISLAND.to, wallAt, true], [ISLAND.to, to, wallAt]] : [[from, to, wallAt]]);
+  for (const [from, to, wallAt, hidden] of pieces) {
     const count = Math.max(1, Math.round((to - from) / PIECE));
     for (let k = 0; k < count; k++) {
       const a = from + (to - from) * k / count, b = from + (to - from) * (k + 1) / count, bend = climbFrame(a - 8).tangent.dot(climbFrame(b + 8).tangent) < 0.93;
       for (const [mesh, shape] of [[bend ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, SHAPE], [meshes.CollisionMedian, SOLID]]) {
+        if (hidden && shape === SHAPE) continue;
         const near = row(a, shape, wallAt), far = row(b, shape, wallAt), n = shape.length;
         for (let c = 0; c < (shape === SOLID ? n : n - 1); c++) { const e = (c + 1) % n; flat(mesh, far[c], near[c], near[e], far[e]); }
         for (let c = 1; c + 1 < n; c++) {
@@ -300,7 +307,8 @@ function build({ heightAt, underpass }) {
       }
       if (i) for (let k = 0; k < COLUMNS; k++) {
         const a = (i - 1) * (COLUMNS + 1) + k, b = a + COLUMNS + 1;
-        if (name === 'climb' && k === GROUND && hasGround(stops[i - 1]) && hasGround(d)) {
+        // Before the island at Genting Sempah the ground under the chains is paved.
+        if (name === 'climb' && k === GROUND && hasGround(stops[i - 1]) && hasGround(d) && stops[i - 1] >= ISLAND.from) {
           for (const mesh of [meshes.Verge, meshes.CollisionGround]) {
             const corners = [a, b, a + 1, b + 1].map(v => mesh.point(...Pavement.positions.slice((first + v) * 3, (first + v) * 3 + 3)));
             mesh.quad(...corners, true);

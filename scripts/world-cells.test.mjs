@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SIGN } from './climb/entrance.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -203,12 +204,12 @@ test('both terrain details share border vertices, and far terrain is lighter', (
   assert.ok(ratio < 0.35, `Far terrain keeps ${(ratio * 100).toFixed(1)}%`);
 });
 
-test('cells draw at most 8 meshes with shared materials, or 9 at the Papan Suhu, the roundabout and in the tunnels', () => {
+test('cells draw at most 8 meshes with shared materials, or 9 at the entrance, the Papan Suhu, the roundabout and in the tunnels', () => {
   const names = materials.map(m => m.name), island = resortFrame('ring', 0);
   assert.equal(new Set(names).size, names.length);
   for (const cell of cells) {
     // The Papan Suhu stands in cells that already hold towns, roads and signs.
-    const most = drawn(cell).some(m => m.node === 'Mat_Tunnel') || cellDistance(cell.entry, island.x, island.z) === 0 || drawn(cell).length > 8 && cellDistance(cell.entry, papanSuhuPlace().origin.x, papanSuhuPlace().origin.z) < 120 ? 9 : 8;
+    const most = drawn(cell).some(m => m.node === 'Mat_Tunnel') || cellDistance(cell.entry, island.x, island.z) === 0 || drawn(cell).length > 8 && cellDistance(cell.entry, papanSuhuPlace().origin.x, papanSuhuPlace().origin.z) < 120 || cellDistance(cell.entry, SIGN.middle().x, SIGN.middle().z) < 30 ? 9 : 8;
     assert.ok(drawn(cell).length <= most, `${cell.entry.key} draws ${drawn(cell).length}`);
     for (const m of drawn(cell)) {
       const name = m.node.replace(/^Mat_/, '').replace(/^Terrain_\d$/, 'Terrain');

@@ -6,6 +6,7 @@ import { CLIMB_POINTS, CLIMB_SPACING as STEP } from '../../components/game/envir
 import { climbFrame, climbLegs } from '../../components/game/environment/climb.ts';
 import { PLAZA_REACH, SPLIT, WALL } from '../../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_WIDTH } from '../../components/game/environment/track.ts';
+import { islandGround } from './entrance.mjs';
 import { readMap, readSurvey } from './sources.mjs';
 
 /** Middle to middle of two carriageways that share one wall. */
@@ -98,6 +99,8 @@ band = blur(ease(blur(band, 10, STEP).map((v, i) => Math.min(v, band[i])), SWING
 for (let i = 0; i < count;) { let k = i; while (k < count && band[k] > 0) k++; if (k > i && ((k - i) * STEP < 60 || Math.max(...band.slice(i, k)) < 4)) band.fill(0, i, k); i = Math.max(k, i + 1); }
 // From the wall the ground opens smoothly instead of starting LEAST wide.
 band = blur(ease(band, SWING * STEP), 8, STEP).map(v => v < 0.05 ? 0 : v);
+// The guardhouse at Genting Sempah stands on an island of its own, as wide as on the map.
+band = band.map((v, i) => Math.max(v, islandGround(i * STEP)));
 
 let drop = mapped.map((place, i) => place ? own[i] - place.level : NaN);
 for (let i = 0; i < count; i++) if (Number.isNaN(drop[i])) { let a = i, b = i; while (a > 0 && Number.isNaN(drop[a])) a--; while (b < count - 1 && Number.isNaN(drop[b])) b++; const [u, v] = [drop[a], drop[b]].map((x, k, all) => Number.isNaN(x) ? all[1 - k] : x), t = b > a ? (i - a) / (b - a) : 0; drop[i] = u + (v - u) * t; }
