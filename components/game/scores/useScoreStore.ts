@@ -7,8 +7,8 @@ export type Trouble = "failed" | "daily";
 export type News = ScoreNews | "sending" | /** It was told, and may have counted. */ "unanswered" | Trouble | null;
 /** The list that a run alone stands on: of all cars when it was the best, else of its car. */
 export type Around = { all: ScoreList | null; inCar: ScoreList | null };
-type ScoreState = { news: News; around: Around | null; status: "loading" | "ready" | Trouble; lists: ListReply | null; /** The server knows lists of one car. */ perCar: boolean };
-export const useScoreStore = create<ScoreState>(() => ({ news: null, around: null, status: "loading", lists: null, perCar: false }));
+type ScoreState = { news: News; around: Around | null; status: "loading" | "ready" | Trouble; lists: ListReply | null; /** The server knows lists of one car. */ perCar: boolean; /** The server knows wet lists. Null until it has said so. */ roads: boolean | null };
+export const useScoreStore = create<ScoreState>(() => ({ news: null, around: null, status: "loading", lists: null, perCar: false, roads: null }));
 
 const ANSWER_WITHIN_MS = 15_000;
 let waiting: { race: number; timer: ReturnType<typeof setTimeout> } | null = null;

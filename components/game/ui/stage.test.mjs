@@ -115,12 +115,12 @@ test('in a room the others are asked once the road is there', () => {
   hostOnline();
   useRoomStore.setState({ status: 'joined' });
   goHome();
-  driveToRace({ kind: 'time', route: 'half' });
+  driveToRace({ kind: 'time', route: 'half', road: 'wet' });
   const races = () => sent.filter(({ t }) => t === 'race-start');
-  assert.deepEqual([useStage.getState().stage, useStage.getState().wish, races()], ['drive', { kind: 'time', route: 'half' }, []]);
+  assert.deepEqual([useStage.getState().stage, useStage.getState().wish, races()], ['drive', { kind: 'time', route: 'half', road: 'wet' }, []]);
   grantWish();
   grantWish();
-  assert.deepEqual([useStage.getState().wish, races()], [null, [{ t: 'race-start', kind: 'time', route: 'half' }]]);
+  assert.deepEqual([useStage.getState().wish, races()], [null, [{ t: 'race-start', kind: 'time', route: 'half', road: 'wet' }]]);
 });
 
 test('a race that somebody else began meanwhile stands', () => {

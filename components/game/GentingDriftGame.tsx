@@ -30,7 +30,7 @@ import { RadioPlayer } from "./radio/RadioPlayer";
 import { loadRadio } from "./radio/useRadioStore";
 import { loadGarageBuild, useGarageStore } from "./garage/useGarageStore";
 import { loadGraphicsSettings } from "./graphics/useGraphicsStore";
-import { followWeather, loadWeatherMode } from "./weather/useWeatherStore";
+import { followWeather, loadWeather } from "./weather/useWeatherStore";
 
 const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: () => <LoadingSign>Opening the workshop...</LoadingSign> });
 
@@ -94,7 +94,7 @@ export function GentingDriftGame() {
     loadGraphicsSettings();
     loadRadio();
     loadCarVolumes();
-    loadWeatherMode();
+    loadWeather();
     useGarageStore.getState().setOpen(false);
     useGameStore.setState((state) => ({
       ...initialTelemetry,

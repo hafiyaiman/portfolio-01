@@ -8,6 +8,7 @@ import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
 import { VehicleSound } from "./VehicleSound";
+import { WeatherSound } from "./WeatherSound";
 
 /** Seconds of sound that a phone keeps ready. With the shortest wait, a busy moment leaves a gap that is heard as a crackle. */
 const PHONE_LATENCY = 0.1;
@@ -17,6 +18,7 @@ export function GameAudio() {
     let sound: VehicleSound | undefined;
     let room: RoomSound | undefined;
     let race: RaceSound | undefined;
+    let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
     useAudioStore.setState({ status: "locked" });
@@ -29,6 +31,7 @@ export function GameAudio() {
       sound?.setTires(settings.tires);
       room?.update(id, settings.friends, sound?.tireLoop);
       race?.update();
+      weather?.update(useGameStore.getState().speed, settings.weather);
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
     const unlock = () => {
@@ -40,6 +43,7 @@ export function GameAudio() {
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
+          weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {
             if (!disposed && sound) useAudioStore.setState({ status: sound.context.state === "running" ? "ready" : "locked" });
           };

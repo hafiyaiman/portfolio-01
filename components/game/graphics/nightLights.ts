@@ -2,6 +2,7 @@ import { Color, Vector4, type Material } from "three";
 import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
 import { PLAZA, TOLL } from "../environment/toll.ts";
 import { allowPlain } from "./plainShading.ts";
+import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
 export const LAMPS = "/maps/genting/scenery/lamps.json?v=5";
@@ -16,9 +17,10 @@ export const nightUniforms = {
 };
 
 /** The light of now. Lighting.tsx writes it every frame. */
-export const daylight = { night: 0, dusk: 0 };
-/** A number that changes in steps while night falls, for what is too slow to follow it. */
-export const daylightStep = () => Math.round(daylight.night * 8) * 10 + Math.round(daylight.dusk * 8);
+export const daylight = { night: 0, dusk: 0, cover: 0, gloom: 0, haze: 0, storm: 0 };
+/** A number that changes in steps while night falls, clouds gather or the sun moves on, for what is too slow to follow it. */
+export const daylightStep = () => [daylight.night * 8, daylight.dusk * 8, daylight.cover * 5, daylight.gloom * 5, daylight.haze * 5]
+  .reduce((sum, part) => sum * 9 + Math.round(part), sunlight.step);
 
 const GROW = 20, best = new Float64Array(LIT + 1), index = new Int32Array(LIT + 1);
 
@@ -48,6 +50,8 @@ export const CEILING = {
   x: tollPoint.x + tollRight.x * tollMiddle, z: tollPoint.z + tollRight.z * tollMiddle, floor: climbSurfaceAt(TOLL.distance, tollPoint.x, tollPoint.z), height: 5.5,
   across: [tollRight.x, tollRight.z], half: [(PLAZA.left - PLAZA.right) / 2 - 1, 9], reach: 34,
 };
+/** Half the size of the toll's roof, across and along the road. */
+export const TOLL_ROOF = { across: (PLAZA.left - PLAZA.right) / 2 + 0.6, along: 4.9 };
 const TOLL_LIGHT = /* glsl */ `
 /** A place seen from the middle of the toll: across the road, above it, and back towards the drivers. */
 vec3 tollPlace(vec3 place) {

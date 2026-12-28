@@ -34,9 +34,14 @@ import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
 import { Scene } from "../weather/scene";
 import { sunAt } from "../weather/sun";
-import { gentingNow, useWeatherStore, weatherNow } from "../weather/useWeatherStore";
+import type { Skies } from "../weather/skies";
+import { roadInRace, useRaceStore } from "../race/useRaceStore";
+import { flashAt } from "../weather/lightning";
+import { gentingNow, serverNow, skiesNow, useWeatherStore } from "../weather/useWeatherStore";
+import { Spray } from "../effects/Spray";
 import { carEnvironment } from "./carEnvironment";
 import {
+  addFlash,
   airAt,
   cameraFar,
   createAir,
@@ -50,15 +55,18 @@ import {
   skyPixels,
   SKY_LIGHT,
   snapToTexel,
-  SUN_DIRECTION,
   type Air as AirState,
   type SunShadow,
 } from "./lightingSettings";
 import { Mist } from "./Mist";
 import { daylight, daylightStep, nightUniforms } from "./nightLights";
 import { StreetLamps } from "./StreetLamps";
+import { Rain } from "./Rain";
+import { sunlight, turnSun } from "./sunlight";
+import { wetAir, wetUniforms } from "./wetRoad";
 import { createSkyUniforms, REFLECTION_LAYER, Ridges, Sky, type SkyUniforms } from "./Sky";
 import { useQuality } from "./useGraphicsStore";
+import { useReducedMotion } from "./useReducedMotion";
 
 // The haze fills what lies beyond; on curved paint the difference does not show.
 const REFLECTION_FAR = 300;
@@ -75,12 +83,14 @@ export function Lighting() {
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} stars={effects !== "low"} />
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} />
     <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} />
     {shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
     <Reflections sun={sun} option={reflections} />
     <Sky uniforms={uniforms} />
+    <Rain uniforms={uniforms} effects={effects} />
+    {effects !== "low" && <Spray uniforms={uniforms} />}
     <Suspense fallback={null}>
       <Ridges uniforms={uniforms} viewDistance={viewDistance} />
       <Mist uniforms={uniforms} effects={effects} />
@@ -91,7 +101,7 @@ export function Lighting() {
 
 type AirParts = { background: Color | null; fog: FogExp2 | null; fill: HemisphereLight | null; sun: DirectionalLight | null; uniforms: SkyUniforms };
 
-function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirState, viewDistance: number, kabus: number | null) {
+function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirState, viewDistance: number, { mist, haze }: Skies) {
   background?.copy(air.haze);
   if (fog) {
     fog.color.copy(air.haze);
@@ -112,12 +122,30 @@ function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirSt
   uniforms.uSea.value = air.sea;
   uniforms.uView.value = viewDistance;
   uniforms.uWisps.value = air.wisps;
-  uniforms.uKabus.value = kabus ? kabus * kabus * (3 - 2 * kabus) : 0;
+  uniforms.uKabus.value = Math.max(mist ? mist * mist * (3 - 2 * mist) : 0, 0.75 * haze);
+  uniforms.uCover.value = air.cover;
+  uniforms.uShine.value = sunlight.shine * (1 - 0.95 * air.cover);
 }
 
-function setDaylight(sun: { night: number; dusk: number } | null) {
-  daylight.night = sun?.night ?? 0;
-  daylight.dusk = sun?.dusk ?? 0;
+function setDaylight({ night, dusk }: { night: number; dusk: number }, { rain, storm, haze }: Skies, cover: number) {
+  Object.assign(daylight, { night, dusk, cover, gloom: (rain + storm) / 2, haze, storm });
+}
+
+/** Lightning is the last thing that is added, so that nothing else has to know of it. */
+function flash(uniforms: SkyUniforms, air: AirState, storm: number, still: boolean) {
+  const { light, azimuth } = flashAt(serverNow(), storm, still);
+  uniforms.uFlash.value = light;
+  uniforms.uFlashAt.value.set(Math.sin(azimuth), 0.32, -Math.cos(azimuth)).normalize();
+  addFlash(air, light);
+}
+
+/** Wets the ground and the cars. The clock of the drops turns back at whole rings. */
+function setRain({ rain, wet }: Skies, air: AirState, seconds: number, rings: boolean) {
+  wetUniforms.uWet.value = wet < 0.004 ? 0 : wet;
+  wetUniforms.uRain.value = rain;
+  wetUniforms.uRings.value = rings ? 1 : 0;
+  wetUniforms.uRainTime.value = (wetUniforms.uRainTime.value + Math.min(seconds, 0.1)) % 100;
+  wetAir(air);
 }
 
 const dayGlow = new Color(SKY.sunGlow), duskGlow = new Color("#ff9d5c"), moonGlow = new Color("#3d4a66");
@@ -126,36 +154,46 @@ function showNight(uniforms: SkyUniforms, stars: boolean) {
   const { night, dusk } = daylight;
   nightUniforms.uNight.value = uniforms.uNight.value = night;
   uniforms.uGlow.value.copy(dayGlow).lerp(duskGlow, dusk).lerp(moonGlow, night);
-  uniforms.uStars.value = stars ? Math.max(0, 2 * night - 1) * (1 - uniforms.uKabus.value) : 0;
+  uniforms.uStars.value = stars ? Math.max(0, 2 * night - 1) * (1 - uniforms.uKabus.value) * (1 - uniforms.uCover.value) : 0;
 }
 
 /** Fog, sky and light follow the car's altitude and the weather. */
-function Air({ sun, uniforms, viewDistance, stars }: {
+function Air({ sun, uniforms, viewDistance, fine }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
-  stars: boolean;
+  /** Stars, and rings of drops in puddles. */
+  fine: boolean;
 }) {
   const air = useRef(createAir());
   const background = useRef<Color>(null);
   const fog = useRef<FogExp2>(null);
   const fill = useRef<HemisphereLight>(null);
 
-  const scene = useRef<Scene | null>(null);
-  const mode = useWeatherStore(state => state.mode), pretend = useWeatherStore(state => state.pretend);
+  const still = useReducedMotion();
+  const scene = useRef<Scene | null>(null), turned = useRef("");
+  const time = useWeatherStore(state => state.time), choice = useWeatherStore(state => state.choice), pretend = useWeatherStore(state => state.pretend);
   const invalidate = useThree(state => state.invalidate);
   // Chosen in the pause menu, where nothing is drawn by itself.
-  useEffect(() => { invalidate(); }, [mode, pretend, invalidate]);
+  useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
 
   useFrame((_, seconds) => {
     const y = carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
     if (pretend) scene.current = null;
-    (scene.current ??= new Scene()).follow(weatherNow(), gentingNow(), seconds);
-    const kabus = mode === "real" ? scene.current.kabusAt(y) : null;
-    setDaylight(mode === "real" ? sunAt(gentingNow()) : null);
-    airAt(y, viewDistance, air.current, kabus, daylight);
-    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, kabus);
-    showNight(uniforms, stars);
+    const race = roadInRace(useRaceStore.getState());
+    // The first answer of the server counts at once too: until then the weather was a guess.
+    const known = useWeatherStore.getState().weather !== null;
+    (scene.current ??= new Scene()).follow(height => skiesNow(height, race), performance.now(), `${choice} ${race} ${known}`);
+    // The chosen afternoon keeps the light that it always had.
+    const skies = scene.current.at(y), day = sunAt(gentingNow());
+    turnSun(time === "afternoon" ? null : day, turned.current !== time);
+    turned.current = time;
+    airAt(y, viewDistance, air.current, skies, day);
+    setDaylight(day, skies, air.current.cover);
+    flash(uniforms, air.current, skies.storm, still);
+    applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, skies);
+    showNight(uniforms, fine);
+    setRain(skies, air.current, seconds, fine);
   }, PRIORITY);
 
   return <>
@@ -211,15 +249,17 @@ function Sun({ light: ref, shadow }: { light: RefObject<DirectionalLight | null>
 
   useFrame(() => {
     const light = ref.current, car = carBody.current;
-    if (!light || !shadow || !car) return;
-    const { x, y, z } = car.translation();
-    snapToTexel(scratch.current.set(x, y, z), 2 * shadow.radius / shadow.mapSize, target.position);
-    light.position.copy(target.position).addScaledVector(SUN_DIRECTION, sunDistance(shadow));
+    if (!light) return;
+    if (shadow && car) {
+      const { x, y, z } = car.translation();
+      snapToTexel(scratch.current.set(x, y, z), 2 * shadow.radius / shadow.mapSize, target.position, sunlight.direction);
+    }
+    light.position.copy(target.position).addScaledVector(sunlight.direction, shadow ? sunDistance(shadow) : 100);
   }, PRIORITY);
 
   return <>
     <primitive object={target} />
-    <directionalLight ref={ref} position={SUN_DIRECTION} target={target} layers-mask={LIT_LAYERS}
+    <directionalLight ref={ref} position={sunlight.direction} target={target} layers-mask={LIT_LAYERS}
       castShadow={shadow !== null} shadow-bias={-0.0004} shadow-normalBias={0.05} />
   </>;
 }
@@ -352,7 +392,7 @@ export function useDaylightStep() {
 }
 
 function filteredSky(generator: PMREMGenerator) {
-  const sky = new DataTexture(skyPixels(256, 128, daylight), 256, 128);
+  const sky = new DataTexture(skyPixels(256, 128, daylight, sunlight.direction), 256, 128);
   sky.mapping = EquirectangularReflectionMapping;
   sky.colorSpace = SRGBColorSpace;
   sky.wrapS = RepeatWrapping;

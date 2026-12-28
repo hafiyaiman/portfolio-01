@@ -61,6 +61,18 @@ test('the tyre volume is remembered beside the engine volume', () => {
   stored.clear(); useAudioStore.setState({ engine: 1, tires: 1 });
 });
 
+test('the volume of rain and thunder is remembered, and no louder than full', () => {
+  assert.equal(useAudioStore.getState().weather, 1);
+  useAudioStore.getState().setWeather(0.3);
+  assert.equal(stored.get('genting_drift_rain'), '0.3');
+  useAudioStore.setState({ weather: 1 });
+  loadCarVolumes();
+  assert.equal(useAudioStore.getState().weather, 0.3);
+  useAudioStore.getState().setWeather(1.4);
+  assert.equal(useAudioStore.getState().weather, 1);
+  stored.clear();
+});
+
 test('the engine volume is remembered, and nonsense is not', () => {
   assert.equal(useAudioStore.getState().engine, 1);
   useAudioStore.getState().setEngine(0.4);

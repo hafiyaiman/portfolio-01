@@ -1,17 +1,17 @@
 import { isCar, type CarId } from "../garage/catalog.ts";
 import { cleanName, isRoomCode } from "./protocol.ts";
-import type { RaceKind } from "./raceMessages.ts";
+import { isRoad, type RaceKind, type Road } from "./raceMessages.ts";
 import { isRoute, type RouteId } from "./raceRoutes.ts";
 
 /** Sent as text to POST /scores. `key` is the player's secret, `number` is what others may see of it. */
 export type ScoreRequest =
-  | { t: "list"; key: string; route: RouteId; room?: string; /** Only the results in this car. */ car?: CarId }
-  | { t: "start"; key: string; kind: RaceKind; route: RouteId; car: CarId }
+  | { t: "list"; key: string; route: RouteId; road: Road; room?: string; /** Only the results in this car. */ car?: CarId }
+  | { t: "start"; key: string; kind: RaceKind; route: RouteId; road: Road; car: CarId }
   | { t: "progress"; key: string; run: string; metres: number; points: number }
   | { t: "finish"; key: string; run: string; name: string; time: number; points: number }
   | { t: "show"; key: string; show: boolean }
   | OwnerRequest;
-export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: RaceKind });
+export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId; road: Road } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: RaceKind });
 
 /** `result` is ms or points. */
 export type ScoreRow = { place: number; name: string; number: number | null; car: CarId; result: number; you?: true };
@@ -19,7 +19,7 @@ export type ScoreRow = { place: number; name: string; number: number | null; car
 export type ScoreList = { rows: ScoreRow[]; own: ScoreRow | null; of?: number; near?: ScoreRow[] };
 /** Of one route. */
 export type ScoreLists = Record<RaceKind, ScoreList>;
-export type ListReply = { global: ScoreLists; room?: ScoreLists; /** The player wants to be on the global list. */ shown: boolean };
+export type ListReply = { global: ScoreLists; room?: ScoreLists; /** The player wants to be on the global list. */ shown: boolean; /** Which road the lists are of. An older server knows dry ones only and leaves it out. */ road?: Road };
 
 /** `improved`: the run was the player's best on this list. */
 export type Standing = { place: number; best: number; improved: boolean };
@@ -44,22 +44,22 @@ export function parseScoreRequest(text: string): ScoreRequest | null {
   let value: Fields | null;
   try { value = object(JSON.parse(text)); } catch { return null; }
   if (!value) return null;
-  const { t, key, room, kind, car, run, metres, points, time, show, owner, act, number, route = "full" } = value;
-  if (!isRoute(route)) return null;
+  const { t, key, room, kind, car, run, metres, points, time, show, owner, act, number, route = "full", road = "dry" } = value;
+  if (!isRoute(route) || !isRoad(road)) return null;
   if (t === "owner") {
     if (typeof owner !== "string") return null;
-    if (act === "list") return { t, owner, route, act };
+    if (act === "list") return { t, owner, route, road, act };
     if ((act !== "block" && act !== "unblock" && act !== "remove") || !isCount(number)) return null;
-    return { t, owner, route, act, number, ...(isKind(kind) && { kind }) };
+    return { t, owner, route, road, act, number, ...(isKind(kind) && { kind }) };
   }
   if (!isKey(key)) return null;
   if (t === "list") {
     if ((room !== undefined && !isRoomCode(room)) || (car !== undefined && !isCar(car))) return null;
-    return { t, key, route, ...(room !== undefined && { room }), ...(car !== undefined && { car }) };
+    return { t, key, route, road, ...(room !== undefined && { room }), ...(car !== undefined && { car }) };
   }
   if (t === "show") return typeof show === "boolean" ? { t, key, show } : null;
   // Only the S15 scores drift points.
-  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car !== "s15") ? { t, key, kind, route, car } : null;
+  if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car !== "s15") ? { t, key, kind, route, road, car } : null;
   if (!isRoomCode(run) || !isPositive(points)) return null;
   if (t === "progress") return isPositive(metres) ? { t, key, run, metres, points } : null;
   const name = typeof value.name === "string" ? cleanName(value.name) : "";
@@ -91,8 +91,10 @@ function readLists(value: unknown): ScoreLists | null {
 export function parseListReply(value: unknown): ListReply | null {
   const fields = object(value), global = readLists(fields?.global);
   if (!fields || !global || typeof fields.shown !== "boolean") return null;
+  const { road } = fields;
+  if (road !== undefined && !isRoad(road)) return null;
   const room = readLists(fields.room);
-  return { global, ...(room && { room }), shown: fields.shown };
+  return { global, ...(room && { room }), shown: fields.shown, ...(road && { road }) };
 }
 
 export function parseScoreNews(value: unknown): ScoreNews | null {

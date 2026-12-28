@@ -4,6 +4,7 @@
 //   node realtime/owner.mjs unblock 4821
 //   node realtime/owner.mjs remove 4821 [time|drift]
 // They show the full climb. ROUTE=half, sprint, descent or downhill shows another route, and removes a time or drift result from it.
+// ROAD=wet shows the wet lists, and removes from them.
 // The secret is read from OWNER_KEY in realtime/.owner.vars, which is never committed. SCORES_URL asks another server.
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -16,7 +17,7 @@ if (!['list', 'block', 'unblock', 'remove'].includes(act) || (act !== 'list' && 
   fail('Use: list, block <number>, unblock <number> or remove <number> [time|drift]');
 
 const url = process.env.SCORES_URL ?? 'https://genting-rooms.hafiyai00.workers.dev/scores';
-const response = await fetch(url, { method: 'POST', body: JSON.stringify({ t: 'owner', owner, route: process.env.ROUTE ?? 'full', act, ...(act !== 'list' && { number: Number(number) }), ...(kind && { kind }) }) });
+const response = await fetch(url, { method: 'POST', body: JSON.stringify({ t: 'owner', owner, route: process.env.ROUTE ?? 'full', road: process.env.ROAD ?? 'dry', act, ...(act !== 'list' && { number: Number(number) }), ...(kind && { kind }) }) });
 if (!response.ok) fail(response.status === 403 ? 'The server does not accept this OWNER_KEY.' : `The server answered ${response.status}: ${await response.text()}`);
 const { done, time, drift, blocked } = await response.json();
 if (!done) fail(`There is no player ${number}.`);

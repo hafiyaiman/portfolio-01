@@ -1,4 +1,4 @@
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import { directionOf, finishOf, placeOf, progressAt, START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 /** A place this far beyond the farthest one was not driven to. */
@@ -17,12 +17,14 @@ export class RaceRun {
   time: number | null = null;
   readonly kind: RaceKind;
   readonly route: RouteId;
+  readonly road: Road;
   private started = false;
   private spare = SPARE;
 
-  constructor(kind: RaceKind, route: RouteId = "full", from = START_METRES) {
+  constructor(kind: RaceKind, route: RouteId = "full", from = START_METRES, road: Road = "dry") {
     this.kind = kind;
     this.route = route;
+    this.road = road;
     this.farthest = from;
   }
 

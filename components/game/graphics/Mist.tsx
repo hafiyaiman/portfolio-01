@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { BufferAttribute, FileLoader, InstancedBufferAttribute, InstancedBufferGeometry, ShaderMaterial } from "three";
 import { WISPS } from "./lightingSettings";
 import type { Quality } from "./quality";
 import type { SkyUniforms } from "./Sky";
+import { useReducedMotion } from "./useReducedMotion";
 
 const PLACES = "/maps/genting/scenery/wisps.json?v=8";
 useLoader.preload(FileLoader, PLACES);
@@ -85,20 +86,6 @@ function setShare(geometry: InstancedBufferGeometry, share: number) {
 
 function advance(material: ShaderMaterial, seconds: number) {
   material.uniforms.uTime.value += Math.min(seconds, 0.1);
-}
-
-const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-function useReducedMotion() {
-  return useSyncExternalStore(
-    listener => {
-      const query = window.matchMedia(REDUCED_MOTION);
-      query.addEventListener("change", listener);
-      return () => query.removeEventListener("change", listener);
-    },
-    () => window.matchMedia(REDUCED_MOTION).matches,
-    () => true,
-  );
 }
 
 /** Drifting wisps along the road, all in one draw call. The vertex shader drops those out of range. */

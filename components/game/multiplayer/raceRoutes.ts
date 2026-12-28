@@ -1,4 +1,4 @@
-import type { RaceKind } from "./raceMessages.ts";
+import type { RaceKind, Road } from "./raceMessages.ts";
 
 /** Places are repeated here in metres from Genting Sempah, so the room server does not bundle the road. */
 export const START_METRES = 60, FINISH_METRES = 13176.95;
@@ -41,11 +41,14 @@ export const progressAt = (route: RouteId, distance: number) => START_METRES + d
 /** Metres from Sempah of a car with this progress. */
 export const placeOf = (route: RouteId, progress: number) => RACE_ROUTES[route].begin + directionOf(route) * (progress - START_METRES);
 
-/** The list that results of a race belong to. Those from before there were routes are of the full climb. */
-export type BoardId = RaceKind | `${RaceKind}@${Exclude<RouteId, "full">}`;
-export const boardOf = (kind: RaceKind, route: RouteId): BoardId => (route === "full" ? kind : `${kind}@${route}`);
+type DryBoard = RaceKind | `${RaceKind}@${Exclude<RouteId, "full">}`;
+type WetBoard = `${RaceKind}@${RouteId}~wet`;
+/** The list that results of a race belong to. Those from before there were routes are of the full climb, and those from before the rain are dry. */
+export type BoardId = DryBoard | WetBoard;
+export const boardOf = (kind: RaceKind, route: RouteId, road: Road = "dry"): BoardId => (road === "wet" ? `${kind}@${route}~wet` : route === "full" ? kind : `${kind}@${route}`);
 export const kindOf = (board: BoardId) => board.split("@")[0] as RaceKind;
-export const routeOf = (board: BoardId) => (board.split("@")[1] ?? "full") as RouteId;
-export const BOARDS: readonly BoardId[] = ROUTE_IDS.flatMap(route => [boardOf("time", route), boardOf("drift", route)]);
+export const routeOf = (board: BoardId) => (board.split(/[@~]/)[1] ?? "full") as RouteId;
+export const roadOf = (board: BoardId): Road => (board.endsWith("~wet") ? "wet" : "dry");
+export const BOARDS: readonly BoardId[] = (["dry", "wet"] as const).flatMap(road => ROUTE_IDS.flatMap(route => [boardOf("time", route, road), boardOf("drift", route, road)]));
 
 export const isRoute = (value: unknown): value is RouteId => (ROUTE_IDS as readonly unknown[]).includes(value);

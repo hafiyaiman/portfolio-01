@@ -5,7 +5,7 @@ import { newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/mu
 import { since } from '../components/game/multiplayer/serverClock.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787';
-const code = newRoomCode();
+let code = newRoomCode();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, what, seconds = 5) {
   for (let i = 0; i < seconds * 20; i++) { if (check()) return; await wait(50); }
@@ -13,9 +13,9 @@ async function until(check, what, seconds = 5) {
 }
 
 const clients = new Set();
-async function join(name, race) {
+async function join(name, race, wet = true) {
   const socket = new WebSocket(`${base}/room/${code}`), client = { socket, race: null, slot: null, closed: null };
-  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `token-of-${name}`, name, build: '1', ...(race && { race }) }));
+  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `token-of-${name}`, name, build: '1', ...(race && { race }), ...(wet && { wet }) }));
   socket.onmessage = ({ data }) => {
     const message = parseServerMessage(data);
     assert.ok(message, data);
@@ -85,7 +85,29 @@ await everyone(({ race }) => race.phase === 'joining' && race.id === id + 1, 'an
 await everyone(({ race }) => race.phase === 'countdown', 'joining to close by itself', 17);
 assert.deepEqual([a.race.route, a.race.racers.map(({ name }) => name)], ['full', ['D']], 'a page from before the routes races the full climb');
 console.log('joining closes after 15 s');
-for (const { socket } of clients) socket.close(1000);
+for (const client of [...clients]) client.socket.close(1000);
+await until(() => !clients.size, 'everyone to leave');
+await wait(300);
+
+// A page from before the rain, in a room with a new one.
+code = newRoomCode();
+const f = await join('F'), old = await join('Old', undefined, false);
+old.say({ t: 'race-start', kind: 'time', road: 'wet' });
+await wait(300);
+assert.equal(f.race, null, 'an old page starts no wet race');
+f.say({ t: 'race-start', kind: 'time', road: 'wet' });
+await everyone(({ race }) => race?.phase === 'joining', 'the wet invitation');
+assert.deepEqual([f.race.road, f.race.by, old.race.by], ['wet', 'F', 'Reload to join. F']);
+old.say({ t: 'race-answer', id: f.race.id, join: true });
+await wait(300);
+assert.deepEqual([f.race.phase, f.race.racers.map(({ name }) => name)], ['joining', ['F']], 'an old page does not enter');
+old.socket.close(1000);
+await until(() => old.closed, 'the old page to close');
+await wait(300);
+// Whoever is left has answered, so the race counts down without waiting.
+await until(() => f.race.phase === 'countdown', 'the countdown');
+console.log('a wet race keeps old pages out and tells them to reload');
+for (const client of [...clients]) client.socket.close(1000);
 await wait(500);
 console.log('all race checks passed');
 process.exit(0);

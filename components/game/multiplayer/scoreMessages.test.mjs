@@ -7,17 +7,17 @@ const key = 'k'.repeat(24), run = 'abcdefghjkmn';
 const read = value => parseScoreRequest(JSON.stringify(value));
 
 test('requests are read, and names cleaned', () => {
-  assert.deepEqual(read({ t: 'list', key }), { t: 'list', key, route: 'full' }, 'a page from before the routes');
-  assert.deepEqual(read({ t: 'list', key, route: 'half', room: run }), { t: 'list', key, route: 'half', room: run });
-  assert.deepEqual(read({ t: 'list', key, car: 'myvi', room: run }), { t: 'list', key, route: 'full', room: run, car: 'myvi' });
+  assert.deepEqual(read({ t: 'list', key }), { t: 'list', key, route: 'full', road: 'dry' }, 'a page from before the routes');
+  assert.deepEqual(read({ t: 'list', key, route: 'half', room: run }), { t: 'list', key, route: 'half', road: 'dry', room: run });
+  assert.deepEqual(read({ t: 'list', key, car: 'myvi', room: run }), { t: 'list', key, route: 'full', road: 'dry', room: run, car: 'myvi' });
   for (const car of ['saga', 'x50', 'axia', 'myvi']) assert.equal(read({ t: 'start', key, kind: 'time', car })?.car, car);
-  assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', route: 'full', car: 's70' });
+  assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', route: 'full', road: 'dry', car: 's70' });
   assert.equal(read({ t: 'start', key, kind: 'drift', route: 'downhill', car: 's15' }).route, 'downhill');
   assert.deepEqual(read({ t: 'progress', key, run, metres: 1060, points: 0 }), { t: 'progress', key, run, metres: 1060, points: 0 });
   assert.deepEqual(read({ t: 'finish', key, run, name: '  Ali\n', time: 500_000, points: 3 }), { t: 'finish', key, run, name: 'Ali', time: 500_000, points: 3 });
   assert.deepEqual(read({ t: 'show', key, show: false }), { t: 'show', key, show: false });
-  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'block', number: 4821 }), { t: 'owner', owner: 'secret', route: 'full', act: 'block', number: 4821 });
-  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'list' }), { t: 'owner', owner: 'secret', route: 'full', act: 'list' });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'block', number: 4821 }), { t: 'owner', owner: 'secret', route: 'full', road: 'dry', act: 'block', number: 4821 });
+  assert.deepEqual(read({ t: 'owner', owner: 'secret', act: 'list' }), { t: 'owner', owner: 'secret', route: 'full', road: 'dry', act: 'list' });
 });
 
 test('anything else is refused', () => {
@@ -63,4 +63,14 @@ test('the key travels in hello, and a bad one keeps nobody out', () => {
   const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, key })).key, key);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, key: '<b>' })), hello);
+});
+
+test('the road is dry unless a page says wet', () => {
+  for (const message of [{ t: 'list', key }, { t: 'start', key, kind: 'time', car: 's15' }, { t: 'owner', owner: 'secret', act: 'list' }]) {
+    assert.deepEqual([undefined, 'dry', 'wet', 'snow', null].map(road => read({ ...message, road })?.road), ['dry', 'dry', 'wet', undefined, undefined], message.t);
+  }
+  assert.equal(read({ t: 'owner', owner: 'secret', act: 'remove', number: 4821, kind: 'time', road: 'wet' }).road, 'wet');
+  assert.equal(parseListReply({ global: lists, shown: true, road: 'wet' }).road, 'wet');
+  assert.equal('road' in parseListReply({ global: lists, shown: true }), false, 'an older server');
+  assert.equal(parseListReply({ global: lists, shown: true, road: 'snow' }), null);
 });

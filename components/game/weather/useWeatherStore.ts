@@ -1,53 +1,86 @@
 "use client";
 
 import { create } from "zustand";
+import type { Road } from "../multiplayer/raceMessages.ts";
 import { weatherUrl } from "../multiplayer/connection.ts";
-import { parseWeather, weatherAt, type Weather } from "./weather.ts";
+import { skiesOf, WEATHER_CHOICES, type Skies, type WeatherChoice } from "./skies.ts";
+import { instantOf, TIME_CHOICES, type TimeChoice } from "./times.ts";
+import { parseWeather, temperatureAt, usualWeather, weatherAt, type Weather } from "./weather.ts";
 
-/** Genting as it is now, or always the same clear afternoon. */
-export type WeatherMode = "real" | "clear";
-
-const KEY = "genting_drift_weather";
+const TIME_KEY = "genting_drift_time", WEATHER_KEY = "genting_drift_weather";
+/** Degrees by which heavy rain cools the air. */
+const RAIN_COOLS = 3;
 const ASK_EVERY_MS = 15 * 60_000, TRY_AGAIN_MS = 55_000, ANSWER_WITHIN_MS = 8000;
 /** A clock that is wrong by less than this is left alone. */
 const RIGHT_ENOUGH = 60_000;
 
 export const useWeatherStore = create<{
-  mode: WeatherMode;
+  time: TimeChoice;
+  choice: WeatherChoice;
   /** The last answer of the server. */
   weather: Weather | null;
   /** What this device's clock lacks, in milliseconds. */
   behind: number;
   /** For pictures and measurements only: an instant and weather that stand still. */
   pretend: { now: number; weather: Weather | null } | null;
-  setMode: (mode: WeatherMode) => void;
+  setTime: (time: TimeChoice) => void;
+  setChoice: (choice: WeatherChoice) => void;
 }>(set => ({
-  mode: "real",
+  time: "real",
+  choice: "real",
   weather: null,
   behind: 0,
   pretend: null,
-  setMode: mode => {
-    set({ mode });
-    try { localStorage.setItem(KEY, mode); } catch { /* It still holds for this visit. */ }
-  },
+  setTime: time => { set({ time }); keep(); },
+  setChoice: choice => { set({ choice }); keep(); },
 }));
 
-export function loadWeatherMode() {
+/** Always both: weather that was kept without a time comes from an older game. */
+function keep() {
+  const { time, choice } = useWeatherStore.getState();
   try {
-    const mode = localStorage.getItem(KEY);
-    if (mode === "real" || mode === "clear") useWeatherStore.setState({ mode });
+    localStorage.setItem(TIME_KEY, time);
+    localStorage.setItem(WEATHER_KEY, choice);
+  } catch { /* It still holds for this visit. */ }
+}
+
+export function loadWeather() {
+  try {
+    const time = localStorage.getItem(TIME_KEY), weather = localStorage.getItem(WEATHER_KEY);
+    const choice = WEATHER_CHOICES.find(choice => choice === weather) ?? "real";
+    // The clear day of the older game was always an afternoon.
+    useWeatherStore.setState({ choice, time: time === null && choice === "clear" ? "afternoon" : TIME_CHOICES.find(choice => choice === time) ?? "real" });
   } catch { /* As if nothing was kept. */ }
 }
 
-export function gentingNow() {
+/** The true time, the same for everybody. Rain and wet roads go by it. */
+export function serverNow() {
   const { pretend, behind } = useWeatherStore.getState();
   return pretend?.now ?? Date.now() + behind;
 }
 
+/** The time of day in this game, which the player may have chosen. */
+export const gentingNow = () => instantOf(useWeatherStore.getState().time, serverNow());
+
 /** The weather at Genting, or the usual one of this hour while it is not known. */
 export function weatherNow(): Weather {
   const { pretend, weather } = useWeatherStore.getState();
-  return weatherAt(pretend ? pretend.weather : weather, gentingNow());
+  return weatherAt(pretend ? pretend.weather : weather, serverNow());
+}
+
+/** The sky and the road at a height on the mountain. `race` is the road of the race being driven. */
+export const skiesNow = (height: number, race: Road | null): Skies => skiesOf(useWeatherStore.getState().choice, weatherNow(), serverNow(), height, race);
+
+/** From this on a road counts as wet: it has lost about a tenth of its grip. */
+const WET_FROM = 0.4;
+/** The road of the player's own weather, as a race would name it. */
+export const roadNow = (): Road => (skiesNow(0, null).wet >= WET_FROM ? "wet" : "dry");
+
+/** Degrees at a height. A time or rain that was chosen has the temperature that goes with it. */
+export function temperatureNow(height: number): number {
+  const { time, choice } = useWeatherStore.getState();
+  const air = temperatureAt(time === "real" ? weatherNow() : usualWeather(gentingNow()), height);
+  return time === "real" && choice === "real" ? air : air - RAIN_COOLS * skiesNow(height, null).rain;
 }
 
 /** Whether the server answered. */

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
 import { finishOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
-import { RoomRace } from './raceRules.ts';
+import { RoomRace, viewFor } from './raceRules.ts';
 import { soonest } from './scoreRules.ts';
 
 const seats = count => Array.from({ length: count }, (_, i) => ({ token: `t${i}`, slot: i, name: `P${i}` }));
@@ -317,10 +317,10 @@ test('a finish that was watched all the way is for the leaderboard', () => {
   const { room, id, go } = racing(1);
   assert.equal(room.fairResult('t0'), null);
   assert.ok(driven(room, id, go, { late: 400 }));
-  assert.deepEqual(room.fairResult('t0'), { kind: 'time', route: 'full', result: 500_000 });
+  assert.deepEqual(room.fairResult('t0'), { kind: 'time', route: 'full', road: 'dry', result: 500_000 });
   const drift = racing(1, 'drift');
   driven(drift.room, drift.id, drift.go, { points: 9000 });
-  assert.deepEqual(drift.room.fairResult('t0'), { kind: 'drift', route: 'full', result: 9000 });
+  assert.deepEqual(drift.room.fairResult('t0'), { kind: 'drift', route: 'full', road: 'dry', result: 9000 });
 });
 
 test('a finish that was not is only for the race', () => {
@@ -356,4 +356,73 @@ test('a race goes over the route it was started with, and ends at its finish', (
   const { room } = racing(1), { route, ...old } = room.race;
   assert.equal(route, 'full');
   assert.equal(new RoomRace(old).view().route, 'full', 'a race kept from before the routes');
+});
+
+const wetSeats = (...knows) => seats(knows.length).map((seat, i) => ({ ...seat, ...(knows[i] && { wet: true }) }));
+
+test('a race has the road it was started with, and one saved without a road is dry', () => {
+  const all = wetSeats(true, true), room = new RoomRace();
+  assert.equal(room.start('time', all[0], all, 0, 'half', 'wet'), true);
+  assert.deepEqual([room.view().road, room.view().route], ['wet', 'half']);
+  const old = new RoomRace();
+  old.start('time', all[0], all, 0);
+  assert.equal(old.view().road, 'dry');
+  const { road: _, ...saved } = old.race;
+  assert.equal(new RoomRace(saved).view().road, 'dry');
+});
+
+test('a page from before the rain can neither start nor enter a wet race, but may once it is reloaded', () => {
+  const all = wetSeats(true, false), room = new RoomRace();
+  assert.equal(room.start('time', all[1], all, 0, 'full', 'wet'), false);
+  assert.equal(room.race, null);
+  room.start('time', all[0], all, 0, 'full', 'wet');
+  const { id } = room.race;
+  room.answer(id, all[1], true, all, 1000);
+  assert.deepEqual([room.race.phase, room.view().racers.map(({ name }) => name)], ['joining', ['P0']]);
+  const reloaded = { ...all[1], wet: true };
+  assert.equal(room.answer(id, reloaded, true, [all[0], reloaded], 9000), true);
+  assert.deepEqual([room.race.phase, outcomes(room)], ['countdown', ['P0 racing', 'P1 racing']]);
+});
+
+test('a page that cannot join does not hold a wet race up for longer than 15 s, and can say not now', () => {
+  const all = wetSeats(true, false), room = new RoomRace();
+  room.start('time', all[0], all, 0, 'full', 'wet');
+  room.answer(room.race.id, all[1], true, all, 1000);
+  room.tick(all, 15_000);
+  assert.deepEqual([room.race.phase, outcomes(room)], ['countdown', ['P0 racing']]);
+  const other = new RoomRace();
+  other.start('time', all[0], all, 0, 'full', 'wet');
+  assert.equal(other.answer(other.race.id, all[1], false, all, 1000), true);
+  assert.equal(other.race.phase, 'countdown');
+});
+
+test('a dry race is the same for old and new pages', () => {
+  const all = wetSeats(true, false), room = new RoomRace();
+  assert.equal(room.start('time', all[1], all, 0), true);
+  room.answer(room.race.id, all[0], true, all, 0);
+  assert.deepEqual([room.race.phase, outcomes(room)], ['countdown', ['P1 racing', 'P0 racing']]);
+});
+
+test('the invitation tells an old page to reload, and only while it can still join', () => {
+  const all = wetSeats(true, false), room = new RoomRace();
+  room.start('time', { ...all[0], name: 'Hafiy' }, all, 0, 'full', 'wet');
+  const view = room.view();
+  assert.equal(viewFor(view, true), view);
+  assert.deepEqual(viewFor(view, false), { ...view, by: 'Reload to join. Hafiy' });
+  assert.equal(viewFor(null, false), null);
+  room.tick(all, 15_000);
+  assert.equal(viewFor(room.view(), false).by, 'Hafiy');
+  const dry = new RoomRace();
+  dry.start('time', all[0], all, 0);
+  assert.equal(viewFor(dry.view(), false).by, 'P0');
+});
+
+test('the leaderboards hear which road a result is from', () => {
+  const all = wetSeats(true), room = new RoomRace();
+  room.start('time', all[0], all, 0, 'full', 'wet');
+  const { id, go } = room.race;
+  room.tick(all, go);
+  Object.assign(room.race.entrants[0], { outcome: 'finished', time: 700_000, fair: true });
+  assert.deepEqual(room.fairResult(all[0].token), { kind: 'time', route: 'full', road: 'wet', result: 700_000 });
+  assert.equal(room.race.id, id);
 });

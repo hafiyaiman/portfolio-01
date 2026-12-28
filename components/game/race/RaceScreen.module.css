@@ -1,5 +1,6 @@
 .race { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 236px); gap: 20px; min-height: 0; }
 .choose { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.switches { display: grid; gap: inherit; }
 .facts { min-height: 4.4em; padding: 6px 14px; font-size: var(--size-note); line-height: 1.45; color: var(--soft); font-variant-numeric: tabular-nums; }
 .facts p { margin: 0; }
 .facts .notice { color: var(--warn); }
@@ -18,6 +19,9 @@
 @media (max-height: 480px) {
   .race { grid-template-columns: minmax(0, 1fr) minmax(0, 170px); gap: 14px; }
   .choose { gap: 2px; }
+  /* Four in a row, so that nothing scrolls. */
+  .switches { grid-template-columns: 1.25fr 1fr; gap: 6px; }
+  .switches button { padding-inline: 4px; }
   .facts { min-height: 1.5em; padding-block: 0 4px; }
   .map { height: calc(100dvh - 150px); }
 }

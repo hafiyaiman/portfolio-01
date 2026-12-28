@@ -20,13 +20,13 @@ test('every setting has its place, and only one', () => {
   assert.deepEqual([...SETTINGS_PAGES], ['Driving', 'Graphics', 'Sound', 'Controls']);
   const pages = build();
   assert.deepEqual(Object.fromEntries(SETTINGS_PAGES.map(page => [page, labels(pages[page].rows)])), {
-    Driving: ['Handling', 'Camera', 'Time and weather'],
+    Driving: ['Handling', 'Camera', 'Time', 'Weather'],
     Graphics: ['Quality', 'Frame limit', 'Show FPS'],
     Sound: ['Sound', 'Volume', 'Radio', 'Radio volume'],
     Controls: ['Keyboard', 'Controller', 'D-pad steering', 'Vibration', 'Adaptive triggers'],
   });
   assert.deepEqual([pages.Graphics.more.label, labels(pages.Graphics.more.rows)], ['Advanced', ['Adaptive resolution', 'Resolution scale', 'View distance', 'Vegetation', 'Shadows', 'Reflections', 'Effects']]);
-  assert.deepEqual([pages.Sound.more.label, labels(pages.Sound.more.rows)], ['More', ['Engine volume', 'Tyre volume', "Friends' sound"]]);
+  assert.deepEqual([pages.Sound.more.label, labels(pages.Sound.more.rows)], ['More', ['Engine volume', 'Tyre volume', 'Rain and thunder', "Friends' sound"]]);
   assert.deepEqual([pages.Driving.more, pages.Controls.more], [undefined, undefined]);
 });
 
@@ -62,4 +62,10 @@ test('sound that the browser holds back is turned on, but only on the road', () 
   assert.equal(row('Sound', 'Sound', { road: false }).value, 'On');
   row('Sound', 'Sound', { road: false }).run();
   assert.equal(useAudioStore.getState().muted, true);
+});
+
+test('rain and thunder have a volume of their own beside the other sounds', () => {
+  row('Sound', 'Rain and thunder').prev();
+  assert.equal(useAudioStore.getState().weather, 0.9);
+  assert.equal(row('Sound', 'Rain and thunder').value, '90%');
 });

@@ -9,7 +9,7 @@ import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
 import { useWeatherStore } from "../weather/useWeatherStore.ts";
-import { buildGraphicsRows, weatherRow } from "./graphicsRows.ts";
+import { buildGraphicsRows, timeRow, weatherRow } from "./graphicsRows.ts";
 import { inputHints } from "./inputHints.ts";
 import type { MenuRow } from "./RowList";
 
@@ -60,7 +60,8 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
     Driving: { rows: [
       turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
       turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car." : "Drag to look around the car.", toggleMode),
-      weatherRow(weather.mode, weather.setMode),
+      timeRow(weather.time, weather.setTime),
+      weatherRow(weather.choice, weather.setChoice),
     ] },
     Graphics: { rows, more: { label: "Advanced", rows: advanced } },
     Sound: {
@@ -77,6 +78,7 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
       more: { label: "More", rows: [
         louder("Engine volume", audio.engine, "Your engine, turbo and exhaust.", audio.setEngine),
         louder("Tyre volume", audio.tires, "Your tyres when they slide.", audio.setTires),
+        louder("Rain and thunder", audio.weather, "Rain on the car, water under the tyres, and thunder.", audio.setWeather),
         turning("Friends' sound", onOff(audio.friends), "Horns, engines and tyres of the others in your room.", audio.toggleFriends),
       ] },
     },

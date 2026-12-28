@@ -2,8 +2,18 @@ import { USUAL } from "./usualWeather.ts";
 
 /** °C, percent, percent, and metres one can see where that is known. */
 export type Sample = { temperature: number; humidity: number; lowCloud: number; visibility: number | null };
+/** Rain of a quarter of an hour: when it ends in milliseconds, the millimetres that fall in it, and whether there is thunder. */
+export type RainStep = { at: number; mm: number; storm: boolean };
 /** At the resort and at Genting Sempah, at an instant in milliseconds. */
-export type Weather = { at: number; top: Sample; foot: Sample };
+export type Weather = {
+  at: number; top: Sample; foot: Sample;
+  /** Percent of the sky over the top, where that is known. */
+  cloud: number | null;
+  /** Before and after `at`, in order. Empty when nothing is known. It is the same for the whole road. */
+  rain: RainStep[];
+  /** Fine dust in millionths of a gram per cubic metre, where that is known. */
+  dust: number | null;
+};
 
 const HOUR = 3_600_000;
 /** After this long the usual weather is a better guess. */
@@ -29,11 +39,27 @@ export function parseSample(value: unknown): Sample | null {
   return { temperature, humidity, lowCloud, visibility };
 }
 
+const MOST_STEPS = 40;
+
+function parseRain(value: unknown): RainStep[] {
+  if (!Array.isArray(value) || value.length > MOST_STEPS) return [];
+  const steps: RainStep[] = [];
+  for (const step of value as unknown[]) {
+    const { at, mm, storm } = (step ?? {}) as { [K in keyof RainStep]?: unknown };
+    // One broken step makes the others doubtful.
+    if (!within(at, (steps.at(-1)?.at ?? -1) + 1, Number.MAX_SAFE_INTEGER) || !within(mm, 0, 100) || typeof storm !== "boolean") return [];
+    steps.push({ at, mm, storm });
+  }
+  return steps;
+}
+
+/** Without the two places it is no weather. What else is missing or broken counts as not known. */
 export function parseWeather(value: unknown): Weather | null {
   if (typeof value !== "object" || value === null) return null;
-  const { at, top, foot } = value as { [K in keyof Weather]?: unknown };
+  const { at, top, foot, cloud, rain, dust } = value as { [K in keyof Weather]?: unknown };
   const above = parseSample(top), below = parseSample(foot);
-  return within(at, 0, Number.MAX_SAFE_INTEGER) && above && below ? { at, top: above, foot: below } : null;
+  return within(at, 0, Number.MAX_SAFE_INTEGER) && above && below
+    ? { at, top: above, foot: below, cloud: within(cloud, 0, 100) ? cloud : null, rain: parseRain(rain), dust: within(dust, 0, 2000) ? dust : null } : null;
 }
 
 /** The hour of the day in Malaysia, 0 to 24. It has no summer time. */
@@ -45,12 +71,14 @@ function usual(place: "top" | "foot", now: number): Sample {
   return { temperature, humidity, lowCloud, visibility: null };
 }
 
-export const usualWeather = (now: number): Weather => ({ at: now, top: usual("top", now), foot: usual("foot", now) });
+export const usualWeather = (now: number): Weather => ({ at: now, top: usual("top", now), foot: usual("foot", now), cloud: null, rain: [], dust: null });
 
-export const weatherAt = (live: Weather | null, now: number): Weather => (live && now - live.at < GOOD_FOR ? live : usualWeather(now));
+/** Whether the answer still says something about this instant. */
+export const isFresh = (live: Weather, now: number) => now - live.at < GOOD_FOR;
+export const weatherAt = (live: Weather | null, now: number): Weather => (live && isFresh(live, now) ? live : usualWeather(now));
 
 /** 0 at Sempah, 1 at the Papan Suhu and a little more above it. */
-const climbed = (height: number) => clamp((height - FOOT_Y) / (TOP_Y - FOOT_Y), 0, 1.1);
+export const climbed = (height: number) => clamp((height - FOOT_Y) / (TOP_Y - FOOT_Y), 0, 1.1);
 
 export const temperatureAt = ({ top, foot }: Weather, height: number) => mix(foot.temperature, top.temperature, climbed(height));
 

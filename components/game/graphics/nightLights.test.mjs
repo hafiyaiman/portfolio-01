@@ -9,11 +9,12 @@ import { papanSuhuPlace } from '../environment/track.ts';
 import { airAt, createAir } from './lightingSettings.ts';
 import { CEILING, LAMPS, LAMPS_AT, lightByLamps, LIT, litLamps, REACH } from './nightLights.ts';
 
+const misty = mist => ({ cloud: 0, rain: 0, wet: 0, storm: 0, haze: 0, mist });
 const light = color => 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
-const air = (night, dusk, kabus = 0, y = 429) => airAt(y, 650, createAir(), kabus, { night, dusk });
+const air = (night, dusk, kabus = 0, y = 429) => airAt(y, 650, createAir(), misty(kabus), { night, dusk });
 
 test('by day nothing changes, and neither does the clear afternoon at any hour', () => {
-  for (const y of [-593, 0, 429]) for (const kabus of [null, 0, 0.5, 1]) assert.deepEqual(airAt(y, 650, createAir(), kabus, { night: 0, dusk: 0 }), airAt(y, 650, createAir(), kabus));
+  for (const y of [-593, 0, 429]) for (const kabus of [null, 0, 0.5, 1]) assert.deepEqual(airAt(y, 650, createAir(), misty(kabus), { night: 0, dusk: 0 }), airAt(y, 650, createAir(), misty(kabus)));
 });
 
 test('night is dark but not black, and kabus shows the lamps of the resort', () => {

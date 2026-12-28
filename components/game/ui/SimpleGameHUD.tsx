@@ -18,8 +18,8 @@ import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { RadioButton, RadioDial } from "../radio/RadioDial";
 import { carBody } from "../physics/carBody";
-import { temperatureAt } from "../weather/weather";
-import { weatherNow } from "../weather/useWeatherStore";
+import { temperatureNow } from "../weather/useWeatherStore";
+import { wetWords } from "../physics/roadGrip";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -138,7 +138,7 @@ function RacingTelemetry() {
       writeText(area.current, name);
       writeText(kilometre.current, `KM ${(routeDistance / 1000).toFixed(1)}`);
       const height = carBody.current?.translation().y;
-      if (height !== undefined) writeText(temperature.current, `, ${Math.round(temperatureAt(weatherNow(), height))}°C`);
+      if (height !== undefined) writeText(temperature.current, `, ${Math.round(temperatureNow(height))}°C${wetWords(useGameStore.getState().grip)}`);
     };
     const update = () => {
       const state = useGameStore.getState();

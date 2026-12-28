@@ -22,6 +22,7 @@ const { readBests } = await import('./bests.ts');
 const { RaceRun } = await import('./raceRun.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
 const { isRacing, ownRacer, useRaceStore } = await import('./useRaceStore.ts');
+const { roadInRace } = await import('./useRaceStore.ts');
 const control = await import('./raceControl.ts');
 const { useScoreStore } = await import('../scores/useScoreStore.ts');
 
@@ -303,4 +304,37 @@ test('in a room the word of the room is awaited', t => {
   assert.equal(useScoreStore.getState().news, 'sending');
   latest().say({ t: 'scored', race: 7, news: { counted: true, global: null, room: { place: 1, best: 500_000, improved: true } } });
   assert.equal(useScoreStore.getState().news.room.place, 1);
+});
+
+test('the road of a race holds from the countdown until the result is closed', t => {
+  alone(t);
+  assert.equal(roadInRace(state()), null);
+  control.startRace('time', 'full', 'wet');
+  assert.deepEqual([state().race.road, roadInRace(state())], ['wet', 'wet']);
+  control.armSolo();
+  clock = 4000;
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5, 'wet');
+  run.follow(FINISH_METRES - 4, 30, 1);
+  control.report(run);
+  assert.equal(roadInRace(state()), 'wet');
+  run.follow(FINISH_METRES, 30, 400_000);
+  control.report(run);
+  assert.deepEqual([state().race.phase, roadInRace(state())], ['finished', 'wet'], 'still while the result is read');
+  assert.deepEqual([readBests('s15', 'full', 'wet').time, readBests('s15', 'full', 'dry').time], [400_000, undefined]);
+  control.closeResult();
+  assert.equal(roadInRace(state()), null);
+});
+
+test('in a room the road is asked for, and what the room answers holds', t => {
+  inRoom(t);
+  control.startRace('time', 'half', 'wet');
+  assert.deepEqual(latest().of('race-start'), [{ t: 'race-start', kind: 'time', route: 'half', road: 'wet' }]);
+  latest().say({ t: 'race', race: race('joining', [racer(0, 2)], { road: 'wet' }) });
+  assert.equal(roadInRace(state()), null, 'still on the way to the start');
+  latest().say({ t: 'race', race: race('countdown', [racer(0, 2), racer(1, 0)], { road: 'wet' }) });
+  assert.equal(roadInRace(state()), 'wet');
+  latest().say({ t: 'race', race: race('racing', [racer(1, 0), racer(0, 2, { outcome: 'out' })], { road: 'wet' }) });
+  assert.equal(roadInRace(state()), null, 'out of the race');
+  latest().say({ t: 'race', race: race('countdown', [racer(0, 2)], { id: 9 }) });
+  assert.equal(roadInRace(state()), 'dry', 'an older room knows dry roads only');
 });

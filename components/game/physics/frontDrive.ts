@@ -168,13 +168,13 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
 
   step(body: RapierRigidBody, world: Context["world"], rapier: Context["rapier"], input: VehicleInput, dt: number) {
     this.read(body);
-    const { spec, engine, setup, brakes } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
+    const { spec, engine, setup, brakes, surface } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
     const speed = Math.abs(this.forwardSpeed), yaw = this.angular.dot(this.up);
 
     this.demand = Math.max(input.throttle, this.demand - 0.4 * dt);
 
     // Power steering that needs less lock the faster the car goes. A little more than the tires can use still pushes wide.
-    const useful = (spec.wheelbase * (setup.reach + 0.5) * cornering * (level === "arcade" ? 1.1 : 1.4)) / Math.max(1, this.speed ** 2) + setup.leastLock;
+    const useful = (spec.wheelbase * (setup.reach + 0.5) * surface * cornering * (level === "arcade" ? 1.1 : 1.4)) / Math.max(1, this.speed ** 2) + setup.leastLock;
     const catching = clamp(this.beta * input.steer > 0 ? Math.abs(this.beta) - 0.1 : 0, 0, 0.25);
     const lock = level === "pro" ? 0.62 : Math.min(0.62, useful + catching);
     let aim = input.steer * lock, rate = 5;
@@ -192,7 +192,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     // How fast the car should turn for this steering, within what the tires can hold.
     const wanted = clamp(
       (this.forwardSpeed * Math.tan(this.steer)) / (spec.wheelbase * (1 + (speed / 24) ** 2)),
-      (-setup.reach * cornering) / Math.max(speed, 1), (setup.reach * cornering) / Math.max(speed, 1),
+      (-setup.reach * surface * cornering) / Math.max(speed, 1), (setup.reach * surface * cornering) / Math.max(speed, 1),
     );
     const extra = [0, 0, 0, 0];
     let throttle = input.throttle;
@@ -283,7 +283,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
       const braking = asked * this.pressure[i];
 
       // Grip falls as the load rises, so the heavy nose lets go first. The rear suspension toes in under load, which holds the tail.
-      wheel.grip = (setup.grip[front ? 0 : 1] - setup.loadLoss * (wheel.load / this.evenLoad - 1)) * (1 - setup.slidingLoss * clamp((Math.abs(slip) - 0.13) / 0.4, 0, 1));
+      wheel.grip = surface * (setup.grip[front ? 0 : 1] - setup.loadLoss * (wheel.load / this.evenLoad - 1)) * (1 - setup.slidingLoss * clamp((Math.abs(slip) - 0.13) / 0.4, 0, 1));
       const most = wheel.grip * wheel.load;
       let fy = sideways(wheel.slip, setup.stiffness) * most, fx: number, omega: number;
       if (asked > 0 && Math.abs(along) < 1.5 && torque === 0) {

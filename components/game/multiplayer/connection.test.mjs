@@ -76,6 +76,7 @@ test('an invitation waits, joining says hello, leaving clears the address', t =>
   latest().welcome([ali]);
   const [hello] = latest().of('hello');
   assert.equal(hello.build, '1000000000');
+  assert.equal(hello.wet, true);
   assert.ok(hello.token.length >= 8 && hello.name);
   assert.equal(status(), 'joined');
   assert.equal(useRoomStore.getState().slot, 2);

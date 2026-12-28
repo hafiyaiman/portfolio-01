@@ -1,7 +1,7 @@
 import type { CarId } from "../components/game/garage/catalog.ts";
 import { newRoomCode } from "../components/game/multiplayer/protocol.ts";
-import type { RaceKind } from "../components/game/multiplayer/raceMessages.ts";
-import { boardOf, BOARDS, finishOf, kindOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
+import type { RaceKind, Road } from "../components/game/multiplayer/raceMessages.ts";
+import { boardOf, BOARDS, finishOf, kindOf, roadOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
@@ -20,10 +20,10 @@ const LATE_MS = 10_000;
 const MOST_UNKNOWN = 1000;
 
 export type Result = { key: string; number: number | null; name: string; car: CarId; result: number; at: number };
-export type RaceResult = { key: string; name: string; kind: RaceKind; /** Without one it is of the full climb. */ route?: RouteId; car: CarId; result: number };
+export type RaceResult = { key: string; name: string; kind: RaceKind; /** Without one it is of the full climb. */ route?: RouteId; /** Without one it is dry. */ road?: Road; car: CarId; result: number };
 
-/** Results of the full climb stay in the table they were always in. The other routes have one of their own, so that a server from before them can still open the first. */
-const tableOf = (board: BoardId) => (routeOf(board) === "full" ? "results" : "route_results");
+/** Dry results of the full climb stay in the table they were always in. The other lists share one, so that a server from before them can still open the first. */
+const tableOf = (board: BoardId) => (routeOf(board) === "full" && roadOf(board) === "dry" ? "results" : "route_results");
 const TABLES = ["results", "route_results"] as const;
 type Kept = Result & { kind: BoardId };
 
@@ -99,7 +99,7 @@ export class ResultTable {
   }
 
   /** Without the players who are not to be seen. With a car, the best of each player in that car. */
-  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId): ScoreLists {
+  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId, road: Road = "dry"): ScoreLists {
     const list = (kind: BoardId): ScoreList => {
       const all = inCar ? this.inCars[kind].filter(({ car }) => car === inCar) : this.order[kind], seen = hidden ? all.filter(({ key }) => !hidden(key)) : all;
       const row = ({ key, number, name, car, result }: Result, i: number): ScoreRow => ({ place: i + 1, name, number, car, result, ...(key === viewer && { you: true as const }) });
@@ -107,7 +107,7 @@ export class ResultTable {
       const from = at - AROUND, near = at >= shown && { near: seen.slice(from, at + AROUND + 1).map((entry, i) => row(entry, from + i)) };
       return { rows: seen.slice(0, shown).map(row), own: at >= shown ? row(seen[at], at) : null, of: seen.length, ...near };
     };
-    return { time: list(boardOf("time", route)), drift: list(boardOf("drift", route)) };
+    return { time: list(boardOf("time", route, road)), drift: list(boardOf("drift", route, road)) };
   }
 
   placeOf(kind: BoardId, key: string, hidden?: (key: string) => boolean) {
@@ -165,8 +165,8 @@ export class ScoreBook {
     this.results = new ResultTable(sql);
   }
 
-  list(key: string, route: RouteId = "full", car?: CarId): ListReply {
-    return { global: this.results.lists(key, this.hidden, SHOWN, route, car), shown: !this.hidden(key) };
+  list(key: string, route: RouteId = "full", car?: CarId, road: Road = "dry"): ListReply {
+    return { global: this.results.lists(key, this.hidden, SHOWN, route, car, road), shown: !this.hidden(key), road };
   }
 
   /** Who the owner has blocked. Only for the server itself: these are the players' secrets. */
@@ -184,14 +184,14 @@ export class ScoreBook {
     return true;
   }
 
-  start(key: string, kind: RaceKind, car: CarId, now: number, route: RouteId = "full"): string {
+  start(key: string, kind: RaceKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry"): string {
     const id = newRoomCode();
     // This reads every run, so not each time.
     if (now - this.swept >= SWEEP_EVERY_MS) {
       this.swept = now;
       this.sql("DELETE FROM runs WHERE began < ?", now - RUN_FORGOTTEN_MS);
     }
-    this.sql("INSERT OR REPLACE INTO runs (key, id, kind, car, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)", key, id, boardOf(kind, route), car, now, START_METRES, now);
+    this.sql("INSERT OR REPLACE INTO runs (key, id, kind, car, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)", key, id, boardOf(kind, route, road), car, now, START_METRES, now);
     return id;
   }
 
@@ -211,26 +211,26 @@ export class ScoreBook {
     // The game's clock stands still in the menu, and this one does not.
     if (time < passed - LATE_MS) return { counted: false, why: "paused" };
     if (kind === "drift" && points < 1) return { counted: false, why: "points" };
-    const { blocked, standing } = this.race({ key, name, kind, route, car, result: kind === "time" ? time : points }, now);
+    const { blocked, standing } = this.race({ key, name, kind, route, road: roadOf(run.kind), car, result: kind === "time" ? time : points }, now);
     return blocked ? { counted: false, why: "blocked" } : { counted: true, global: standing, room: null };
   }
 
   /** A result that has been checked. `standing` is null for who does not want to be shown. */
-  race({ key, name, kind, route = "full", car, result }: RaceResult, now: number): { number: number; blocked: boolean; standing: Standing | null } {
-    const player = { ...this.playerOf(key), name }, { number } = player, board = boardOf(kind, route);
+  race({ key, name, kind, route = "full", road = "dry", car, result }: RaceResult, now: number): { number: number; blocked: boolean; standing: Standing | null } {
+    const player = { ...this.playerOf(key), name }, { number } = player, board = boardOf(kind, route, road);
     if (player.blocked) return { number, blocked: true, standing: null };
     this.change(player);
     const standing = this.results.put(board, { key, number, name, car, result, at: now });
     return { number, blocked: false, standing: player.hidden ? null : { ...standing, place: this.results.placeOf(board, key, this.hidden) } };
   }
 
-  owner({ route = "full", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: RaceKind; route?: RouteId }): OwnerReply {
+  owner({ route = "full", road = "dry", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: RaceKind; route?: RouteId; road?: Road }): OwnerReply {
     const player = [...this.players.values()].find(({ number }) => number === request.number);
     if (player) {
       if (request.act === "block" || request.act === "unblock") this.change({ ...player, blocked: request.act === "block" ? 1 : 0 });
-      if (request.act === "block" || request.act === "remove") this.results.remove(player.key, request.act === "remove" && request.kind ? boardOf(request.kind, route) : undefined);
+      if (request.act === "block" || request.act === "remove") this.results.remove(player.key, request.act === "remove" && request.kind ? boardOf(request.kind, route, road) : undefined);
     }
-    const { time, drift } = this.results.lists("", undefined, Infinity, route);
+    const { time, drift } = this.results.lists("", undefined, Infinity, route, undefined, road);
     return {
       done: request.act === "list" || !!player, time: time.rows, drift: drift.rows,
       blocked: [...this.players.values()].filter(({ blocked }) => blocked).map(({ number, name }) => ({ number, name })),

@@ -12,11 +12,13 @@ import {
   LinearMipmapLinearFilter,
   RepeatWrapping,
   ShaderMaterial,
+  Vector3,
   type Texture,
 } from "three";
 import { BytesLoader } from "../world/BytesLoader";
-import { createRidgeCull, createRidgeOrder, decodeRidges, noisePixels, RIDGE_MOVE, RIDGE_RISE, SKY, SUN_DIRECTION } from "./lightingSettings";
+import { createRidgeCull, createRidgeOrder, decodeRidges, noisePixels, RIDGE_MOVE, RIDGE_RISE, SKY } from "./lightingSettings";
 import { decodeSkyline, joinSkyline } from "./skyline";
+import { sunlight } from "./sunlight";
 
 export const REFLECTION_LAYER = 1;
 export const RIDGES = "/maps/genting/scenery/ridges.bin?v=9";
@@ -41,7 +43,12 @@ export function createSkyUniforms() {
     uHorizon: { value: new Color(SKY.horizon) },
     uZenith: { value: new Color(SKY.zenith) },
     uGlow: { value: new Color(SKY.sunGlow) },
-    uSun: { value: SUN_DIRECTION },
+    /** Where the light comes from, where the sky glows, and how much. */
+    uSun: { value: sunlight.direction },
+    uGlowAt: { value: sunlight.glow },
+    uShine: { value: 1 },
+    /** 0 with the usual loose clouds, 1 where they close the sky. */
+    uCover: { value: 0 },
     uDensity: { value: 0.003 },
     uClarity: { value: 1 },
     uSea: { value: -390 },
@@ -55,14 +62,17 @@ export function createSkyUniforms() {
     uCloud: { value: new Color(1, 1, 1) },
     uLand: { value: new Color(1, 1, 1) },
     uStars: { value: 0 },
+    /** Lightning, and the side of the sky it is on. */
+    uFlash: { value: 0 },
+    uFlashAt: { value: new Vector3(0, 0.3, -1).normalize() },
   };
 }
 export type SkyUniforms = ReturnType<typeof createSkyUniforms>;
 
 const SHARED = /* glsl */ `
 uniform sampler2D uNoise;
-uniform vec3 uHaze, uHorizon, uZenith, uGlow, uSun, uCloud, uLand;
-uniform float uDensity, uClarity, uSea, uView, uKabus, uNight, uStars;
+uniform vec3 uHaze, uHorizon, uZenith, uGlow, uSun, uGlowAt, uCloud, uLand;
+uniform float uDensity, uClarity, uSea, uView, uKabus, uNight, uStars, uShine, uCover;
 
 // The cloud sea fills the valleys as one level sheet, whatever ground is under it.
 vec3 cloudSea(vec3 dir) {
@@ -90,6 +100,8 @@ void main() {
 
 const SKY_FRAGMENT = /* glsl */ `
 varying vec3 vRay;
+uniform float uFlash;
+uniform vec3 uFlashAt;
 ${SHARED}
 // One star in some of the cells of a grid on the faces of a cube around the camera.
 float stars(vec3 dir) {
@@ -110,19 +122,28 @@ void main() {
 
   if (uStars > 0.0) color += uStars * stars(dir) * smoothstep(0.05, 0.4, up) * vec3(0.8, 0.88, 1.0);
 
-  // Broken cumulus on a level sheet, lit from the sun's side.
+  // Broken cumulus on a level sheet, which rain clouds close, lit from the sun's side.
   vec2 p = dir.xz / (up + 0.22) * 0.26 + cameraPosition.xz / 60000.0;
   vec2 toSun = normalize(uSun.xz) * 0.03;
   float edge = (texture2D(uNoise, p * 3.1).g - 0.5) * 0.26 + (texture2D(uNoise, p * 9.0).r - 0.5) * 0.09;
   float body = texture2D(uNoise, p).r + edge;
   float behind = texture2D(uNoise, p + toSun).r + edge * 0.5;
-  float cover = smoothstep(0.54, 0.7, body) * smoothstep(0.02, 0.16, up);
+  float cover = smoothstep(mix(0.54, -0.25, uCover), mix(0.7, 0.1, uCover), body) * smoothstep(0.02, 0.16, up);
   float bright = clamp(0.85 - (behind - 0.5) * 1.5 + (body - behind) * 0.8, 0.0, 1.0);
-  color = mix(color, mix(vec3(0.42, 0.53, 0.62), vec3(0.98, 0.97, 0.94), bright) * uCloud, cover * 0.94);
+  // From below a closed sheet is grey, darker where it is thicker.
+  float under = clamp(0.62 - (body - 0.5) * 1.1 + (body - behind) * 1.2, 0.0, 1.0);
+  vec3 sheet = mix(mix(vec3(0.42, 0.53, 0.62), vec3(0.98, 0.97, 0.94), bright), mix(vec3(0.3, 0.35, 0.4), vec3(0.62, 0.67, 0.71), under), uCover);
+  color = mix(color, sheet * uCloud, cover * mix(0.94, 0.8, uCover));
 
-  float toward = max(dot(dir, uSun), 0.0);
+  // Lightning glows inside the clouds: thin places let more of it through.
+  if (uFlash > 0.0) {
+    float near = max(dot(dir, uFlashAt), 0.0), thin = 0.25 + 0.95 * clamp(1.15 - body + (body - behind) * 1.5, 0.0, 1.0);
+    color += uFlash * cover * thin * (0.05 + 0.2 * pow(near, 3.0) + 0.55 * pow(near, 14.0)) * vec3(0.74, 0.8, 1.0);
+  }
+
+  float toward = max(dot(dir, uGlowAt), 0.0);
   color = mix(color, uHaze, uKabus);
-  float shine = 1.0 - 0.9 * uKabus;
+  float shine = uShine * (1.0 - 0.9 * uKabus);
   color = mix(color, uGlow, shine * 0.22 * pow(toward, 5.0) + shine * shine * 0.6 * pow(toward, 90.0));
 
   color = mix(color, cloudSea(dir), smoothstep(-0.004, -0.05, dir.y));

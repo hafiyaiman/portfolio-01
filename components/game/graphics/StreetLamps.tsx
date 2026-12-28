@@ -2,9 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useFrame, useLoader } from "@react-three/fiber";
-import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, ShaderMaterial, Vector3, Vector4, type Camera } from "three";
+import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, Quaternion, ShaderMaterial, Vector3, Vector4, type Camera } from "three";
 import { daylight, LAMPS, LIT, litLamps, nightUniforms } from "./nightLights";
+import { carBody } from "../physics/carBody";
+import { localCar } from "../multiplayer/localCar";
 import { tunnelAt } from "../environment/resortRoads";
+import { addTail, showGlints } from "./wetRoad";
 import type { SkyUniforms } from "./Sky";
 
 useLoader.preload(FileLoader, LAMPS);
@@ -60,6 +63,17 @@ function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number
   lamps.forEach((lamp, i) => lamp.fromArray(found, i * 4));
 }
 
+const LAMP = { back: -2.1, up: 0.32, side: 0.62, tail: 0.8, braking: 1.8 }, place = new Vector3(), turn = new Quaternion();
+/** The player's own rear lights, one on each side, for the wet road behind the car. */
+function shineBack() {
+  const body = carBody.current, { braking, lightsOff } = localCar.state;
+  if (!body) return;
+  const strength = braking ? LAMP.braking : lightsOff ? 0 : LAMP.tail;
+  place.copy(body.translation());
+  turn.copy(body.rotation());
+  for (const side of [-LAMP.side, LAMP.side]) addTail(place, turn, LAMP.back + carBody.middle, LAMP.up, strength, side);
+}
+
 function createGlow(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
@@ -88,6 +102,8 @@ export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
   // After the follow camera (-2) and the air (-0.5).
   useFrame(({ camera, gl }, dt) => {
     if (daylight.night > 0 !== night) setNight(!night);
+    if (daylight.night > 0) shineBack();
+    showGlints(camera.position, daylight.night);
     if (daylight.night === 0) return;
     shine(camera, heads, nightUniforms.uLamps.value, dt);
     setTall(material, gl.domElement.height);

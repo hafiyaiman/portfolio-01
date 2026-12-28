@@ -5,7 +5,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { selectedParts, type Build } from "../garage/catalog.ts";
 import type { Car } from "../garage/cars.ts";
-import { lightByLamps } from "../graphics/nightLights.ts";
+import { wetCar } from "../graphics/wetCar.ts";
 import { HEAD_LIGHT, LAMP_LIGHT } from "../models/carFit.ts";
 import { mergeCar } from "../models/mergeCar.ts";
 import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
@@ -60,7 +60,7 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   });
   const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
   const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
-  for (const material of lit) lightByLamps(material);
+  for (const material of lit) wetCar(material);
   const painted = new Set<MeshStandardMaterial>();
   return {
     car, scene, paint, ...parts, wheels, painted,
@@ -125,7 +125,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   paint.color.set(build.paint);
   const paintGhost = ghostOf(paint);
   // Copies do not keep it.
-  for (const material of [paint, paintGhost]) { lightByLamps(material); parts.painted.add(material); }
+  for (const material of [paint, paintGhost]) { wetCar(material); parts.painted.add(material); }
   const solid = { paint, trim: parts.trim, glass: parts.glass, lamps: parts.lamps };
   const ghost = { paint: paintGhost, trim: parts.trimGhost, glass: parts.glassGhost, lamps: parts.lampsGhost };
   const names = ["paint", "trim", "glass", "lamps"] as const;

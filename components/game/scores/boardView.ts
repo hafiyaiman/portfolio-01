@@ -1,6 +1,6 @@
 import { CARS } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import type { ListReply, ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
 import { aheadBy, everyRow, ordinal, showName } from "./scoreText.ts";
 import type { Trouble } from "./useScoreStore.ts";
@@ -13,6 +13,7 @@ type Now = {
   kind: RaceKind;
   /** Only results in this car. Null for all cars. */
   car: CarId | null;
+  road?: Road;
 };
 
 const SHORT = 8, TOP = 3, AROUND = 2;
@@ -52,7 +53,7 @@ export function boardMessage(now: Now): string {
 /** Stands in the place of a list without anyone on it. */
 export function boardEmpty(now: Now): string {
   if (inTrouble(now) || listOf(now)?.rows.length !== 0) return "";
-  const where = now.place === "room" ? " in this room" : "";
-  if (now.car && now.kind === "time") return `No times in the ${CARS[now.car].short} yet${where}. Set the first one.`;
-  return now.kind === "time" ? `No times yet${where}. Finish a time attack to be the first.` : `No points yet${where}. Finish a drift race to be the first.`;
+  const where = now.place === "room" ? " in this room" : "", wet = now.road === "wet" ? "wet " : "";
+  if (now.car && now.kind === "time") return `No ${wet}times in the ${CARS[now.car].short} yet${where}. Set the first one.`;
+  return now.kind === "time" ? `No ${wet}times yet${where}. Finish a ${wet ? "wet race" : "time attack"} to be the first.` : `No ${wet}points yet${where}. Finish a ${wet}drift race to be the first.`;
 }
