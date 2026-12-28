@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
-import { finishOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
+import { PACK_ROWS } from '../components/game/packs/packRows.ts';
+import { finishOf, LAP_START, placeOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
 import { RoomRace, viewFor } from './raceRules.ts';
 import { soonest } from './scoreRules.ts';
 
@@ -467,4 +468,85 @@ test('nobody laps the loop faster than 70 m/s all the way', () => {
   assert.equal(room.finish(id, 't0', 200_000, 0, go + 200_000), true);
   assert.equal(room.race.ends, go + 200_000 + 3 * MINUTE);
   assert.equal(room.view().racers[0].progress, finishOf('loop'));
+});
+
+const ROW = PACK_ROWS[0];
+const carAt = metres => ({ status: 'driving', teleport: 0, position: [0, 0, 0], routeDistance: placeOf('loop', LAP_START + metres) });
+/** A pack race in which everybody has just driven to the first row. */
+function atTheRow(count = 2) {
+  const { room, all, id, go } = packRace('racing', count);
+  for (let metres = 0; metres <= ROW.metres; metres += 30) all.forEach(({ token }, i) => room.see(token, carAt(metres - i), go + metres * 20));
+  return { room, all, id, go, now: go + ROW.metres * 20 };
+}
+const claim = (id, box, row = 0) => ({ t: 'race-pack-claim', id, row, box });
+
+test('there is a referee only while a pack race is racing', () => {
+  for (const phase of ['joining', 'countdown']) assert.equal(packRace(phase).room.packs, null, phase);
+  const { room, all, id, go } = packRace('racing');
+  assert.deepEqual([room.packs.race, room.packs.order, room.packs.held], [id, [0, 1], [null, null]]);
+  for (const { token } of all) assert.ok(room.finish(id, token, 500_000, 0, go + 500_000));
+  assert.deepEqual([room.race.phase, room.packs], ['finished', null]);
+  const other = racing(2);
+  assert.equal(other.room.packs, null, 'none for a time attack');
+  assert.equal(other.room.see('t0', carAt(0), other.go + 10), false);
+  assert.equal(other.room.pack(claim(other.id, 0), 't0', other.go + 10), false);
+});
+
+test('the referee hears of claims and uses, of this race and from its racers only', () => {
+  const { room, id, now } = atTheRow();
+  assert.equal(room.pack(claim(id + 1, 0), 't0', now), false, 'another race');
+  assert.equal(room.pack(claim(id, 0), 'stranger', now), false);
+  assert.ok(room.pack(claim(id, 0), 't0', now));
+  assert.ok(['turbo', 'payung'].includes(room.packs.held[0]), 'the others wait for their rules');
+  assert.ok(room.pack({ t: 'race-pack-use', id }, 't0', now + 100));
+  assert.equal(room.packs.held[0], null);
+  assert.equal(room.packs.effects.length + room.packs.shields.length, 1);
+});
+
+test('the news of the packs is told once, and a changed order not on every state', () => {
+  const { room, id, now } = atTheRow();
+  room.packNews(now);
+  assert.equal(room.packNews(now + 1000), null, 'nothing new');
+  room.pack(claim(id, 0), 't0', now + 1000);
+  assert.equal(room.packNews(now + 1000).taken.length, 1, 'a claim at once');
+  for (let i = 1; i <= 2; i++) assert.ok(room.see('t1', carAt(ROW.metres + i * 20), now + 1000 + i) || i > 1);
+  assert.equal(room.packNews(now + 1010), null, 'overtaken right after other news');
+  assert.deepEqual(room.packNews(now + 1250).order, [1, 0]);
+  assert.equal(room.packNews(now + 1260), null);
+});
+
+test('who finishes, leaves or stands still is out of the order, and what they held is lost', () => {
+  const { room, all, id, go, now } = atTheRow(4);
+  all.forEach(({ token }, box) => assert.ok(room.pack(claim(id, box), token, now)));
+  room.leave(id, 't1', now + 100);
+  assert.deepEqual([room.packs.order, room.packs.held[1]], [[0, 2, 3], null]);
+  assert.ok(room.packNews(now + 100));
+  assert.ok(room.finish(id, 't0', 500_000, 0, go + 500_000));
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[2, 3], null]);
+  room.progress(id, 't2', 9000, 0, go + 500_000);
+  room.tick(all, go + 500_001);
+  assert.deepEqual([room.packs.order, room.packs.held[3]], [[2], null], 'stood still');
+});
+
+test('who is back within the minute finds the pack they held', () => {
+  const { room, all, id, now } = atTheRow();
+  room.pack(claim(id, 0), 't0', now);
+  const held = room.packs.held[0];
+  room.lost('t0', all.slice(1), now + 100);
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[1], held]);
+  assert.ok(room.back('t0', id, now + 20_000, 0));
+  room.see('t0', carAt(ROW.metres + 500), now + 20_100);
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[0, 1], held]);
+  room.lost('t0', all.slice(1), now + 30_000);
+  room.tick(all.slice(1), now + 90_000);
+  assert.deepEqual(room.packs?.held[0] ?? null, null, 'too late');
+});
+
+test('a restarted server goes on with the packs as they were', () => {
+  const { room, id, now } = atTheRow();
+  room.pack(claim(id, 0), 't0', now);
+  const again = new RoomRace(JSON.parse(JSON.stringify(room.saved)));
+  assert.deepEqual(again.packs, room.packs);
+  assert.ok(again.pack({ t: 'race-pack-use', id }, 't0', now + 100));
+  assert.equal('packs' in racing(2).room.saved, false, 'other races are saved as before');
 });

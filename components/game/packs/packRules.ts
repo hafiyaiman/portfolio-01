@@ -23,6 +23,9 @@ export const PACK = {
   answer: 1000,
 } as const;
 
+/** The packs that have rules so far. The other four come next. */
+export const READY: readonly PackId[] = ["turbo", "payung"];
+
 /** Percent of each pack, in the order of PACK_IDS. */
 const TABLE = {
   first: [15, 45, 40, 0, 0, 0],
