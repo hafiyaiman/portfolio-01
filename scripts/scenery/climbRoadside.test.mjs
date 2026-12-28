@@ -7,6 +7,7 @@ import { clearLegs, CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, legClea
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { isRoadsidePosition, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { downAt, hasWall, lowerWallAt, MEDIAN_HALF, PLAZA_REACH, plazaExtra, WALL } from '../../components/game/environment/toll.ts';
+import { ISLAND } from '../climb/entrance.mjs';
 import { WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE } from '../climb/road.mjs';
 import { readSite } from '../climb/site.mjs';
@@ -166,9 +167,10 @@ test('rail posts follow the rail on both sides and round the lower end', () => {
     assert.ok(Math.abs(away - RAIL_OFFSET) < 0.35, `post at ${d} is ${leg.away} m out`);
     assert.ok(Math.abs(p.y - climbSurfaceAt(leg.distance, p.x, p.z)) < 0.35, `height at ${d}`);
   }
+  // A hedge stands in the rail's place before the lawn at Genting Sempah.
   for (const side of [LEFT, RIGHT]) {
     const along = railPosts.filter(p => p.d && p.side === side).map(p => p.d);
-    along.slice(1).forEach((d, i) => assert.ok(d - along[i] < 30 || d > CLIMB_LENGTH - 130, `no post from ${along[i]} to ${d}`));
+    along.slice(1).forEach((d, i) => assert.ok(d - along[i] < 30 || d > CLIMB_LENGTH - 130 || side === LEFT && along[i] > 55 && d < 106, `no post from ${along[i]} to ${d}`));
   }
 });
 
@@ -251,13 +253,14 @@ test('cut slopes run into the ground at both ends and have no upright earth face
   }
 });
 
-test('twin lamps stand on the dividing wall all the way, with their arms high over both ways', () => {
+test('twin lamps stand on the dividing wall all the way, the first on the island before it, with their arms high over both ways', () => {
   assert.ok(lamps.length > 0.9 * (WALL.to - WALL.from - (PLAZA_REACH.to - PLAZA_REACH.from)) / 55, `${lamps.length}`);
   for (const { d } of lamps) assert.ok(hasWall(d) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to), `${d}`);
   const mesh = meshOf('Lamps');
   for (let i = 0; i < mesh.positions.length / 3; i++) {
     const { x, y, z } = vertex(mesh, i), [leg] = clearLegs(x, z, 16), { point, right } = climbFrame(leg.distance), wall = (x - point.x) * right.x + (z - point.z) * right.z, up = y - climbSurfaceAt(leg.distance, x, z);
-    if (up < 5) assert.ok(up > 0.3 && Math.min(Math.abs(wall), Math.abs(wall - lowerWallAt(leg.distance))) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
+    if (up < 5 && leg.distance < ISLAND.to) assert.ok(up > 0.3 && Math.abs(wall - lowerWallAt(leg.distance) / 2) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
+    else if (up < 5) assert.ok(up > 0.3 && Math.min(Math.abs(wall), Math.abs(wall - lowerWallAt(leg.distance))) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
   }
 });
 

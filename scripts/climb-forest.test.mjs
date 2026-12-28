@@ -10,6 +10,7 @@ import { ForestTiles, packClimbForest, readClimbForest, TILE } from '../componen
 import { binTrees, CLUMPS, crownRadius, fillInstances, ForestView, plantKind, prepareTrees, roomFor, TREE_VARIANTS, TREES, treeTop, VERGE } from '../components/game/world/forestCells.ts';
 import { placeClimbForest, readLoopPlants } from './build-climb-forest.mjs';
 import { createCover } from './build-plants.mjs';
+import { PINES, SIGN } from './climb/entrance.mjs';
 import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
 import { VERGE as STRIP } from './climb/road.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
@@ -63,7 +64,9 @@ test('nothing grows on either road, over a barrier, in the turning area, in a bu
     assert.ok(away >= RAIL_OFFSET + 0.95, `${label(plant)} is ${away} m from a road`);
     assert.ok(away - radius > RAIL_OFFSET, `${label(plant)} reaches over a barrier`);
     assert.ok(Math.hypot(x - start.x, z - start.z) > TURNAROUND + 1.6, `${label(plant)} is in the turning area`);
-    assert.ok(site.buildingDistance(x, z) > (variant === VERGE ? 2 : radius + 1), `${label(plant)} touches a building`);
+    // The pines at Genting Sempah stand on its lawn, clear of the wall with the name.
+    if (PINES.some(p => Math.hypot(p.x - x, p.z - z) < 0.1)) assert.ok(SIGN.line().every(p => Math.hypot(p.x - x, p.z - z) > SIGN.deep + 0.8), `${label(plant)} stands in the wall`);
+    else assert.ok(site.buildingDistance(x, z) > (variant === VERGE ? 2 : radius + 1), `${label(plant)} touches a building`);
     if (climb < 90) assert.ok(!site.furniture(x, z, variant === VERGE ? 1.5 : radius), `${label(plant)} hides a sign`);
     const slope = climb < 60 ? site.slopeAt(x, z) : null;
     assert.ok(!slope || slope.behind >= 0.9, `${label(plant)} grows through a concrete slope`);

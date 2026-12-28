@@ -3,11 +3,13 @@
 import { CLIMB_LENGTH, climbFrame, climbSurfaceAt } from '../../components/game/environment/climb.ts';
 import { bandAt, laybyAt, dropAt, hasWall, lowerWallAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, WALL } from '../../components/game/environment/toll.ts';
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
+import { ISLAND } from '../climb/entrance.mjs';
 import { readGround } from '../climb/ground.mjs';
 import { LEDGE } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
 import { beside, buildMeshes, buildSigns, DIAMOND, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
 import { createAtlas, createTollAtlas } from './signs.mjs';
+import { buildEntrance } from './entrance.mjs';
 import { buildPapanSuhu } from './papanSuhu.mjs';
 import { buildToll } from './toll.mjs';
 import { townFootprints } from './towns.mjs';
@@ -153,6 +155,8 @@ export async function planClimb(loop) {
   const twins = planTwinLamps(CLIMB, WALL.from + 12, WALL.to, d => hasWall(d - 2) && hasWall(d + 2) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to));
   // Where the ways lie apart each has lamps of its own, on its own wall and at its own height.
   const lamps = twins.flatMap(lamp => {
+    // The lamp behind the guardhouse stands in the hedge on its island, as the real one does.
+    if (lamp.d < ISLAND.to) return [{ ...lamp, p: lamp.p.clone().addScaledVector(lamp.twin.right, -bandAt(lamp.d) / 2) }];
     if (bandAt(lamp.d) < OWN_LAMPS) return [lamp];
     const p = lamp.p.clone().addScaledVector(lamp.twin.right, lowerWallAt(lamp.d));
     p.y -= dropAt(lamp.d);
@@ -226,12 +230,12 @@ export async function buildRouteRoadside(ground) {
 /** Two meshes of what cars run into, as one. */
 const together = (a, b) => Object.fromEntries(Object.entries(a).map(([name, own]) => [name, own.constructor.from([...own, ...Array.from(b[name], v => name === 'indices' ? v + a.positions.length / 3 : v)])]));
 
-/** buildTollPlaza(ground) -> { material, meshes, solid, atlas }: the toll, and the Papan Suhu, which needs the same picture. Its meshes stand on the pavement; `solid` is what cars run into there, `tollSolid` the part of it at the toll. */
+/** buildTollPlaza(ground) -> { material, meshes, solid, atlas }: the toll, and the Papan Suhu and the entrance at Genting Sempah, which need the same picture. Its meshes stand on the pavement; `solid` is what cars run into there, `tollSolid` the part of it at the toll. */
 export async function buildTollPlaza(ground) {
   ground ??= await readGround();
-  const { climb } = await planRoute(ground), atlas = await createTollAtlas(), { drawn, solid } = buildToll(atlas.uv), rates = new Mesh(atlas.uv), papan = buildPapanSuhu(atlas.uv, ground.heightAt);
+  const { climb } = await planRoute(ground), atlas = await createTollAtlas(), { drawn, solid } = buildToll(atlas.uv), rates = new Mesh(atlas.uv), papan = buildPapanSuhu(atlas.uv, ground.heightAt), entrance = buildEntrance(atlas.uv, ground.heightAt);
   buildSigns(rates, climb.signs.filter(s => TOLL_BOARDS.includes(s.name)), climb.course);
-  return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }, { name: 'PapanSuhu', onRoad: true, ...papan.drawn }], solid: together(solid, papan.solid), tollSolid: solid, atlas };
+  return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }, { name: 'PapanSuhu', onRoad: true, ...papan.drawn }, { name: 'Entrance', onRoad: true, ...entrance.drawn }], solid: together(together(solid, papan.solid), entrance.solid), tollSolid: solid, atlas };
 }
 
 /** plantStop(plan) -> (x, z) => whether no plant may stand there: ground too steep to hold one, a concrete slope, or the foot of a retaining wall. */

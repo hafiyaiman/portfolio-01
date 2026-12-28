@@ -8,6 +8,7 @@ import { halfAt, RESORT_HALF, resortFrame, ROAD_NAMES, roadLength } from '../../
 import { outsideSideRoads, sideLevel } from '../../components/game/environment/sideRoads.ts';
 import { loopLegs, nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { CELL_SIZE, cellKey } from '../../components/game/world/cells.ts';
+import { lawnAt } from './entrance.mjs';
 import { LOOP_AREA, readLand, STEP } from './land.mjs';
 import { cutUnderpass, UNDERPASS_LENGTH, underpassAt, underpassFrame } from './underpass.mjs';
 
@@ -120,6 +121,9 @@ export async function readGround() {
     // The plaza below the Papan Suhu is cut level into the slope.
     const terrace = beside ? terraceAt(x, z) : { share: 0 };
     if (terrace.share) height += (terrace.level - height) * terrace.share;
+    // The lawn before the name at Genting Sempah is filled up to the road.
+    const lawn = beside ? { share: 0 } : lawnAt(x, z);
+    if (lawn.share) height += (lawn.level - height) * lawn.share;
     // The loop's old shelf lies 1.8 m below its road and is wider than the new one; a slope of 10 m joins them.
     for (const { away, road } of edges) height += (road - SHELF - height) * (1 - smooth((away - LEVEL) / 10));
     for (const { away, road } of [...shelves, ...edges]) if (away < LEVEL) height = Math.min(height, road - bed(away));

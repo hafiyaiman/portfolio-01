@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { betweenWays, clearLegs, CLIMB_LENGTH, CLIMB_WIDEST, climbFrame, climbLegs, climbSurfaceAt } from '../components/game/environment/climb.ts';
 import { packClimbForest } from '../components/game/world/climbForest.ts';
 import { bandAt, lowerWallAt, medianAt, plazaExtra, WALL } from '../components/game/environment/toll.ts';
-import { CLUMPS, crownRadius, plantKind, readPlants, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
+import { CLUMPS, crownRadius, plantKind, readPlants, CONIFER, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { BEHIND_RAIL, CLUMP_LINE, createCover, patches, plantRoadside, seeded, snap, TREE_LINE } from './build-plants.mjs';
+import { ISLAND, PINES } from './climb/entrance.mjs';
 import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite, TRUNK } from './climb/site.mjs';
 
 const OUTPUT = 'public/maps/genting/scenery/climb-forest.bin';
@@ -49,6 +50,15 @@ export async function placeClimbForest(site, loopPlants) {
     const slope = slopeAt(x, z);
     return !(slope && slope.behind < Math.min(3.5, radius * 0.8)) && (distance > 90 || !furniture(x, z, radius + 1) && !signView(x, z, radius + 1));
   };
+
+  // The pines behind the name at Genting Sempah.
+  for (const pine of PINES) {
+    const x = snap(pine.x), z = snap(pine.z), scale = Math.round(pine.scale * 100) / 100, land = standing(x, z), y = land - sink(x, z, CONIFER, scale);
+    if (steepness(x, z) > 45 || y + treeTop(CONIFER) * scale > limitAt(x, land, z) || hidesCorner(x, y, z, scale, CONIFER) || furniture(x, z, 1.5)) continue;
+    cover.add(x, z, crownRadius(CONIFER) * scale);
+    lowCover.add(x, z, crownRadius(CONIFER) * scale * 0.7);
+    add(x, y, z, scale, CONIFER);
+  }
 
   // In front of the buildings only single small trees and palm-like tree ferns stand, far enough apart to look between.
   const single = placeAt => {
@@ -114,7 +124,7 @@ export async function placeClimbForest(site, loopPlants) {
     if (room < 0.35 || radius > room + reach || furniture(x, z, 1.2) || signView(x, z, Math.min(radius, 1))) return false;
     const [leg] = clearLegs(x, z, 0);
     // The paving of a crossing between the ways reaches a little past its opening.
-    if (WALL.gaps.some(at => Math.abs(leg.distance - at) < WALL.gap / 2 + 3 + radius)) return false;
+    if (leg.distance < ISLAND.to + 1 || WALL.gaps.some(at => Math.abs(leg.distance - at) < WALL.gap / 2 + 3 + radius)) return false;
     const y = climbSurfaceAt(leg.distance, x, z), stem = Math.max(0.35, (TRUNK[variant] ?? 0) * scale);
     // Its foot goes in as deep as the slope falls away under it.
     const foot = Math.min(...Array.from({ length: 8 }, (_, i) => climbSurfaceAt(leg.distance, x + Math.cos(i * Math.PI / 4) * stem, z + Math.sin(i * Math.PI / 4) * stem)));

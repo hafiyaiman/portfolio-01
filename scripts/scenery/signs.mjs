@@ -247,6 +247,41 @@ const TOLL_PANELS = {
     const face = mix([92, 88, 80], [150, 143, 130], stone).map(v => v * (0.82 + 0.3 * noise(x / 7, y / 7, 614)));
     return mix([44, 43, 39], face, step(1.2, 4, second - first)).map(v => v + grain(x, y, 615));
   })],
+  // The entrance at Genting Sempah. The badge before the name is made up: a peak in a ring.
+  entranceName: [1536, 200, async () => sharp(await paint(1536, 200, (x, y) => {
+    const spark = hash(x >> 1, y >> 1, 801), c = mix([30, 31, 33], [48, 49, 50], fbm(x / 60, y / 40, 802)), joint = x % 256 < 2 ? 0.55 : 1;
+    return c.map(v => (v + (spark > 0.93 ? 46 * hash(x, y, 803) : 0)) * joint * (1 - 0.18 * step(120, 200, y)) + grain(x, y, 804) * 0.5);
+  })).composite([{ input: svg(1536, 200, `<defs><linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="#f3dfa6"/><stop offset="0.55" stop-color="#d9b768"/><stop offset="1" stop-color="#b08d45"/></linearGradient></defs>
+    ${[['#0b0b0c', 4], ['url(#g)', 0]].map(([fill, off]) => `<g transform="translate(${off} ${off})"><g fill="none" stroke="${fill}" stroke-width="9"><circle cx="170" cy="100" r="58"/><path d="M124 128 L156 74 L176 106 L190 86 L216 128" stroke-linejoin="round"/></g><text x="268" y="138" font-size="108" fill="${fill}" font-family="Arial, Helvetica, sans-serif" font-weight="bold">GENTING HIGHLANDS</text></g>`).join('')}`) }]).png().toBuffer()],
+  granite: [248, 120, () => paint(248, 120, (x, y) => mix([150, 134, 112], [112, 101, 88], fbm(x / 34, y / 30, 811)).map(v => (v + (hash(x >> 1, y >> 1, 812) - 0.5) * 46) * (1 - 0.35 * step(0.55, 0.85, fbm(x / 12, y / 90, 813))) + grain(x, y, 814)))],
+  turf: [120, 120, SURFACES.turf[2]],
+  kerbBlocks: [248, 56, () => paint(248, 56, (x, y) => {
+    const worn = step(0.62, 0.74, fbm(x / 13, y / 11, 821) + 0.12 * step(38, 56, y)), c = x < 124 ? [36, 36, 35] : [214, 212, 202];
+    return mix(mix(c, [128, 124, 113], worn), ALGAE, 0.55 * step(0.5, 0.9, fbm(x / 30, y / 16, 822) + 0.25 * step(30, 56, y))).map(v => v * (x % 124 < 2 ? 0.5 : 1) + grain(x, y, 823));
+  })],
+  roofTiles: [368, 184, () => paint(496, 248, (x, y) => {
+    // Curved tiles in courses, each casting a shadow on the one below.
+    const course = Math.floor(y / 20.7), column = Math.floor(x / 15.5), u = (x % 15.5) / 15.5, t = (y % 20.7) / 20.7, tone = 0.8 + 0.32 * hash(column, course, 831);
+    const round = 0.55 + 0.5 * Math.sin(Math.PI * Math.min(1, u * 1.25)) - 0.25 * step(0.82, 1, u), lip = 0.55 + 0.45 * step(0, 0.3, t) + 0.12 * step(0.85, 1, t);
+    return mix([112, 114, 118], [70, 78, 66], 0.8 * step(0.52, 0.85, fbm(x / 40, y / 34, 832))).map(v => v * tone * round * lip + grain(x, y, 833));
+  })],
+  ridgeTile: [56, 120, () => paint(56, 120, (x, y) => mix([104, 106, 110], [66, 72, 62], fbm(x / 14, y / 20, 841)).map(v => v * (0.55 + 0.45 * step(0, 9, y % 30)) + grain(x, y, 842)))],
+  timber: [120, 56, () => paint(120, 56, (x, y) => mix([44, 36, 30], [25, 21, 19], noise(x / 40, y / 2.5, 851)).map(v => v + grain(x, y, 852) * 0.6))],
+  plaster: [24, 120, () => paint(56, 248, (x, y) => mix(mix([216, 213, 202], [180, 175, 160], step(0.4, 0.8, fbm(x / 20, y / 60, 861))), ALGAE, 0.5 * step(200, 248, y + 20 * noise(x / 6, 0, 862))).map(v => v + grain(x, y, 863) * 0.7))],
+  kioskBand: [368, 88, async () => sharp(await paint(496, 120, (x, y) => mix([218, 215, 204], [178, 172, 158], step(0.45, 0.85, fbm(x / 26, y / 60, 871))).map(v => v * (1 - 0.25 * step(18, 0, y)) + grain(x, y, 872) * 0.7)))
+    .composite([{ input: svg(496, 120, `<g stroke="#2a221d" fill="none"><path d="M0 6 H496 M0 113 H496" stroke-width="13"/><path d="M165 0 V120 M331 0 V120" stroke-width="13"/><path d="M8 0 V120 M488 0 V120" stroke-width="14"/><path d="M16 110 Q26 30 158 14 M338 14 Q470 30 480 110 M172 14 Q240 34 248 110 Q256 34 324 14" stroke-width="10"/></g>`) }]).png().toBuffer()],
+  kioskGable: [120, 96, async () => sharp(await paint(120, 96, (x, y) => [206, 202, 190].map(v => v * (0.86 + 0.2 * noise(x / 14, y / 20, 881)) + grain(x, y, 882) * 0.7)))
+    .composite([{ input: svg(120, 96, '<g stroke="#2a221d" fill="none"><path d="M0 91 H120" stroke-width="11"/><path d="M60 0 V96 M20 92 Q34 44 60 40 Q86 44 100 92" stroke-width="7"/></g>') }]).png().toBuffer()],
+  kioskWindow: [368, 130, async () => sharp(await paint(496, 176, (x, y) => {
+    // Dark glass with the sky in its upper panes and a drawn curtain inside.
+    const curtain = x % 248 > 150 ? 1 : 0, fold = 0.6 + 0.4 * Math.sin(x / 5);
+    return mix(mix([36, 44, 47], [112, 126, 132], 0.75 * step(110, 0, y + 0.18 * x % 90)), [74 * fold, 62 * fold, 104 * fold], curtain * 0.6).map(v => v + grain(x, y, 891) * 0.5);
+  })).composite([{ input: svg(496, 176, `<g stroke="#d9d6ca" fill="none"><rect x="5" y="5" width="486" height="166" stroke-width="11"/><path d="M165 0 V176 M331 0 V176" stroke-width="10"/><path d="M0 62 H496 M0 118 H496 M82 0 V176 M248 0 V176 M414 0 V176" stroke-width="4"/></g>`) }]).png().toBuffer()],
+  kioskDoor: [56, 120, async () => sharp(await paint(120, 248, (x, y) => mix([92, 76, 60], [64, 52, 42], noise(x / 3, y / 60, 901)).map(v => v + grain(x, y, 902) * 0.6)))
+    .composite([{ input: svg(120, 248, '<rect x="4" y="4" width="112" height="240" fill="none" stroke="#cfcbbd" stroke-width="8"/><rect x="24" y="26" width="72" height="88" fill="#2a3538" stroke="#352a22" stroke-width="5"/><rect x="24" y="134" width="72" height="90" fill="none" stroke="#352a22" stroke-width="4"/><circle cx="100" cy="128" r="5" fill="#c9c4b0"/>') }]).png().toBuffer()],
+  policePost: [416, 100, () => plate(416, 100, BLUE, `<rect x="5" y="5" width="406" height="90" fill="none" stroke="${PAPER}" stroke-width="4"/>${text('PONDOK POLIS', 208, 50, 42, { spacing: 2 })}${text('GENTING SEMPAH', 208, 84, 26, { spacing: 2 })}`)],
+  postBands: [56, 120, () => paint(56, 248, (x, y) => mix(Math.floor(y / 49.6) % 2 ? [208, 204, 194] : [176, 32, 28], [120, 98, 82], 0.75 * step(0.6, 0.78, fbm(x / 10, y / 12, 911))).map(v => v + grain(x, y, 912)))],
+  chain: [24, 120, () => paint(24, 120, (x, y) => (y % 12 < 6 ? [128, 98, 70] : [58, 44, 34]).map(v => v * (0.7 + 0.5 * noise(x / 4, y / 4, 921))))],
   tollClad: [96, 96, () => plate(96, 96, '#f2f4f6', '<rect width="96" height="3" fill="#9aa0a6"/>')],
   tollSlab: [248, 248, () => paint(248, 248, (x, y) => {
     let c = mix([176, 173, 162], [142, 140, 130], 0.7 * step(0.38, 0.8, fbm(x / 52, y / 40, 501)));
@@ -272,19 +307,21 @@ export async function createAtlas(guides, posts, faces = []) {
 /** The same for the toll plaza, whose picture the rest of the road does without. */
 export function createTollAtlas() {
   const { white, concrete, metal, back } = SURFACES;
-  return pack({ white, concrete, metal, back, ...TOLL_PANELS }, 512);
+  return pack({ white, concrete, metal, back, ...TOLL_PANELS }, 512, true);
 }
 
-async function pack(tiles, least = ATLAS_SIZE) {
+/** With `nested`, small tiles also fill the room below shorter ones. */
+async function pack(tiles, least = ATLAS_SIZE, nested = false) {
   const uv = {}, layers = [], shelves = [];
   let used = 0;
   for (const [name, [width, height, draw]] of Object.entries(tiles).sort(([a, p], [b, q]) => q[1] - p[1] || q[0] - p[0] || (a < b ? -1 : 1))) {
     const w = width + GUTTER * 2, h = height + GUTTER * 2;
-    let shelf = shelves.find(s => s.x + w <= ATLAS_SIZE);
-    if (!shelf) { shelves.push(shelf = { x: 0, y: used }); used += h; }
+    let shelf = shelves.find(s => s.x + w <= s.end && h <= s.high);
+    if (!shelf) { shelves.push(shelf = { x: 0, y: used, end: ATLAS_SIZE, high: h }); used += h; }
     if (used > ATLAS_MAX_HEIGHT) throw new Error(`The roadside texture is full at ${name}`);
     const { x, y } = shelf;
     shelf.x += w;
+    if (nested && h < shelf.high) shelves.push({ x, y: y + h, end: x + w, high: shelf.high - h });
     // The gutter repeats the border so smaller mip levels do not mix neighbouring tiles.
     const input = await sharp(await sharp(await draw()).resize(width, height, { fit: 'fill' }).removeAlpha().png().toBuffer())
       .extend({ top: GUTTER, bottom: GUTTER, left: GUTTER, right: GUTTER, extendWith: 'copy' }).png().toBuffer();

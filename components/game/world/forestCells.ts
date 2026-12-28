@@ -16,7 +16,8 @@ export const TREE_DETAILS: readonly TreeDetail[] = ["near", "mid", "far"];
 export const TREES: readonly number[] = [0, 1, 2, 3, 10];
 export const CLUMPS: readonly number[] = [8, 9];
 export const VERGE = 11;
-const EMERGENT = 1, CONIFER = 10;
+const EMERGENT = 1;
+export const CONIFER = 10;
 
 /** Height at scale 1, and the radius of the ground its crown hides. */
 const PLANTS: readonly { kind: PlantKind; height: number; radius: number }[] = [

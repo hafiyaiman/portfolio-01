@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CHAIN } from './climb/entrance.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { Quaternion, Vector3 } from 'three';
@@ -46,12 +47,13 @@ const drop = (world, x, y, z, reach = 60) => {
 /** The same place beside the climb's edge where the toll widens the pavement. */
 const beyond = (d, side, away) => side * (away + plazaExtra(d, side));
 const plaza = tollFrame();
-/** Whether a point belongs to the dividing wall or the islands of the toll, which stand on the pavement on purpose. */
+/** Whether a point belongs to the dividing wall, the chains before it or the islands of the toll, which stand on the pavement on purpose. */
 function isOnPurpose(x, z) {
   const [leg] = climbLegs(x, z, 64);
   if (!leg) return false;
   const { distance: d } = leg, { point, right } = climbFrame(d), across = (x - point.x) * right.x + (z - point.z) * right.z, along = d - TOLL.distance;
   return [-0.3, 0, 0.3].some(o => hasWall(d + o)) && Math.abs(across - medianAt(d)) < MEDIAN_HALF + 0.12
+    || d > CHAIN.from - 0.2 && d < CHAIN.to + 0.2 && Math.abs(across + bandAt(d) / 2) < 0.2
     || bandAt(d) > 0.6 && Math.abs(across - lowerWallAt(d)) < MEDIAN_HALF + 0.12
     || Math.abs(along) < 13 && TOLL_ISLANDS.some(island => Math.abs((x - plaza.origin.x) * plaza.x.x + (z - plaza.origin.z) * plaza.x.z - island.x) < island.half + 0.02);
 }

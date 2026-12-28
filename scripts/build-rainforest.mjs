@@ -680,21 +680,22 @@ function bananaClump(detail) {
   return plant;
 }
 
+/** A slim dark pine as they stand beside the road at Genting Sempah: level branches in tiers with light between them. */
 function conifer(detail) {
   const plant = new Plant(), random = randomFrom(1010), height = 15;
-  const deep = leafColor('#20421f'), mid = leafColor('#456c30'), sun = leafColor('#8ea248');
-  const reach = t => 2.7 * Math.sin(Math.PI * (t * 0.8 + 0.16)) ** 0.85;
+  const deep = leafColor('#142c17'), mid = leafColor('#274a26'), sun = leafColor('#4f7338');
+  const reach = t => 2.75 * Math.min(1, 0.72 + t * 1.6) * (1 - t) ** 0.72 + 0.16;
   const trunkRings = { Near: 5, Mid: 3, Far: 2 }[detail], sides = { Near: 7, Mid: 4, Far: 3 }[detail];
   tube(plant, Array.from({ length: trunkRings }, (_, i) => V(0, i / (trunkRings - 1) * height * 0.95, 0)), Array.from({ length: trunkRings }, (_, i) => lerp(0.28, 0.03, i / (trunkRings - 1))), sides, () => mix(DARK, PALE, 0.25));
   const crownFrom = 2.4, tone = (t, along) => mix(mix(deep, mid, along * 1.5 + t * 0.4), sun, (along - 0.35) * (0.8 + t * 0.7));
-  const whorls = { Near: 24, Mid: 16, Far: 7 }[detail], branches = { Near: 9, Mid: 9, Far: 7 }[detail];
+  const whorls = { Near: 21, Mid: 16, Far: 7 }[detail], branches = { Near: 9, Mid: 8, Far: 7 }[detail];
   for (let w = 0; w < whorls; w++) {
     const t = w / (whorls - 1), y = lerp(crownFrom, height * 0.94, t);
     for (let b = 0; b < branches; b++) {
       if (t > 0.85 && b % 2) continue;
-      const yaw = (b + w * 0.42 + random.between(-0.15, 0.15)) / branches * Math.PI * 2, length = reach(t) * random.between(0.68, 1.2) * { Near: 1, Mid: 1.12, Far: 1.7 }[detail], hue = random.between(0.88, 1.12);
-      const widen = { Near: 0.62, Mid: 0.85, Far: 0.75 }[detail];
-      blade(plant, { base: V(0, y + random.between(-0.35, 0.35), 0), yaw, pitch: detail === 'Far' ? random.between(-1.05, -0.8) : random.between(0.25, 0.6), droop: detail === 'Far' ? 0 : random.between(1.4, 1.9), length, width: Math.max(0.5, length * widen), area: 'conifer', light: 0.2,
+      const yaw = (b + w * 0.42 + random.between(-0.15, 0.15)) / branches * Math.PI * 2, length = reach(t) * random.between(0.8, 1.12) * { Near: 1, Mid: 1.12, Far: 1.35 }[detail], hue = random.between(0.88, 1.12);
+      const widen = { Near: 0.46, Mid: 0.86, Far: 0.95 }[detail];
+      blade(plant, { base: V(0, y + random.between(-0.1, 0.1), 0), yaw, pitch: detail === 'Far' ? random.between(-0.7, -0.45) : random.between(0.02, 0.2) + t * 0.5, droop: detail === 'Far' ? 0 : random.between(0.25, 0.5), length, width: Math.max(0.42, length * widen), area: 'conifer', light: 0.2,
         segments: { Near: 3, Mid: 2, Far: 1 }[detail], folded: detail === 'Near', fold: 0.5, color: along => tone(t, along).multiplyScalar(hue) });
     }
   }
@@ -702,7 +703,7 @@ function conifer(detail) {
   if (detail === 'Near') blade(plant, { base: V(0, height * 0.9, 0), yaw: 1.57, pitch: 1.57, droop: 0, length: height * 0.1, width: 0.6, area: 'conifer', segments: 1, folded: false, color: () => sun });
   const core = { Near: 6, Mid: 5, Far: 4 }[detail];
   const ring = (y, radius) => Array.from({ length: core + 1 }, (_, i) => V(Math.cos(i / core * 6.2832) * radius, y, Math.sin(i / core * 6.2832) * radius));
-  const levels = (detail === 'Far' ? [0, 0.45, 1] : [0, 0.25, 0.6, 1]).map(t => [lerp(crownFrom, height * 0.93, t), t === 1 ? 0.04 : reach(t) * 0.42]);
+  const levels = (detail === 'Far' ? [0, 0.45, 1] : [0, 0.25, 0.6, 1]).map(t => [lerp(crownFrom, height * 0.93, t), t === 1 ? 0.04 : reach(t) * 0.3]);
   let previous;
   levels.forEach(([y, radius], k) => {
     const row = ring(y, radius).map((p, i) => plant.vertex(p, V(p.x, 0.3, p.z), 'foliage', i / core, k / (levels.length - 1), mix(deep, mid, 0.4)));

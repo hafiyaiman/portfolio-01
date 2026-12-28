@@ -4,6 +4,7 @@ import { climbFrame, climbLegs, nearestClimb, outsideClimb } from '../../compone
 import { dropAt, plazaExtra } from '../../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { cellKey } from '../../components/game/world/cells.ts';
+import { lawnOutline } from '../climb/entrance.mjs';
 import { readGround } from '../climb/ground.mjs';
 import { LOOP_AREA } from '../climb/land.mjs';
 import { readMap } from '../climb/sources.mjs';
@@ -18,6 +19,8 @@ export const CLEAR = { mapped: 5, row: 10, forecourt: 6 };
 const NEAR = 150;
 // Measured: the hill hides these from every point of the climb within 1,800 m.
 const HIDDEN = new Set([386815912, 538861119, 737865786, 737865787, 737865788, 1030871159, 1030871160, 1030871210, 1030871211, 1030872458, 1030872459, 1030872461]);
+// On the map, but bare ground in pictures of May 2024: the old police building at Genting Sempah.
+const GONE = new Set([1030872463]);
 const TEMPLE = 694055760, HALL = 1213406844, POLICE = 175769626, HOTEL = 483576460, MOSQUE = 1213493510;
 const MAX_SHIFT = { [POLICE]: 32 };
 const STOREY = { shop: 3.4, staff: 3.1, balcony: 3.2, punched: 3.2, mall: 4, carpark: 3.2 };
@@ -155,7 +158,7 @@ function forecourtOf({ prism, road, id, bay }, ground, taken, { fill = 2.5, leas
 
 /** Stretches lined with invented rows, in metres from Sempah: where they may stand, how many, and how far the ground may fall behind the shop floor. */
 const ROWS = [
-  { from: 62, to: 110, most: 2, drop: 10.5 }, { from: 500, to: 760, most: 6, drop: 9 }, { from: 920, to: 1060, most: 2 }, { from: 1395, to: 1460, most: 1 }, { from: 7060, to: 7760, most: 9 }, { from: 7780, to: 8690, most: 11 },
+  { from: 500, to: 760, most: 6, drop: 9 }, { from: 920, to: 1060, most: 2 }, { from: 1395, to: 1460, most: 1 }, { from: 7060, to: 7760, most: 9 }, { from: 7780, to: 8690, most: 11 },
 ];
 
 /** Inside of the long curve where the climb passes Gohtong Jaya's roundabout. No rows stand here. */
@@ -178,7 +181,7 @@ async function plan(ground) {
   const candidates = places.map(place => {
     const corners = place.outline.length, loop = simplify(place.outline, 0.35), center = middleOf(loop);
     return { ...place, loop, center, area: areaOf(loop), tags: { ...place.tags, corners } };
-  }).filter(place => !HIDDEN.has(place.id) && place.tags.building !== 'construction' && place.area > 12 && place.center[1] > 300 && built(place.loop)).sort((a, b) => b.area - a.area);
+  }).filter(place => !HIDDEN.has(place.id) && !GONE.has(place.id) && place.tags.building !== 'construction' && place.area > 12 && place.center[1] > 300 && built(place.loop)).sort((a, b) => b.area - a.area);
   for (const place of candidates) {
     const road = nearestRoad(place.center, height(place.center));
     if (road.away > 900 || road.away > 400 && place.area < 130) continue;
@@ -253,10 +256,10 @@ export async function planTowns(ground) {
   return plans.get(ground);
 }
 
-/** Everything the towns stand on, for keeping trees and signs away: buildings, forecourts and the roundabout bed, in metres. */
+/** Everything the towns stand on, for keeping trees and signs away: buildings, forecourts, the roundabout bed and the lawn at Genting Sempah, in metres. */
 export async function townFootprints(ground) {
   const { buildings, forecourts, island } = await planTowns(ground);
-  return [...buildings.map(({ prism }) => ({ outline: prism.loop })), ...forecourts.map(({ outline }) => ({ outline })), ...(island ? [{ outline: island.outline }] : [])];
+  return [...buildings.map(({ prism }) => ({ outline: prism.loop })), ...forecourts.map(({ outline }) => ({ outline })), ...(island ? [{ outline: island.outline }] : []), { outline: lawnOutline() }];
 }
 
 // ---------------------------------------------------------------- shapes
