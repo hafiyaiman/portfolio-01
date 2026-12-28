@@ -36,7 +36,8 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
-import { roadInRace, useRaceStore } from "../race/useRaceStore";
+import { levelledCar } from "../packs/levelled";
+import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
@@ -66,7 +67,7 @@ export function CarController({ route }: Props) {
   // Another car comes with a new one of this component.
   const [{ car, first }] = useState(() => {
     const { build } = useGarageStore.getState(), car = carOf(build);
-    return { car, first: car.create(build) };
+    return { car, first: drivesLevelled(useRaceStore.getState()) ? levelledCar(build.car) : car.create(build) };
   });
   const { spec } = first;
   const vehicle = useRef<Vehicle | null>(first);

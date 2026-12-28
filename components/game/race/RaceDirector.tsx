@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { localCar } from "../multiplayer/localCar";
-import { carBody } from "../physics/carBody";
+import { carBody, carPlace } from "../physics/carBody";
 import { gridPlace, placeCar } from "../physics/placeCar";
 import { grantWish, useStage } from "../ui/stage";
 import { startHold } from "../physics/startHold";
@@ -14,7 +14,7 @@ import * as control from "./raceControl";
 import { activeRun, RaceRun } from "./raceRun";
 import { nextStep } from "./raceSteps";
 import { isRoute } from "../multiplayer/raceRoutes";
-import { chooseRoute, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
+import { chooseRoute, drivesLevelled, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
   startHold.on = false;
@@ -30,6 +30,11 @@ export function RaceDirector() {
     if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore };
     return letGo;
   }, []);
+
+  // Another car, standing where the first one was. `place` below puts it on the grid.
+  useEffect(() => useRaceStore.subscribe((now, before) => {
+    if (drivesLevelled(now) !== drivesLevelled(before)) useGameStore.getState().rebuildCar(carPlace.read());
+  }), []);
 
   // Before physics (-3).
   useFrame(() => {

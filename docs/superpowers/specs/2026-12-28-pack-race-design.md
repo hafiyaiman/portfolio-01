@@ -58,7 +58,7 @@ The server does not simulate cars. It decides claims, contents, targets, blocks 
 - **Joining, countdown, leaving, lost connection, standing still:** as in today's races.
 - **The end:** when all have finished, or 3 minutes after the first.
 - **Road:** dry or wet, chosen as today. The time of day and weather stay each player's own.
-- **Length:** we expect 6 to 9 minutes. This is an estimate. Measure a lap before placing the packs.
+- **Length:** we expect 6 to 9 minutes. This is an estimate. Measure a lap before placing the packs. **Measured (28 December 2026):** the careful test driver laps in 11 minutes 12 seconds on a dry road and 12 minutes 40 on a wet one, in every car, and hardly faster when it aims for more. A player who brakes late, cuts bends and uses Turbo is quicker, so we now expect 8 to 11 minutes.
 - **Cars:** every car, equally fast. The look and the sound stay the car's own; the driving is levelled. Done when the automatic test driver laps the loop within 2% in all six. How is left to the builder. **Our call:** nothing changes outside this mode.
 - **Alone (our call):** a practice lap with the same packs and rules, run in the player's own game. Packs that need a target hit a straw dummy car that drives ahead, so their effect can be learned. No result is kept.
 
