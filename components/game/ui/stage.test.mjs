@@ -9,8 +9,9 @@ Object.assign(globalThis, {
 const { net, leaveRoom } = await import('../multiplayer/connection.ts');
 const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
+const { useGarageStore } = await import('../garage/useGarageStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
-const { continueDriving, driveToRace, goHome, grantWish, homeLead, hostOnline, joinOnline, openStage, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
+const { continueDriving, driveToRace, goHome, grantWish, homeLead, hostOnline, joinOnline, openStage, openWorkshop, playSolo, roomCodeIn, useStage } = await import('./stage.ts');
 
 const { closeScreens, openScreen, useMenu } = await import('./menuStore.ts');
 const CODE = 'abcdefghjkmn';
@@ -66,6 +67,19 @@ test('going home keeps the run, and continuing goes back to it', () => {
   continueDriving();
   assert.deepEqual([useStage.getState().stage, useStage.getState().waiting, useGameStore.getState().paused, useGameStore.getState().score], ['drive', false, false, 1500]);
   assert.equal(useGameStore.getState().resumeAt, place);
+});
+
+test('the workshop opens from pause and goes back to the road, with the place, the score and the room', () => {
+  const place = { distance: 4200, direction: 1, score: 1500 };
+  hostOnline();
+  useRoomStore.setState({ status: 'joined' });
+  useGameStore.setState({ score: 1500, resumeAt: place });
+  openWorkshop();
+  assert.deepEqual([useGarageStore.getState().open, useStage.getState().stage, useGameStore.getState().paused], [true, 'drive', true]);
+  useGarageStore.getState().setOpen(false);
+  assert.deepEqual([useGameStore.getState().paused, useMenu.getState().stack], [true, ['friends']], 'back in the menu');
+  continueDriving();
+  assert.deepEqual([useGameStore.getState().paused, useMenu.getState().stack, useGameStore.getState().score, useGameStore.getState().resumeAt, useRoomStore.getState().status], [false, [], 1500, place, 'joined']);
 });
 
 test('going home keeps the room, and a run goes on alone whatever became of the room', () => {

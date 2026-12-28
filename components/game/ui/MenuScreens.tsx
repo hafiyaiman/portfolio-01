@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { CarScreen } from "../garage/CarScreen";
 import { RaceScreen } from "../race/RaceScreen";
 import { LeaderboardScreen } from "../scores/LeaderboardScreen";
 import { FriendsScreen } from "./FriendsScreen";
@@ -14,6 +15,7 @@ import { SettingsScreen } from "./SettingsScreen";
 export function MenuScreens({ root }: { root: ReactNode }) {
   switch (useMenu(({ stack }) => stack.at(-1))) {
     case "race": return <RaceScreen onBack={backScreen} />;
+    case "car": return <CarScreen onBack={backScreen} />;
     case "friends": return <FriendsScreen onBack={backScreen} />;
     case "settings": return <SettingsScreen onBack={backScreen} />;
     case "leaderboard": return <LeaderboardScreen onBack={backScreen} />;

@@ -59,7 +59,7 @@ export function CarController({ route }: Props) {
   const body = useRef<RapierRigidBody>(null);
   const visual = useRef<Group>(null);
   const wheels = useRef<(Group | null)[]>([]);
-  // The car only changes in the workshop, where this component is gone.
+  // Another car comes with a new one of this component.
   const [{ car, first }] = useState(() => {
     const { build } = useGarageStore.getState(), car = carOf(build);
     return { car, first: car.create(build) };

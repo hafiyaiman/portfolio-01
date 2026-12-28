@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const store = () => ({ getItem: () => null, setItem() {} });
+Object.assign(globalThis, {
+  window: Object.assign(new EventTarget(), { location: { href: 'https://example.com/game' } }), history: { state: null, replaceState() {} },
+  document: Object.assign(new EventTarget(), { hidden: false }), localStorage: store(), sessionStorage: store(),
+});
+const { net, createRoom, leaveRoom } = await import('../multiplayer/connection.ts');
+const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
+const { carPlace } = await import('../physics/carBody.ts');
+const { useRaceStore } = await import('../race/useRaceStore.ts');
+const { useGameStore } = await import('../stores/useGameStore.ts');
+const { openScreen, closeScreens, useMenu } = await import('../ui/menuStore.ts');
+const { useStage } = await import('../ui/stageStore.ts');
+const { DEFAULT_BUILD, PAINTS } = await import('./catalog.ts');
+const { changeCar } = await import('./changeCar.ts');
+const { useGarageStore } = await import('./useGarageStore.ts');
+const game = useGameStore.getState, build = () => useGarageStore.getState().build;
+
+test.beforeEach(() => {
+  closeScreens();
+  openScreen('car');
+  carPlace.read = () => ({ distance: 7000, direction: -1 });
+  useStage.setState({ stage: 'drive' });
+  useGarageStore.setState({ build: { ...DEFAULT_BUILD, car: 'x50', paint: PAINTS[2].color } });
+  useGameStore.setState({ paused: true, score: 900, speed: 80, resumeAt: null });
+  useRaceStore.setState({ race: null, own: null, answered: false, resultOpen: false });
+});
+test.after(() => leaveRoom());
+
+test('another car drives on at the same place with the same score and paint', () => {
+  const { resetId } = game();
+  assert.equal(changeCar('myvi'), true);
+  assert.deepEqual([build().car, build().paint, game().resetId, game().paused, game().score, game().speed], ['myvi', PAINTS[2].color, resetId + 1, false, 900, 0]);
+  assert.deepEqual([game().resumeAt, useMenu.getState().stack], [{ distance: 7000, direction: -1, score: 900 }, []]);
+});
+
+test('in a room the connection stays, and the others are told of the car', () => {
+  const sent = [];
+  let opened = 0, closed = 0;
+  net.open = () => { opened++; return { close() { closed++; }, readyState: 1, send: text => { if (typeof text === 'string') sent.push(JSON.parse(text)); } }; };
+  createRoom();
+  useRoomStore.setState({ status: 'joined' });
+  changeCar('saga');
+  assert.deepEqual([useRoomStore.getState().status, opened, closed], ['joined', 1, 0]);
+  assert.equal(sent.filter(({ t }) => t === 'profile').at(-1).build[0], '3');
+});
+
+test('no other car in a race, nor after joining one', () => {
+  const race = { id: 4, kind: 'time', route: 'full', racers: [{ grid: 0, slot: 0, outcome: 'racing' }] };
+  for (const phase of ['joining', 'countdown', 'racing']) {
+    useRaceStore.setState({ race: { ...race, phase }, own: 0 });
+    assert.equal(changeCar('myvi'), false);
+    assert.deepEqual([build().car, game().paused], ['x50', true], phase);
+  }
+});
