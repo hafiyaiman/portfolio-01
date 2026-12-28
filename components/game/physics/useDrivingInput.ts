@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { spendPack } from "../packs/packControl.ts";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 
@@ -102,6 +103,9 @@ export function listenToKeys() {
     }
     if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyE" || event.code === "KeyQ"))
       turnRadio(event.code === "KeyE" ? 1 : -1);
+    // Enter presses a button that has the focus.
+    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyG" || (/^(Numpad)?Enter$/.test(event.code) && !(event.target instanceof HTMLButtonElement))))
+      spendPack();
     if (down && !event.repeat && event.code === "KeyR") {
       clear();
       useGameStore.getState().resetInPlace();

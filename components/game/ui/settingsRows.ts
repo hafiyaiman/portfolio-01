@@ -83,7 +83,7 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
       ] },
     },
     Controls: { rows: [
-      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks." }]),
+      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, G or Enter use a pack in Kelam Kabut, Esc pause. J and N answer when a race asks." }]),
       {
         label: "Controller", note: hints.status, run: test,
         help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,

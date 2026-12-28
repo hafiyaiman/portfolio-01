@@ -17,6 +17,8 @@ import menu from "../ui/menu.module.css";
 import { openRace } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun } from "./raceRun";
+import { placeText } from "../packs/packWords";
+import { ownPacks, packsOf, usePackStore } from "../packs/usePackStore";
 import { countdownSign } from "./raceSteps";
 import { clockText, EVENTS, formatPoints, formatTime, listRows, popupText, resultRows, resultTitle } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
@@ -90,6 +92,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
   const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
   const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race);
+  const order = usePackStore(({ view }) => packsOf(view, race)?.order ?? null);
   useEffect(() => {
     const interval = hudInterval(effects);
     let frame = 0, writtenAt = -Infinity;
@@ -99,20 +102,22 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
       writtenAt = now;
       const elapsed = control.elapsed(), run = activeRun.current;
       const [big, line] = elapsed < 0 ? ["", before] : clockText(kind, { elapsed, time: run?.time ?? null, points: run?.points ?? 0, farthest: run?.farthest ?? 0, finish: finishOf(route) });
+      // With packs the place matters more than the time.
+      const { race: latest } = useRaceStore.getState(), packs = kind === "pack" ? ownPacks() : null, place = packs && latest && elapsed >= 0 ? placeText(packs.order, latest.racers, own) : null;
       writeText(sign.current, countdownSign(elapsed) ?? "");
-      writeText(main.current, big);
-      writeText(detail.current, line);
+      writeText(main.current, place ?? big);
+      writeText(detail.current, place ? `${big}, ${line}` : line);
       setGone(elapsed >= 0);
       setMissed(!!run?.missed);
     };
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
-  }, [before, effects, kind, route]);
+  }, [before, effects, kind, own, route]);
   return <>
     <div className={styles.clock}><strong ref={main} /><span ref={detail} /></div>
     <div ref={sign} className={styles.sign} aria-hidden="true" />
     {gone && race.racers.length > 1 && <ol className={styles.list} aria-label="Drivers in this race">
-      {listRows(race, own, small ? 4 : 8).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
+      {listRows(race, own, small ? 4 : 8, order).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
         <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
       </li>)}
     </ol>}

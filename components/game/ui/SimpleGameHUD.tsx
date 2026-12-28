@@ -22,6 +22,7 @@ import { temperatureNow } from "../weather/useWeatherStore";
 import { wetWords } from "../physics/roadGrip";
 import { HuntHud } from "../hunt/HuntHud";
 import { useHuntStore } from "../hunt/huntControl";
+import { PackHud } from "../packs/PackHud";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -274,6 +275,7 @@ export function SimpleGameHUD() {
       <TouchPads />
       <RadioDial />
       <RaceHud />
+      <PackHud />
       <HuntHud />
       <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />

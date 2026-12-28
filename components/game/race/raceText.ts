@@ -37,13 +37,16 @@ export function clockText(kind: RaceKind, { elapsed, time, points, farthest, fin
 
 type Row = { grid: number; name: string; detail: string; you: boolean };
 
-/** Who is where while driving. With room for four: the first, and those around you. */
-export function listRows({ kind, racers }: RaceView, own: number, most: 4 | 8): (Row & { place: number })[] {
+/** Who is where while driving. With room for four: the first, and those around you. `order` is that of the referee of a pack race, who sees every car many times a second. What the players report themselves is seconds older, so no distances stand beside it. */
+export function listRows({ kind, racers: told }: RaceView, own: number, most: 4 | 8, order: readonly number[] | null = null): (Row & { place: number })[] {
+  const rank = ({ grid, outcome }: Racer) => (outcome === "finished" ? -1 : outcome === "out" ? told.length + 1 : order!.includes(grid) ? order!.indexOf(grid) : told.length);
+  const racers = order ? [...told].sort((a, b) => rank(a) - rank(b)) : told;
   const at = Math.max(0, racers.findIndex(({ grid }) => grid === own)), mine = racers[at];
   const detail = ({ grid, outcome, time, points, progress }: Racer) => {
     if (outcome === "out") return "Out";
     if (kind === "drift") return formatPoints(points);
     if (time !== null) return formatTime(time);
+    if (order) return "";
     const metres = Math.round(progress - mine.progress);
     return grid === own ? "" : `${metres < 0 ? "" : "+"}${metres} m`;
   };

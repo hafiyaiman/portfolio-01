@@ -2,7 +2,7 @@ import { net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { elapsed } from "../race/raceControl.ts";
 import { activeRun } from "../race/raceRun.ts";
-import { isRacing, isSolo, useRaceStore } from "../race/useRaceStore.ts";
+import { inPackRace, isRacing, isSolo, useRaceStore } from "../race/useRaceStore.ts";
 import type { EffectId, PackRequest } from "./packMessages.ts";
 import { PackGame, READY, type Seen } from "./packRules.ts";
 import { PACK_ROWS } from "./packRows.ts";
@@ -72,7 +72,7 @@ export function followPacks(metres: number, across: number, now: number) {
 /** The pack button. */
 export function spendPack() {
   const { race, own } = useRaceStore.getState();
-  if (!race || own === null || !isRacing() || !ownPacks()?.held[own]) return;
+  if (!race || own === null || !inPackRace() || !ownPacks()?.held[own]) return;
   ask({ t: "race-pack-use", id: race.id });
 }
 

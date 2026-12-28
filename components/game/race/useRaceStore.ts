@@ -51,6 +51,8 @@ export const roadInRace = (state: RaceState): Road | null =>
 /** In a pack race all cars are equally fast, for as long as the road is the race's. */
 export const drivesLevelled = (state: RaceState) => state.race?.kind === "pack" && roadInRace(state) !== null;
 export const isRacing = () => racing(useRaceStore.getState());
+/** Driving in a pack race now. */
+export const inPackRace = () => isRacing() && useRaceStore.getState().race!.kind === "pack";
 export const startable = ({ race }: RaceState) => !race || race.phase === "finished";
 export const canStart = () => startable(useRaceStore.getState());
 

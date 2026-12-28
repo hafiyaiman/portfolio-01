@@ -19,6 +19,7 @@ import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
 import { HuntDirector } from "./hunt/HuntDirector";
+import { PackField } from "./packs/PackField";
 import { FinishLine } from "./race/FinishLine";
 import { RaceDirector } from "./race/RaceDirector";
 import { useGameStore } from "./stores/useGameStore";
@@ -70,6 +71,7 @@ export default function GameCanvas() {
           <CableCars />
           <RoadBillboards />
           <FinishLine />
+          <PackField />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <RaceDirector />

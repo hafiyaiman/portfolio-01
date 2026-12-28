@@ -78,6 +78,12 @@ test('a pack race reads as what it is, in every car', () => {
   assert.equal(resultTitle(pack([racers[0], racer(1)]), 0), 'You won', 'the first over the line has won');
 });
 
+test('in a pack race the referee says who is where, and no old distances are shown', () => {
+  const pack = race([racer(3, { outcome: 'finished', time: 252_690 }), racer(0, { progress: 5100 }), racer(1), racer(2), racer(4, { outcome: 'out' })], { kind: 'pack' });
+  assert.deepEqual(listRows(pack, 1, 8, [2, 1, 0]).map(row => [row.place, row.grid, row.detail]), [[1, 3, '04:12.6'], [2, 2, ''], [3, 1, ''], [4, 0, ''], [5, 4, 'Out']]);
+  assert.deepEqual(listRows(pack, 1, 8, [1, 0]).map(row => row.grid), [3, 1, 0, 2, 4], 'who is lost comes after those on the road');
+});
+
 test('an invitation to a wet race says so', () => {
   assert.equal(popupText(race([], { road: 'wet' }), 0, true).text, 'Sempah to the resort, wet road. Starts in 12 s');
   assert.equal(popupText(race([], { road: 'wet', kind: 'drift' }), 0, false).text, 'Your car scores no points. Wet road. Starts in 12 s');

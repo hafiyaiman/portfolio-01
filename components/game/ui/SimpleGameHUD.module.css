@@ -43,6 +43,8 @@
 .steering { left: 0; align-items: end; }
 .signals { left: calc(2 * var(--steer-width) + 36px); flex-direction: column; }
 .horn, .highBeam { width: 52px; height: 52px; }
+/* The pack in the hand. With a finger it is a pad above the lights and the horn, for the thumb that steers. */
+.packSlot { position: absolute; left: calc(50% - 42px); bottom: 34px; width: 84px; height: 84px; }
 .pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
 .pad { display: block; padding: 0; border: 0; background: none; color: #fff; touch-action: none; }
 .pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -84,6 +86,7 @@
 @media (pointer: coarse) {
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
   .steering, .signals { display: flex; }
+  .packSlot { left: calc(2 * var(--steer-width) + 50px); bottom: 150px; width: 68px; height: 68px; }
   .pedals { display: grid; }
   /* The map stands on the steering, the dial on the brake, beside the gas and the handbrake. */
   .minimap { left: 14px; bottom: calc(var(--low) + 24px); display: flex; align-items: flex-end; gap: 6px; }

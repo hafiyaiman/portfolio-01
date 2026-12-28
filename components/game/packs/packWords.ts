@@ -1,0 +1,33 @@
+import type { Racer } from "../multiplayer/raceMessages.ts";
+import type { News, PackId } from "./packMessages.ts";
+
+export const PACK_NAMES: Record<PackId, string> = { turbo: "Turbo", payung: "Payung", teh: "Teh tarik", kabus: "Kabus", monyet: "Monyet", durian: "Durian" };
+export const TAILWIND = "Tailwind";
+const NOBODY = "No one to hit";
+const AIMED: readonly PackId[] = ["kabus", "monyet", "durian"];
+
+type Names = (grid: number) => string;
+
+/** What one of the news says to this driver. Null when it is about others. */
+export function newsText({ what, pack, by, to }: News, own: number, names: Names): string | null {
+  const name = PACK_NAMES[pack], sent = by === own;
+  if (!sent && to !== own) return null;
+  switch (what) {
+    case "hit": return by === to ? `Your own ${name} got you` : sent ? `${name} hit ${names(to!)}` : `${names(by)}'s ${name} got you`;
+    case "blocked": return "Blocked!";
+    case "stole": return sent ? `You have ${names(to!)}'s ${name}` : `${names(by)} has your ${name}`;
+    case "dodged": return sent ? `${name} missed ${names(to!)}` : "Dodged!";
+    case "gone": return sent ? `${to === null ? "The target" : names(to)} is gone` : null;
+    case "late": return sent ? "Too late" : null;
+    case "nobody": return sent ? NOBODY : null;
+  }
+}
+
+/** Beside the pack that is held: who would be hit. */
+export const aimText = (pack: PackId, aim: number | null, names: Names) => (!AIMED.includes(pack) ? null : aim === null ? NOBODY : `to ${names(aim)}`);
+
+/** "3 of 8" for a driver still on the road. Null alone, or before the referee has seen the car. */
+export function placeText(order: readonly number[], racers: readonly Pick<Racer, "grid" | "outcome">[], own: number): string | null {
+  const at = order.indexOf(own), count = racers.filter(({ outcome }) => outcome !== "out").length;
+  return at < 0 || count < 2 || racers.find(({ grid }) => grid === own)?.outcome !== "racing" ? null : `${racers.filter(({ outcome }) => outcome === "finished").length + at + 1} of ${count}`;
+}
