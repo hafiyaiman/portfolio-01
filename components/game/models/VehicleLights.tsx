@@ -7,27 +7,30 @@ import { daylight } from "../graphics/nightLights";
 import { localCar } from "../multiplayer/localCar";
 import { lightsOf } from "../multiplayer/protocol";
 import { useGameStore } from "../stores/useGameStore";
-import { beamOf } from "./headlights";
+import { beamOf, joined, reverseBeamOf } from "./headlights";
 
 const AIM = 20;
+/** Metres from the middle of the car to its reverse lamps. */
+const BACK = -2.2;
 
 /** Emissive lenses retain the individual lamps; two beams light the road.
+ * In reverse one of them carries both headlights and the other the reverse lamps.
  * Small marker lights used to add nine extra lights to every scenery shader. */
 export function VehicleLights({ height, front }: { height: number; front: number }) {
   const [targets] = useState(() => [new Object3D(), new Object3D()]);
   const beams = useRef<(SpotLight | null)[]>([]);
   useFrame(() => {
-    const reversing = useGameStore.getState().gear === -1, now = beamOf(lightsOf(localCar.state), daylight.night);
+    const reversing = useGameStore.getState().gear === -1, head = beamOf(lightsOf(localCar.state), daylight.night);
     beams.current.forEach((beam, i) => {
       if (!beam) return;
-      const side = i ? 1 : -1;
-      beam.position.z = reversing ? -2.2 : front;
-      beam.intensity = reversing ? 45 : now.intensity;
-      beam.distance = reversing ? 48 : now.distance;
-      beam.angle = reversing ? 0.46 : now.angle;
-      beam.penumbra = reversing ? 0.7 : now.penumbra;
-      if (reversing) targets[i].position.set(side * 0.5, -1.063, -12);
-      else targets[i].position.set(side * (0.5 + AIM * Math.tan(now.out)), -AIM * Math.tan(now.down), front + AIM);
+      const back = reversing && i === 1, now = back ? reverseBeamOf(daylight.night) : reversing ? joined(head) : head;
+      const side = i ? 1 : -1, x = reversing ? 0 : side * 0.5, z = back ? BACK : front;
+      beam.position.set(x, 0, z);
+      beam.intensity = now.intensity;
+      beam.distance = now.distance;
+      beam.angle = now.angle;
+      beam.penumbra = now.penumbra;
+      targets[i].position.set(x + side * AIM * Math.tan(now.out), -AIM * Math.tan(now.down), z + (back ? -AIM : AIM));
     });
   });
   return <group position={[0, height, 0]}>

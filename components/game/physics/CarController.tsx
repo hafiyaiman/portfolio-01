@@ -357,7 +357,7 @@ export function CarController({ route }: Props) {
     controls.current.handbrake = isHandbrake;
 
     v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));
-    const touched = rawThrottle > 0 || rawBrake > 0 || steer !== 0 || isHandbrake;
+    const touched = rawThrottle > 0 || rawBrake > 0 || isHandbrake;
     v.step(
       rb,
       world,
@@ -366,7 +366,7 @@ export function CarController({ route }: Props) {
         steer,
         throttle: drive.throttle,
         direction: drive.direction,
-        braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0),
+        braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
         handbrake: isHandbrake,
         gear: state.gear,
         shifting: state.shiftCooldown > v.shift.wait - v.shift.gap,
