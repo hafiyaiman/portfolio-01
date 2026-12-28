@@ -80,5 +80,5 @@ for (const list of [signs, lamps, chevrons]) {
     if (!isRoadsidePosition(new Vector3(...list[i].p), ROAD_WIDTH / 2 + 0.6)) list.splice(i,1);
   }
 }
-await fs.writeFile('tmp/genting-blender/course.json', JSON.stringify({width: ROAD_WIDTH, length: ROAD_LENGTH, meshes, signs, lamps, chevrons, retaining, posts: guardRailPostPositions.map(({position}) => position.toArray()), spawn: anchor(SPAWN_DISTANCE, 0), trees: forest, roadSamples:samples.map(p=>p.toArray()), origin:ROUTE_INFO.origin, terrainGrid:{step:terrainStep,bounds:terrainBounds,road:terrainRoad}}));
+await fs.writeFile('tmp/genting-blender/course.json', JSON.stringify({width: ROAD_WIDTH, length: ROAD_LENGTH, meshes, signs, lamps, chevrons, retaining, posts: guardRailPostPositions().map(({position}) => position.toArray()), spawn: anchor(SPAWN_DISTANCE, 0), trees: forest, roadSamples:samples.map(p=>p.toArray()), origin:ROUTE_INFO.origin, terrainGrid:{step:terrainStep,bounds:terrainBounds,road:terrainRoad}}));
 console.log(`Exported ${meshes.length} meshes, ${trees.length} trees, ${signs.length} signs. Road width: ${ROAD_WIDTH}m`);

@@ -36,6 +36,12 @@ export const edgeShift = (distance: number) => (1.5 * NARROW_LANE - LANE_WIDTH) 
 export const ROAD_SEGMENTS = Math.ceil(ROAD_LENGTH / 1.5);
 const ROUTE_SAMPLE_COUNT = ROUTE_POINTS.length - 1;
 
+/** Worked out when first asked for. The menu loads this file too, and must not wait for scenery it never shows. */
+function once<T>(make: () => T) {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
+}
+
 function routeParameter(t: number) {
   return ROUTE_INFO.closed ? ((t % 1) + 1) % 1 : Math.max(0, Math.min(1, t));
 }
@@ -215,7 +221,7 @@ function buildJunctionPads() {
   return pads;
 }
 
-export const JUNCTION_PADS = buildJunctionPads();
+const junctionPads = once(buildJunctionPads);
 const frames = Array.from({ length: ROAD_SEGMENTS + 1 }, (_, i) => roadFrame(i / ROAD_SEGMENTS));
 const centreLine = flatLine(frames.map(frame => frame.point));
 /** The loop as its pavement is built: one frame every 1.5 m, the last one closing the lap. */
@@ -254,9 +260,8 @@ export const isBesideLoop = (p: { x: number; z: number }, clearance: number) => 
 /** Whether a place keeps this far from the centreline of the loop and the side roads. */
 export const isRoadsidePosition = (p: { x: number; z: number }, clearance = ROAD_WIDTH / 2 + 0.45) => isBesideLoop(p, clearance) && ROAD_WIDTH / 2 + outsideSideRoads(p.x, p.z) >= clearance;
 
-const roadsideSegments = new Map<number, boolean[]>();
-for (const side of [-1, 1]) {
-  roadsideSegments.set(side, frames.slice(0, -1).map((frame, i) => {
+/** Whether each piece of the road has an edge of its own, on the left (-1) and on the right (1). */
+const roadsideSegments = once(() => new Map([-1, 1].map(side => [side, frames.slice(0, -1).map((frame, i) => {
     for (const offset of [ROAD_WIDTH / 2 - 0.225, ROAD_WIDTH / 2, RAIL_OFFSET]) {
       const a = frame.point.clone().addScaledVector(frame.right, side * offset);
       const b = frames[i + 1].point.clone().addScaledVector(frames[i + 1].right, side * offset);
@@ -267,8 +272,7 @@ for (const side of [-1, 1]) {
       }
     }
     return true;
-  }));
-}
+  })] as const)));
 // Start on a gentle, verified stretch on the surveyed road where all wheels settle together.
 export const SPAWN_DISTANCE = 250;
 export const SPAWN = roadFrame(SPAWN_DISTANCE / ROAD_LENGTH).point;
@@ -291,7 +295,7 @@ export function createRoadStrip(width: number, offset = 0, height = 0, clipRoads
       const vertex = point.clone().addScaledVector(right, offset - width / 2 + width * j / columns);
       positions.push(vertex.x, roadSurfaceHeightAt(vertex.x, vertex.z) + height, vertex.z);
     }
-    if (i < ROAD_SEGMENTS && (!clipRoadside || roadsideSegments.get(Math.sign(offset))![i])) for (let j = 0; j < columns; j++) {
+    if (i < ROAD_SEGMENTS && (!clipRoadside || roadsideSegments().get(Math.sign(offset))![i])) for (let j = 0; j < columns; j++) {
       const a = i * (columns + 1) + j, b = a + columns + 1;
       indices.push(a, b, a + 1, a + 1, b, b + 1);
     }
@@ -314,7 +318,7 @@ export function createBarrier(side: number) {
     const p = point.clone().addScaledVector(right, side * (RAIL_OFFSET));
     p.y = roadSurfaceHeightAt(p.x, p.z);
     positions.push(p.x, p.y, p.z, p.x, p.y + 0.8, p.z);
-    if (i < ROAD_SEGMENTS && roadsideSegments.get(side)![i] && !JUNCTION_PADS.some(junction =>
+    if (i < ROAD_SEGMENTS && roadsideSegments().get(side)![i] && !junctionPads().some(junction =>
       Math.hypot(p.x - junction.point.x, p.z - junction.point.z) < junction.radius + 8)) {
       const a = i * 2;
       indices.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
@@ -340,7 +344,7 @@ export function createWBeamGuardrail(side: number) {
     ];
     const ys = [y + 0.40, y + 0.50, y + 0.60, y + 0.70, y + 0.80];
     pts.forEach((p, j) => positions.push(p.x, ys[j], p.z));
-    if (i < ROAD_SEGMENTS && roadsideSegments.get(side)![i] && !JUNCTION_PADS.some(junction =>
+    if (i < ROAD_SEGMENTS && roadsideSegments().get(side)![i] && !junctionPads().some(junction =>
       Math.hypot(base.x - junction.point.x, base.z - junction.point.z) < junction.radius + 8)) {
       for (let j = 0; j < 4; j++) {
         const a = i * 5 + j, b = a + 5;
@@ -352,23 +356,23 @@ export function createWBeamGuardrail(side: number) {
 }
 
 /** Positions for guardrail posts, every ~4.5m on both sides, avoiding junctions. */
-export const guardRailPostPositions = Array.from({ length: Math.ceil(ROAD_LENGTH / 4.5) }, (_, i) => {
+export const guardRailPostPositions = once(() => Array.from({ length: Math.ceil(ROAD_LENGTH / 4.5) }, (_, i) => {
   const t = (i * 4.5) / ROAD_LENGTH;
   const { point, right } = roadFrame(t);
   const side = i % 2 === 0 ? 1 : -1;
   const p = point.clone().addScaledVector(right, side * (RAIL_OFFSET));
   const segment = Math.min(ROAD_SEGMENTS - 1, Math.floor(t * ROAD_SEGMENTS));
-  if (!roadsideSegments.get(side)![segment] || insideRoadCorridor(p, ROAD_WIDTH / 2 + 0.45)) return null;
-  if (JUNCTION_PADS.some(junction =>
+  if (!roadsideSegments().get(side)![segment] || insideRoadCorridor(p, ROAD_WIDTH / 2 + 0.45)) return null;
+  if (junctionPads().some(junction =>
     Math.hypot(p.x - junction.point.x, p.z - junction.point.z) < junction.radius + 8)) return null;
   const y = roadSurfaceHeightAt(p.x, p.z);
   if (!isFinite(y)) return null;
   p.y = y;
   return { position: p, side };
-}).filter(Boolean) as { position: Vector3; side: number }[];
+}).filter(Boolean) as { position: Vector3; side: number }[]);
 
 /** Cat-eye reflectors every 18m on road edge — both sides. */
-export const catEyePositions = Array.from({ length: Math.ceil(ROAD_LENGTH / 18) * 2 }, (_, i) => {
+export const catEyePositions = once(() => Array.from({ length: Math.ceil(ROAD_LENGTH / 18) * 2 }, (_, i) => {
   const idx = Math.floor(i / 2);
   const side = i % 2 === 0 ? 1 : -1;
   const t = (idx * 18) / ROAD_LENGTH;
@@ -376,7 +380,7 @@ export const catEyePositions = Array.from({ length: Math.ceil(ROAD_LENGTH / 18) 
   const p = point.clone().addScaledVector(right, side * (ROAD_WIDTH / 2 - 0.45));
   p.y = roadSurfaceHeightAt(p.x, p.z) + 0.015;
   return { position: p };
-});
+}));
 
 /** Solid white line at the outer edge of a lane, 0.15 m wide. */
 export function createShoulderLine(side: number) {
@@ -441,7 +445,7 @@ export function createRoadCurb(side: number) {
       outer.x, iy + 0.10, outer.z,
       outer.x, roadSurfaceHeightAt(outer.x, outer.z), outer.z,
     );
-    if (i < ROAD_SEGMENTS && roadsideSegments.get(side)![i]) for (let j = 0; j < 3; j++) {
+    if (i < ROAD_SEGMENTS && roadsideSegments().get(side)![i]) for (let j = 0; j < 3; j++) {
       const a = i * 4 + j, b = a + 4;
       indices.push(a, b, a + 1, a + 1, b, b + 1);
     }
