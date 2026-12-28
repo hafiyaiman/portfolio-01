@@ -67,7 +67,7 @@ export function PhoneScreen({ children }: { children: ReactNode }) {
         <div className={styles.text}>
           <RotateCw aria-hidden="true" className={styles.turn} />
           <p id="turn-help">
-            {canFillScreen() ? "Genting Drift is played in landscape and fills the screen." : "Genting Drift is played in landscape. If the screen does not turn, switch off the rotation lock of your phone."}
+            {canFillScreen() ? "Puncak Racing is played in landscape and fills the screen." : "Puncak Racing is played in landscape. If the screen does not turn, switch off the rotation lock of your phone."}
           </p>
           <HomeScreenTip />
           {canFillScreen() && <button type="button" className={`${menu.button} ${menu.primary}`}>Play fullscreen</button>}

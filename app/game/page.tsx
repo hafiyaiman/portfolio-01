@@ -2,12 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { GentingDriftGame } from "@/components/game/GentingDriftGame";
 
 export const metadata: Metadata = {
-  title: "Genting Drift | Malaysian Touge",
-  description: "A misty Malaysian mountain drift playground with four-wheel raycast physics.",
+  title: "Puncak Racing | Malaysian mountain racing",
+  description: "Race up a misty Malaysian mountain road in your browser, alone or with friends.",
   // An app of its own on the home screen, apart from the portfolio.
   manifest: "/genting-drift.webmanifest",
   icons: { apple: "/img/game/icon-180.png" },
-  appleWebApp: { capable: true, title: "Genting Drift", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "Puncak", statusBarStyle: "black-translucent" },
   // Older iPhones know only this name.
   other: { "apple-mobile-web-app-capable": "yes" },
 };

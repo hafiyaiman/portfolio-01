@@ -124,7 +124,7 @@ export function GentingDriftGame() {
   return (
     <main
       data-driving-game
-      aria-label="Genting Highlands drift game"
+      aria-label="Puncak Racing, a driving game on the Genting Highlands road"
       onContextMenu={blockHoldMenu}
       className={`${menu.theme} ${menuFonts} relative h-dvh w-full overflow-hidden bg-(--night)`}
       style={

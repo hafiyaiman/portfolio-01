@@ -46,7 +46,7 @@ export const projectsData: Project[] = [
   },
   {
     id: "genting-drift",
-    title: "Genting Drift",
+    title: "Puncak Racing",
     kind: "Browser driving game",
     category: "experiment",
     year: 2026,
@@ -56,7 +56,7 @@ export const projectsData: Project[] = [
     stack: ["React Three Fiber", "Three.js", "Rapier", "Blender"],
     image: {
       src: "/img/works/genting-drift.webp",
-      alt: "Genting Drift pause screen artwork of a hilltop car meet at sunset",
+      alt: "Puncak Racing pause screen artwork of a hilltop car meet at sunset",
     },
     href: { url: "/game", label: "Drive it" },
   },

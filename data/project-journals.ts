@@ -44,7 +44,7 @@ export const projectJournals: Record<string, ProjectJournal> = {
     ]
   },
   "genting-drift": {
-    "lead": "Genting Drift is a driving game in the browser, set on the road up to Genting Highlands. The road follows real route and height data, so I had to turn a line on a map into something a car can drive on.",
+    "lead": "Puncak Racing is a driving game in the browser, set on the road up to Genting Highlands. The road follows real route and height data, so I had to turn a line on a map into something a car can drive on.",
     "chapters": [
       {
         "title": "From a GPS line to a mountain",

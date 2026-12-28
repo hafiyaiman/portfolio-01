@@ -14,6 +14,7 @@ import { othersRace, useRaceStore } from "../race/useRaceStore";
 import { useGameStore } from "../stores/useGameStore";
 import { homeBadge } from "./friendsRows";
 import { HomeScreenTip } from "./HomeScreenTip";
+import { Logo } from "./Logo";
 import { MapCredits } from "./MapCredits";
 import { MenuScreens } from "./MenuScreens";
 import { led, openScreen, useMenu, type Screen } from "./menuStore";
@@ -73,7 +74,7 @@ function Home({ onGarage }: { onGarage: () => void }) {
   const go = (title: string, opens: Screen | "workshop", run: () => void) => <button type="button" data-item data-opens={opens} className={`${menu.button} ${styles.go}`} onClick={() => { led(opens); run(); }}>{title}</button>;
   return <div ref={root} className={`${styles.content} ${entering ? styles.entering : ""}`} onMouseMove={followPointer}>
     <div className={styles.invitation}><RaceInvitation /></div>
-    <h1 className={styles.name}><span>Genting</span> <span>Drift</span></h1>
+    <Logo className={styles.name} />
     <div className={styles.home}>
       <button type="button" data-item data-first className={`${menu.button} ${styles.go} ${styles.lead}`} onClick={waiting ? continueDriving : playSolo}>
         <span>{title} <small>{text}</small></span>

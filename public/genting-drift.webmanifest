@@ -1,8 +1,8 @@
 {
   "id": "/game",
-  "name": "Genting Drift",
-  "short_name": "Genting Drift",
-  "description": "Drift a Nissan Silvia S15 up the mountain, alone or with friends.",
+  "name": "Puncak Racing",
+  "short_name": "Puncak",
+  "description": "Race up a misty Malaysian mountain road, alone or with friends.",
   "lang": "en",
   "start_url": "/game",
   "scope": "/game",

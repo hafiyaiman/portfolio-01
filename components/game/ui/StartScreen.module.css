@@ -11,8 +11,7 @@
 .hero:not(.here) { visibility: hidden; }
 
 .content { position: relative; isolation: isolate; overflow: clip; box-sizing: border-box; min-height: 100%; display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr); align-content: start; justify-items: start; padding: clamp(12px, 5vh, 48px) clamp(16px, 4.5vw, 72px) 8px; }
-.name { display: grid; margin: 0 0 clamp(12px, 4vh, 36px); font: 400 clamp(48px, min(8.6vw, 15.5vh), 148px)/.92 var(--display); letter-spacing: -.035em; color: var(--paper); transform-origin: 0 100%; transform: rotate(-4deg) skewX(-9deg); -webkit-text-stroke: .075em var(--ink); paint-order: stroke fill; text-shadow: .05em .05em 0 var(--ink); }
-.name span + span { margin-left: .62em; color: var(--pick); }
+.name { margin: 0 0 clamp(10px, 2.6vh, 28px); }
 
 /* What to do. Every line is a big target. */
 .home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(480px, 100%); }
@@ -46,8 +45,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .go { transition: translate 160ms var(--out); }
   .home .go:focus { translate: 6px 0; }
-  .entering .name span { animation: slam 380ms var(--out) backwards; }
-  .entering .name span + span { animation-delay: 70ms; }
+  .entering .name { animation: slam 380ms var(--out) backwards; }
   .entering .home .go { animation: slam 320ms var(--out) backwards; animation-delay: calc(60ms + var(--at, 0) * 45ms); }
   .home .go:nth-child(2) { --at: 1; } .home .go:nth-child(3) { --at: 2; } .home .go:nth-child(4) { --at: 3; } .home .go:nth-child(5) { --at: 4; }
   @keyframes slam { from { opacity: 0; transform: translateX(-30vw); } }
@@ -64,8 +62,7 @@
 /* A phone on its side */
 @media (max-height: 480px) {
   .content { padding-top: 10px; padding-bottom: 2px; }
-  .name { margin: 14px 0 10px; font-size: clamp(34px, 13.5vh, 56px); display: flex; gap: .25em; }
-  .name span + span { margin-left: 0; }
+  .name { margin: 0 0 6px; }
   .home { gap: 6px; width: min(340px, 50%); }
   .home .go { min-height: 44px; padding-block: 2px; font-size: 19px; }
   .home .lead { min-height: 54px; font-size: 22px; }
@@ -81,7 +78,6 @@
 /* Upright: the car stands between the name and the choices. */
 @media (orientation: portrait) {
   .content { grid-template-rows: auto minmax(30vh, 1fr) auto auto auto; }
-  .name { font-size: clamp(44px, 17vw, 140px); }
   .home { grid-row: 3; width: 100%; }
   .footer { max-width: none; }
   .cars { grid-row: 4; position: static; width: 100%; margin: 14px 0 6px; }
@@ -94,12 +90,11 @@
 @media (max-width: 480px) and (orientation: portrait) { .cars { gap: 4px; } .car { font-size: 16px; padding-inline: 8px; } .home .go { min-height: 48px; } .home .lead { min-height: 60px; } .home .go:not(.lead) small { display: none; } }
 @media (max-height: 345px) {
   .content { padding-top: 4px; padding-bottom: 0; }
-  .name { margin: 11px 0 5px; font-size: 38px; }
+  .name { margin-bottom: 2px; }
   .home { gap: 2px; }
   .home .lead { min-height: 46px; }
 }
 @media (forced-colors: active) {
-  .name { forced-color-adjust: none; }
   .car[aria-pressed=true] { outline: 2px solid Highlight; }
   .car[aria-pressed=true]:focus-visible { outline-width: 4px; }
 }

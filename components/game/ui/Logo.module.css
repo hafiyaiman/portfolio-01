@@ -1,0 +1,14 @@
+.logo { position: relative; margin: 0; font: 400 1px/1 var(--display); }
+.logo svg { display: block; overflow: visible; }
+.logo .round { width: auto; height: min(27vw, 35vh, 380px); }
+.logo .wide { display: none; }
+.outlined { fill: var(--paper); stroke: var(--ink); stroke-linejoin: round; paint-order: stroke; }
+.outlined.dark, .dark { fill: var(--ink); }
+.plate { fill: var(--pick); stroke: var(--ink); stroke-width: 6; }
+@media (max-height: 660px) {
+  .logo .round { display: none; }
+  .logo .wide { display: block; width: auto; height: clamp(54px, 19vh, 84px); }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .logo .round { width: min(100%, 440px); height: auto; }
+}
