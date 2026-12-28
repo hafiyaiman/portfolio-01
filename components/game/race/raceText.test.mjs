@@ -64,3 +64,8 @@ test('the clock stops at the finish line, before the room has heard of it', () =
   assert.deepEqual(clockText('drift', { elapsed: 65_000, time: null, points: 1200, farthest: FINISH_METRES - 1200 }), ['1,200', '01:05.0, 1.2 km to go']);
   assert.deepEqual(clockText('drift', { elapsed: 70_000, time: 65_000, points: 1200, farthest: FINISH_METRES }), ['1,200', '01:05.0, finished']);
 });
+
+test('an invitation to a wet race says so', () => {
+  assert.equal(popupText(race([], { road: 'wet' }), 0, true).text, 'Sempah to the resort, wet road. Starts in 12 s');
+  assert.equal(popupText(race([], { road: 'wet', kind: 'drift' }), 0, false).text, 'Your car scores no points. Wet road. Starts in 12 s');
+});

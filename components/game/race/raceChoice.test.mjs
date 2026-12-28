@@ -13,6 +13,7 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useStage } = await import('../ui/stageStore.ts');
 const { backScreen, closeScreens, openScreen, useMenu } = await import('../ui/menuStore.ts');
 const { useRaceStore } = await import('./useRaceStore.ts');
+const { useWeatherStore } = await import('../weather/useWeatherStore.ts');
 const { openRace, shownCar, startChosen, turnCar, useRaceChoice } = await import('./raceChoice.ts');
 
 const choice = () => useRaceChoice.getState(), build = () => useGarageStore.getState().build, race = () => useRaceStore.getState().race;
@@ -24,6 +25,7 @@ test.beforeEach(() => {
   useStage.setState({ stage: 'drive', wish: null });
   useGameStore.setState({ paused: true });
   useRaceChoice.setState({ kind: 'time' });
+  useWeatherStore.setState({ choice: 'clear' });
   closeScreens();
   openRace();
 });
@@ -78,4 +80,39 @@ test('a race that cannot start changes nothing', () => {
   useRaceStore.setState({ race: { id: 3, kind: 'time', route: 'full', phase: 'racing', racers: [] } });
   assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'full'), 'busy');
   assert.deepEqual([build(), useGameStore.getState().paused, useMenu.getState().stack], [mine, true, ['race']]);
+});
+
+test('Race opens on the road there is now, and a road that was switched stays', () => {
+  assert.equal(choice().road, 'dry');
+  for (const [weather, road] of [['drizzle', 'wet'], ['storm', 'wet'], ['kabus', 'dry'], ['haze', 'dry']]) {
+    useWeatherStore.setState({ choice: weather });
+    openRace();
+    assert.equal(choice().road, road, weather);
+  }
+  useRaceChoice.setState({ road: 'wet' });
+  useWeatherStore.setState({ choice: 'clear' });
+  openScreen('leaderboard');
+  backScreen();
+  assert.equal(choice().road, 'wet');
+  openRace({ road: 'wet' });
+  assert.equal(choice().road, 'wet', 'the race just driven');
+});
+
+test('real rain makes it wet too, for as long as the road is', () => {
+  const now = Date.now(), side = { temperature: 15, humidity: 95, lowCloud: 90, visibility: 5000 };
+  const rained = Array.from({ length: 12 }, (_, i) => ({ at: now - (11 - i) * 900_000, mm: 3, storm: false }));
+  useWeatherStore.setState({ choice: 'real', pretend: { now, weather: { at: now, top: side, foot: side, cloud: 95, rain: rained, dust: 5 } } });
+  openRace();
+  const { road } = choice();
+  useWeatherStore.setState({ pretend: null });
+  assert.equal(road, 'wet');
+});
+
+test('the chosen road goes along, from the road and from Home', () => {
+  startChosen({ kind: 'time', car: 'myvi', road: 'wet' }, 'full');
+  assert.equal(race().road, 'wet');
+  useRaceStore.setState({ race: null, own: null });
+  useStage.setState({ stage: 'start' });
+  startChosen({ kind: 'time', car: 'myvi', road: 'wet' }, 'half');
+  assert.deepEqual([race().route, race().road], ['half', 'wet']);
 });

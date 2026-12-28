@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import type { Racer, RaceView } from "../multiplayer/raceMessages.ts";
+import type { Racer, RaceView, Road } from "../multiplayer/raceMessages.ts";
 import { isRoute, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 
@@ -45,6 +45,9 @@ export function racing(state: RaceState): boolean {
   const phase = state.race?.phase;
   return (phase === "countdown" || phase === "racing") && ownRacer(state)?.outcome === "racing";
 }
+/** The road that everybody in the race has, until this player closes the result or is out. Null: the road of the player's own weather. */
+export const roadInRace = (state: RaceState): Road | null =>
+  (racing(state) || (state.resultOpen && state.race && state.race.phase !== "joining" && ownRacer(state)?.outcome !== "out") ? state.race!.road : null);
 export const isRacing = () => racing(useRaceStore.getState());
 export const startable = ({ race }: RaceState) => !race || race.phase === "finished";
 export const canStart = () => startable(useRaceStore.getState());

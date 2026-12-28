@@ -6,7 +6,7 @@ import { hasWall, lowerWallAt, medianAt, plazaExtra } from '../environment/toll.
 import { ROAD_WIDTH } from '../environment/track.ts';
 import { gridPlace } from '../physics/placeCar.ts';
 import { RaceRun } from '../race/raceRun.ts';
-import { boardOf, BOARDS, directionOf, finishOf, FINISH_METRES, kindOf, lengthOf, placeOf, progressAt, RACE_ROUTES, ROUTE_IDS, routeOf, START_METRES } from './raceRoutes.ts';
+import { boardOf, BOARDS, directionOf, finishOf, FINISH_METRES, kindOf, lengthOf, placeOf, progressAt, RACE_ROUTES, ROUTE_IDS, roadOf, routeOf, START_METRES } from './raceRoutes.ts';
 import { soonest, possible } from '../../../realtime/scoreRules.ts';
 
 test('the routes lie on the climb, between places of the game', () => {
@@ -72,7 +72,7 @@ test('leaving out a hairpin on the way down puts the car back facing down', () =
 });
 
 test('results of every route have a list of their own, and the old ones stay on the full climb', () => {
-  assert.equal(new Set(BOARDS).size, 2 * ROUTE_IDS.length);
+  assert.equal(new Set(BOARDS).size, 4 * ROUTE_IDS.length);
   assert.deepEqual([boardOf('time', 'full'), boardOf('drift', 'full')], ['time', 'drift']);
   for (const id of ROUTE_IDS) for (const kind of ['time', 'drift']) assert.deepEqual([kindOf(boardOf(kind, id)), routeOf(boardOf(kind, id))], [kind, id]);
 });
@@ -88,4 +88,16 @@ test('nobody can be too early on a route, and a good driver is never taken for i
     for (let s = 34; START_METRES + s * 30 < finishOf(id); s += 34) assert.ok(possible(mark(s - 34), mark(s), go, id), `${id} after ${s} s`);
     assert.equal(possible(mark(0), { metres: finishOf(id), points: 0, at: 40_000 }, go, id), false);
   }
+});
+
+test('wet races have boards of their own, and the names of the dry ones never change', () => {
+  assert.deepEqual(BOARDS.filter(board => roadOf(board) === 'dry'), ['time', 'drift', 'time@half', 'drift@half', 'time@sprint', 'drift@sprint', 'time@descent', 'drift@descent', 'time@downhill', 'drift@downhill']);
+  assert.equal(new Set(BOARDS).size, 20);
+  assert.equal(boardOf('time', 'full', 'wet'), 'time@full~wet');
+  for (const kind of ['time', 'drift']) for (const route of ROUTE_IDS) for (const road of ['dry', 'wet']) {
+    const board = boardOf(kind, route, road);
+    assert.ok(BOARDS.includes(board));
+    assert.deepEqual([kindOf(board), routeOf(board), roadOf(board)], [kind, route, road]);
+  }
+  assert.equal(boardOf('time', 'half'), 'time@half');
 });

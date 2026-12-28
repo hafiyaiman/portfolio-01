@@ -26,5 +26,5 @@ export function restartRace() {
   const { race } = useRaceStore.getState();
   if (!race) return;
   leaveRace();
-  startRace(race.kind, race.route);
+  startRace(race.kind, race.route, race.road);
 }

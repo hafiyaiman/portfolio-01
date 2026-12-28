@@ -13,6 +13,8 @@ import {
   airAt, cameraFar, createAir, createFaceSchedule, createRidgeCull, createRidgeOrder, RIDGE_MOVE, RIDGE_RISE, decodeRidges, fogDensity, noisePixels, pavementHeightAt, placeBlob, skyPixels, snapToTexel,
 } from './lightingSettings.ts';
 
+/** Only kabus, 0 to 1. */
+const misty = mist => ({ cloud: 0, rain: 0, wet: 0, storm: 0, haze: 0, mist });
 const VIEW_DISTANCES = [250, 400, 650, 1100, 1800];
 const scenery = name => fs.readFileSync(new URL(`../../../public/maps/genting/scenery/${name}`, import.meta.url));
 const bytes = scenery('ridges.bin'), ridges = decodeRidges(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
@@ -42,9 +44,9 @@ test('the tables hold exactly the menu options, with the planned values', () => 
     high: { size: 256, everyFrames: 1 },
   });
   assert.deepEqual(EFFECTS, {
-    low: { smokeParticles: 48 },
-    medium: { smokeParticles: 100 },
-    high: { smokeParticles: 160 },
+    low: { smokeParticles: 48, rainDrops: 600 },
+    medium: { smokeParticles: 100, rainDrops: 1800 },
+    high: { smokeParticles: 160, rainDrops: 3600 },
   });
   for (const preset of Object.values(PRESETS)) {
     assert.ok(preset.shadows in SHADOWS);
@@ -182,9 +184,9 @@ test('the next corner stays readable at the highest point on every preset, throu
 
 test('kabus thickens the air without ever hiding the next corner, and thins it on a clear day', () => {
   for (const [name, { viewDistance }] of Object.entries(PRESETS)) for (let y = -593; y <= 450; y += 60) {
-    let last = airAt(y, viewDistance, createAir(), 0);
+    let last = airAt(y, viewDistance, createAir(), misty(0));
     for (let kabus = 0.02; kabus <= 1; kabus += 0.02) {
-      const air = airAt(y, viewDistance, createAir(), kabus);
+      const air = airAt(y, viewDistance, createAir(), misty(kabus));
       assert.ok(air.density >= last.density && air.density - last.density < 0.0006, `${name} ${y} ${kabus}`);
       assert.ok(air.sun <= last.sun && air.clarity <= last.clarity);
       last = air;
@@ -192,7 +194,7 @@ test('kabus thickens the air without ever hiding the next corner, and thins it o
     assert.ok(Math.exp(-((last.density * 120) ** 2)) > 0.12, `${name}: road at 120 m`);
     assert.ok(Math.exp(-((last.density * 180) ** 2)) < 0.03, `${name}: nothing at 180 m`);
   }
-  const today = airAt(429, 1800, createAir()), dry = airAt(429, 1800, createAir(), 0);
+  const today = airAt(429, 1800, createAir()), dry = airAt(429, 1800, createAir(), misty(0));
   assert.ok(dry.density < today.density * 0.6, 'the top opens up');
 });
 

@@ -5,9 +5,12 @@ export const JOIN_MS = 15_000, COUNTDOWN_MS = 8000, HELD_SEAT_MS = 60_000;
 const MOST_RACERS = 8, CLOCK_WRAP = 2 ** 32;
 
 const KINDS = ["time", "drift"] as const;
+const ROADS = ["dry", "wet"] as const;
 const PHASES = ["joining", "countdown", "racing", "finished"] as const;
 const OUTCOMES = ["racing", "finished", "late", "out"] as const;
 export type RaceKind = (typeof KINDS)[number];
+/** What everybody in a race drives on, whatever the weather of each. */
+export type Road = (typeof ROADS)[number];
 export type RacePhase = (typeof PHASES)[number];
 /** "late": still driving when the race ended. "out": left, stood still or lost the connection. */
 export type Outcome = (typeof OUTCOMES)[number];
@@ -25,9 +28,9 @@ export type Racer = {
   outcome: Outcome;
 };
 /** `closes` and `go` are server clock in ms, unsigned 32 bit. `racers` are in order, best first. */
-export type RaceView = { id: number; kind: RaceKind; route: RouteId; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
+export type RaceView = { id: number; kind: RaceKind; route: RouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
 export type RaceRequest =
-  | { t: "race-start"; kind: RaceKind; route: RouteId }
+  | { t: "race-start"; kind: RaceKind; route: RouteId; road: Road }
   | { t: "race-answer"; id: number; join: boolean }
   | { t: "race-leave"; id: number }
   | { t: "race-progress"; id: number; metres: number; points: number }
@@ -48,9 +51,11 @@ const isPositive = (value: unknown): value is number => typeof value === "number
 const isCount = (value: unknown, below = Infinity): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) < below;
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T => (list as readonly unknown[]).includes(value);
 
+export const isRoad = (value: unknown): value is Road => isOneOf(ROADS, value);
+
 export function parseRaceRequest(value: Fields): RaceRequest | null {
-  const { t, id, kind, route = "full", join, metres, points, time } = value;
-  if (t === "race-start") return isOneOf(KINDS, kind) && isRoute(route) ? { t, kind, route } : null;
+  const { t, id, kind, route = "full", road = "dry", join, metres, points, time } = value;
+  if (t === "race-start") return isOneOf(KINDS, kind) && isRoute(route) && isRoad(road) ? { t, kind, route, road } : null;
   if (!isCount(id)) return null;
   if (t === "race-answer") return typeof join === "boolean" ? { t, id, join } : null;
   if (t === "race-leave") return { t, id };
@@ -69,10 +74,10 @@ function readRacer(value: unknown): Racer | null {
 
 export function parseRace(value: unknown): RaceView | null {
   if (!value || typeof value !== "object") return null;
-  // A server from before the routes knows the full climb only.
-  const { id, kind, route = "full", phase, by, closes, go, racers } = value as Fields;
-  if (!isCount(id) || !isOneOf(KINDS, kind) || !isRoute(route) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
+  // A server from before the routes knows the full climb only, and one from before the rain only dry roads.
+  const { id, kind, route = "full", road = "dry", phase, by, closes, go, racers } = value as Fields;
+  if (!isCount(id) || !isOneOf(KINDS, kind) || !isRoute(route) || !isRoad(road) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
   if (!isCount(closes, CLOCK_WRAP) || !isCount(go, CLOCK_WRAP) || !Array.isArray(racers) || racers.length > MOST_RACERS) return null;
   const read = racers.map(readRacer);
-  return read.every(racer => racer !== null) ? { id, kind, route, phase, by, closes, go, racers: read } : null;
+  return read.every(racer => racer !== null) ? { id, kind, route, road, phase, by, closes, go, racers: read } : null;
 }

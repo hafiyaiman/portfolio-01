@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import type { RouteId } from "../multiplayer/raceRoutes.ts";
 
-export type RaceWish = { kind: RaceKind; route: RouteId };
+export type RaceWish = { kind: RaceKind; route: RouteId; road: Road };
 type Stage = {
   /** Until the address has been read, nothing is shown. "start" is Home. */
   stage: "opening" | "start" | "drive";

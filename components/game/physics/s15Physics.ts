@@ -225,7 +225,7 @@ export class S15Vehicle extends Vehicle {
       // The faster the car, the less lock it needs. Turned past the angle where they hold best, the front tires only
       // push wide. A key is all or nothing, so turning in takes a moment and a short tap is a small correction.
       const caught = counter ? clamp(Math.abs(this.beta) - 0.1, 0, 0.25) : 0;
-      const useful = Math.min(lock, (spec.wheelbase * 13 * setup.grip[0] * cornering) / this.speed ** 2 + 0.045 + caught);
+      const useful = Math.min(lock, (spec.wheelbase * 13 * setup.grip[0] * this.surface * cornering) / this.speed ** 2 + 0.045 + caught);
       desired = input.steer * useful;
       const slip = (this.wheels[0].slip + this.wheels[1].slip) / 2, most = hold.angle + 0.5 / this.speed;
       desired = clamp(desired, Math.min(0, slip + this.steer - most), Math.max(0, slip + this.steer + most));
@@ -290,7 +290,7 @@ export class S15Vehicle extends Vehicle {
       const rear = i >= 2;
       const handbrake = rear && input.handbrake;
       wheel.grip +=
-        ((handbrake ? 0.42 : setup.grip[rear ? 1 : 0]) - wheel.grip) * (1 - Math.exp(-dt / 0.12));
+        ((handbrake ? 0.42 : setup.grip[rear ? 1 : 0]) * this.surface - wheel.grip) * (1 - Math.exp(-dt / 0.12));
       let torque = rear ? driveTorque : 0;
       if (hold && rear) {
         const side = lateralGrip(wheel.slip, 1, 1, setup.stiffness);

@@ -8,6 +8,7 @@ import { frameStats } from "../graphics/frameStats";
 import { blobTexture, borrowSky, returnSky, useDaylightStep } from "../graphics/Lighting";
 import { pavementHeightAt, placeBlob } from "../graphics/lightingSettings";
 import { daylight } from "../graphics/nightLights";
+import { addTail } from "../graphics/wetRoad";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { CAR_IDS, CARS } from "../garage/cars";
 import type { CarId } from "../garage/catalog";
@@ -232,6 +233,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       group.position.copy(pose.position);
       group.quaternion.copy(pose.rotation);
       car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3, lightsOf(state));
+      if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
       const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position);
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
       headlights.add(pose, model, lightsOf(state), daylight.night, state.status === "paused" || state.contacts !== 0, ghost ? 0.35 : 1, camera, density);

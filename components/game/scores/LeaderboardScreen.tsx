@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { CARS } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
+import type { Road } from "../multiplayer/raceMessages";
 import { RACE_ROUTES, ROUTE_IDS, wayOf } from "../multiplayer/raceRoutes";
 import { openRace, shownCar, useRaceChoice } from "../race/raceChoice";
 import { formatPoints, formatTime } from "../race/raceText";
@@ -20,19 +21,22 @@ import { useScoreStore } from "./useScoreStore";
 import styles from "./LeaderboardScreen.module.css";
 
 const KINDS = [{ id: "time", label: "Time" }, { id: "drift", label: "Drift" }] as const;
+const ROADS = [{ id: "dry", label: "Dry" }, { id: "wet", label: "Wet" }] as const;
 const PLACES = [{ id: "global", label: "Everyone" }, { id: "room", label: "This room" }] as const;
 
 /** The best results of one route. The left side chooses, the right side shows. */
 export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
   const choice = useRaceChoice(), { kind } = choice, route = useRaceStore(state => state.route), free = useRaceStore(startable);
   const own = useGarageStore(state => state.build.car), fromRace = useMenu(({ stack }) => stack.includes("race")), thisCar = fromRace ? shownCar({ kind: "time", car: choice.car }) : own;
-  const roomCode = useRoomStore(({ status, code }) => (inRoom(status) ? code : null)), { status, lists, perCar } = useScoreStore();
+  const roomCode = useRoomStore(({ status, code }) => (inRoom(status) ? code : null)), { status, lists, perCar, roads } = useScoreStore();
   const [chosen, setPlace] = useState<BoardPlace>("global"), [oneCar, setOneCar] = useState(false), [all, setAll] = useState(false), [notice, setNotice] = useState("");
+  // It opens on the road chosen on the Race screen, or that of the race just driven.
+  const [wanted, setRoad] = useState<Road>(() => { const { race } = useRaceStore.getState(); return fromRace ? choice.road : race?.phase === "finished" ? race.road : "dry"; }), road = roads === false ? "dry" : wanted;
   // An older server knows no lists of one car, and answers with everyone.
   const place = roomCode ? chosen : "global", cars = kind === "time" && perCar, car = cars && oneCar ? thisCar : null;
-  useEffect(() => { loadScores(roomCode, route, car ?? undefined); }, [roomCode, route, car]);
+  useEffect(() => { loadScores(roomCode, route, car ?? undefined, road); }, [roomCode, route, car, road]);
 
-  const now = { status, lists, place, kind, car }, list = lists?.[place]?.[kind], message = boardMessage(now), empty = boardEmpty(now), trouble = status === "failed" || status === "daily";
+  const now = { status, lists, place, kind, car, road }, list = lists?.[place]?.[kind], message = boardMessage(now), empty = boardEmpty(now), trouble = status === "failed" || status === "daily";
   const rows = list && !trouble ? boardView(list, all) : [], named = rows.filter(row => row !== "gap"), more = !!list && (list.of ?? list.rows.length) > boardView(list, false).filter(row => row !== "gap").length;
   const turnRoute = (by: 1 | -1) => { setAll(false); chooseRoute(ROUTE_IDS[(ROUTE_IDS.indexOf(route) + by + ROUTE_IDS.length) % ROUTE_IDS.length]); };
   const show = async () => setNotice(await showMe(!lists?.shown) ? "" : "Nothing has changed. Check your connection, or finish a race first.");
@@ -45,13 +49,14 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
           <button type="button" data-turn="1" aria-label="Next route" onClick={() => turnRoute(1)}><ChevronRight size={20} aria-hidden="true" /></button>
         </div>
         <Switch label="Event" options={KINDS} at={kind} choose={kind => { setAll(false); useRaceChoice.setState({ kind }); }} />
+        {roads && <Switch label="Road" options={ROADS} at={road} choose={road => { setAll(false); setRoad(road); }} />}
         {cars && <Switch label="Cars" options={[{ id: "all", label: "All cars" }, { id: "one", label: CARS[thisCar].short }]} at={car ? "one" : "all"} choose={id => { setAll(false); setOneCar(id === "one"); }} />}
         {roomCode && <Switch label="Drivers" options={PLACES} at={place} choose={id => { setAll(false); setPlace(id); }} />}
       </div>
       <div className={styles.results}>
-        <p className="sr-only" role="status">{message || empty || `${RACE_ROUTES[route].label}, from ${wayOf(route)}. ${list ? standingText(list, kind) : ""}`}</p>
+        <p className="sr-only" role="status">{message || empty || `${RACE_ROUTES[route].label}, from ${wayOf(route)}${road === "wet" ? ", wet road" : ""}. ${list ? standingText(list, kind) : ""}`}</p>
         {(message || empty) && <p className={message ? styles.message : styles.empty} aria-hidden="true">{message || empty}</p>}
-        {rows.length > 0 && <ol className={styles.list} aria-label={`${RACE_ROUTES[route].label}, ${kind === "time" ? "best times" : "most drift points"}`} data-scroll={all || undefined} data-item={all || undefined} tabIndex={all ? 0 : undefined}>
+        {rows.length > 0 && <ol className={styles.list} aria-label={`${RACE_ROUTES[route].label}, ${road === "wet" ? "wet road, " : ""}${kind === "time" ? "best times" : "most drift points"}`} data-scroll={all || undefined} data-item={all || undefined} tabIndex={all ? 0 : undefined}>
           {rows.map((row, i) => row === "gap" ? <li key="gap" className={styles.gap} aria-hidden="true">...</li> : <li key={row.place} value={row.place} className={row.you ? styles.own : undefined} aria-current={row.you || undefined}>
             <span className={styles.place}>{row.place}</span>
             <span className={styles.driver}>{row.you ? "You" : showName(row, named)}</span>
@@ -64,8 +69,8 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
         <div className={styles.under}>
           {list && !trouble && standingText(list, kind) && <p>{standingText(list, kind)}</p>}
           {more && !trouble && <button type="button" data-item className={menu.link} onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all"}</button>}
-          {trouble && <button type="button" data-item className={menu.button} onClick={() => loadScores(roomCode, route, car ?? undefined)}>Try again</button>}
-          {empty && free && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={() => (fromRace ? openScreen("race") : openRace())}>Race</button>}
+          {trouble && <button type="button" data-item className={menu.button} onClick={() => loadScores(roomCode, route, car ?? undefined, road)}>Try again</button>}
+          {empty && free && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={() => { if (!fromRace) openRace({ road }); else { useRaceChoice.setState({ road }); openScreen("race"); } }}>Race</button>}
           {place === "global" && lists && !trouble && <button type="button" data-item className={menu.link} aria-pressed={lists.shown} onClick={show}>Show my results: {lists.shown ? "On" : "Off"}</button>}
         </div>
         {notice && <p className={styles.notice} role="status">{notice}</p>}

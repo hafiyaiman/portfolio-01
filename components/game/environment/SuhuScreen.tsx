@@ -6,8 +6,7 @@ import { CanvasTexture, LinearFilter, type Group, type MeshBasicMaterial, Repeat
 import { serverClock } from "../multiplayer/connection";
 import { frameStats } from "../graphics/frameStats";
 import { daylight } from "../graphics/nightLights";
-import { temperatureAt } from "../weather/weather";
-import { weatherNow } from "../weather/useWeatherStore";
+import { temperatureNow } from "../weather/useWeatherStore";
 import { PICTURES, pictureAt, SCREEN, segmentsOf, tickerAt } from "./papanSuhu";
 import { papanSuhuPlace } from "./track";
 
@@ -196,7 +195,7 @@ export function SuhuScreen() {
     const bright = DAY + (1 - DAY) * daylight.night;
     lit.current!.color.setScalar(bright);
     line.current!.color.setScalar(bright);
-    const degrees = Math.round(temperatureAt(weatherNow(), origin.y));
+    const degrees = Math.round(temperatureNow(origin.y));
     if (degrees === shown.current) return;
     shown.current = degrees;
     drawNumbers(numbers, degrees);

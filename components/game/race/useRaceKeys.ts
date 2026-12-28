@@ -12,9 +12,9 @@ export const joinRace = () => answerRace(true, needsS15());
 
 export function raceAgain() {
   const { race } = useRaceStore.getState();
-  if (!race || startRace(race.kind, race.route) !== "needs-s15") return;
+  if (!race || startRace(race.kind, race.route, race.road) !== "needs-s15") return;
   switchToS15();
-  startRace(race.kind, race.route);
+  startRace(race.kind, race.route, race.road);
 }
 
 /** J says yes to what the race asks, N says no. True when it was heard. */

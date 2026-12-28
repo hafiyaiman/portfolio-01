@@ -308,3 +308,40 @@ test('a player removed before the first new result does not come back with it', 
   race(again, 'Mei', 500_000, 2);
   assert.deepEqual(sql('SELECT name FROM car_results'), [{ name: 'Mei' }]);
 });
+
+test('wet and dry are two lists, and those from before the rain are dry', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1);
+  race(book, 'Ali', 600_000, 2, { road: 'wet' });
+  race(book, 'Mei', 590_000, 3, { road: 'wet', car: 'myvi' });
+  race(book, 'Ali', 250_000, 4, { road: 'wet', route: 'downhill' });
+  assert.deepEqual(sql('SELECT kind, result FROM results'), [{ kind: 'time', result: 500_000 }], 'an older server finds its table as it was');
+  const again = new ScoreBook(sql), rows = (road, route, car) => again.list(keyOf('Ali'), route, car, road).global.time.rows.map(({ name, result }) => `${name} ${result}`);
+  assert.deepEqual([rows(), rows('dry'), rows('wet'), rows('wet', 'downhill'), rows('dry', 'downhill')], [['Ali 500000'], ['Ali 500000'], ['Mei 590000', 'Ali 600000'], ['Ali 250000'], []]);
+  assert.deepEqual([rows('wet', 'full', 'myvi'), rows('dry', 'full', 'myvi')], [['Mei 590000'], []]);
+  assert.deepEqual([again.list(keyOf('Ali')).road, again.list(keyOf('Ali'), 'full', undefined, 'wet').road], ['dry', 'wet']);
+});
+
+test('removing, blocking and renaming on wet lists', () => {
+  const { book } = open(), rows = road => book.list(keyOf('x'), 'full', undefined, road).global.time.rows.map(({ name, result }) => `${name} ${result}`);
+  const both = () => { race(book, 'Ali', 500_000, 1); race(book, 'Ali', 600_000, 2, { road: 'wet' }); };
+  both();
+  const [{ number }] = book.owner({ act: 'list', road: 'wet' }).time;
+  book.owner({ act: 'remove', number, kind: 'time', road: 'wet' });
+  assert.deepEqual([rows('dry'), rows('wet')], [['Ali 500000'], []]);
+  both();
+  book.owner({ act: 'remove', number, kind: 'time' });
+  assert.deepEqual([rows('dry'), rows('wet')], [[], ['Ali 600000']]);
+  both();
+  book.race({ key: keyOf('Ali'), name: 'Ali B', kind: 'time', car: 's15', result: 700_000 }, 5);
+  assert.deepEqual([rows('dry'), rows('wet')], [['Ali B 500000'], ['Ali B 600000']]);
+  book.owner({ act: 'block', number });
+  assert.deepEqual([rows('dry'), rows('wet')], [[], []]);
+});
+
+test('a run alone counts on the road it was started on', () => {
+  const { book } = open(), key = keyOf('Ali'), run = book.start(key, 'time', 's15', 0, 'full', 'wet'), length = FINISH_METRES - START_METRES;
+  for (let driven = 1000; driven < length; driven += 1000) book.progress(key, run, START_METRES + driven, 0, driven / length * 500_000);
+  assert.equal(book.finish(key, run, 'Ali', 500_000, 0, 500_000).global.place, 1);
+  assert.deepEqual([names(book), book.list(key, 'full', undefined, 'wet').global.time.rows[0].result], [[], 500_000]);
+});

@@ -64,3 +64,11 @@ test('trouble, waiting and an empty list have words of their own', () => {
   assert.equal(boardEmpty(now({ place: 'room' })), 'No times yet in this room. Finish a time attack to be the first.');
   assert.equal(boardEmpty(now({ car: 'myvi', lists: { global: { time: empty, drift: empty }, shown: true } })), 'No times in the Myvi yet. Set the first one.');
 });
+
+test('an empty wet list asks for a wet race', () => {
+  const wet = more => boardEmpty(now({ road: 'wet', lists: { global: { time: empty, drift: empty }, room: { time: empty, drift: empty }, shown: true }, ...more }));
+  assert.equal(wet(), 'No wet times yet. Finish a wet race to be the first.');
+  assert.equal(wet({ kind: 'drift' }), 'No wet points yet. Finish a wet drift race to be the first.');
+  assert.equal(wet({ place: 'room' }), 'No wet times yet in this room. Finish a wet race to be the first.');
+  assert.equal(wet({ car: 'myvi' }), 'No wet times in the Myvi yet. Set the first one.');
+});

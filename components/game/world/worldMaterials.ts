@@ -7,6 +7,7 @@ import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "..
 import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
 import { addLamps, lightByLamps } from "../graphics/nightLights.ts";
 import { allowPlain, PLAIN as PLAIN_SHADING } from "../graphics/plainShading.ts";
+import { WET_ROAD, wetUniforms } from "../graphics/wetRoad.ts";
 import { TUNNEL_SURFACE, weather, WEATHERING, type Wear } from "../graphics/weathering.ts";
 
 export const GROUND_TEXTURE = "/maps/genting/scenery/ground.webp";
@@ -428,6 +429,10 @@ vec4 roadColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout ve
   grime *= 1.0 - smoothstep(${(ROAD_WIDTH / 2 + 0.3).toFixed(1)}, ${(ROAD_WIDTH / 2 + 1.8).toFixed(1)}, side);
   color = mix(color, mix(${linear("#4a4030")}, ${linear("#46562c")}, tone.y) * (0.6 + 0.8 * a.a), grime * settled * 0.6);
   surface = vec2(rough, min(1.0, 16.0 / away));
+  // Water stands in the wheel tracks and along the edges, more in some places than in others.
+  float track = (1.0 - smoothstep(0.05, 0.6, wheel)) * settled;
+  float edge = smoothstep(${(GRIME[0] - 0.6).toFixed(1)}, ${GRIME[1].toFixed(1)}, side) * (1.0 - smoothstep(${(ROAD_WIDTH / 2 + 0.3).toFixed(1)}, ${(ROAD_WIDTH / 2 + 1.8).toFixed(1)}, side));
+  groundPool = 0.22 * track + 0.3 * edge + 0.7 * b.b + 0.4 * (tone.y - 0.5) + 0.1 * (a.b - 0.5);
   return vec4(color, (a.a - crack * 0.6) * 0.012);
 }
 `;
@@ -440,6 +445,7 @@ vec4 flatColor(vec3 p, vec3 n, vec3 dx, vec3 dy, float away, inout vec2 surface)
   wearPlane(n, p, dx, dy, at, atX, atY, upright);
   vec4 worn = weatheredPaint(vColor.rgb, at, atX, atY, upright);
   surface = vec2(0.88, min(1.0, 12.0 / away));
+  groundPool = 0.0;
   return vec4(worn.rgb / max(vColor.rgb, vec3(0.004)), worn.a);
 }
 `;
@@ -461,7 +467,14 @@ const FRAGMENT_COLOR = /* glsl */`
 vec2 groundSurface = vec2(1.0);
 vec4 ground = groundColor(vGroundPosition, normalize(vGroundNormal), vGroundTone, length(vViewPosition),
   dFdx(vGroundPosition), dFdy(vGroundPosition), groundSurface);
+vec2 groundWater = vec2(0.0);
+if (uWet > 0.0) { groundWater = wetSurface(vGroundPosition, normalize(vGroundNormal), ground.rgb, groundSurface); }
 diffuseColor.rgb *= ground.rgb;
+`;
+
+/** After all light has fallen on the ground. */
+const WET_SHINE = /* glsl */`
+if (uWet > 0.0) { if (groundWater.x > 0.0) reflectedLight.indirectSpecular += wetMirror(vGroundPosition, inverseTransformDirection(normal, viewMatrix), normalize(vGroundNormal), groundWater); }
 `;
 
 // Mikkelsen's bump mapping, as in three's bumpmap_pars_fragment, on relief in metres.
@@ -490,18 +503,18 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
   material.defines!.GROUND_IS_VERGE = IS_VERGE[name];
   material.customProgramCacheKey = () => `ground-lamps-${name}`;
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, { groundMap: { value: ground }, roadMap: { value: texture }, roadArea: { value: area }, roadGrid: { value: grid } });
+    Object.assign(shader.uniforms, { groundMap: { value: ground }, roadMap: { value: texture }, roadArea: { value: area }, roadGrid: { value: grid } }, wetUniforms);
     const kind = joined ? "varying float vGroundKind;\n" : "";
     shader.vertexShader = inject(shader.vertexShader, "#include <common>", (joined ? `attribute float groundKind;\n${kind}` : "") + VERTEX_DECLARATIONS);
     shader.vertexShader = inject(shader.vertexShader, "#include <project_vertex>", (joined ? "vGroundKind = groundKind;\n" : "") + VERTEX_MAIN);
     const colors = (name === "Pavement" || name === "Flat" ? "" : TERRAIN_COLOR) + (name === "Pavement" || joined ? ROAD_COLOR : "") + (name === "Flat" || joined ? FLAT_COLOR : "");
     const paint = `vec4 groundColor(vec3 p, vec3 n, vec2 tone, float away, vec3 dx, vec3 dy, inout vec2 surface) {\n${PAINT[name]}\n}\n`;
     // After the vertex colour is declared, because the painted parts read it.
-    let fragment = inject(shader.fragmentShader, "#include <color_pars_fragment>", kind + FRAGMENT_DECLARATIONS + colors + paint);
+    let fragment = inject(shader.fragmentShader, "#include <color_pars_fragment>", kind + FRAGMENT_DECLARATIONS + WET_ROAD + colors + paint);
     fragment = inject(fragment, "#include <color_fragment>", FRAGMENT_COLOR);
     fragment = inject(fragment, "#include <roughnessmap_fragment>", "roughnessFactor *= groundSurface.x;");
     shader.fragmentShader = inject(fragment, "#include <normal_fragment_maps>", FRAGMENT_NORMAL);
-    addLamps(shader);
+    addLamps(shader, WET_SHINE);
     allowPlain(shader);
   };
   return material;

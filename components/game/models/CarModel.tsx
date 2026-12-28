@@ -22,7 +22,8 @@ import { carOf, type Car } from "../garage/cars";
 import { CUSTOM_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
-import { daylight, lightByLamps } from "../graphics/nightLights";
+import { daylight } from "../graphics/nightLights";
+import { wetCar } from "../graphics/wetCar";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { HEAD_LIGHT, LAMP_LIGHT } from "./carFit";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
@@ -188,7 +189,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     const material = (mesh.material as MeshStandardMaterial).clone();
     // Three.js would otherwise draw double-sided glass twice.
     material.forceSinglePass = true;
-    lightByLamps(material);
+    wetCar(material);
     if (material.name === carOf(build).paint) material.color.set(build.paint);
     if (mesh.userData.role) lights.push({ material, role: mesh.userData.role });
     mesh.material = material;

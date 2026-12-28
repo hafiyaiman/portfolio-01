@@ -57,7 +57,7 @@ export function RaceDirector() {
       if (run) placeCar(run.place.distance, 0, direction, true);
       else {
         placeCar(distance, 0, direction, true, aside);
-        activeRun.current = new RaceRun(race.kind, race.route);
+        activeRun.current = new RaceRun(race.kind, race.route, undefined, race.road);
         // The Race screen and the leaderboard open on the race last driven.
         useRaceChoice.setState({ kind: race.kind });
         chooseRoute(race.route);

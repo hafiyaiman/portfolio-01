@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, PRESETS } from './quality.ts';
-import { buildGraphicsRows, weatherRow } from '../ui/graphicsRows.ts';
+import { buildGraphicsRows, timeRow, weatherRow } from '../ui/graphicsRows.ts';
 
-function setup(change = {}, autoLevel = 'medium', weather = 'real') {
+function setup(change = {}, autoLevel = 'medium', weather = 'real', time = 'real') {
   const calls = [];
   const record = name => value => calls.push([name, value]);
   const { rows: main, advanced } = buildGraphicsRows(
     { settings: { ...DEFAULT_SETTINGS, ...change }, autoLevel },
     { setPreset: record('preset'), setQuality: record('quality'), setOption: record('option') },
   );
-  const rows = [...main, ...advanced, weatherRow(weather, record('weather'))];
+  const rows = [...main, ...advanced, timeRow(time, record('time')), weatherRow(weather, record('weather'))];
   return { calls, rows, row: label => rows.find(r => r.label === label) };
 }
 const custom = change => ({ preset: 'custom', custom: { ...PRESETS.medium, ...change } });
@@ -19,18 +19,27 @@ test('rows follow the order of the design and are all cyclers with help', () => 
   const { rows } = setup();
   assert.deepEqual(rows.map(r => r.label), [
     'Quality', 'Frame limit', 'Show FPS', 'Adaptive resolution', 'Resolution scale', 'View distance',
-    'Vegetation', 'Shadows', 'Reflections', 'Effects', 'Time and weather',
+    'Vegetation', 'Shadows', 'Reflections', 'Effects', 'Time', 'Weather',
   ]);
   for (const r of rows) assert.ok(r.isCycler && r.value && r.help && r.prev && r.next && r.run, r.label);
 });
 
-test('Time and weather turns between Genting as it is and a clear day', () => {
-  for (const [mode, value, other] of [['real', 'Real Genting', 'clear'], ['clear', 'Clear day', 'real']]) {
-    const { row, calls } = setup({}, 'medium', mode);
-    assert.equal(row('Time and weather').value, value);
-    row('Time and weather').next();
-    assert.deepEqual(calls, [['weather', other]]);
+/** Every value of a row in the order in which it turns, starting with the real one. */
+function turns(label, chosen) {
+  const seen = [];
+  for (let at = 'real'; !seen.some(([, choice]) => choice === at);) {
+    const { row, calls } = setup({}, 'medium', ...chosen(at));
+    seen.push([row(label).value, at]);
+    row(label).next();
+    at = calls[0][1];
   }
+  return seen.map(([value]) => value);
+}
+
+test('Time and Weather turn through everything, and say that they are only for you', () => {
+  assert.deepEqual(turns('Time', time => ['real', time]), ['Real time', 'Dawn', 'Morning', 'Noon', 'Afternoon', 'Sunset', 'Night']);
+  assert.deepEqual(turns('Weather', weather => [weather]), ['Real Genting', 'Clear', 'Cloudy', 'Kabus', 'Drizzle', 'Heavy rain', 'Thunderstorm', 'Haze']);
+  for (const [weather, time] of [['real', 'real'], ['storm', 'night']]) for (const label of ['Time', 'Weather']) assert.match(setup({}, 'medium', weather, time).row(label).help, /[Oo]nly/);
 });
 
 test('Preset names the level Auto is using, but not for a chosen preset', () => {

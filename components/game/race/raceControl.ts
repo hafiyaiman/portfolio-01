@@ -2,7 +2,7 @@ import { carOf } from "../garage/cars.ts";
 import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import { finishOf, START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
@@ -29,12 +29,12 @@ function endSolo() {
   solo.since = null;
 }
 
-function startSolo(kind: RaceKind, route: RouteId) {
+function startSolo(kind: RaceKind, route: RouteId, road: Road) {
   endSolo();
   solo.gone = -SOLO_COUNTDOWN_MS - 1;
   const { name } = useRoomStore.getState();
   set({
-    race: { id: --lastSolo, kind, route, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
+    race: { id: --lastSolo, kind, route, road, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
     own: 0, answered: true, resultOpen: false, newBest: false,
   });
 }
@@ -75,13 +75,13 @@ export function elapsed(): number {
 }
 
 /** "needs-s15": the car on the road cannot score drift points. */
-export function startRace(kind: RaceKind, route: RouteId): "started" | "needs-s15" | "busy" | "offline" {
+export function startRace(kind: RaceKind, route: RouteId, road: Road): "started" | "needs-s15" | "busy" | "offline" {
   const { status } = useRoomStore.getState();
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
-  if (status === "joined") sendRace({ t: "race-start", kind, route });
-  else startSolo(kind, route);
+  if (status === "joined") sendRace({ t: "race-start", kind, route, road });
+  else startSolo(kind, route, road);
   return "started";
 }
 
@@ -128,8 +128,8 @@ export function report(run: RaceRun) {
     reported.kept = true;
     reported.at = -Infinity;
     const { id } = carOf(useGarageStore.getState().build);
-    set({ before: readBests(id, race.route)[race.kind] ?? null });
-    set({ newBest: keepBest(id, race.kind, race.route, race.kind === "time" ? Math.round(run.time) : points) });
+    set({ before: readBests(id, race.route, race.road)[race.kind] ?? null });
+    set({ newBest: keepBest(id, race.kind, race.route, race.road, race.kind === "time" ? Math.round(run.time) : points) });
     if (!isSolo(race)) {
       endSoloScore();
       waitForRoomScore(race.id);

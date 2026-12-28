@@ -120,10 +120,10 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
 }
 
 /** Pauses, because the Race screen is a menu. */
-function changeRace({ kind, route }: RaceView) {
+function changeRace({ kind, route, road }: RaceView) {
   control.closeResult();
   useGameStore.getState().setPaused(true);
-  openRace({ kind, route });
+  openRace({ kind, route, road });
 }
 
 /** How much better a new best is than the one before it. */

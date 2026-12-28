@@ -1,5 +1,5 @@
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 const KEY = "genting_drift_bests";
@@ -14,21 +14,21 @@ function readAll(): Record<string, unknown> {
   }
 }
 
-/** Of one car on one route. */
-export function readBests(car: CarId, route: RouteId): Bests {
+/** Of one car on one route, dry or wet. */
+export function readBests(car: CarId, route: RouteId, road: Road): Bests {
   const saved = readAll()[car] as Record<string, unknown> | undefined, bests: Bests = {};
   for (const kind of ["time", "drift"] as const) {
-    const value = saved?.[boardOf(kind, route)];
+    const value = saved?.[boardOf(kind, route, road)];
     if (typeof value === "number" && value > 0) bests[kind] = value;
   }
   return bests;
 }
 
 /** True when it is a new best. */
-export function keepBest(car: CarId, kind: RaceKind, route: RouteId, result: number): boolean {
-  const best = readBests(car, route)[kind];
+export function keepBest(car: CarId, kind: RaceKind, route: RouteId, road: Road, result: number): boolean {
+  const best = readBests(car, route, road)[kind];
   if (result <= 0 || (best !== undefined && (kind === "time" ? result >= best : result <= best))) return false;
   const all = readAll();
-  try { localStorage.setItem(KEY, JSON.stringify({ ...all, [car]: { ...all[car] as object | undefined, [boardOf(kind, route)]: result } })); } catch { /* Not kept. */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...all, [car]: { ...all[car] as object | undefined, [boardOf(kind, route, road)]: result } })); } catch { /* Not kept. */ }
   return true;
 }

@@ -221,3 +221,36 @@ test('a server that knows lists of one car is remembered while the next list loa
   await loadScores(null, 'half');
   assert.deepEqual([state().status, state().perCar], ['failed', true]);
 });
+
+const drive = async run => {
+  followSolo(run, 's15', 'Ali');
+  for (let i = 0; i < 3; i++) await settle();
+  run.farthest = 1500; followSolo(run, 's15', 'Ali');
+  run.time = 500_000; followSolo(run, 's15', 'Ali');
+  for (let i = 0; i < 6; i++) await settle();
+};
+test('a wet run says so at the start, and stands on the wet list', async () => {
+  server({ start: { run: 'abcdefghjkmn', road: 'wet' }, finish: counted, list: { global: lists, shown: true, road: 'wet' } });
+  await drive({ kind: 'time', route: 'half', road: 'wet', farthest: 60, points: 0, time: null });
+  assert.deepEqual(asked.map(({ t, road }) => [t, road]), [['start', 'wet'], ['progress', undefined], ['finish', undefined], ['list', 'wet']]);
+  assert.deepEqual([state().news, state().around], [counted, { all: lists.time, inCar: null }]);
+});
+
+test('an older server cannot count a wet run, and is not told of it', async () => {
+  server({ start: { run: 'abcdefghjkmn' }, finish: counted });
+  await drive({ kind: 'time', route: 'half', road: 'wet', farthest: 60, points: 0, time: null });
+  assert.deepEqual(asked.map(({ t }) => t), ['start'], 'it would stand among the dry ones');
+  assert.deepEqual(state().news, { counted: false, why: 'unchecked' });
+});
+
+test('a server that knows wet lists is remembered, and dry rows of an older one are not shown as wet', async () => {
+  server({ list: ({ road }) => ({ global: lists, shown: true, road }) });
+  await loadScores(null, 'full', undefined, 'wet');
+  assert.deepEqual([asked[0].road, state().roads, state().lists.road], ['wet', true, 'wet']);
+  assert.equal((await fetchList(null, 'full', undefined, 'wet')).road, 'wet');
+  server({ list: { global: lists, shown: true } });
+  await loadScores(null, 'full', undefined, 'wet');
+  assert.deepEqual([state().roads, state().lists], [false, null]);
+  assert.equal(await fetchList(null, 'full', undefined, 'wet'), null);
+  assert.deepEqual(await fetchList(null, 'full', undefined, 'dry'), { global: lists, shown: true });
+});

@@ -57,7 +57,7 @@ export function continueDriving() {
 /** From Home to the start line. A room's countdown does not wait for a slow phone, so there the others are asked by `grantWish`. */
 export function driveToRace(wish: RaceWish) {
   if (useRoomStore.getState().status === "joined") useStage.setState({ wish });
-  else startRace(wish.kind, wish.route);
+  else startRace(wish.kind, wish.route, wish.road);
   drive(false);
 }
 
@@ -71,7 +71,7 @@ export function grantWish() {
   const { wish } = useStage.getState();
   if (!wish || useRoomStore.getState().status === "reconnecting") return;
   useStage.setState({ wish: null });
-  startRace(wish.kind, wish.route);
+  startRace(wish.kind, wish.route, wish.road);
 }
 
 /** The menu opens on the Friends page, with the link to send. */

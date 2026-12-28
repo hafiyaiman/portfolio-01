@@ -13,6 +13,7 @@ import {
 import { EFFECTS } from "../graphics/lightingSettings";
 import { daylight } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
+import { wetUniforms } from "../graphics/wetRoad";
 import { useGameStore } from "../stores/useGameStore";
 import { localCar } from "../multiplayer/localCar";
 import type { Vehicle } from "../physics/vehicle";
@@ -132,7 +133,8 @@ export function TireSmoke({
         const isSpinning =
           v.driven.includes(index) && Math.abs(wheel.omega * v.spec.radius - v.forwardSpeed) > 3.0;
 
-        if (wheel.contact && (isSlipping || isSpinning)) {
+        // Water keeps the tyres too cool to smoke much.
+        if (wheel.contact && (isSlipping || isSpinning) && Math.random() > 0.92 * wetUniforms.uWet.value) {
           const p = particles.current[nextIndex.current];
           p.active = true;
           // Spawn near wheel contact patch

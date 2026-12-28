@@ -41,11 +41,11 @@ test('only Restart changes the start point, and begins there without a score', (
 });
 
 test('Restart race begins the same race from its line', () => {
-  startRace('time', 'half');
+  startRace('time', 'half', 'wet');
   useRaceStore.setState(({ race }) => ({ race: { ...race, phase: 'racing' } }));
   const { id } = useRaceStore.getState().race;
   restartRace();
   const { race, own } = useRaceStore.getState();
-  assert.deepEqual([race.kind, race.route, race.phase, own], ['time', 'half', 'countdown', 0]);
+  assert.deepEqual([race.kind, race.route, race.road, race.phase, own], ['time', 'half', 'wet', 'countdown', 0]);
   assert.notEqual(race.id, id);
 });

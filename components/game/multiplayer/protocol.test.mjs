@@ -93,7 +93,7 @@ test('server messages are checked', () => {
 });
 
 test('race messages pass both ways, and older sides are understood', () => {
-  const race = { id: 5, kind: 'time', route: 'half', phase: 'countdown', by: 'Ali', closes: 1, go: 8001, racers: [{ grid: 0, slot: 1, name: 'Ali', progress: 60, points: 0, time: null, outcome: 'racing' }] };
+  const race = { id: 5, kind: 'time', route: 'half', road: 'dry', phase: 'countdown', by: 'Ali', closes: 1, go: 8001, racers: [{ grid: 0, slot: 1, name: 'Ali', progress: 60, points: 0, time: null, outcome: 'racing' }] };
   const read = value => parseServerMessage(JSON.stringify(value));
   assert.deepEqual(read({ t: 'race', race }), { t: 'race', race });
   assert.deepEqual(read({ t: 'race', race: null }), { t: 'race', race: null });
@@ -101,9 +101,11 @@ test('race messages pass both ways, and older sides are understood', () => {
   assert.deepEqual(read({ t: 'welcome', slot: 0, players: [], race }).race, race);
   assert.equal(read({ t: 'welcome', slot: 0, players: [] }).race, null, 'the server before races');
   assert.equal(read({ t: 'welcome', slot: 0, players: [], race: 5 }).race, null, 'the room matters more than the race');
-  assert.deepEqual(parseClientMessage('{"t":"race-start","kind":"drift"}'), { t: 'race-start', kind: 'drift', route: 'full' });
+  assert.deepEqual(parseClientMessage('{"t":"race-start","kind":"drift"}'), { t: 'race-start', kind: 'drift', route: 'full', road: 'dry' });
   assert.equal(parseClientMessage('{"t":"race-start","kind":"x"}'), null);
   const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, race: 5 })).race, 5);
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, wet: true })).wet, true);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, wet: 'yes' })), hello);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, race: 'x' })), hello);
 });

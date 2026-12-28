@@ -7,7 +7,8 @@ import {
   type Preset,
   type Quality,
 } from "../graphics/quality.ts";
-import type { WeatherMode } from "../weather/useWeatherStore.ts";
+import { WEATHER_CHOICES, type WeatherChoice } from "../weather/skies.ts";
+import { TIME_CHOICES, type TimeChoice } from "../weather/times.ts";
 import type { MenuRow } from "./RowList";
 
 type Actions = {
@@ -87,6 +88,14 @@ export function buildGraphicsRows(
   return { rows, advanced };
 }
 
-export const weatherRow = (mode: WeatherMode, setMode: (mode: WeatherMode) => void): MenuRow =>
-  cycler("Time and weather", mode === "real" ? "Genting as it is now: the hour, the cold and the kabus. Only on your screen." : "Always a clear afternoon. Only on your screen.",
-    mode === "real" ? "Real Genting" : "Clear day", ["real", "clear"] as const, mode, setMode);
+const WEATHERS: Record<WeatherChoice, string> = {
+  real: "Real Genting", clear: "Clear", cloudy: "Cloudy", kabus: "Kabus", drizzle: "Drizzle", heavy: "Heavy rain", storm: "Thunderstorm", haze: "Haze",
+};
+
+export const timeRow = (time: TimeChoice, setTime: (time: TimeChoice) => void): MenuRow =>
+  cycler("Time", time === "real" ? "The hour at Genting now. Only on your screen." : "It stays this time. Only on your screen.",
+    time === "real" ? "Real time" : capital(time), TIME_CHOICES, time, setTime);
+
+export const weatherRow = (choice: WeatherChoice, setChoice: (choice: WeatherChoice) => void): MenuRow =>
+  cycler("Weather", choice === "real" ? "Genting as it is now, rain and all. In a free drive rain also changes your grip. Only for you."
+    : "Only for you. In a free drive rain also changes your grip, in a race never.", WEATHERS[choice], WEATHER_CHOICES, choice, setChoice);

@@ -6,7 +6,7 @@ const HOUR = 3_600_000;
 /** An instant when clocks in Malaysia show this hour. */
 const clock = hour => Date.UTC(2026, 11, 27) + (hour - 8) * HOUR;
 const sample = (temperature, humidity, lowCloud, visibility = 20_000) => ({ temperature, humidity, lowCloud, visibility });
-const weather = (at, top = sample(12, 90, 50), foot = sample(20, 90, 50)) => ({ at, top, foot });
+const weather = (at, top = sample(12, 90, 50), foot = sample(20, 90, 50)) => ({ at, top, foot, cloud: null, rain: [], dust: null });
 
 test('the hour is that of Malaysia, wherever the player is', () => {
   assert.equal(malaysiaHour(Date.UTC(2026, 11, 27, 16, 30)), 0.5);
@@ -56,4 +56,20 @@ test('kabus comes with damp, cold air and low cloud, and stays within 0 and 1', 
     const k = kabusOf(sample(t, h, c, v), usual);
     assert.ok(k >= 0 && k <= 1, `${t} ${h} ${c} ${v}: ${k}`);
   }
+});
+
+test('an answer from before the rain, or with a broken part, keeps everything else', () => {
+  const { at, top, foot } = weather(5), step = { at: 900_000, mm: 0.4, storm: false };
+  assert.deepEqual(parseWeather({ at, top, foot }), { at, top, foot, cloud: null, rain: [], dust: null });
+  assert.deepEqual(parseWeather({ at, top, foot, cloud: 80, rain: [step], dust: 12 }), { at, top, foot, cloud: 80, rain: [step], dust: 12 });
+  for (const bad of [{ ...step, mm: -1 }, { ...step, mm: 500 }, { ...step, mm: 'much' }, { mm: 1, storm: false }, { ...step, storm: 1 }, null])
+    assert.deepEqual(parseWeather({ at, top, foot, cloud: 80, rain: [step, bad], dust: 12 }), { at, top, foot, cloud: 80, rain: [], dust: 12 }, JSON.stringify(bad));
+  for (const rain of ['wet', {}, Array(41).fill(step), [step, step], [{ ...step, at: 1_800_000 }, step]]) assert.deepEqual(parseWeather({ at, top, foot, rain }).rain, []);
+  assert.equal(parseWeather({ at, top, foot, cloud: 180, dust: -4 }).cloud, null);
+  assert.equal(parseWeather({ at, top, foot, cloud: 180, dust: -4 }).dust, null);
+});
+
+test('the usual weather has no rain and no haze', () => {
+  const { rain, dust } = usualWeather(clock(15));
+  assert.deepEqual([rain, dust], [[], null]);
 });

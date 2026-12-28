@@ -79,6 +79,8 @@ export abstract class Vehicle {
   tireSlip = 0;
   rpm = 950;
   boost = 0;
+  /** Share of its dry grip that the road leaves the tires. */
+  surface = 1;
   /** Driving aids at work in the last step, for the lamps on the dashboard. */
   aids = { abs: false, stability: false };
   protected p = new Vector3();

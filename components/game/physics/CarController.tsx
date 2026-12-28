@@ -20,6 +20,7 @@ import { countJump, honk, localCar, stopLocalCar, turnBeam } from "../multiplaye
 import { spotAt, spotFrame } from "../environment/parkingSpot";
 import { carBody, carPlace, movedCar } from "./carBody";
 import { GroundHold } from "./groundHold";
+import { RoadGrip } from "./roadGrip";
 import { ParkingBrake } from "./parkingBrake";
 import { RouteTracker } from "./routeTracker";
 import { StartHold, startHold } from "./startHold";
@@ -34,6 +35,8 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
+import { roadInRace, useRaceStore } from "../race/useRaceStore";
+import { skiesNow } from "../weather/useWeatherStore";
 import { resolveDrive } from "./driveDirection";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
@@ -81,6 +84,9 @@ export function CarController({ route }: Props) {
     return placed;
   });
   const [parking] = useState(() => new ParkingBrake());
+  const [grip] = useState(() => new RoadGrip());
+  // How wet the weather has made the road.
+  const roadWet = useRef(0);
   const [stray] = useState(() => new StrayWatch());
   const [crash] = useState(() => new CrashWatch());
   const [startLine] = useState(() => new StartHold());
@@ -244,7 +250,9 @@ export function CarController({ route }: Props) {
       forgetCrash();
       startLine.release();
     }
-    if (tracker && sim.current.routeStep++ % ROUTE_STEPS === 0) {
+    const measuring = sim.current.routeStep++ % ROUTE_STEPS === 0;
+    if (measuring) roadWet.current = skiesNow(position.y, null).wet;
+    if (tracker && measuring) {
       const at = new Vector3().copy(position);
       tracker.follow(
         at,
@@ -348,6 +356,7 @@ export function CarController({ route }: Props) {
     controls.current.braking = drive.braking || isHandbrake;
     controls.current.handbrake = isHandbrake;
 
+    v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));
     const touched = rawThrottle > 0 || rawBrake > 0 || steer !== 0 || isHandbrake;
     v.step(
       rb,
@@ -406,6 +415,7 @@ export function CarController({ route }: Props) {
       multiplier: score.multiplier,
       drifting: score.active,
       grounded: v.grounded,
+      grip: v.surface,
       abs: state.absLamp > 0,
       stability: state.stabilityLamp > 0,
     });

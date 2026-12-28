@@ -118,7 +118,7 @@ export type Player = { slot: number; name: string; build: string };
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string }
+  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true }
   | RaceRequest
   | { t: "profile"; name: string; build: string }
   | { t: "ping"; at: number };
@@ -177,7 +177,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (!profile) return null;
   if (value.t === "profile") return { t: "profile", ...profile };
   if (value.v !== PROTOCOL || typeof value.token !== "string" || !/^[\w-]{8,64}$/.test(value.token)) return null;
-  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }), ...(isKey(value.key) && { key: value.key }) };
+  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }), ...(isKey(value.key) && { key: value.key }), ...(value.wet === true && { wet: true as const }) };
 }
 
 export function parseServerMessage(text: string): ServerMessage | null {

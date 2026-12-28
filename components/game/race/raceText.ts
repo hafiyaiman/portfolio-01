@@ -15,11 +15,12 @@ export function formatTime(ms: number): string {
 /** The metres still to drive. */
 export const toGo = (metres: number) => `${Math.round(metres) < 1000 ? `${Math.round(metres)} m` : `${(metres / 1000).toFixed(1)} km`} to go`;
 
-export function popupText({ kind, route, by, closes }: RaceView, now: number, drifts: boolean) {
+export function popupText({ kind, route, road, by, closes }: RaceView, now: number, drifts: boolean) {
+  const wet = road === "wet";
   const seconds = Math.max(0, Math.ceil(-since(now, closes) / 1000)), needsS15 = kind === "drift" && !drifts;
   return {
     title: `${by} wants to race: ${kind === "time" ? "Time attack" : "Drift"}`,
-    text: `${needsS15 ? "Your car scores no points." : `${RACE_ROUTES[route].way}.`} Starts in ${seconds} s`,
+    text: `${needsS15 ? `Your car scores no points.${wet ? " Wet road." : ""}` : `${RACE_ROUTES[route].way}${wet ? ", wet road" : ""}.`} Starts in ${seconds} s`,
     join: needsS15 ? "Join in the S15" : "Join",
   };
 }

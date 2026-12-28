@@ -1,6 +1,7 @@
 import { Color, MathUtils, Vector3 } from "three";
 import { clearLegs, CLIMB_WIDTH_HALF, climbSurfaceAt } from "../environment/climb.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
+import type { Skies } from "../weather/skies.ts";
 import type { Quality } from "./quality";
 
 export const SKY = {
@@ -34,10 +35,10 @@ export const REFLECTIONS: Record<Quality["reflections"], { size: number; everyFr
   high: { size: 256, everyFrames: 1 },
 };
 
-export const EFFECTS: Record<Quality["effects"], { smokeParticles: number }> = {
-  low: { smokeParticles: 48 },
-  medium: { smokeParticles: 100 },
-  high: { smokeParticles: 160 },
+export const EFFECTS: Record<Quality["effects"], { smokeParticles: number; rainDrops: number }> = {
+  low: { smokeParticles: 48, rainDrops: 600 },
+  medium: { smokeParticles: 100, rainDrops: 1800 },
+  high: { smokeParticles: 160, rainDrops: 3600 },
 };
 
 /** Mist wisps drawn, as a share of those placed along the road. */
@@ -64,21 +65,23 @@ const CLOUD_SEA = -390, CLOUD_SEA_BELOW = 380;
 export type Air = { haze: Color; zenith: Color; density: number; clarity: number; sea: number; sun: number; fill: number; sunColor: Color; wisps: number;
   /** Sky just above the haze, and what the colours of clouds and far land are multiplied by. */
   horizon: Color; cloud: Color; land: Color;
+  /** How far clouds close the sky, 0 to 1. */
+  cover: number;
 };
 /** How far night has come and how warm the light is, both 0 to 1. */
 export type Daylight = { night: number; dusk: number };
 
 export function createAir(): Air {
-  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color(), wisps: 1, horizon: new Color(SKY.horizon), cloud: new Color(1, 1, 1), land: new Color(1, 1, 1) };
+  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color(), wisps: 1, horizon: new Color(SKY.horizon), cloud: new Color(1, 1, 1), land: new Color(1, 1, 1), cover: 0 };
 }
 
 const hazeSempah = new Color(SKY.hazeSempah), hazeLow = new Color(SKY.hazeLow), hazeHigh = new Color(SKY.hazeHigh);
 const zenithSempah = new Color(SKY.zenithSempah), zenithLow = new Color(SKY.zenith);
 const sunSempah = new Color("#ffe3b6"), sunLow = new Color("#ffeccb"), sunHigh = new Color("#fbf3e4");
 
-/** The air around the car: clear and warm at Sempah, pale, soft and misty at the resort. `kabus` is how much of it there is,
- * 0 to 1, or null for the same fine afternoon always. Without `daylight` it is afternoon. */
-export function airAt(altitude: number, viewDistance: number, out: Air, kabus: number | null = null, daylight: Daylight | null = null) {
+/** The air around the car: clear and warm at Sempah, pale, soft and misty at the resort. Without `skies` it is
+ * a fine day, and without `daylight` afternoon. */
+export function airAt(altitude: number, viewDistance: number, out: Air, skies: Skies | null = null, daylight: Daylight | null = null) {
   const climb = MathUtils.smoothstep(altitude, SEMPAH, LOWEST), height = MathUtils.smoothstep(altitude, LOWEST, HIGHEST);
   out.haze.copy(hazeSempah).lerp(hazeLow, climb).lerp(hazeHigh, height);
   out.zenith.copy(zenithSempah).lerp(zenithLow, climb).lerp(out.haze, 0.7 * height);
@@ -96,8 +99,13 @@ export function airAt(altitude: number, viewDistance: number, out: Air, kabus: n
   out.horizon.set(SKY.horizon);
   out.cloud.setRGB(1, 1, 1);
   out.land.setRGB(1, 1, 1);
+  out.cover = skies ? MathUtils.smoothstep(skies.cloud, 0.3, 1) : 0;
+  const kabus = skies?.mist ?? null;
   if (kabus !== null) addKabus(out, kabus, thinnest, mist);
-  if (daylight && (daylight.night || daylight.dusk)) addNight(out, daylight, MathUtils.smoothstep(kabus ?? 0, 0, 1));
+  if (skies?.haze) addHaze(out, skies.haze, thinnest);
+  if (skies && (out.cover || skies.rain || skies.storm)) addClouds(out, skies, thinnest);
+  // Clouds and rain catch the lamps of the resort as kabus does, only less.
+  if (daylight && (daylight.night || daylight.dusk)) addNight(out, daylight, Math.max(MathUtils.smoothstep(kabus ?? 0, 0, 1), 0.5 * out.cover, 0.6 * (skies?.haze ?? 0)), out.cover, skies?.storm ?? 0);
   return out;
 }
 
@@ -114,13 +122,58 @@ function addKabus(out: Air, kabus: number, thinnest: number, mist: number) {
   out.wisps = 0.3 + 0.8 * MathUtils.smoothstep(kabus, 0, 0.6);
 }
 
+/** Lightning in the clouds lights the air and the land for a moment, by less than a third of the day. */
+export function addFlash(out: Air, light: number) {
+  if (light <= 0) return out;
+  out.fill += 0.7 * light;
+  out.haze.r += 0.035 * light;
+  out.haze.g += 0.042 * light;
+  out.haze.b += 0.058 * light;
+  return out;
+}
+
+const jerebuHaze = new Color("#b5a184"), jerebuZenith = new Color("#a79c8b"), jerebuSun = new Color("#ff9a4a");
+
+/** Smoke of far fires: brown air that swallows the hills and turns the sun orange. */
+function addHaze(out: Air, haze: number, thinnest: number) {
+  out.density = Math.max(thinnest, Math.min(KABUS, Math.hypot(out.density, 0.0068 * haze)));
+  out.haze.lerp(jerebuHaze, 0.9 * haze);
+  out.horizon.lerp(jerebuHaze, 0.95 * haze);
+  out.zenith.lerp(jerebuZenith, 0.85 * haze);
+  out.cloud.lerp(jerebuCloud, haze);
+  out.land.lerp(jerebuCloud, 0.6 * haze);
+  out.sunColor.lerp(jerebuSun, 0.75 * haze);
+  out.sun *= 1 - 0.6 * haze;
+  out.clarity *= 1 - 0.93 * haze;
+}
+const jerebuCloud = new Color(0.82, 0.72, 0.58);
+
+const cloudyAir = new Color("#b3bfc6"), rainyAir = new Color("#8e9ba3"), stormyAir = new Color("#5d6972"), cloudyZenith = new Color("#a3b0ba"), rainyZenith = new Color("#7f8c96"), stormyZenith = new Color("#434e59"), whiteLight = new Color("#e8eef2");
+/** Rain at its heaviest hides the road beyond this. */
+const RAIN = 0.0078;
+
+/** A closed sky takes the sun and spreads its light, and rain and storm darken it. */
+function addClouds(out: Air, { rain, storm }: Skies, thinnest: number) {
+  const { cover } = out;
+  out.haze.lerp(cloudyAir, 0.6 * cover).lerp(rainyAir, 0.8 * rain).lerp(stormyAir, 0.8 * storm);
+  out.horizon.lerp(cloudyAir, 0.85 * cover).lerp(rainyAir, 0.9 * rain).lerp(stormyAir, 0.9 * storm);
+  out.zenith.lerp(cloudyZenith, 0.9 * cover).lerp(rainyZenith, 0.9 * rain).lerp(stormyZenith, 0.9 * storm);
+  out.cloud.multiplyScalar((1 - 0.12 * cover) * (1 - 0.3 * rain) * (1 - 0.4 * storm));
+  out.land.multiplyScalar((1 - 0.25 * cover) * (1 - 0.3 * rain) * (1 - 0.35 * storm));
+  out.sunColor.lerp(whiteLight, 0.7 * cover);
+  out.sun *= (1 - 0.8 * cover) * (1 - 0.5 * rain) * (1 - 0.5 * storm);
+  out.fill *= (1 + 0.12 * cover) * (1 - 0.25 * rain) * (1 - 0.3 * storm);
+  out.clarity *= (1 - 0.25 * cover) * (1 - 0.6 * rain);
+  out.density = Math.max(out.density, Math.max(thinnest, RAIN * rain ** 0.8));
+}
+
 const duskHaze = new Color("#e9a97c"), duskZenith = new Color("#5f6896"), duskSun = new Color("#ff9450"), duskCloud = new Color(1, 0.7, 0.6), duskLand = new Color(0.8, 0.6, 0.58);
 // Kabus at night is lit from below by the lamps of the resort.
 const nightHaze = new Color("#1b2536"), nightKabus = new Color("#323b48"), nightZenith = new Color("#070b16"), moonlight = new Color("#a9c1ee"), nightCloud = new Color(0.035, 0.045, 0.07), nightLand = new Color(0.03, 0.045, 0.07);
 const nightAir = new Color();
 
-function addNight(out: Air, { night, dusk }: Daylight, thick: number) {
-  const warm = dusk * (1 - 0.6 * thick);
+function addNight(out: Air, { night, dusk }: Daylight, thick: number, cover: number, storm: number) {
+  const warm = dusk * (1 - 0.6 * thick) * (1 - 0.6 * cover);
   out.haze.lerp(duskHaze, 0.6 * warm);
   out.horizon.lerp(duskHaze, 0.8 * warm);
   out.zenith.lerp(duskZenith, 0.6 * warm);
@@ -136,8 +189,8 @@ function addNight(out: Air, { night, dusk }: Daylight, thick: number) {
   out.sunColor.lerp(moonlight, night);
   out.cloud.lerp(nightCloud, night);
   out.land.lerp(nightLand, night);
-  out.sun = MathUtils.lerp(out.sun, 0.2 * (1 - 0.5 * thick), night);
-  out.fill = MathUtils.lerp(out.fill, 0.36, night);
+  out.sun = MathUtils.lerp(out.sun, 0.2 * (1 - 0.5 * thick) * (1 - 0.6 * cover), night);
+  out.fill = MathUtils.lerp(out.fill, 0.36 * (1 - 0.15 * storm), night);
 }
 
 /** The land around the course as one mesh: metres, light 0-255, and corners of upward-facing triangles. `coarse` is the
@@ -257,19 +310,20 @@ export function cameraFar(viewDistance: number) {
   return viewDistance + 100;
 }
 
-// The axes Matrix4.lookAt gives the shadow camera when up is +Y.
-const shadowRight = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
-const shadowUp = new Vector3().crossVectors(SUN_DIRECTION, shadowRight);
+const up = new Vector3(0, 1, 0), shadowRight = new Vector3(), shadowUp = new Vector3();
 
 /** Moves a shadow camera target only in whole texels, so edges do not shimmer. */
-export function snapToTexel(target: Vector3, texel: number, out: Vector3) {
-  const right = Math.round(target.dot(shadowRight) / texel) * texel;
-  const up = Math.round(target.dot(shadowUp) / texel) * texel;
-  const depth = target.dot(SUN_DIRECTION);
+export function snapToTexel(target: Vector3, texel: number, out: Vector3, sun: Vector3 = SUN_DIRECTION) {
+  // The axes Matrix4.lookAt gives the shadow camera when up is +Y.
+  shadowRight.crossVectors(up, sun).normalize();
+  shadowUp.crossVectors(sun, shadowRight);
+  const across = Math.round(target.dot(shadowRight) / texel) * texel;
+  const along = Math.round(target.dot(shadowUp) / texel) * texel;
+  const depth = target.dot(sun);
   return out.set(0, 0, 0)
-    .addScaledVector(shadowRight, right)
-    .addScaledVector(shadowUp, up)
-    .addScaledVector(SUN_DIRECTION, depth);
+    .addScaledVector(shadowRight, across)
+    .addScaledVector(shadowUp, along)
+    .addScaledVector(sun, depth);
 }
 
 /** Per frame: which cube face to draw, if any, and whether a finished cube is
@@ -326,14 +380,20 @@ export function placeBlob(
 }
 
 /** RGBA sRGB pixels of a hazy equirectangular sky. Row 0 looks straight down. */
-export function skyPixels(width: number, height: number, daylight: Daylight = { night: 0, dusk: 0 }) {
+export function skyPixels(width: number, height: number, { night, dusk, cover, gloom, haze: smoke } = { night: 0, dusk: 0, cover: 0, gloom: 0, haze: 0 }, sun: Vector3 = SUN_DIRECTION) {
   const pixels = new Uint8Array(width * height * 4);
   const ground = new Color(GROUND_LIGHT), zenith = new Color(SKY.zenith), white = new Color("#ffffff");
   const haze = hazeLow.clone().lerp(new Color(SKY.horizon), 0.5);
-  const color = new Color(), row = new Color(), direction = new Vector3(), { night, dusk } = daylight;
-  haze.lerp(duskHaze, 0.7 * dusk).lerp(nightHaze, night);
-  zenith.lerp(duskZenith, 0.6 * dusk).lerp(nightZenith, night);
+  const color = new Color(), row = new Color(), direction = new Vector3();
+  if (cover || gloom || smoke) {
+    haze.lerp(jerebuHaze, 0.9 * smoke).lerp(cloudyAir, 0.85 * cover).lerp(stormyAir, 0.8 * gloom);
+    zenith.lerp(jerebuZenith, 0.85 * smoke).lerp(cloudyZenith, 0.9 * cover).lerp(stormyZenith, 0.8 * gloom);
+    ground.multiplyScalar((1 - 0.25 * cover) * (1 - 0.4 * gloom));
+  }
+  haze.lerp(duskHaze, 0.7 * dusk * (1 - 0.6 * cover)).lerp(nightHaze, night);
+  zenith.lerp(duskZenith, 0.6 * dusk * (1 - 0.6 * cover)).lerp(nightZenith, night);
   ground.multiplyScalar(1 - 0.4 * dusk).lerp(nightLand, night);
+  const shine = (1 - 0.94 * night) * (1 - 0.95 * cover) * (1 - 0.6 * smoke);
   for (let y = 0; y < height; y++) {
     const elevation = ((y + 0.5) / height - 0.5) * Math.PI, up = Math.sin(elevation);
     if (up < 0) row.copy(haze).lerp(ground, Math.min(1, -up * 5));
@@ -343,7 +403,7 @@ export function skyPixels(width: number, height: number, daylight: Daylight = { 
       const azimuth = ((x + 0.5) / width - 0.5) * Math.PI * 2;
       direction.set(Math.cos(azimuth) * Math.cos(elevation), up, Math.sin(azimuth) * Math.cos(elevation));
       // Only the glow round the sun differs within a row, and this runs in the middle of a drive at dusk.
-      const glow = (1 - 0.94 * night) * Math.max(0, direction.dot(SUN_DIRECTION)) ** 48, at = (y * width + x) * 4;
+      const glow = shine * Math.max(0, direction.dot(sun)) ** 48, at = (y * width + x) * 4;
       const hex = glow < 1e-5 ? plain : color.copy(row).lerp(white, glow).getHex();
       pixels[at] = hex >> 16;
       pixels[at + 1] = (hex >> 8) & 255;
