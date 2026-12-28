@@ -1,0 +1,58 @@
+import { CARS } from "../garage/cars.ts";
+import type { CarId } from "../garage/catalog.ts";
+import type { RaceKind } from "../multiplayer/raceMessages.ts";
+import type { ListReply, ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
+import { aheadBy, everyRow, ordinal, showName } from "./scoreText.ts";
+import type { Trouble } from "./useScoreStore.ts";
+
+export type BoardPlace = "global" | "room";
+type Now = {
+  status: "loading" | "ready" | Trouble;
+  lists: ListReply | null;
+  place: BoardPlace;
+  kind: RaceKind;
+  /** Only results in this car. Null for all cars. */
+  car: CarId | null;
+};
+
+const SHORT = 8, TOP = 3, AROUND = 2;
+
+/** The rows to show. Unless all are wanted, a long list is cut to its first places and those around the player. */
+export function boardView(list: ScoreList, all: boolean): (ScoreRow | "gap")[] {
+  const rows = everyRow(list), mine = rows.find(({ you }) => you);
+  const shown = all || (list.of ?? rows.length) <= SHORT ? rows
+    : !mine || mine.place <= TOP + AROUND + 1 ? list.rows.slice(0, SHORT)
+    : rows.filter(({ place }) => place <= TOP || Math.abs(place - mine.place) <= AROUND);
+  return shown.flatMap((row, i) => (i && row.place !== shown[i - 1].place + 1 ? ["gap" as const, row] : [row]));
+}
+
+/** How far a row is behind the one above it. Nothing after a gap. */
+export function gapText(kind: RaceKind, row: ScoreRow, above?: ScoreRow): string {
+  return above ? `${kind === "time" ? "+" : "-"}${aheadBy(kind, above, row)}` : "";
+}
+
+/** "7th of 23. 4.4 s behind Farah." Nothing for a player without a result. */
+export function standingText(list: ScoreList, kind: RaceKind): string {
+  const rows = everyRow(list), at = rows.findIndex(({ you }) => you), mine = rows[at], above = rows[at - 1];
+  if (!mine) return "";
+  const where = `${ordinal(mine.place)}${list.of === undefined ? "" : ` of ${list.of}`}.`;
+  return above?.place === mine.place - 1 ? `${where} ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} behind ${showName(above, rows)}.` : where;
+}
+
+const inTrouble = ({ status }: Now) => status === "failed" || status === "daily";
+const listOf = ({ lists, place, kind }: Now) => lists?.[place]?.[kind];
+
+/** Stands in the place of the list while there is none to show. */
+export function boardMessage(now: Now): string {
+  if (now.status === "failed") return "The leaderboard could not be loaded. Check your connection and try again.";
+  if (now.status === "daily") return "The leaderboard has reached today's limit. It opens again at 8:00 am Malaysia time.";
+  return listOf(now) ? "" : "Loading the leaderboard.";
+}
+
+/** Stands in the place of a list without anyone on it. */
+export function boardEmpty(now: Now): string {
+  if (inTrouble(now) || listOf(now)?.rows.length !== 0) return "";
+  const where = now.place === "room" ? " in this room" : "";
+  if (now.car && now.kind === "time") return `No times in the ${CARS[now.car].short} yet${where}. Set the first one.`;
+  return now.kind === "time" ? `No times yet${where}. Finish a time attack to be the first.` : `No points yet${where}. Finish a drift race to be the first.`;
+}

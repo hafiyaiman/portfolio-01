@@ -9,6 +9,7 @@ const read = value => parseScoreRequest(JSON.stringify(value));
 test('requests are read, and names cleaned', () => {
   assert.deepEqual(read({ t: 'list', key }), { t: 'list', key, route: 'full' }, 'a page from before the routes');
   assert.deepEqual(read({ t: 'list', key, route: 'half', room: run }), { t: 'list', key, route: 'half', room: run });
+  assert.deepEqual(read({ t: 'list', key, car: 'myvi', room: run }), { t: 'list', key, route: 'full', room: run, car: 'myvi' });
   for (const car of ['saga', 'x50', 'axia', 'myvi']) assert.equal(read({ t: 'start', key, kind: 'time', car })?.car, car);
   assert.deepEqual(read({ t: 'start', key, kind: 'time', car: 's70', more: 1 }), { t: 'start', key, kind: 'time', route: 'full', car: 's70' });
   assert.equal(read({ t: 'start', key, kind: 'drift', route: 'downhill', car: 's15' }).route, 'downhill');
@@ -21,7 +22,7 @@ test('requests are read, and names cleaned', () => {
 
 test('anything else is refused', () => {
   for (const bad of [
-    { t: 'list' }, { t: 'list', key: 'short' }, { t: 'list', key: `${key}'` }, { t: 'list', key, room: 'x' }, { t: 'list', key, route: 'x' }, { t: 'start', key, kind: 'x', car: 's15' }, { t: 'start', key, kind: 'time', car: 'gtr' },
+    { t: 'list' }, { t: 'list', key: 'short' }, { t: 'list', key: `${key}'` }, { t: 'list', key, room: 'x' }, { t: 'list', key, route: 'x' }, { t: 'list', key, car: 'bus' }, { t: 'list', key, car: null }, { t: 'start', key, kind: 'x', car: 's15' }, { t: 'start', key, kind: 'time', car: 'gtr' },
     { t: 'start', key, kind: 'drift', car: 's70' }, { t: 'start', key, kind: 'drift', car: 'myvi' }, { t: 'start', key, kind: 'time', car: 'toString' }, { t: 'progress', key, run, metres: -1, points: 0 }, { t: 'progress', key, run: 1, metres: 1, points: 0 },
     { t: 'finish', key, run, name: '', time: 1, points: 0 }, { t: 'finish', key, run, name: 'Ali', time: '1', points: 0 }, { t: 'show', key, show: 1 },
     { t: 'owner', owner: 'secret', act: 'block' }, { t: 'owner', owner: 'secret', act: 'drop', number: 1 }, { t: 'x', key }, null, [],
@@ -38,6 +39,14 @@ test('lists are read, and broken ones are not', () => {
   assert.deepEqual(parseListReply({ global: lists, room: lists, shown: false }), { global: lists, room: lists, shown: false });
   for (const bad of [null, {}, { global: lists }, { global: { time: lists.time }, shown: true }, { global: { ...lists, time: { rows: [{ ...row, result: 'x' }], own: null } }, shown: true }])
     assert.equal(parseListReply(bad), null);
+});
+
+test('a newer server says how many there are and who is around the player', () => {
+  const near = [{ ...row, place: 54 }, { ...row, place: 55, you: true }], time = { rows: [row], own: near[1], of: 60, near };
+  assert.deepEqual(parseListReply({ global: { ...lists, time }, shown: true }).global.time, time);
+  for (const bad of [{ near: [{ ...row, place: 0 }] }, { near: 'x' }, { of: -1 }, { of: 1.5 }, { of: '3' }])
+    assert.equal(parseListReply({ global: { ...lists, time: { ...time, ...bad } }, shown: true }), null, JSON.stringify(bad));
+  assert.equal(parseListReply({ global: { ...lists, time: { rows: [], own: null, of: 0 } }, shown: true }).global.time.of, 0);
 });
 
 test('news about a result', () => {

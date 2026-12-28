@@ -9,7 +9,7 @@ process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
 
 const { ownKey } = await import('../multiplayer/connection.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
-const { followSolo, hearRoomScore, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
+const { fetchList, followSolo, hearRoomScore, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
 const { useScoreStore } = await import('./useScoreStore.ts');
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -49,7 +49,7 @@ test('a run alone is told at Go, at each kilometre and at the finish', async () 
   followSolo(run, 's70', 'Ali');
   assert.equal(state().news, 'sending');
   await settle(); await settle();
-  assert.deepEqual(asked.slice(3), [{ t: 'finish', key: ownKey(), run: 'abcdefghjkmn', name: 'Ali', time: 500_000, points: 0 }]);
+  assert.deepEqual(asked.slice(3).filter(({ t }) => t !== 'list'), [{ t: 'finish', key: ownKey(), run: 'abcdefghjkmn', name: 'Ali', time: 500_000, points: 0 }]);
   assert.deepEqual(state().news, counted);
 });
 
@@ -161,4 +161,63 @@ test('turning to another route while hiding is under way keeps the new route', a
   tell();
   await hiding;
   assert.equal(state().lists.global.time.rows[0].name, 'half');
+});
+
+test('the list of one car is another list, and stays chosen while hiding', async () => {
+  server({ list: { global: lists, shown: true } });
+  await loadScores(null, 'full');
+  const wait = loadScores(null, 'full', 'myvi');
+  assert.equal(state().lists, null, 'the old rows are not those of the Myvi');
+  await wait;
+  await showMe(false);
+  assert.deepEqual(asked.filter(({ t }) => t === 'list').map(({ car }) => car), [undefined, 'myvi', 'myvi']);
+});
+
+test('a list can be fetched without turning the leaderboard', async () => {
+  server({ list: { global: lists, shown: true } });
+  await loadScores(null, 'half');
+  const before = state();
+  assert.deepEqual(await fetchList(null, 'full', 'saga'), { global: lists, shown: true });
+  assert.deepEqual([asked.at(-1).route, asked.at(-1).car, state() === before], ['full', 'saga', true]);
+  server({ list: () => { throw new TypeError('offline'); } });
+  assert.equal(await fetchList(null, 'full'), null);
+});
+
+test('after a counted run alone the list it stands on is asked for once', async () => {
+  const slower = { ...counted, global: { ...counted.global, improved: false } };
+  for (const [news, car, name] of [[counted, undefined, 'all'], [slower, 's15', 'inCar']]) {
+    server({ start: { run: 'abcdefghjkmn' }, finish: news, list: { global: lists, shown: true } });
+    followSolo({ kind: 'time', route: 'half', farthest: 9000, time: 500_000, points: 0 }, 's15', 'Ali');
+    for (let i = 0; i < 6; i++) await settle();
+    const wanted = asked.filter(({ t }) => t === 'list');
+    assert.deepEqual(wanted.map(({ car, route }) => [car, route]), [[car, 'half']]);
+    assert.deepEqual(state().around, { all: null, inCar: null, [name]: lists.time });
+  }
+});
+
+test('a list that comes after the next race began is not shown', async () => {
+  let answer;
+  server({ start: { run: 'abcdefghjkmn' }, finish: counted, list: () => new Promise(done => { answer = done; }) });
+  followSolo({ kind: 'time', route: 'full', farthest: 13000, time: 500_000, points: 0 }, 's15', 'Ali');
+  for (let i = 0; i < 6; i++) await settle();
+  followSolo({ kind: 'time', route: 'full', farthest: 60, time: null, points: 0 }, 's15', 'Ali');
+  answer({ global: lists, shown: true });
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(state().around, null);
+});
+
+test('a server that knows lists of one car is remembered while the next list loads or fails', async () => {
+  const known = { ...lists, time: { rows: [], own: null, of: 0 }, drift: { rows: [], own: null, of: 0 } };
+  server({ list: { global: lists, shown: true } });
+  await loadScores(null, 'full');
+  assert.equal(state().perCar, false, 'an older server');
+  server({ list: { global: known, shown: true } });
+  await loadScores(null, 'half');
+  assert.equal(state().perCar, true);
+  const next = loadScores(null, 'full', 'myvi');
+  assert.deepEqual([state().lists, state().perCar], [null, true]);
+  await next;
+  server({ list: () => { throw new TypeError('offline'); } });
+  await loadScores(null, 'half');
+  assert.deepEqual([state().status, state().perCar], ['failed', true]);
 });

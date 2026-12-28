@@ -4,6 +4,7 @@ import { useGarageStore } from "../garage/useGarageStore.ts";
 import { raceToResume, receiveRace } from "../race/useRaceStore.ts";
 import { hearRoomScore } from "../scores/useScoreStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
+import { useStage } from "../ui/stageStore.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
   cleanName, CLOSE, decodeState, encodeState, isRoomCode, newRoomCode, parseServerMessage, PROTOCOL,
@@ -35,6 +36,8 @@ const FIRST_TRIES = 3;
 const PING_EVERY_MS = 10_000, PONG_WITHIN_MS = 5000, WELCOME_WITHIN_MS = 8000;
 /** Bytes that may wait in the socket. More means the network has stalled. */
 const MOST_WAITING = 256;
+/** The server hears of a new car only so often, and whoever turns through them on Home is quicker. */
+const PICKED_AFTER_MS = 1000;
 
 let socket: WebSocket | null = null;
 let failures = 0;
@@ -46,6 +49,7 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let welcomeTimer: ReturnType<typeof setTimeout> | undefined;
 let pongTimer: ReturnType<typeof setTimeout> | undefined;
 let pingTimer: ReturnType<typeof setInterval> | undefined;
+let profileTimer: ReturnType<typeof setTimeout> | undefined;
 let burst: ReturnType<typeof setTimeout>[] = [];
 let stopWatching: (() => void) | null = null;
 const packet = encodeState(localCar.state);
@@ -115,17 +119,23 @@ const ownBuild = () => encodeBuild(useGarageStore.getState().build);
 function say(message: ClientMessage) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
 }
-export const sendRace = (message: RaceRequest) => say(message);
+/** The car first, which may have changed just now. */
+export function sendRace(message: RaceRequest) {
+  sendProfile();
+  say(message);
+}
 const profile = () => ({ name: get().name, build: ownBuild() });
 
 function sendProfile() {
+  clearTimeout(profileTimer);
   if (get().status !== "joined" || told === JSON.stringify(profile())) return;
   told = JSON.stringify(profile());
   say({ t: "profile", ...profile() });
 }
 
 export function localStatus(): Status {
-  if (useGarageStore.getState().open) return "workshop";
+  // Friends read "In the menus".
+  if (useGarageStore.getState().open || useStage.getState().stage === "start") return "workshop";
   if (document.hidden) return "away";
   return useGameStore.getState().paused ? "paused" : "driving";
 }
@@ -231,6 +241,7 @@ function end(status: RoomStatus) {
   dropSocket(1000);
   clearTimeout(retryTimer);
   clearInterval(pingTimer);
+  clearTimeout(profileTimer);
   stopWatching?.();
   stopWatching = null;
   failures = 0;
@@ -279,7 +290,7 @@ function connect() {
   };
 }
 
-/** Pausing, hiding the tab and the workshop stop the frames, so they are reported from here. */
+/** Pausing, hiding the tab, Home and the workshop stop the frames, so they are reported from here. */
 function watch() {
   let status = localStatus();
   let build = useGarageStore.getState().build;
@@ -295,8 +306,15 @@ function watch() {
     const next = useGarageStore.getState().build;
     if (next !== build) {
       build = next;
-      sendProfile();
+      if (useStage.getState().stage === "start") {
+        clearTimeout(profileTimer);
+        profileTimer = setTimeout(sendProfile, PICKED_AFTER_MS);
+      } else sendProfile();
     }
+    check();
+  };
+  const stage = () => {
+    if (useStage.getState().stage === "drive") sendProfile();
     check();
   };
   const offline = () => { if (socket) lost(); };
@@ -305,7 +323,7 @@ function watch() {
     check();
     if (!document.hidden) pingBurst();
   };
-  const unsubscribe = [useGameStore.subscribe(check), useGarageStore.subscribe(garage)];
+  const unsubscribe = [useGameStore.subscribe(check), useGarageStore.subscribe(garage), useStage.subscribe(stage)];
   document.addEventListener("visibilitychange", visible);
   window.addEventListener("offline", offline);
   window.addEventListener("online", online);

@@ -12,7 +12,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const newKey = () => newRoomCode() + newRoomCode();
 const ask = (message, headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(message) });
 const told = async message => { const response = await ask(message); assert.equal(response.status, 200, await response.clone().text()); return response.json(); };
-const listed = async (key, room, route) => { const list = parseListReply(await told({ t: 'list', key, ...(route && { route }), ...(room && { room }) })); assert.ok(list); return list; };
+const listed = async (key, room, route, car) => { const list = parseListReply(await told({ t: 'list', key, ...(route && { route }), ...(room && { room }), ...(car && { car }) })); assert.ok(list); return list; };
 /** By the server's word, because an earlier test player may have the same name. */
 const isOn = ({ rows, own }) => !!own || rows.some(({ you }) => you);
 const names = ({ rows, own }) => [...rows, ...(own ? [own] : [])].map(({ name }) => name);
@@ -23,7 +23,7 @@ assert.equal((await ask({ t: 'list', key: solo }, { Origin: 'https://example.com
 assert.equal((await ask({ t: 'list', key: 'x' })).status, 400);
 assert.equal((await fetch(url)).status, 405);
 assert.equal((await ask({ t: 'owner', owner: 'wrong', act: 'list' })).status, 403);
-assert.deepEqual((await listed(solo, code)).room, { time: { rows: [], own: null }, drift: { rows: [], own: null } });
+assert.deepEqual((await listed(solo, code)).room, { time: { rows: [], own: null, of: 0 }, drift: { rows: [], own: null, of: 0 } });
 console.log('strangers are refused, and an unknown room has an empty list');
 
 const quick = await told({ t: 'start', key: cheat, kind: 'time', car: 's15' });
@@ -103,7 +103,10 @@ const results = await Promise.allSettled([
     assert.equal(news.counted, true);
     const on = async route => names((await listed(down, undefined, route)).global.time).includes(name('down'));
     assert.deepEqual([await on('downhill'), await on('descent'), await on('full')], [true, false, false]);
-    console.log('a run down the mountain counts on its own list only');
+    const [all, own, other] = await Promise.all([undefined, 's70', 'myvi'].map(async car => (await listed(down, undefined, 'downhill', car)).global.time));
+    assert.ok(isOn(all) && isOn(own) && !isOn(other));
+    assert.ok(own.of >= 1 && all.of >= own.of && own.rows.every(({ car }) => car === 's70'));
+    console.log('a run down the mountain counts on its own list only, and on the list of its car');
   }),
   raceInRoom(),
 ]);

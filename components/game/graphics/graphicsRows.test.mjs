@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SETTINGS, PRESETS } from './quality.ts';
-import { buildGraphicsRows } from '../ui/graphicsRows.ts';
+import { buildGraphicsRows, weatherRow } from '../ui/graphicsRows.ts';
 
 function setup(change = {}, autoLevel = 'medium', weather = 'real') {
   const calls = [];
   const record = name => value => calls.push([name, value]);
-  const rows = buildGraphicsRows(
+  const { rows: main, advanced } = buildGraphicsRows(
     { settings: { ...DEFAULT_SETTINGS, ...change }, autoLevel },
     { setPreset: record('preset'), setQuality: record('quality'), setOption: record('option') },
-    { mode: weather, setMode: record('weather') },
   );
+  const rows = [...main, ...advanced, weatherRow(weather, record('weather'))];
   return { calls, rows, row: label => rows.find(r => r.label === label) };
 }
 const custom = change => ({ preset: 'custom', custom: { ...PRESETS.medium, ...change } });
@@ -18,8 +18,8 @@ const custom = change => ({ preset: 'custom', custom: { ...PRESETS.medium, ...ch
 test('rows follow the order of the design and are all cyclers with help', () => {
   const { rows } = setup();
   assert.deepEqual(rows.map(r => r.label), [
-    'Preset', 'Time and weather', 'Frame limit', 'Adaptive resolution', 'Resolution scale', 'View distance',
-    'Vegetation', 'Shadows', 'Reflections', 'Effects', 'Show FPS',
+    'Quality', 'Frame limit', 'Show FPS', 'Adaptive resolution', 'Resolution scale', 'View distance',
+    'Vegetation', 'Shadows', 'Reflections', 'Effects', 'Time and weather',
   ]);
   for (const r of rows) assert.ok(r.isCycler && r.value && r.help && r.prev && r.next && r.run, r.label);
 });
@@ -34,22 +34,22 @@ test('Time and weather turns between Genting as it is and a clear day', () => {
 });
 
 test('Preset names the level Auto is using, but not for a chosen preset', () => {
-  assert.equal(setup().row('Preset').value, 'Auto (medium)');
-  assert.equal(setup({ preset: 'high' }).row('Preset').value, 'High');
-  assert.equal(setup(custom({})).row('Preset').value, 'Custom');
+  assert.equal(setup().row('Quality').value, 'Auto (medium)');
+  assert.equal(setup({ preset: 'high' }).row('Quality').value, 'High');
+  assert.equal(setup(custom({})).row('Quality').value, 'Custom');
 });
 
 test('Preset walks every option in both directions and never lands on Custom', () => {
   const order = ['auto', 'potato', 'low', 'medium', 'high', 'ultra'];
   order.forEach((preset, i) => {
     const { row, calls } = setup({ preset });
-    row('Preset').next();
-    row('Preset').prev();
+    row('Quality').next();
+    row('Quality').prev();
     assert.deepEqual(calls, [['preset', order[(i + 1) % 6]], ['preset', order[(i + 5) % 6]]]);
   });
   const { row, calls } = setup(custom({}));
-  row('Preset').next();
-  row('Preset').prev();
+  row('Quality').next();
+  row('Quality').prev();
   assert.deepEqual(calls, [['preset', 'auto'], ['preset', 'ultra']]);
 });
 

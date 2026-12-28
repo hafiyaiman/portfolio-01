@@ -40,10 +40,10 @@ async function answer(request: ScoreRequest, env: Env): Promise<Response> {
   const scores = scoresOf(env);
   if (request.t === "owner") return await isOwner(env, request.owner) ? Response.json(await scores.owner({ ...request, owner: "" })) : new Response("Forbidden", { status: 403 });
   if (request.t === "list") {
-    const { room, route } = request;
-    if (!room) return Response.json(await scores.list(request.key, route) satisfies ListReply);
-    const [list, blocked] = await Promise.all([scores.list(request.key, route), scores.blocked()]);
-    return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked, route) } satisfies ListReply);
+    const { room, route, car } = request;
+    if (!room) return Response.json(await scores.list(request.key, route, car) satisfies ListReply);
+    const [list, blocked] = await Promise.all([scores.list(request.key, route, car), scores.blocked()]);
+    return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked, route, car) } satisfies ListReply);
   }
   if (request.t === "start") return Response.json({ run: await scores.start(request.key, request.kind, request.car, request.route) });
   if (request.t === "progress") await scores.progress(request.key, request.run, request.metres, request.points);
@@ -192,7 +192,7 @@ export class Lobby extends DurableObject<Env> {
 export class Scores extends DurableObject<Env> {
   private book = new ScoreBook(sqlOf(this.ctx.storage));
 
-  list(key: string, route: RouteId) { return this.book.list(key, route); }
+  list(key: string, route: RouteId, car?: CarId) { return this.book.list(key, route, car); }
   blocked() { return this.book.blockedKeys(); }
   show(key: string, show: boolean) { return this.book.show(key, show); }
   start(key: string, kind: RaceKind, car: CarId, route: RouteId) { return this.book.start(key, kind, car, Date.now(), route); }
@@ -284,10 +284,10 @@ export class Room extends DurableObject<Env> {
   }
 
   /** The results of this room's races, without the players the owner has blocked. */
-  scores(viewer: string, blocked: string[], route: RouteId): ScoreLists {
+  scores(viewer: string, blocked: string[], route: RouteId, car?: CarId): ScoreLists {
     // A room without any stays without a table, also when somebody invents its name.
-    if (this.listUntil() === null) return { time: { rows: [], own: null }, drift: { rows: [], own: null } };
-    return this.results().lists(viewer, key => blocked.includes(key), undefined, route);
+    if (this.listUntil() === null) return { time: { rows: [], own: null, of: 0 }, drift: { rows: [], own: null, of: 0 } };
+    return this.results().lists(viewer, key => blocked.includes(key), undefined, route, car);
   }
 
   private table: ResultTable | null = null;

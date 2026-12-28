@@ -9,20 +9,20 @@ import { useRoomStore } from "../multiplayer/useRoomStore";
 import type { RaceView } from "../multiplayer/raceMessages";
 import { finishOf, RACE_ROUTES, wayOf } from "../multiplayer/raceRoutes";
 import { useGameStore } from "../stores/useGameStore";
-import { scoreLine } from "../scores/scoreText";
+import { resultStanding, scoreLine, showName, type Standings } from "../scores/scoreText";
 import { useScoreStore } from "../scores/useScoreStore";
 import { hudInterval, writeText } from "../ui/hudWrite";
 import { useTouch } from "../ui/useTouch";
 import menu from "../ui/menu.module.css";
+import { openRace } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun } from "./raceRun";
 import { countdownSign } from "./raceSteps";
-import { clockText, listRows, popupText, resultRows, resultTitle } from "./raceText";
+import { clockText, EVENTS, formatPoints, formatTime, listRows, popupText, resultRows, resultTitle } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
 import { ownRacer, startable, useRaceStore, viewOf } from "./useRaceStore";
 import styles from "./RaceHud.module.css";
 
-const EVENTS = { time: "Time attack", drift: "Drift race" } as const;
 export const MISSED = "Missed a part of the road. Recover the car to go on.";
 
 /** Room for four drivers only: a phone, or a low window. */
@@ -119,19 +119,56 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
   </>;
 }
 
-function Result({ race, own, newBest, score }: { race: RaceView; own: number; newBest: boolean; score: string | null }) {
-  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts } = carOf(useGarageStore(state => state.build));
+/** Pauses, because the Race screen is a menu. */
+function changeRace({ kind, route }: RaceView) {
+  control.closeResult();
+  useGameStore.getState().setPaused(true);
+  openRace({ kind, route });
+}
+
+/** How much better a new best is than the one before it. */
+function gained({ kind }: RaceView, result: number, before: number | null) {
+  if (before === null) return null;
+  return kind === "time" ? `${((Math.floor(before / 100) - Math.floor(result / 100)) / 10).toFixed(1)} s faster than before` : `${formatPoints(result - before)} points more than before`;
+}
+
+/** The run alone: its result, and who is next to beat. */
+function Own({ race, result, newBest, standing, score }: { race: RaceView; result: number; newBest: boolean; standing: Standings | null; score: string | null }) {
+  const before = useRaceStore(state => state.before), inWords = (result: number) => (race.kind === "time" ? formatTime(result) : formatPoints(result)), more = newBest ? gained(race, result, before) : null;
+  return <div className={`${styles.own} ${standing?.rows.length ? styles.among : ""}`}>
+    <div>
+      <p className={styles.big}>{inWords(result)}{standing?.place && <span> {standing.place}</span>}</p>
+      {more && <p className={styles.small}>{more}</p>}
+      {(standing?.line || score) && <p className={styles.score}>{standing ? standing.line : score}</p>}
+    </div>
+    {!!standing?.rows.length && <div>
+      {standing.heading && <h3>{standing.heading}</h3>}
+      <ol className={styles.places} aria-label="Your place on the leaderboard">
+        {standing.rows.map(row => <li key={row.place} value={row.place} className={row.you ? styles.you : undefined} aria-current={row.you || undefined}>
+          <span>{row.place}</span><span className={styles.name}>{row.you ? "You" : showName(row, standing.rows)}</span><span>{inWords(row.result)}</span>
+        </li>)}
+      </ol>
+    </div>}
+  </div>;
+}
+
+function Result({ race, own, newBest, standing, score }: { race: RaceView; own: number; newBest: boolean; standing: Standings | null; score: string | null }) {
+  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts, short } = carOf(useGarageStore(state => state.build));
+  const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished";
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
-    <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
-    {score && <p className={styles.score}>{score}</p>}
-    <ol className={styles.places} tabIndex={0} aria-label="Places">
-      {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
-        <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
-      </li>)}
-    </ol>
+    <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
+    {alone ? <Own race={race} result={race.kind === "time" ? me.time! : me.points} newBest={newBest} standing={standing} score={score} /> : <>
+      {score && <p className={styles.score}>{score}</p>}
+      <ol className={styles.places} tabIndex={0} aria-label="Places">
+        {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
+          <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
+        </li>)}
+      </ol>
+    </>}
     <div className={styles.choices}>
       <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
+      <Choice hint={null} run={() => changeRace(race)}>Change car or route</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
     </div>
   </section>;
@@ -141,14 +178,16 @@ function Result({ race, own, newBest, score }: { race: RaceView; own: number; ne
 export function RaceHud() {
   useRaceKeys();
   const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no] = useKeyHints();
-  const scored = useScoreStore(({ news }) => news), score = view === "result" && ownRacer(state)?.outcome === "finished" ? scoreLine(scored, race!.kind) : null;
+  const { news: scored, around } = useScoreStore(), car = useGarageStore(({ build }) => build.car), me = ownRacer(state);
+  const standing = view === "result" && me?.outcome === "finished" && around ? resultStanding({ news: scored, kind: race!.kind, car, result: race!.kind === "time" ? me.time! : me.points, ...around }) : null;
+  const score = view === "result" && ownRacer(state)?.outcome === "finished" ? scoreLine(scored, race!.kind) : null;
   // Said once. The seconds are only shown.
-  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${score}` : ""}` : "";
+  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}` : "";
   return <>
     <p className="sr-only" role="status">{news}</p>
     {view === "asking" && <Popup race={race!} />}
     {view === "waiting" && <Waiting race={race!} />}
     {view === "racing" && <Racing race={race!} own={own!} />}
-    {view === "result" && <Result race={race!} own={own!} newBest={newBest} score={score} />}
+    {view === "result" && <Result race={race!} own={own!} newBest={newBest} standing={standing} score={score} />}
   </>;
 }

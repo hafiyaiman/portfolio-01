@@ -8,7 +8,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 
 - `environment/track.ts` is the loop, `environment/climb.ts` the climb, and `environment/route.ts` joins them. Use `nearestRoute` to find the road at a position: it counts height, so legs above each other stay apart.
 - `environment/climbRoute.mjs` is generated. The line comes from OpenStreetMap, the heights from Terrain Tiles; the last kilometre blends into the loop's GPX heights.
-- The Drive menu sets the start point: Genting Sempah, Gohtong Jaya, Resort loop or Papan Suhu. It is saved in the browser, and Restart returns to it.
+- Restart in the pause menu asks where to begin: Genting Sempah, Gohtong Jaya, Resort loop or Papan Suhu. The choice is saved in the browser, and Drive on Home begins there.
 - The Papan Suhu is the big temperature screen at Highlands Hotel. `environment/hotelDrive.ts` holds the way there: the ramp that leaves the loop at KM 17.7 and the paved yard at its top, with outlines from OpenStreetMap. `environment/papanSuhu.ts` holds the screen's place, the hedges, bays and tents. `scripts/climb/road.mjs` and `ground.mjs` build road and land from them, `scripts/scenery/papanSuhu.mjs` everything that stands there, with leafy hedges and bushes from `hedge.mjs`, and `environment/SuhuScreen.tsx` draws the picture, the numbers and the running text. The board has its real size (`SCREEN`): 16 m wide, its underside above head height, with the red numbers in a box on top. It stands on a paved plaza cut below the land (`PLAZA`, `terraceAt`). The three pictures in `public/maps/genting/suhu/` are views from this game. The landing pad beside the road, with its ramp and guardhouse, is in `scripts/scenery/resort.mjs`. A car may stay there as long as it likes; `RouteTracker` knows the ramp and the yard. Distances along the route do not count on them. Reset, coming back from the garage and joining a friend keep the car there (`environment/parkingSpot.ts`); in a race, reset puts it back on the road.
 - Small roads leave the loop at the resort: to the theme park and its roundabout, to SkyAvenue, the First World tunnel, and the underpass below the theme park. `environment/resortLines.ts` has their OpenStreetMap lines, `environment/resortRoads.ts` lays them out (`TUNNELS` says where they are roofed), and `environment/sideRoads.ts` is what the loop and they share. `scripts/climb/road.mjs` builds the asphalt and `scripts/climb/tunnels.mjs` the walls, roofs and openings through the hotel. They are not part of the route: progress and races do not count on them.
 - The Genting Sempah toll stands where OpenStreetMap maps it, 2,924 m along the climb. `environment/toll.ts` lays it out: nine lanes for cars going up, a wall, and the way down beside it, which is free. `scripts/scenery/toll.mjs` builds it after photos and films of the real plaza. Between 80 m from Sempah and the last bends before the resort loop a wall divides the climb, as on the real road: two lanes up, two lanes down, twin lamps on the wall and a gap for turning round about every 1.5 km. Widths and most gap places are estimates. The motorcycle lane and the toll's office building are left out. The resort loop is one-way, as on the real mountain: up one road from the join and down the other, both on OpenStreetMap's lines. `drivingFrame` in `route.ts` puts a car on its own side of the wall. The arms open by themselves and nothing is really paid.
@@ -23,9 +23,9 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 - After an accident the car cannot drive away from (`physics/crashWatch.ts`: a second on the side or roof, or 2.5 s of gas without getting 1 m away) `ui/CrashSign.tsx` tells a joke from `physics/crashJokes.ts` and offers a button that does what R does. It goes when the car is reset or gets 4 m away on its wheels.
 - Which buildings are mapped, interpreted or invented is listed in `public/models/CREDITS.md`.
 
-## Rendering and the Graphics menu
+## Rendering and the graphics settings
 
-Pause, then **Graphics**, sets a preset (Auto, Potato, Low, Medium, High, Ultra) or each option by itself. Settings are saved in the browser under `genting_drift_graphics`. Auto starts at Medium and moves with the measured frame time; adaptive resolution lowers the drawing resolution first. The preset table is `PRESETS` in `graphics/quality.ts`.
+**Settings**, then **Graphics**, sets the quality (Auto, Potato, Low, Medium, High, Ultra); **Advanced** there sets each option by itself. Settings are saved in the browser under `genting_drift_graphics`. Auto starts at Medium and moves with the measured frame time; adaptive resolution lowers the drawing resolution first. The preset table is `PRESETS` in `graphics/quality.ts`.
 
 - `graphics/FrameDriver.tsx` draws every driving frame. The Canvas must stay on `frameloop="never"` while driving and `"demand"` while paused, with `dpr={0}`; anything else overrides the frame limit or the resolution.
 - `graphics/Lighting.tsx` owns fog, lights, shadows and reflections. Objects on layer 1 appear in the car's live reflections.
@@ -119,9 +119,12 @@ components/game/
   stores/
     useGameStore.ts               Telemetry, score, pause and reset
   ui/
-    SimpleGameHUD.tsx            Minimal racing HUD, live GPX minimap, pause settings
+    SimpleGameHUD.tsx            Minimal racing HUD, live GPX minimap, the pause button
     menu.module.css, Board.tsx   The shared look of every menu
-    useMenuKeys.ts               Arrow keys and gamepad for the start screen and the workshop
+    menuStore.ts, MenuScreens.tsx  Which screen is open, and the screens above Home or pause
+    MenuScreen.tsx, RowList.tsx  The sign every screen stands on, and rows to choose or turn
+    PauseMenu.tsx, SettingsScreen.tsx, FriendsScreen.tsx, RestartSign.tsx, LeaveSign.tsx
+    menuKeys.ts, useMenuKeys.ts  Keyboard and controller for every menu
     ControllerTest.tsx           Live view of the connected controllers
     GameHUD.tsx                  Retained legacy HUD, not used
 ```
@@ -162,7 +165,9 @@ The start screen, settings, pause menu, workshop, controller test and error page
 
 `ui/Poster.tsx` is the mountain behind the start screen, the first load and the error page. Its ridges and the road on them come from the real route: run `node components/game/ui/import-poster.mjs` after the route changes.
 
-`RacingPauseMenu` is both the pause menu and, with `onClose`, the settings of the start screen. It has its own keys (Q/E or LB/RB change the page). The start screen and the workshop use `useMenuKeys`: arrows or the D-pad move to the nearest `[data-item]`, Escape or B goes back.
+Home (`ui/StartScreen.tsx`) and pause (`ui/PauseMenu.tsx`) are short lists of buttons. Race, Friends, Settings and Leaderboard are screens of their own that open from both. `ui/menuStore.ts` keeps them in a stack, so Back always returns to where the player came from, with the focus on the button that was used. Home keeps the run waiting until the player continues it.
+
+All menus use `ui/menuKeys.ts`: arrows, the D-pad or the left stick move to the nearest `[data-item]`, `[data-first]` has the focus at the start, left and right turn a `[data-stepper]`, Q/E or LB/RB change the page of Settings, Escape or B goes back, and Start drives on. When someone asks for a race, `race/RaceInvitation.tsx` shows a strip on every menu except the workshop: J or R3 joins, N or L3 declines.
 
 The start screen and the workshop show the player's own car live (`garage/CarStage.tsx`), so a new car needs no picture. The start screen uses the same model file as the road, which is then already there when the drive begins.
 
@@ -176,7 +181,7 @@ The start screen and the workshop show the player's own car live (`garage/CarSta
 
 ## Races
 
-On one of five routes between Genting Sempah and the resort, as a time attack or for drift points. Alone the pause menu starts one at once. In a room it asks everyone first: 15 s to answer, 8 s to load the start line and count down, then Go. Those who decline or come later drive on freely.
+On one of five routes between Genting Sempah and the resort, as a time attack or for drift points. The Race screen (`race/RaceScreen.tsx`) chooses the event, route and car and shows the route on a map; nothing counts before Start race. Alone it starts at once. In a room it asks everyone first: 15 s to answer, 8 s to load the start line and count down, then Go. Those who decline or come later drive on freely.
 
 - **The room server runs the race** (`realtime/raceRules.ts`, kept in the room's storage and woken by its alarm). Each game measures its own time and points and reports them every 2 s; the server checks them, orders the drivers and ends the race: when everyone is done, 3 minutes after the first finisher (5 in a drift race), or after 40 minutes.
 - Out of the race: who leaves, covers less than 50 m of new road in 90 s, or stays disconnected for 60 s. The seat is kept for that minute. In a drift race those still driving at the end keep their points.
@@ -193,7 +198,9 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 
 ## Leaderboards
 
-A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The page is in the pause menu and on the start screen; the result card says where a run stands.
+A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, all cars or one car, and everyone or this room. The result card says where a run stands and who is next to beat.
+
+The server also keeps the best result per car (table `car_results`), and sends the number of drivers (`of`) and the rows around the player (`near`). **Deploy the server before the site.** A new page on an older server shows all cars only.
 
 - **Who is who.** `ownKey()` in `multiplayer/connection.ts` makes a long random key once and keeps it in the browser. Only the server ever gets it. Others see the name, and a short number where a list has the same name twice.
 - **The server** (`realtime/`): `Scores` in `worker.ts` holds everyone's results (`scoreBook.ts`), and each `Room` keeps the results of its own races until 90 days after the last one. The game asks with `POST /scores` (`multiplayer/scoreMessages.ts`); results of races in rooms go from the room itself.
@@ -205,7 +212,7 @@ A global list and one for each room, both for time attack and drift races on eve
 
 ## Radio
 
-Live stations in a wide ring over the road, after GTA. E and Q turn it, X or square on a controller, and the button beside Pause opens it to tap a station. Station and volume are also in the pause menu under Audio. It is off until the player turns it on, and it is remembered.
+Live stations in a wide ring over the road, after GTA. E and Q turn it, X or square on a controller, and the button beside Pause opens it to tap a station. Station and volume are also in Settings under Sound. It is off until the player turns it on, and it is remembered.
 
 - `radio/stations.ts` is the list. The browser plays each stream straight from the broadcaster, so nothing goes through our servers, and the broadcaster sees the listener's address as with any player. None of the stations has given permission: Astro and Media Prima write that their sound may only be used through their own site or app, and RTM's radio site says nothing about it. **If a station asks, take its line out.**
 - The logos in `public/radio` come from Wikimedia and belong to the stations: white in the ring, in their own colours when chosen. Most of RTM's are marked there as copyrighted.
@@ -236,12 +243,12 @@ Chassis slip is signed yaw relative to momentum: `beta = atan2(dot(v,right), dot
 
 Physics calls `useGameStore.setState` directly. The HUD uses an imperative subscription to update text, while React subscribes only to pause/reset. This avoids rerendering the scene or HUD on every physics tick. Score is session-only.
 
-The active HUD follows the supplied racing-game reference: compact route information at top-left, drift points at top-center from the first points on, a transparent north-up GPX minimap at bottom-left and a white RPM dial with cyan gear indicator and km/h speed at bottom-right. Physics publishes car position and heading for the map. Garage, handling, audio, camera and controller tools are in the native pause dialog. Touch pads (`ui/TouchPads.tsx`, drawn with the thin lines, yellow and red of the dial: steering for the left thumb; gas, brake and handbrake for the right) appear only for coarse-pointer devices. A thumb can slide from one pad to the next and keeps its pad when it drifts off the edge (`ui/padUnder.ts`). Long presses open no browser menu there; the centre of the screen stays clear on desktop.
+The active HUD follows the supplied racing-game reference: compact route information at top-left, drift points at top-center from the first points on, a transparent north-up GPX minimap at bottom-left and a white RPM dial with cyan gear indicator and km/h speed at bottom-right. Physics publishes car position and heading for the map. Garage, handling, audio, camera and controller tools are in Settings. Touch pads (`ui/TouchPads.tsx`, drawn with the thin lines, yellow and red of the dial: steering for the left thumb; gas, brake and handbrake for the right) appear only for coarse-pointer devices. A thumb can slide from one pad to the next and keeps its pad when it drifts off the edge (`ui/padUnder.ts`). Long presses open no browser menu there; the centre of the screen stays clear on desktop.
 
 ## Weather and night
 
 - The room server asks Open-Meteo for the weather at the top and at Genting Sempah (`realtime/weatherDesk.ts`, `GET /weather`), and every player gets the same answer. Without it `weather/usualWeather.ts` gives what is usual for the month and hour; `scripts/build-usual-weather.mjs` makes that table.
-- `weather/weather.ts` turns it into temperature by altitude and kabus from 0 to 1. `weather/scene.ts` eases both over time, `weather/sun.ts` gives night and dusk from the real sun in Genting. "Time and weather" in the Graphics menu switches between this and an always clear day.
+- `weather/weather.ts` turns it into temperature by altitude and kabus from 0 to 1. `weather/scene.ts` eases both over time, `weather/sun.ts` gives night and dusk from the real sun in Genting. "Time and weather" in Settings, under Driving, switches between this and an always clear day.
 - `graphics/lightingSettings.ts` mixes the colours of the air for day, dusk, night and kabus. `graphics/nightLights.ts` holds the lamps: `scripts/build-lamps.mjs` writes where every lamp's head hangs to `scenery/lamps.json`, and materials passed to `lightByLamps` are lit by the six nearest. Run it after the world cells.
 - Nothing in the game may be a plain coloured shape. `graphics/weathering.ts` gives grain, stains, cracks, chipped paint and rust to whatever only has a colour, read from `ground.webp`. World materials get theirs in `world/worldMaterials.ts` (`WEAR`); a new object with a material of its own uses `weatherLit(material, ground, "paint")`, which also lets lamps light it.
 - The toll is lit at night after photos of the real one: `TOLL_SIGNS` in `graphics/nightLights.ts` makes its signs shine, and `CEILING` is the light of the white lamps under its roof. The card brands on the lane boards (`LANE_CARDS` in `scripts/scenery/signs.mjs`) are jokes, not real brands.
@@ -255,7 +262,7 @@ Exponential distance fog approximates altitude mist; Drei spotlight cones add vi
 - Opposite-pedal direction changes require speed below 0.65 m/s for 0.3 seconds. W brakes when reversing, then selects forward. Both pedals together brake. Reverse drive tapers to zero at 8 m/s; downhill rolling can exceed this drive limit.
 - H (LB on a controller, a pad on touch screens in a room): horn.
 - F (pressing the left stick on a controller, a pad on touch screens): a tap goes from normal headlights to high beam to off, holding it flashes.
-- Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first.
+- Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first. In a menu, R does this in pause only.
 - Pointer controls support simultaneous steering and throttle.
 - Follow mode (default) smoothly turns behind the car with a small speed-dependent distance increase. Free View keeps a user-selected orbit while following the car's position. V or the Follow / Free View HUD button switches modes. In Free View, drag/swipe for 360-degree horizontal rotation and scroll/pinch to zoom (4-18 metres). C recenters behind the car. Vertical orbit stays above the car's ground plane; neither mode provides scenery collision avoidance.
 - Losing focus pauses the simulation and clears input.
@@ -268,7 +275,7 @@ Run with `npm run dev`, then visit `/game`. Use pnpm 10 for dependency installs 
 
 The engine now uses a tuned SR20DET-inspired torque/boost calibration: 1.0 bar target, progressive spool above 2,100 RPM, approximately 370 Nm at full boost near 4,500 RPM, and a 7,500 RPM torque cut. These are game tuning values, not stock specifications or a measured dyno map. Boost increases rear-wheel drive torque and drops on lift/shift; airborne unloading reduces the boost target. `Telemetry.boost` is gauge pressure in bar. The turbo whistle follows this pressure, and boosted throttle lifts/forward gear changes trigger descending, slowing "stu-tu-tu" filtered-noise pulses. This is synthesized flutter, not a recording of an actual SR20DET or a recommendation for real turbo hardware.
 
-Press a driving key, touch the game, or click Enable sound to unlock Web Audio. Sound on/off and the volume slider are available in the pause menu. Preferences are session-only. No microphone, downloads, or audio dependencies are needed.
+Press a driving key, touch the game, or click Enable sound to unlock Web Audio. Sound on/off and the volume are in Settings under Sound. Preferences are session-only. No microphone, downloads, or audio dependencies are needed.
 
 `VehicleSound` synthesizes the engine with a custom combustion waveform at its firing frequency (`RPM / 30` for four cylinders), a crank-frequency bass layer, mechanical harmonics, filtered intake noise, a resonant exhaust path, subtle detuning and a short reflected exhaust sound. Load opens the exhaust filter and adds intake/turbo sound. Gear changes briefly cut exhaust volume and trigger a shift transient; high-RPM throttle release triggers blow-off hiss and exhaust crackles. Grounded tire-contact slip controls filtered tire scrub and squeal. Road/wind noise follows speed. The HUD displays the same RPM and gear that drive the audio.
 

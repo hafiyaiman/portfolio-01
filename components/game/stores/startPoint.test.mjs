@@ -1,31 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { START_POINTS } from '../environment/route.ts';
 
 const saved = new Map([['genting_drift_start', 'gohtong']]);
 globalThis.window = { dispatchEvent() {} };
 globalThis.localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
-const { losesRun, START_ORDER, useGameStore } = await import('./useGameStore.ts');
-const { startPointRow } = await import('../ui/startPointRow.ts');
+const { losesRun, useGameStore } = await import('./useGameStore.ts');
 const store = () => useGameStore.getState();
 
 test('the saved start is used from the first run', () => {
   assert.equal(store().startPoint, 'gohtong');
   assert.equal(store().runStart, 'gohtong');
-});
-
-test('the menu offers the starts of the route, Genting Sempah first', () => {
-  assert.deepEqual([...START_ORDER], Object.keys(START_POINTS));
-  for (const start of START_ORDER) assert.equal(startPointRow(start, start, () => {}).value, START_POINTS[start].label);
-});
-
-test('the row steps through the starts and wraps round', () => {
-  const chosen = [], row = startPointRow('resort', 'resort', start => chosen.push(start));
-  row.next(); row.prev();
-  assert.deepEqual(chosen, ['papanSuhu', 'gohtong']);
-  startPointRow('papanSuhu', 'papanSuhu', start => chosen.push(start)).next();
-  assert.equal(chosen[2], 'sempah');
-  assert.notEqual(startPointRow('resort', 'sempah', () => {}).help, row.help, 'says when the car will move');
 });
 
 test('another start is saved, and the car moves there when driving resumes', () => {

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { drivingFrame, ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
-import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, roundMapPoint } from './routeMap.ts';
+import { RACE_ROUTES } from '../multiplayer/raceRoutes.ts';
+import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewAt, overviewPath, overviewPoint, roundMapPoint, routePart } from './routeMap.ts';
 
 const lines = path => path.split('M').slice(1).map(line => line.split('L').map(p => p.split(',').map(Number)));
 const away = (path, x, y) => Math.min(...lines(path).flatMap(line => line.slice(1).map(([bx, by], i) => {
@@ -55,4 +56,17 @@ test('a friend far away stays on the rim, in their direction', () => {
     assert.ok(far > 70);
     assert.ok(Math.abs(Math.atan2(y - 100, x - 100) - Math.atan2(dz, dx)) < 1e-9);
   }
+});
+
+test('each race route lies on the road, from its start to its finish', () => {
+  const far = ([ax, ay], [bx, by]) => Math.hypot(ax - bx, ay - by);
+  for (const [id, { begin, end }] of Object.entries(RACE_ROUTES)) {
+    const [points] = lines(routePart(begin, end));
+    assert.ok(points.length > 10, id);
+    assert.ok(far(points[0], overviewAt(begin)) < 0.1 && far(points.at(-1), overviewAt(end)) < 0.1, id);
+    for (const [x, y] of points) assert.ok(away(overviewPath, x, y) < 0.6, id);
+  }
+  assert.ok(far(overviewAt(RACE_ROUTES.descent.begin), overviewAt(RACE_ROUTES.full.end)) < 1.5);
+  const { x, z } = routeFrame(5000).point;
+  assert.ok(far(overviewAt(5000), overviewPoint(x, z)) < 0.2, 'metres from Sempah');
 });

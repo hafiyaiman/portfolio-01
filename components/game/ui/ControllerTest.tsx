@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSelectedGamepadSlot, setSelectedGamepadSlot } from "../physics/useGamepad";
 import { Board } from "./Board";
+import { useMenuKeys } from "./useMenuKeys";
 import menu from "./menu.module.css";
 import styles from "./ControllerTest.module.css";
 
@@ -19,6 +20,8 @@ const shake = (index: number) => void navigator.getGamepads()[index]?.vibrationA
 /** Shows live what each connected controller sends. */
 export function ControllerTest({ onClose }: { onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
+  // The sticks are looked at here, and do not move the choice.
+  useMenuKeys(root, onClose, { sticks: false });
   const [pads, setPads] = useState(read);
   const [chosen, setChosen] = useState(getSelectedGamepadSlot);
   useEffect(() => {
@@ -44,8 +47,8 @@ export function ControllerTest({ onClose }: { onClose: () => void }) {
           <p>Buttons pressed: {pad.pressed.length ? pad.pressed.join(", ") : "none"}</p>
           <p>Sticks: {pad.axes.join(", ")}</p>
           <div className={styles.actions}>
-            <button type="button" className={menu.button} onClick={() => shake(pad.index)}>Test vibration</button>
-            <button type="button" className={`${menu.button} ${chosen === pad.index ? styles.chosen : ""}`} aria-pressed={chosen === pad.index} onClick={() => setSelectedGamepadSlot(pad.index)}>{chosen === pad.index ? "Used for driving" : "Drive with this one"}</button>
+            <button type="button" data-item data-first className={menu.button} onClick={() => shake(pad.index)}>Test vibration</button>
+            <button type="button" data-item className={`${menu.button} ${chosen === pad.index ? styles.chosen : ""}`} aria-pressed={chosen === pad.index} onClick={() => setSelectedGamepadSlot(pad.index)}>{chosen === pad.index ? "Used for driving" : "Drive with this one"}</button>
           </div>
         </section>)}
       </div>

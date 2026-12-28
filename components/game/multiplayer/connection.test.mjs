@@ -20,6 +20,7 @@ const { localCar } = await import('./localCar.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useGarageStore } = await import('../garage/useGarageStore.ts');
 const { DEFAULT_BUILD } = await import('../garage/catalog.ts');
+const { useStage } = await import('../ui/stageStore.ts');
 const room = await import('./connection.ts');
 
 const CODE = 'abcdefghjkmn';
@@ -300,4 +301,30 @@ test('leaving the page says goodbye once', t => {
   assert.equal(latest().closedWith, 1000);
   assert.equal(sockets.length, 1);
   assert.equal(status(), 'solo');
+});
+
+test('on Home a player is in the menus, and the car is told once the picker is still', t => {
+  const pass = setup(t);
+  t.after(() => useStage.setState({ stage: 'drive' }));
+  useStage.setState({ stage: 'drive' });
+  room.joinRoom(CODE);
+  latest().welcome([ali]);
+  useGameStore.setState({ paused: true });
+  const before = latest().states.length;
+  useStage.setState({ stage: 'start' });
+  assert.equal(room.localStatus(), 'workshop');
+  assert.deepEqual(latest().states.slice(before).map(({ status }) => status), ['workshop']);
+  const turn = car => useGarageStore.setState({ build: { ...DEFAULT_BUILD, car } });
+  for (const car of ['s70', 'saga', 'myvi']) { turn(car); pass(300); }
+  assert.equal(latest().of('profile').length, 0);
+  pass(700);
+  assert.equal(latest().of('profile').length, 1);
+  turn('saga');
+  room.sendRace({ t: 'race-answer', id: 1, join: true });
+  assert.deepEqual(latest().sent.slice(-2).map(({ t }) => t), ['profile', 'race-answer'], 'the server knows the car before the answer');
+  pass(1500);
+  assert.equal(latest().of('profile').length, 2);
+  turn('axia');
+  useStage.setState({ stage: 'drive' });
+  assert.equal(latest().of('profile').length, 3, 'nothing waits on the road');
 });

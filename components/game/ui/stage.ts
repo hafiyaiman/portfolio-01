@@ -1,29 +1,73 @@
-import { create } from "zustand";
 import { createRoom, joinRoom } from "../multiplayer/connection.ts";
 import { isRoomCode } from "../multiplayer/protocol.ts";
+import { useRoomStore } from "../multiplayer/useRoomStore.ts";
+import { carPlace } from "../physics/carBody.ts";
+import { clearDrivingInput } from "../physics/useDrivingInput.ts";
+import { closeResult, leaveRace, startRace } from "../race/raceControl.ts";
+import { canStart, useRaceStore } from "../race/useRaceStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
+import type { StartPoint } from "../environment/route";
+import { closeScreens, openScreen } from "./menuStore.ts";
+import { useStage, type RaceWish } from "./stageStore.ts";
+import { START_NAMES } from "./startNames.ts";
 
-type Stage = {
-  /** Until the address has been read, nothing is shown. */
-  stage: "opening" | "start" | "drive";
-  /** Drive off as soon as the room answers. Read once by the pause menu. */
-  joining: boolean;
-};
-export const useStage = create<Stage>(() => ({ stage: "opening", joining: false }));
+export { useStage };
 
 /** `direct` skips the start screen: the menu asks about an invitation itself. */
-export const openStage = (direct: boolean) => useStage.setState({ stage: direct ? "drive" : "start", joining: false });
+export function openStage(direct: boolean) {
+  closeScreens();
+  useStage.setState({ stage: direct ? "drive" : "start", joining: false, waiting: false, wish: null });
+}
 
 function drive(paused: boolean, joining = false) {
   useGameStore.setState({ paused });
-  useStage.setState({ stage: "drive", joining });
+  useStage.setState({ stage: "drive", joining, waiting: false });
 }
 
 export const playSolo = () => drive(false);
 
+/** Takes the road down and keeps the run and the room. */
+export function goHome() {
+  clearDrivingInput();
+  // Someone who joined and is not back in time would start from here.
+  if (useRaceStore.getState().own !== null && !canStart()) leaveRace();
+  closeResult();
+  closeScreens();
+  useGameStore.getState().park(carPlace.read());
+  useStage.setState({ stage: "start", joining: false, waiting: true, wish: null });
+}
+
+/** Back to the run that waits. */
+export function continueDriving() {
+  clearDrivingInput();
+  useGameStore.getState().leaveWorkshop();
+  drive(false);
+}
+
+/** From Home to the start line. A room's countdown does not wait for a slow phone, so there the others are asked by `grantWish`. */
+export function driveToRace(wish: RaceWish) {
+  if (useRoomStore.getState().status === "joined") useStage.setState({ wish });
+  else startRace(wish.kind, wish.route);
+  drive(false);
+}
+
+/** What the big button of Home does. */
+export const homeLead = ({ waiting, startPoint }: { waiting: boolean; startPoint: StartPoint }) => waiting
+  ? { title: "Continue driving", text: "Your place and score are kept." }
+  : { title: "Drive", text: `Free drive from ${START_NAMES[startPoint]}.` };
+
+/** Once the road and the car are there. A lost connection is waited for. If it cannot start otherwise, an invitation already says why. */
+export function grantWish() {
+  const { wish } = useStage.getState();
+  if (!wish || useRoomStore.getState().status === "reconnecting") return;
+  useStage.setState({ wish: null });
+  startRace(wish.kind, wish.route);
+}
+
 /** The menu opens on the Friends page, with the link to send. */
 export function hostOnline() {
   createRoom();
+  openScreen("friends");
   drive(true);
 }
 
@@ -38,6 +82,7 @@ export function joinOnline(text: string): boolean {
   const code = roomCodeIn(text);
   if (!code) return false;
   joinRoom(code);
+  openScreen("friends");
   drive(true, true);
   return true;
 }

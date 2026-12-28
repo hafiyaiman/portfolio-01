@@ -1,0 +1,97 @@
+import { useAudioStore } from "../audio/useAudioStore.ts";
+import { useCameraStore } from "../camera/useCameraStore.ts";
+import { carOf } from "../garage/cars.ts";
+import { useGarageStore } from "../garage/useGarageStore.ts";
+import { useGraphicsStore } from "../graphics/useGraphicsStore.ts";
+import { connectDualSenseHID } from "../physics/useGamepad.ts";
+import { stationOf } from "../radio/stations.ts";
+import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
+import { useControllerSettings } from "../stores/useControllerSettings.ts";
+import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
+import { useWeatherStore } from "../weather/useWeatherStore.ts";
+import { buildGraphicsRows, weatherRow } from "./graphicsRows.ts";
+import { inputHints } from "./inputHints.ts";
+import type { MenuRow } from "./RowList";
+
+export const SETTINGS_PAGES = ["Driving", "Graphics", "Sound", "Controls"] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+export type SettingsRows = Record<SettingsPage, { rows: MenuRow[]; more?: { label: "Advanced" | "More"; rows: MenuRow[] } }>;
+
+const ROAD_CAR_HELP = {
+  arcade: "Stability and traction control step in early. The brakes never lock.",
+  sport: "Stability and traction control step in later. The brakes never lock.",
+  pro: "Stability and traction control are off. The brakes still never lock.",
+};
+const DRIFT_CAR_HELP = {
+  arcade: "Strong stability control and automatic counter-steering. The easiest way to drift.",
+  sport: "A little help. The car slides sooner and answers faster.",
+  pro: "No help at all. You catch every slide yourself.",
+};
+const HANDLING: Record<AssistLevel, string> = { arcade: "Arcade", sport: "Sport", pro: "Pro" };
+const LEVELS: readonly AssistLevel[] = ["arcade", "sport", "pro"];
+
+const onOff = (on: boolean) => (on ? "On" : "Off");
+const percent = (part: number) => `${Math.round(part * 100)}%`;
+const nothing = () => {};
+const turning = (label: string, value: string, help: string, turn: (by: 1 | -1) => void): MenuRow => ({ label, value, help, isCycler: true, run: () => turn(1), next: () => turn(1), prev: () => turn(-1) });
+const louder = (label: string, now: number, help: string, set: (volume: number) => void, step = 0.1) => turning(label, percent(now), help, by => set(Math.round((now + by * step) * 100) / 100));
+
+type Around = {
+  touch: boolean;
+  pad: { connected: boolean; name: string };
+  /** False on Home, where nothing sounds yet. */
+  road: boolean;
+  /** Opens the controller test. */
+  test: () => void;
+  /** Tells how it went, in the line under the rows. */
+  say: (text: string) => void;
+};
+
+/** Every setting of the game as it is now. They count at once. */
+export function settingsRows({ touch, pad, road, test, say }: Around): SettingsRows {
+  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode: camera, toggleMode } = useCameraStore.getState();
+  const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
+  const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
+  const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
+  const { rows, advanced } = buildGraphicsRows(graphics, graphics);
+  // Before the first drive there is nothing to unlock yet.
+  const locked = audio.status === "locked" && road;
+  return {
+    Driving: { rows: [
+      turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
+      turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car." : "Drag to look around the car.", toggleMode),
+      weatherRow(weather.mode, weather.setMode),
+    ] },
+    Graphics: { rows, more: { label: "Advanced", rows: advanced } },
+    Sound: {
+      rows: [
+        turning("Sound", locked ? "Turn on" : onOff(!audio.muted), locked ? hints.audio : "Engine, turbo, tyres and horns.", () => {
+          if (!locked && audio.status !== "unavailable") return audio.toggleMuted();
+          useAudioStore.setState({ muted: false });
+          window.dispatchEvent(new Event("genting-enable-audio"));
+        }),
+        louder("Volume", audio.volume, "How loud the game is.", audio.setVolume, 0.05),
+        turning("Radio", station?.name ?? "Off", station ? `${station.plays}. ${road ? radioLine(radio, audio) : "It plays while you drive."}` : "Live Malaysian radio from RTM. It uses about 30 MB an hour.", stepStation),
+        louder("Radio volume", radio.volume, "How loud the radio is beside the car.", radio.setVolume),
+      ],
+      more: { label: "More", rows: [
+        louder("Engine volume", audio.engine, "Your engine, turbo and exhaust.", audio.setEngine),
+        louder("Tyre volume", audio.tires, "Your tyres when they slide.", audio.setTires),
+        turning("Friends' sound", onOff(audio.friends), "Horns, engines and tyres of the others in your room.", audio.toggleFriends),
+      ] },
+    },
+    Controls: { rows: [
+      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks." }]),
+      {
+        label: "Controller", note: hints.status, run: test,
+        help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,
+      },
+      turning("D-pad steering", onOff(dpadSteering), "Steer with the D-pad as well as the left stick.", () => useControllerSettings.setState({ dpadSteering: !dpadSteering })),
+      turning("Vibration", onOff(vibration), "The controller shakes on kerbs, bumps and slides.", () => useControllerSettings.setState({ vibration: !vibration })),
+      {
+        label: "Adaptive triggers", note: adaptiveTriggerActive ? "On" : "Connect", help: "For a PlayStation 5 controller on a USB cable, in Chrome or Edge. The triggers push back.",
+        run: async () => say(await connectDualSenseHID() ? "The triggers are connected." : "No PlayStation 5 controller was found. Plug it in with a USB cable and use Chrome or Edge."),
+      },
+    ] },
+  };
+}

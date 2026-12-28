@@ -1,7 +1,7 @@
 import type { CarId } from "../garage/catalog.ts";
 import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
 import { START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
-import { parseListReply, parseScoreNews, type ScoreRequest } from "../multiplayer/scoreMessages.ts";
+import { parseListReply, parseScoreNews, type ListReply, type ScoreRequest } from "../multiplayer/scoreMessages.ts";
 import type { RaceRun } from "../race/raceRun.ts";
 import { forgetRoomScore, useScoreStore, type Trouble } from "./useScoreStore.ts";
 
@@ -43,7 +43,7 @@ export function followSolo(run: RaceRun, car: CarId, name: string) {
     // It is told on the result card, not while driving.
     solo.id.catch(() => {});
     forgetRoomScore();
-    set({ news: null });
+    set({ news: null, around: null });
   }
   const mine = solo, points = Math.round(run.points), key = ownKey();
   if (mine.finished) return;
@@ -61,7 +61,15 @@ export function followSolo(run: RaceRun, car: CarId, name: string) {
     id => ask({ t: "finish", key, run: id, name, time, points }).then(answer => parseScoreNews(answer) ?? "failed", error => (troubleOf(error) === "daily" ? "daily" : "unanswered")),
     troubleOf,
   )
-    .then(news => { if (solo === mine) set({ news }); });
+    .then(async news => {
+      if (solo !== mine) return;
+      set({ news });
+      if (typeof news === "string" || !news.counted || !news.global) return;
+      const { improved } = news.global, lists = await fetchList(null, run.route, improved ? undefined : car);
+      if (solo !== mine || !lists) return;
+      const list = lists.global[run.kind];
+      set({ around: { all: improved ? list : null, inCar: improved ? null : list } });
+    });
 }
 
 /** A race in a room has begun, so no answer about a run alone belongs on its card. */
@@ -69,18 +77,26 @@ export const endSoloScore = () => { solo = null; };
 
 let loading = 0, loaded = "";
 /** What the page looks at now. */
-let looksAt: { room: string | null; route: RouteId } = { room: null, route: "full" };
+let looksAt: { room: string | null; route: RouteId; car?: CarId } = { room: null, route: "full" };
 
-/** Both leaderboards of a route, or only the global one without a room. */
-export async function loadScores(room: string | null, route: RouteId) {
-  const turn = ++loading, wanted = `${room} ${route}`;
+async function askList(room: string | null, route: RouteId, car?: CarId): Promise<ListReply> {
+  const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, ...(room && { room }), ...(car && { car }) }));
+  if (!lists) throw new ScoreError("failed");
+  return lists;
+}
+
+/** Only fetches, for who shows a list of their own. Null when the server cannot be reached. */
+export const fetchList = (room: string | null, route: RouteId, car?: CarId): Promise<ListReply | null> => askList(room, route, car).catch(() => null);
+
+/** Both leaderboards of a route, or only the global one without a room. With a car, only the results in it. */
+export async function loadScores(room: string | null, route: RouteId, car?: CarId) {
+  const turn = ++loading, wanted = `${room} ${route} ${car}`;
   set({ status: "loading", ...(wanted !== loaded && { lists: null }) });
   loaded = wanted;
-  looksAt = { room, route };
+  looksAt = { room, route, car };
   try {
-    const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, ...(room && { room }) }));
-    if (!lists) throw new ScoreError("failed");
-    if (turn === loading) set({ status: "ready", lists });
+    const lists = await askList(room, route, car);
+    if (turn === loading) set({ status: "ready", lists, perCar: lists.global.time.of !== undefined });
   } catch (error) {
     if (turn === loading) set({ status: troubleOf(error) });
   }
@@ -104,6 +120,6 @@ export async function showMe(show: boolean): Promise<boolean> {
     telling = false;
   }
   // The page may have turned to another route while the server was told.
-  await loadScores(looksAt.room, looksAt.route);
+  await loadScores(looksAt.room, looksAt.route, looksAt.car);
   return true;
 }

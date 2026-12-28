@@ -17,15 +17,13 @@ import { LoadingSign } from "./ui/LoadingSign";
 import { menuFonts } from "./ui/fonts";
 import menu from "./ui/menu.module.css";
 import notice from "./ui/Notice.module.css";
-import { openStage, useStage } from "./ui/stage";
+import { continueDriving, openStage, useStage } from "./ui/stage";
+import { openScreen } from "./ui/menuStore";
 import { SimpleGameHUD } from "./ui/SimpleGameHUD";
-import { clearDrivingInput, useDrivingInput } from "./physics/useDrivingInput";
+import { useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
-import { carPlace } from "./physics/carBody";
-import { initialTelemetry, useGameStore } from "./stores/useGameStore";
+import { initAssistFromStorage, initialTelemetry, useGameStore } from "./stores/useGameStore";
 import { disconnect, loadName, openInvite } from "./multiplayer/connection";
-import { leaveRace } from "./race/raceControl";
-import { canStart, useRaceStore } from "./race/useRaceStore";
 import { GameAudio } from "./audio/GameAudio";
 import { loadCarVolumes } from "./audio/useAudioStore";
 import { RadioPlayer } from "./radio/RadioPlayer";
@@ -83,20 +81,15 @@ function blockHoldMenu(event: MouseEvent) {
 export function GentingDriftGame() {
   const stage = useStage(state => state.stage);
   const garageOpen = useGarageStore(state => state.open);
-  const openGarage = () => {
-    clearDrivingInput();
-    // The menu has asked. Someone who joined and is not back in time would start from the workshop.
-    if (useRaceStore.getState().own !== null && !canStart()) leaveRace();
-    // From the start screen there is no run to keep.
-    if (stage === "drive") useGameStore.getState().park(carPlace.read());
-    useGarageStore.getState().setOpen(true);
-  };
-  const closeGarage = () => {
-    clearDrivingInput();
-    if (stage === "drive") useGameStore.getState().leaveWorkshop();
-    useGarageStore.getState().setOpen(false);
+  const waiting = useStage(state => state.waiting);
+  const openGarage = () => useGarageStore.getState().setOpen(true);
+  const closeGarage = () => useGarageStore.getState().setOpen(false);
+  const driveOn = () => {
+    closeGarage();
+    continueDriving();
   };
   useEffect(() => {
+    initAssistFromStorage();
     loadGarageBuild();
     loadGraphicsSettings();
     loadRadio();
@@ -117,9 +110,12 @@ export function GentingDriftGame() {
     loadName();
     // The menu asks before joining. This has to follow the reset above.
     const invited = openInvite();
-    if (invited) useGameStore.setState({ paused: true });
     // Measurements start on the road.
     openStage(invited || new URLSearchParams(window.location.search).has("perf"));
+    if (invited) {
+      useGameStore.setState({ paused: true });
+      openScreen("friends");
+    }
     return disconnect;
   }, []);
   useEffect(followWeather, []);
@@ -140,12 +136,12 @@ export function GentingDriftGame() {
     >
       <GameBoundary>
         <PhoneScreen>
-          {stage !== "opening" && (garageOpen ? <Garage onClose={closeGarage} driving={stage === "drive"} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
+          {stage !== "opening" && (garageOpen ? <Garage onLeave={closeGarage} onDrive={driveOn} driving={waiting} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
             <DrivingControls />
             <GameCanvas />
             <GameAudio />
             <RadioPlayer />
-            <SimpleGameHUD onGarage={openGarage} />
+            <SimpleGameHUD />
           </>)}
         </PhoneScreen>
       </GameBoundary>

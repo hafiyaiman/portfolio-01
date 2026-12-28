@@ -1,0 +1,24 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { RaceScreen } from "../race/RaceScreen";
+import { LeaderboardScreen } from "../scores/LeaderboardScreen";
+import { FriendsScreen } from "./FriendsScreen";
+import { LeaveSign } from "./LeaveSign";
+import { backScreen, useMenu } from "./menuStore";
+import { RestartSign } from "./RestartSign";
+import { SettingsScreen } from "./SettingsScreen";
+
+
+/** The open screen, or else `root`, which is Home or pause. */
+export function MenuScreens({ root }: { root: ReactNode }) {
+  switch (useMenu(({ stack }) => stack.at(-1))) {
+    case "race": return <RaceScreen onBack={backScreen} />;
+    case "friends": return <FriendsScreen onBack={backScreen} />;
+    case "settings": return <SettingsScreen onBack={backScreen} />;
+    case "leaderboard": return <LeaderboardScreen onBack={backScreen} />;
+    case "restart": return <RestartSign onBack={backScreen} />;
+    case "leave": return <LeaveSign onBack={backScreen} />;
+    default: return root;
+  }
+}

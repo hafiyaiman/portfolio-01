@@ -25,8 +25,8 @@ function Option({ name, detail, fitted, swatch, choose }: { name: string; detail
 
 type Page = Category | "car" | "setup" | "paint";
 
-/** `driving` is false when it was opened from the start screen. */
-export default function Garage({ onClose, driving }: { onClose: () => void; driving: boolean }) {
+/** `driving`: a run waits, and `onDrive` goes back to it. */
+export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => void; onDrive: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
   const [page, setPage] = useState<Page>("car");
@@ -34,7 +34,7 @@ export default function Garage({ onClose, driving }: { onClose: () => void; driv
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
-  useMenuKeys(root, onClose);
+  useMenuKeys(root, onLeave);
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
@@ -59,11 +59,11 @@ export default function Garage({ onClose, driving }: { onClose: () => void; driv
       </dl>
       <p className={styles.hint}>Drag to turn the car.</p>
     </div>
-    <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onClose, back: !driving }}
+    <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
         <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }))}>Original build</button>
-        <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={() => { useGarageStore.getState().save(build); onClose(); }}>{driving ? "Fit & drive" : "Save car"}</button>
+        <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={() => { useGarageStore.getState().save(build); (driving ? onDrive : onLeave)(); }}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>
       <div key={page} className={menu.scroll}>
         <div className={`${menu.rows} ${page === "paint" ? styles.paints : ""}`} role="group" aria-label={pages.find(({ id }) => id === page)?.label}>{options}</div>
