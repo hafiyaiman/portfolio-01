@@ -8,13 +8,14 @@ import { carBody } from "../physics/carBody";
 import { localCar } from "../multiplayer/localCar";
 import { tunnelAt } from "../environment/resortRoads";
 import { addTail, showGlints } from "./wetRoad";
+import { streetLamps } from "../hunt/darkLamps";
 import type { SkyUniforms } from "./Sky";
 
 useLoader.preload(FileLoader, LAMPS);
 
 const VERTEX = /* glsl */ `
 uniform float uNight, uDensity, uKabus, uTall;
-attribute float white;
+attribute float white, lit;
 varying float vStrength;
 varying float vCore;
 varying float vWhite;
@@ -29,7 +30,7 @@ void main() {
   vCore = 0.3 / wide * max(1.0, 3.0 / max(size, 0.01));
   // Lamps shine farther through fog than what they light.
   float fog = 0.55 * uDensity * d;
-  vStrength = uNight * exp(-fog * fog) * mix(1.0, 0.7, uKabus) * smoothstep(3.0, 9.0, d);
+  vStrength = lit * uNight * exp(-fog * fog) * mix(1.0, 0.7, uKabus) * smoothstep(3.0, 9.0, d);
 }
 `;
 
@@ -88,16 +89,23 @@ function setTall(material: ShaderMaterial, pixels: number) {
 /** The street lamps that burn at night: what they light, and their heads in one draw call. */
 export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
   const json = useLoader(FileLoader, LAMPS) as string;
-  const { heads, geometry } = useMemo(() => {
+  const { heads, geometry, all, lit } = useMemo(() => {
     const { heads, glows, floods } = JSON.parse(json) as Record<"heads" | "glows" | "floods", number[]>, all = new Float32Array([...glows, ...floods]);
     const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(all, 3));
     geometry.setAttribute("white", new BufferAttribute(new Float32Array(all.length / 3).fill(1, glows.length / 3), 1));
-    return { heads: new Float32Array(heads), geometry };
+    const lit = new BufferAttribute(new Float32Array(all.length / 3).fill(1), 1);
+    geometry.setAttribute("lit", lit);
+    return { heads: new Float32Array(heads), geometry, all, lit };
   }, [json]);
   const [material] = useState(() => createGlow(uniforms));
   const [night, setNight] = useState(false);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
+  // A hunt puts some of them out.
+  useEffect(() => {
+    streetLamps.current = { heads, glows: all, lit, material };
+    return () => { streetLamps.current = null; };
+  }, [heads, all, lit, material]);
 
   // After the follow camera (-2) and the air (-0.5).
   useFrame(({ camera, gl }, dt) => {

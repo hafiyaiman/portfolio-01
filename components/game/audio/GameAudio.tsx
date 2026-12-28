@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import { useGameStore } from "../stores/useGameStore";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
+import { hunt } from "../hunt/huntControl";
+import { HuntSound } from "../hunt/HuntSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
@@ -18,6 +20,7 @@ export function GameAudio() {
     let sound: VehicleSound | undefined;
     let room: RoomSound | undefined;
     let race: RaceSound | undefined;
+    let hunted: HuntSound | undefined;
     let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
@@ -27,10 +30,12 @@ export function GameAudio() {
       const settings = useAudioStore.getState();
       const { id, quiet, drifts, engine } = carOf(useGarageStore.getState().build);
       sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts, engine.cylinders);
-      sound?.setEngine(settings.engine);
-      sound?.setTires(settings.tires);
+      // The own car drops away when the Yellow Car is near or about to come.
+      sound?.setEngine(settings.engine * (1 - Math.max(0.7 * hunt.dread, hunt.hush || hunt.silent ? 0.88 : 0)));
+      sound?.setTires(settings.tires * (hunt.hush || hunt.silent ? 0.2 : 1));
       room?.update(id, settings.friends, sound?.tireLoop);
       race?.update();
+      hunted?.update(useGameStore.getState().paused || document.hidden);
       weather?.update(useGameStore.getState().speed, settings.weather);
     };
     const tick = () => { update(); frame = requestAnimationFrame(tick); };
@@ -43,6 +48,7 @@ export function GameAudio() {
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
+          hunted = new HuntSound(context, sound.output);
           weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {
             if (!disposed && sound) useAudioStore.setState({ status: sound.context.state === "running" ? "ready" : "locked" });

@@ -23,6 +23,8 @@ export const useWeatherStore = create<{
   behind: number;
   /** For pictures and measurements only: an instant and weather that stand still. */
   pretend: { now: number; weather: Weather | null } | null;
+  /** What a hunt puts in place of the player's own choice, which stays as it is. */
+  forced: { time: TimeChoice; choice: WeatherChoice } | null;
   setTime: (time: TimeChoice) => void;
   setChoice: (choice: WeatherChoice) => void;
 }>(set => ({
@@ -31,6 +33,7 @@ export const useWeatherStore = create<{
   weather: null,
   behind: 0,
   pretend: null,
+  forced: null,
   setTime: time => { set({ time }); keep(); },
   setChoice: choice => { set({ choice }); keep(); },
 }));
@@ -59,8 +62,11 @@ export function serverNow() {
   return pretend?.now ?? Date.now() + behind;
 }
 
+/** The time and the weather that hold now. */
+export const chosenNow = () => { const { forced, time, choice } = useWeatherStore.getState(); return forced ?? { time, choice }; };
+
 /** The time of day in this game, which the player may have chosen. */
-export const gentingNow = () => instantOf(useWeatherStore.getState().time, serverNow());
+export const gentingNow = () => instantOf(chosenNow().time, serverNow());
 
 /** The weather at Genting, or the usual one of this hour while it is not known. */
 export function weatherNow(): Weather {
@@ -69,7 +75,7 @@ export function weatherNow(): Weather {
 }
 
 /** The sky and the road at a height on the mountain. `race` is the road of the race being driven. */
-export const skiesNow = (height: number, race: Road | null): Skies => skiesOf(useWeatherStore.getState().choice, weatherNow(), serverNow(), height, race);
+export const skiesNow = (height: number, race: Road | null): Skies => skiesOf(chosenNow().choice, weatherNow(), serverNow(), height, race);
 
 /** From this on a road counts as wet: it has lost about a tenth of its grip. */
 const WET_FROM = 0.4;
@@ -78,7 +84,7 @@ export const roadNow = (): Road => (skiesNow(0, null).wet >= WET_FROM ? "wet" : 
 
 /** Degrees at a height. A time or rain that was chosen has the temperature that goes with it. */
 export function temperatureNow(height: number): number {
-  const { time, choice } = useWeatherStore.getState();
+  const { time, choice } = chosenNow();
   const air = temperatureAt(time === "real" ? weatherNow() : usualWeather(gentingNow()), height);
   return time === "real" && choice === "real" ? air : air - RAIN_COOLS * skiesNow(height, null).rain;
 }

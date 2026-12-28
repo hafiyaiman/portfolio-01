@@ -1,5 +1,6 @@
 "use client";
 
+import { isHunting } from "../hunt/huntControl";
 import { useCallback, useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { carBody } from "../physics/carBody";
@@ -92,7 +93,8 @@ export function FrameDriver({ driving }: { driving: boolean }) {
         const scale = resolution.push(frameMs);
         if (scale !== before) store.setRenderScale(scale);
       }
-      const level = auto.current?.push(frameMs, resolution?.atMinimum ?? true);
+      // The mirror of a hunt is slow only for a while, and a level that was given up does not come back.
+      const level = isHunting() ? null : auto.current?.push(frameMs, resolution?.atMinimum ?? true);
       if (level && level !== store.autoLevel) store.setAutoLevel(level);
     }
 

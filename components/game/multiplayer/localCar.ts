@@ -36,10 +36,22 @@ export function honk(down: boolean, now: number) {
 
 const FLASH_MS = 250;
 const AFTER = { low: "high", high: "off", off: "low" } as const;
-let lights: Lights = "low", beamPressed = false, beamSince = 0;
+/** So long a flash shows at least. */
+const FLASH_SHOWN_MS = 400;
+let lights: Lights = "low", beamPressed = false, beamSince = 0, flashUntil = -Infinity;
 
-/** Call every frame. One control for all: a tap goes from low to high to off, and holding it flashes. */
-export function turnBeam(down: boolean, now: number) {
+/** Call every frame. One control for all: a tap goes from low to high to off, and holding it flashes.
+ * With `flashOnly` every press is a flash from low, and what the player had chosen waits. */
+export function turnBeam(down: boolean, now: number, flashOnly = false) {
+  if (flashOnly) {
+    if (down && !beamPressed) flashUntil = now + FLASH_SHOWN_MS;
+    beamPressed = down;
+    // A press that ends after the hunt is no tap.
+    beamSince = -Infinity;
+    localCar.state.highBeam = down || now < flashUntil;
+    localCar.state.lightsOff = false;
+    return;
+  }
   if (down && !beamPressed) beamSince = now;
   if (!down && beamPressed && now - beamSince <= FLASH_MS) lights = AFTER[lights];
   beamPressed = down;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CUSTOM_PARTS, DEFAULT_BUILD, selectedParts } from '../garage/catalog.ts';
 import { carDetail, isPartShown, mergeCar } from './mergeCar.ts';
@@ -104,6 +104,16 @@ test('transforms are baked relative to the root', () => {
   assert.ok(merged.boundingBox.getSize(new Vector3()).distanceTo(new Vector3(4, 1, 1)) < 1e-6);
   const normal = new Vector3();
   for (let i = 0; i < merged.attributes.normal.count; i++) assert.ok(Math.abs(normal.fromBufferAttribute(merged.attributes.normal, i).length() - 1) < 1e-6);
+});
+
+test('a material with a picture keeps its place on it', () => {
+  const pictured = new MeshStandardMaterial({ map: new Texture() }), car = new Group(), first = part(pictured), second = part(pictured);
+  for (let i = 0; i < second.geometry.attributes.uv.count; i++) second.geometry.attributes.uv.setXY(i, 2 + i / 32, 3);
+  car.add(first, second, part(new MeshStandardMaterial()));
+  const [withPicture, plain] = meshesOf(mergeCar(car, new Set()).group);
+  assert.deepEqual([...withPicture.geometry.attributes.uv.array], [first, second].flatMap(mesh => [...mesh.geometry.attributes.uv.array]));
+  assert.equal(withPicture.geometry.attributes.uv.itemSize, 2);
+  assert.equal(plain.geometry.attributes.uv, undefined);
 });
 
 test('dispose releases merged geometry and not the shared source', () => {

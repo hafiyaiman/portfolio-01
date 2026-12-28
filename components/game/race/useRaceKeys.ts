@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
+import { answersHunt, goAgain, leaveHunt, useHuntStore } from "../hunt/huntControl.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { answerRace, closeResult, startRace, switchToS15 } from "./raceControl.ts";
 import { useRaceStore, viewOf } from "./useRaceStore.ts";
@@ -17,11 +18,15 @@ export function raceAgain() {
   startRace(race.kind, race.route, race.road);
 }
 
-/** J says yes to what the race asks, N says no. True when it was heard. */
+/** J says yes to what a race or the end of a hunt asks, N says no. True when it was heard. */
 export function raceKey(code: string): boolean {
+  const hunted = useHuntStore.getState().view;
   if ((code !== "KeyJ" && code !== "KeyN") || useGameStore.getState().paused) return false;
   const view = viewOf(useRaceStore.getState()), yes = code === "KeyJ";
-  if (view === "asking") (yes ? joinRace : () => answerRace(false))();
+  if (hunted === "caught" || hunted === "escaped") {
+    if (answersHunt()) (yes ? goAgain : leaveHunt)();
+  }
+  else if (view === "asking") (yes ? joinRace : () => answerRace(false))();
   else if (view === "result") (yes ? raceAgain : closeResult)();
   else return false;
   return true;

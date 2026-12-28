@@ -6,6 +6,7 @@ import { weatherLit } from "../graphics/weathering";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { CanvasTexture, Group, MeshStandardMaterial, SRGBColorSpace, TextureLoader } from "three";
 import { bannerGeometry, lineGeometry, lineOf, NIGHT } from "./finishShape";
+import { useHuntStore } from "../hunt/huntControl";
 import { seesFinish, useRaceStore } from "./useRaceStore";
 
 const SEEN = 420;
@@ -34,19 +35,19 @@ function bannerTexture() {
 
 /** Marks where a race ends, for those in it. Nothing collides with it. */
 export function FinishLine() {
-  const group = useRef<Group>(null), route = useRaceStore(({ race }) => race?.route ?? "full");
+  const group = useRef<Group>(null), route = useRaceStore(({ race }) => race?.route ?? "full"), hunted = useHuntStore(({ view }) => view !== "off");
   const ground = useLoader(TextureLoader, GROUND_TEXTURE);
   const parts = useMemo(() => {
-    const texture = bannerTexture(), line = lineOf(route);
+    const texture = bannerTexture(), line = lineOf(hunted ? "full" : route);
     return {
       point: line.point,
       line: lineGeometry(line), banner: bannerGeometry(line), texture,
       paint: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: 2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ground, "paint"),
       cloth: new MeshStandardMaterial({ map: texture, roughness: 0.9, side: 2 }),
     };
-  }, [route, ground]);
+  }, [route, hunted, ground]);
   useEffect(() => () => [parts.line, parts.banner, parts.texture, parts.paint, parts.cloth].forEach(part => part.dispose()), [parts]);
-  useFrame(({ camera }) => { group.current!.visible = seesFinish(useRaceStore.getState()) && camera.position.distanceTo(parts.point) < SEEN; });
+  useFrame(({ camera }) => { group.current!.visible = (hunted || seesFinish(useRaceStore.getState())) && camera.position.distanceTo(parts.point) < SEEN; });
   return <group ref={group} name="Finish line">
     <mesh geometry={parts.line} material={parts.paint} receiveShadow />
     <mesh geometry={parts.banner} material={parts.cloth} />

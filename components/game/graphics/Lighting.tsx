@@ -29,6 +29,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
+import { gloomAir } from "../hunt/gloom";
 import { startFrame } from "../environment/route";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
@@ -172,7 +173,7 @@ function Air({ sun, uniforms, viewDistance, fine }: {
 
   const still = useReducedMotion();
   const scene = useRef<Scene | null>(null), turned = useRef("");
-  const time = useWeatherStore(state => state.time), choice = useWeatherStore(state => state.choice), pretend = useWeatherStore(state => state.pretend);
+  const time = useWeatherStore(state => (state.forced ?? state).time), choice = useWeatherStore(state => (state.forced ?? state).choice), pretend = useWeatherStore(state => state.pretend);
   const invalidate = useThree(state => state.invalidate);
   // Chosen in the pause menu, where nothing is drawn by itself.
   useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
@@ -190,6 +191,7 @@ function Air({ sun, uniforms, viewDistance, fine }: {
     turned.current = time;
     airAt(y, viewDistance, air.current, skies, day);
     setDaylight(day, skies, air.current.cover);
+    gloomAir(air.current, seconds);
     flash(uniforms, air.current, skies.storm, still);
     applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, skies);
     showNight(uniforms, fine);

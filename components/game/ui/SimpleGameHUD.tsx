@@ -20,6 +20,8 @@ import { RadioButton, RadioDial } from "../radio/RadioDial";
 import { carBody } from "../physics/carBody";
 import { temperatureNow } from "../weather/useWeatherStore";
 import { wetWords } from "../physics/roadGrip";
+import { HuntHud } from "../hunt/HuntHud";
+import { useHuntStore } from "../hunt/huntControl";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -102,7 +104,7 @@ function RacingTelemetry() {
   const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   // The race puts its own words where the score is.
-  const racing = useRaceStore(state => viewOf(state) !== null);
+  const hunted = useHuntStore(({ view }) => view !== "off"), racing = useRaceStore(state => viewOf(state) !== null) || hunted;
   const accompanied = useRoomStore(state => state.players.length > 0);
   const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
   const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null), temperature = useRef<HTMLElement>(null);
@@ -272,6 +274,7 @@ export function SimpleGameHUD() {
       <TouchPads />
       <RadioDial />
       <RaceHud />
+      <HuntHud />
       <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}
