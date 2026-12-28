@@ -47,7 +47,7 @@ for(const [name,build] of [['collision wall',createBarrier],['visible rail',crea
   });
 }
 test('guardrail support posts stay outside pavement',()=>{
-  const bad=guardRailPostPositions.filter(({position})=>clearance(position)<ROAD_WIDTH/2-0.05);
+  const bad=guardRailPostPositions().filter(({position})=>clearance(position)<ROAD_WIDTH/2-0.05);
   assert.equal(bad.length,0,`${bad.length} posts obstruct pavement`);
 });
 

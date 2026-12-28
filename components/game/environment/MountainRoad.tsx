@@ -96,7 +96,7 @@ function SceneryInstances() {
       rockMeshes.current?.setMatrixAt(i, object.matrix);
     });
     // Guardrail posts — 0.14×0.65×0.08m grey steel sections
-    guardRailPostPositions.forEach(({ position }, i) => {
+    guardRailPostPositions().forEach(({ position }, i) => {
       object.rotation.set(0, 0, 0);
       object.position.set(position.x, position.y + 0.325, position.z);
       object.scale.set(0.14, 0.65, 0.08);
@@ -104,7 +104,7 @@ function SceneryInstances() {
       guardrailPosts.current?.setMatrixAt(i, object.matrix);
     });
     // Cat-eye reflectors — tiny flat discs on road edge
-    catEyePositions.forEach(({ position }, i) => {
+    catEyePositions().forEach(({ position }, i) => {
       object.rotation.set(0, 0, 0);
       object.position.set(position.x, position.y, position.z);
       object.scale.set(0.07, 0.025, 0.05);
@@ -152,7 +152,7 @@ function SceneryInstances() {
       </instancedMesh>
       <instancedMesh
         ref={guardrailPosts}
-        args={[undefined, undefined, guardRailPostPositions.length]}
+        args={[undefined, undefined, guardRailPostPositions().length]}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
@@ -163,7 +163,7 @@ function SceneryInstances() {
       </instancedMesh>
       <instancedMesh
         ref={catEyes}
-        args={[undefined, undefined, catEyePositions.length]}
+        args={[undefined, undefined, catEyePositions().length]}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial

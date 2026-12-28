@@ -61,7 +61,7 @@ function MalaysianRoadInstances({ theme }: { theme: MountainTheme }) {
     });
 
     // Guardrail posts: galvanized steel sections
-    guardRailPostPositions.forEach(({ position }, i) => {
+    guardRailPostPositions().forEach(({ position }, i) => {
       object.rotation.set(0, 0, 0);
       object.position.set(position.x, position.y + 0.325, position.z);
       object.scale.set(0.14, 0.65, 0.08);
@@ -70,7 +70,7 @@ function MalaysianRoadInstances({ theme }: { theme: MountainTheme }) {
     });
 
     // Cat-eye reflectors: roadside reflectors
-    catEyePositions.forEach(({ position }, i) => {
+    catEyePositions().forEach(({ position }, i) => {
       object.rotation.set(0, 0, 0);
       object.position.set(position.x, position.y, position.z);
       object.scale.set(0.07, 0.025, 0.05);
@@ -90,7 +90,7 @@ function MalaysianRoadInstances({ theme }: { theme: MountainTheme }) {
     <>
       <instancedMesh
         ref={guardrailPosts}
-        args={[undefined, undefined, guardRailPostPositions.length]}
+        args={[undefined, undefined, guardRailPostPositions().length]}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
@@ -101,7 +101,7 @@ function MalaysianRoadInstances({ theme }: { theme: MountainTheme }) {
       </instancedMesh>
       <instancedMesh
         ref={catEyes}
-        args={[undefined, undefined, catEyePositions.length]}
+        args={[undefined, undefined, catEyePositions().length]}
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
