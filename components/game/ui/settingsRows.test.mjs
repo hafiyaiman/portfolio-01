@@ -12,6 +12,8 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useAudioStore } = await import('../audio/useAudioStore.ts');
 const { useCameraStore } = await import('../camera/useCameraStore.ts');
 
+const { useRaceStore } = await import('../race/useRaceStore.ts');
+
 const said = [];
 const build = more => settingsRows({ touch: false, pad: { connected: false, name: '' }, road: true, test: () => said.push('test'), say: text => said.push(text), ...more });
 const labels = rows => rows.map(({ label }) => label);
@@ -68,4 +70,17 @@ test('rain and thunder have a volume of their own beside the other sounds', () =
   row('Sound', 'Rain and thunder').prev();
   assert.equal(useAudioStore.getState().weather, 0.9);
   assert.equal(row('Sound', 'Rain and thunder').value, '90%');
+});
+
+test('in Kelam Kabut everybody steers a go-kart, so handling cannot be chosen', () => {
+  const before = useRaceStore.getState(), race = kind => useRaceStore.setState({ own: 0, race: { kind, phase: 'racing', road: 'dry', racers: [{ grid: 0, outcome: 'racing' }] } });
+  useGameStore.setState({ assistLevel: 'pro' });
+  race('pack');
+  const { note, unavailable, help, run } = row('Driving', 'Handling');
+  assert.deepEqual([note, unavailable, help], ['Go-kart', true, 'In Kelam Kabut every car steers like a go-kart, the same for everybody.']);
+  run();
+  assert.equal(useGameStore.getState().assistLevel, 'pro');
+  race('time');
+  assert.equal(row('Driving', 'Handling').value, 'Pro');
+  useRaceStore.setState(before, true);
 });

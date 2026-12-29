@@ -2,7 +2,7 @@ import { ROAD_LENGTH, roadFrame } from "../environment/track.ts";
 
 /** Metres between two places of the table, and how far ahead a driver looks. From the highest speed it takes about that much to brake for the tightest bend. */
 const STEP = 10, AHEAD = 300, FASTEST = 60;
-/** Pull in m/s2 that a levelled car holds in a bend, and with which a good driver brakes for it. */
+/** Pull in m/s2 of a bend taken with care, and of the braking before it. A levelled car holds twice as much, so Turbo leaves room even on spilled tea. */
 const HOLD = 9, BRAKE = 6;
 
 let table: number[] | null = null;

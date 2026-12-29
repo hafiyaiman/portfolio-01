@@ -32,7 +32,7 @@ Everything marked **Our call** was not discussed and can be changed.
 
 ## Not in this work
 
-Computer drivers, bumping between cars, other tracks, teams, choosing which packs appear, new cars, leaderboards, strangers matched together.
+Computer drivers, other tracks, teams, choosing which packs appear, new cars, leaderboards, strangers matched together. Bumping between cars was on this list; the owner asked for it on 29 December 2026, as a step of its own that is not built yet.
 
 ## What would make it a failure
 
@@ -58,8 +58,9 @@ The server does not simulate cars. It decides claims, contents, targets, blocks 
 - **Joining, countdown, leaving, lost connection, standing still:** as in today's races.
 - **The end:** when all have finished, or 3 minutes after the first.
 - **Road:** dry or wet, chosen as today. The time of day and weather stay each player's own.
-- **Length:** we expect 6 to 9 minutes. This is an estimate. Measure a lap before placing the packs. **Measured (28 December 2026):** the careful test driver laps in 11 minutes 12 seconds on a dry road and 12 minutes 40 on a wet one, in every car, and hardly faster when it aims for more. A player who brakes late, cuts bends and uses Turbo is quicker, so we now expect 8 to 11 minutes.
+- **Length:** we expect 6 to 9 minutes. This is an estimate. Measure a lap before placing the packs. **Measured (28 December 2026):** the careful test driver laps in 11 minutes 12 seconds on a dry road and 12 minutes 40 on a wet one, in every car, and hardly faster when it aims for more. A player who brakes late, cuts bends and uses Turbo is quicker, so we now expect 8 to 11 minutes. **With go-kart steering (29 December 2026):** the careful driver still takes 11:10 dry and 12:35 wet. A simulated player with a keyboard laps in 7:35 dry and 7:58 wet, where the same player needed 9 to 10 minutes on a dry road before.
 - **Cars:** every car, equally fast. The look and the sound stay the car's own; the driving is levelled. Done when the automatic test driver laps the loop within 2% in all six. How is left to the builder. **Our call:** nothing changes outside this mode.
+- **Steering:** like a go-kart, in this mode only (asked for by the owner on 29 December 2026). A key turns the car within 0.25 s, bends hold about 40% more than before, and turning costs no engine power. It is the same for everybody: Arcade, Sport and Pro make no difference here, and Settings says so. A spill still takes half of the grip and a Durian still spins the car, but a barrier can no longer throw a car onto its roof.
 - **Alone (our call):** a practice lap with the same packs and rules, run in the player's own game. Packs that need a target hit a straw dummy car that drives ahead, so their effect can be learned. No result is kept.
 
 ## Packs on the road

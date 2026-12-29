@@ -6,6 +6,7 @@ import { useGraphicsStore } from "../graphics/useGraphicsStore.ts";
 import { connectDualSenseHID } from "../physics/useGamepad.ts";
 import { stationOf } from "../radio/stations.ts";
 import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
+import { drivesLevelled, useRaceStore } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
 import { useWeatherStore } from "../weather/useWeatherStore.ts";
@@ -58,7 +59,7 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
   const locked = audio.status === "locked" && road;
   return {
     Driving: { rows: [
-      turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
+      drivesLevelled(useRaceStore.getState()) ? { label: "Handling", note: "Go-kart", help: "In Kelam Kabut every car steers like a go-kart, the same for everybody.", unavailable: true, run: nothing } : turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
       turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),

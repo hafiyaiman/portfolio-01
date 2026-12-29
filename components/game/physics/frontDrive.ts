@@ -48,6 +48,8 @@ type Tuning = {
   reach: number;
   /** Steering lock in radians that stays at any speed. */
   leastLock: number;
+  /** Seconds until a key has turned the wheels fully in, and until they are straight again. */
+  turning: [turnIn: number, letGo: number];
   /** Share of the engine that full steering takes away at speed. */
   ease: number;
   /** Height above the road, in meters, where the suspension passes side forces to the body. A higher one keeps the
@@ -55,6 +57,9 @@ type Tuning = {
   rollCenter: number;
   /** Limited-slip differential: the share of the drive that it can move to the slower front wheel. 0 is an open one. */
   locking: number;
+  /** A go-kart, whatever aids the driver has chosen: in place of stability control the body is turned the way the wheels
+   *  point, with at most this many rad/s2 on a dry road, and neither power nor brakes take grip from a bend. */
+  kart?: number;
 };
 type Setup = Omit<Tuning, "springs"> & { spec: CarSpec };
 type Body = Pick<CarSpec, "wheelbase" | "frontTrack" | "rearTrack" | "radius" | "cgHeight" | "frontWeight">;
@@ -67,13 +72,13 @@ const STOCK = {
   springs: { spring: [31000, 27000], compressionDamping: [2300, 1900], reboundDamping: [3700, 2900], antiRoll: [15000, 5000] },
   grip: [1, 1.05], loadLoss: 0.055, stiffness: 10, slidingLoss: 0.24,
   cornering: { arcade: 1.32, sport: 1.18, pro: 1 }, bestAngle: { arcade: 0.14, sport: 0.16, pro: 1 },
-  reach: 9, leastLock: 0.06, ease: 1, rollCenter: 0.05, locking: 0,
+  reach: 9, leastLock: 0.06, turning: [0.5, 0.15], ease: 1, rollCenter: 0.05, locking: 0,
 } satisfies Tuning;
 const MODDED = {
   springs: { spring: [44000, 40000], compressionDamping: [3000, 2600], reboundDamping: [4900, 4300], antiRoll: [15000, 9000] },
   grip: [1.12, 1.28], loadLoss: 0.045, stiffness: 17, slidingLoss: 0.18,
   cornering: { arcade: 1.38, sport: 1.26, pro: 1 }, bestAngle: { arcade: 0.09, sport: 0.1, pro: 1 },
-  reach: 10.5, leastLock: 0.045, ease: 0.72, rollCenter: 0.22, locking: 0.35,
+  reach: 10.5, leastLock: 0.045, turning: [0.5, 0.15], ease: 0.72, rollCenter: 0.22, locking: 0.35,
 } satisfies Tuning;
 
 /** Two setups for a car. Springs carry its own weight; `own` is what else sets it apart.
@@ -110,6 +115,10 @@ const LOCK_RATE = 0.12;
 
 /** How fast the car may still turn the old way, in radians a second, before stability control steps in. */
 const SWERVE = 0.35;
+/** The tightest circle of a kart, in metres, and how quickly its body follows the wheels, in 1/s. */
+const KART_ROUND = 5, KART_FOLLOWS = 12;
+/** How a kart comes level again with its wheels off the road, so a barrier cannot throw it over: 1/s2 for each radian it leans, and 1/s against rolling on. */
+const KART_LEVELS = 60, KART_STEADY = 12;
 /** Wheelspin that traction control allows. */
 const SPIN = 0.1;
 
@@ -168,7 +177,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
 
   step(body: RapierRigidBody, world: Context["world"], rapier: Context["rapier"], input: VehicleInput, dt: number) {
     this.read(body);
-    const { spec, engine, setup, brakes, surface } = this, level = input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
+    const { spec, engine, setup, brakes, surface } = this, level = setup.kart ? "arcade" : input.assistLevel ?? "sport", aided = level !== "pro", cornering = setup.cornering[level], best = setup.bestAngle[level];
     const speed = Math.abs(this.forwardSpeed), yaw = this.angular.dot(this.up);
 
     this.demand = Math.max(input.throttle, this.demand - 0.4 * dt);
@@ -183,7 +192,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
       const slip = (this.wheels[0].slip + this.wheels[1].slip) / 2, most = best + 0.5 / Math.max(1, this.speed);
       if (this.forwardSpeed > 2 && this.wheels[0].contact && this.wheels[1].contact) aim = clamp(aim, Math.min(0, slip + this.steer - most), Math.max(0, slip + this.steer + most));
       // A key is all or nothing: turning in takes a moment, so a short tap is a small correction. Letting go is quicker.
-      rate = lock / (Math.abs(aim) > Math.abs(this.steer) && aim * this.steer >= 0 ? 0.5 : 0.15);
+      rate = lock / (Math.abs(aim) > Math.abs(this.steer) && aim * this.steer >= 0 ? setup.turning[0] : setup.turning[1]);
     }
     this.steer += clamp(aim - this.steer, -rate * dt, rate * dt);
     this.suspend(body, world, rapier);
@@ -196,7 +205,17 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     );
     const extra = [0, 0, 0, 0];
     let throttle = input.throttle;
-    if (aided && this.forwardSpeed > 6 && this.grounded >= 3) {
+    if (setup.kart) {
+      if (this.grounded >= 3) {
+        const most = Math.min(speed / KART_ROUND, (setup.reach * surface * cornering) / Math.max(speed, 1)), goal = (this.steer / lock) * most * Math.sign(this.forwardSpeed);
+        const help = clamp((goal - yaw) * KART_FOLLOWS, -setup.kart, setup.kart) * surface * spec.inertia.y * dt;
+        body.applyTorqueImpulse(this.impulse.copy(this.up).multiplyScalar(help), true);
+      } else {
+        // The way that turns the roof back to the sky; its turning about the upright stays its own.
+        const { x, y, z } = body.angvel();
+        body.setAngvel({ x: x + (-this.up.z * KART_LEVELS - x * KART_STEADY) * dt, y, z: z + (this.up.x * KART_LEVELS - z * KART_STEADY) * dt }, true);
+      }
+    } else if (aided && this.forwardSpeed > 6 && this.grounded >= 3) {
       const margin = level === "arcade" ? 0.07 : 0.12, sliding = Math.abs(this.beta) > (level === "arcade" ? 0.07 : 0.1);
       const over = Math.abs(yaw) - (yaw * wanted > 0 ? Math.abs(wanted) : 0) - margin;
       // Changing direction, the car always turns the old way for a moment; only a lot of that is a slide.
@@ -243,7 +262,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     // Traction control asks a tire for no more than it has left beside its cornering force, before it spins.
     const pull = [1 + moved, 1 - moved].map((part, i) => {
       const { load, grip, slip } = this.wheels[i], side = sideways(slip, setup.stiffness);
-      const most = aided ? load * grip * spec.radius * Math.sqrt(Math.max(0.2, 1 - side * side)) : Infinity;
+      const most = aided ? load * grip * spec.radius * (setup.kart ? 1 : Math.sqrt(Math.max(0.2, 1 - side * side))) : Infinity;
       return clamp(drive * part * this.traction[i], -most, most);
     });
 
@@ -303,8 +322,8 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
         // Brakes stop a wheel; they never turn it backwards.
         if (braking > 0 && omega * turning < 0) omega = 0;
       }
-      const both = Math.min(1, most / Math.max(0.001, Math.hypot(fx, fy)));
-      fx *= both;
+      const both = setup.kart ? 1 : Math.min(1, most / Math.max(0.001, Math.hypot(fx, fy)));
+      fx = setup.kart ? clamp(fx, -most, most) : fx * both;
       // The rear gains a little more than the front, so the tail stays behind on the parking brake.
       fy *= both * (front ? cornering : 1 + (cornering - 1) * 1.25);
       wheel.omega = clamp(omega, -250, 250);
