@@ -131,3 +131,23 @@ test('the map shows whoever is on the road, without a model', () => {
   assert.equal(at({ status: 'paused' }, 60_000), true, 'a paused car is sent only once');
   for (const status of ['workshop', 'away']) assert.equal(at({ status }), false);
 });
+
+test('where cars bump, one that brakes to a stop is not guessed to roll back', () => {
+  /** Brakes at 10 m/s2 from 8 m/s, and tells the last place and the slowest speed that are guessed. */
+  const brake = (last, stops) => {
+    const track = new RemoteTrack(), out = pose(), seen = { back: 0, slowest: 0, place: 0 };
+    for (let t = 0; t <= last; t += 66) { const s = Math.min(t / 1000, 0.8); track.push(packet({ time: t, position: [0, 0, 8 * s - 5 * s * s], velocity: [0, 0, 8 - 10 * s] })); }
+    for (let t = last - last % 66; t < last + 380; t += 8) {
+      track.sample(t, 0, 0.008, out, stops);
+      seen.back = Math.max(seen.back, seen.place - out.position.z);
+      seen.place = Math.max(seen.place, out.position.z);
+      seen.slowest = Math.min(seen.slowest, out.velocity.z);
+    }
+    return seen;
+  };
+  for (const last of [600, 700, 800, 860]) {
+    const { back, slowest, place } = brake(last, true);
+    assert.ok(back < 0.05 && slowest > -0.05 && Math.abs(place - 3.2) < 0.1, `${last}: ${back} ${slowest} ${place}`);
+  }
+  assert.ok(brake(800, false).slowest < -1, 'the other races draw friends as before');
+});

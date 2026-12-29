@@ -39,6 +39,7 @@ import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
 import { levelledCar } from "../packs/levelled";
 import { ownEffect, ownTailwind, packNow } from "../packs/packControl";
+import { bumpCar } from "../packs/bumpControl";
 import { gripUnder, pushCar, SpinOut, strengthOf } from "../packs/packDrive";
 import { safeSpeed } from "../packs/safeSpeed";
 import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
@@ -389,6 +390,7 @@ export function CarController({ route }: Props) {
     if (spinning) spinOut.guide(rb, dt);
     else if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
       pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
+    if (tracker) bumpCar(rb, car, spinning, dt);
     if (waiting) startLine.step(rb);
     else {
       startLine.release();

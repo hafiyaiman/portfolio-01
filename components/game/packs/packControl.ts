@@ -132,6 +132,9 @@ export function slotTopped(slot: number, now: number): boolean {
   return !!racer && (shielded(racer.grid, now) || !!ownPacks()?.flights.some(({ pack, to, lands }) => pack === "monyet" && to === racer.grid && lands !== null && since(lands, now) < LEAPS));
 }
 
+/** Whether a racer's car spins. */
+export const spinning = (grid: number, now: number) => !!ownPacks()?.effects.some(one => one.grid === grid && one.what === "spin" && since(now, one.from) >= 0 && since(now, one.until) < 0);
+
 export type OwnEffect = { /** Share of its time that is left. */ turbo: number; slide: boolean; /** Share of its time that is left. */ mist: number; /** Share of its time that has passed. Null when the car does not spin. */ spin: number | null };
 const NOTHING: OwnEffect = { turbo: 0, slide: false, mist: 0, spin: null };
 

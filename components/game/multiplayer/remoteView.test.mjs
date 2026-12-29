@@ -25,6 +25,12 @@ test('a car becomes see-through only where it overlaps mine', () => {
   assert.equal(ghosted(false, at(3, 0), here, across, FAR), true, 'along my car when I am sideways');
 });
 
+test('a car that bumps into mine is not see-through, except in the camera', () => {
+  assert.equal(ghosted(false, at(0, 1), here, ahead, FAR, true), false);
+  assert.equal(ghosted(true, at(0, 1), here, ahead, FAR, true), false);
+  assert.equal(ghosted(false, at(0, -9), here, ahead, at(0, -10, 2), true), true);
+});
+
 test('a car in the camera is see-through', () => {
   assert.equal(ghosted(false, at(0, -9), here, ahead, at(0, -10, 2)), true);
   assert.equal(ghosted(false, at(0, -14), here, ahead, at(0, -10, 2)), false);
