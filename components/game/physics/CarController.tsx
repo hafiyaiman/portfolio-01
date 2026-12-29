@@ -350,7 +350,8 @@ export function CarController({ route }: Props) {
       drivingInput.handbrake || drivingInput.controllerHandbrake;
 
     controls.current.throttle = drive.throttle;
-    controls.current.braking = drive.braking || isHandbrake;
+    // The handbrake lights no brake lamps.
+    controls.current.braking = drive.braking;
     controls.current.handbrake = isHandbrake;
 
     v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));

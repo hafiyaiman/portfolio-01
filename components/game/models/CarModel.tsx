@@ -251,8 +251,8 @@ function MergedCar({ detail, build, wheels }: { detail: CarDetail; build: Build;
   }, [car, invalidate]);
 
   useFrame(() => {
-    const { braking, gear } = useGameStore.getState();
-    updateLampMaterials(car.lights, braking, gear, lightsOf(localCar.state));
+    const { gear } = useGameStore.getState();
+    updateLampMaterials(car.lights, localCar.state.braking, gear, lightsOf(localCar.state));
     // The previous car keeps its shaders alive until this one has used them.
     if (drawn.current === car) disposeOtherCars(car);
     drawn.current = car;
