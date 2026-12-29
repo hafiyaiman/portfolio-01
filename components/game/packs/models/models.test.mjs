@@ -5,6 +5,7 @@ import { CAR_IDS } from '../../garage/cars.ts';
 import { TIFFIN_HEIGHT, tiffinGeometry } from './tiffin.ts';
 import { ROOFS, UMBRELLA_WIDE, umbrellaGeometry } from './umbrella.ts';
 import { MONKEY_LONG, monkeyGeometry } from './monkey.ts';
+import { DURIAN_LONG, durianGeometry } from './durian.ts';
 import { glassGeometry, spillGeometry } from './spill.ts';
 import { bob, popSize } from './../packPop.ts';
 import { PACK } from '../packRules.ts';
@@ -91,4 +92,19 @@ test('the tea lies flat, 3 m wide, with a glass on its side', () => {
   assert.ok(Math.abs(glass.min.y) < 0.01 && glass.max.x - glass.min.x > glass.max.y, 'it lies');
   // Drawn in one shape only.
   for (const geometry of [spillGeometry(), glassGeometry()]) assert.deepEqual(geometry.morphAttributes, {});
+});
+
+test('the durian is 0.9 m long, lies across the road, and has real spikes and a stem', () => {
+  const geometry = durianGeometry(), { min, max } = closed(geometry), { position } = geometry.attributes;
+  assert.equal(DURIAN_LONG, 0.9);
+  assert.ok(triangles(geometry) <= 4000, `${triangles(geometry)}`);
+  assert.ok(max.x - min.x > 0.85 && max.x - min.x < 1.1, `${max.x - min.x}`);
+  // It rolls about x, so it is round there.
+  assert.ok(Math.abs((max.y - min.y) - (max.z - min.z)) < 0.06 && max.y - min.y > 0.6 && max.y - min.y < 0.85, `${max.y - min.y}`);
+  // Tips stand well out of the husk between them.
+  const away = Array.from({ length: position.count }, (_, i) => [Math.abs(position.getX(i)), Math.hypot(position.getY(i), position.getZ(i))]).filter(([x]) => x < 0.1).map(([, r]) => r);
+  assert.ok(Math.max(...away) - Math.min(...away) > 0.05, `${Math.max(...away) - Math.min(...away)}`);
+  assert.ok(geometry.attributes.uv && geometry.attributes.color);
+  assert.deepEqual(geometry.morphAttributes, {});
+  assert.ok(outward(geometry) > 0.3);
 });

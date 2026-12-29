@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backOf, pathOf } from './pathOf.ts';
+import { atBumper, backOf, onwardOf, pathOf } from './pathOf.ts';
 import { PACK } from './packRules.ts';
 
 const T = 2 ** 32 - 700;   // The clock turns over on the way.
@@ -85,4 +85,30 @@ test('until it jumps the monkey stays behind the bumper, on its way there and ba
     const place = backOf(from, 1, age);
     if (place.jumped === 0) assert.ok(place.metres - from.metres > 3, `${age} ms: ${place.metres}`);
   }
+});
+
+test('a durian that missed rolls on past the car on its own side, one that hit bounces off the bumper', () => {
+  for (const way of [1, -1]) {
+    const car = { metres: 1000, across: 3 }, on = (hit, age) => onwardOf(car, -1, way, hit, age);
+    assert.ok(Math.abs(on(false, 0).metres - 1000) < 0.01 && on(false, 0).across === -1);
+    for (let age = 0; age < 900; age += 50) assert.equal(on(false, age).across, -1, 'it keeps to its side');
+    assert.ok((on(false, 900).metres - 1000) * way > 20);
+    assert.ok(Math.abs(on(true, 0).metres - 1000) >= 2.8, 'not in the car');
+    let highest = 0;
+    for (let age = 0; age < 900; age += 20) {
+      assert.ok((on(true, age).metres - 1000) * way <= -2.8);
+      highest = Math.max(highest, on(true, age).height);
+    }
+    assert.ok(highest > 0.8 && highest < 2.5);
+    assert.equal(on(true, 5000), null);
+    assert.equal(on(false, 5000), null);
+  }
+});
+
+test('a durian stays behind the bumper of the car it will hit', () => {
+  for (const metres of [4000, 1030, 970, 700]) for (let ms = 0; ms <= 2500; ms += 10) {
+    const target = { metres, across: 1 }, place = at(flight('durian'), ms, from, target);
+    if (place && ms > 1500) assert.ok(Math.abs(atBumper(place, target, metres < 1000 ? -1 : 1).metres - metres) >= 2.8, `${metres} m, ${ms} ms`);
+  }
+  assert.equal(atBumper({ metres: 999, across: -3, height: 0, jumped: 0 }, { metres: 1000, across: 1 }, 1).metres, 999, 'beside the car it rolls on');
 });

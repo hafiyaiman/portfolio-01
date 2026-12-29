@@ -5,10 +5,14 @@ import type { RoadPlace } from "./pathOf.ts";
 
 const round = (metres: number) => ((metres % LOOP_METRES) + LOOP_METRES) % LOOP_METRES;
 
-/** Where on the loop something is, in metres from where the loop begins. */
+/** Where on the loop something is, in metres from where the loop begins, and the way of the road there. */
+export function loopFrame(x: number, z: number) {
+  const { distance } = nearestLoopPoint(x, z), { point, tangent, right } = routeFrame(FINISH_METRES + distance);
+  return { metres: distance, across: (x - point.x) * right.x + (z - point.z) * right.z, tangent, right };
+}
 export function onLoop(x: number, z: number): RoadPlace {
-  const { distance } = nearestLoopPoint(x, z), { point, right } = routeFrame(FINISH_METRES + distance);
-  return { metres: distance, across: (x - point.x) * right.x + (z - point.z) * right.z };
+  const { metres, across } = loopFrame(x, z);
+  return { metres, across };
 }
 
 /** The point on the road for such a place, and the way the road goes there. */

@@ -1,4 +1,5 @@
-import { CanvasTexture, SRGBColorSpace, type Texture } from "three";
+import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { HUSK_AREA, SPIKE_AREA, STEM_AREA } from "./durian.ts";
 import { FUR_AREA, PALE_AREA, SKIN_AREA } from "./monkey.ts";
 import type { Area } from "./shapes.ts";
 import { PACK } from "../packRules.ts";
@@ -270,4 +271,73 @@ export function puffPicture(): Texture {
       draw.fillStyle = puff; draw.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
   }, false);
+}
+
+/** The husk of a ripe durian: green that turns brown, spikes that are dry at their tips, and next to them the bark of the stem. */
+export function durianPicture(): Texture {
+  const SIZE = 1024;
+  return picture(SIZE, SIZE, draw => {
+    const random = dice(83), blots = (from: number, wide: number, many: number, colors: string[], most: number) => {
+      for (let i = 0; i < many; i++) {
+        const x = from + random() * wide, y = random() * SIZE, r = 6 + random() * random() * most, blot = draw.createRadialGradient(x, y, 0, x, y, r);
+        blot.addColorStop(0, colors[Math.floor(random() * colors.length)]); blot.addColorStop(1, "rgba(0,0,0,0)");
+        draw.fillStyle = blot; draw.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+    };
+    const span = ([u0, u1]: Area) => [u0 * SIZE - 8, (u1 - u0) * SIZE + 16];
+    const within = (area: Area, paint: (from: number, wide: number) => void) => { const [from, wide] = span(area); draw.save(); draw.beginPath(); draw.rect(from, 0, wide, SIZE); draw.clip(); paint(from, wide); draw.restore(); };
+    within(HUSK_AREA, (from, wide) => {
+      draw.fillStyle = "#4d5326"; draw.fillRect(from, 0, wide, SIZE);
+      blots(from, wide, 420, ["rgba(28,30,10,.4)", "rgba(112,108,44,.35)", "rgba(110,74,30,.35)"], 60);
+    });
+    within(SPIKE_AREA, (from, wide) => {
+      // The tip is at the top.
+      const long = draw.createLinearGradient(0, SIZE, 0, 0);
+      for (const [at, color] of [[0, "#3e431d"], [0.3, "#6f7431"], [0.62, "#99923f"], [0.85, "#a27a3a"], [1, "#6b4520"]] as const) long.addColorStop(at, color);
+      draw.fillStyle = long; draw.fillRect(from, 0, wide, SIZE);
+      blots(from, wide, 160, ["rgba(40,42,14,.3)", "rgba(178,166,82,.3)", "rgba(120,72,28,.3)"], 70);
+      // Its fibres run to the tip.
+      for (let i = 0; i < 700; i++) { const x = from + random() * wide, y = random() * SIZE; draw.strokeStyle = random() < 0.5 ? "rgba(34,34,10,.3)" : "rgba(212,198,120,.25)"; draw.lineWidth = 0.8 + random() * 1.6; draw.beginPath(); draw.moveTo(x, y); draw.lineTo(x + (random() - 0.5) * 8, y + 40 + random() * 130); draw.stroke(); }
+    });
+    within(STEM_AREA, (from, wide) => {
+      draw.fillStyle = "#6f5434"; draw.fillRect(from, 0, wide, SIZE);
+      blots(from, wide, 140, ["rgba(44,30,14,.4)", "rgba(168,140,96,.4)"], 34);
+      for (let i = 0; i < 220; i++) { const y = random() * SIZE; draw.strokeStyle = "rgba(40,26,12,.4)"; draw.lineWidth = 1 + random() * 2; draw.beginPath(); draw.moveTo(from + random() * wide, y); draw.lineTo(from + random() * wide, y + (random() - 0.5) * 16); draw.stroke(); }
+    });
+  });
+}
+
+/** Metres of road that the picture of the mark covers before it begins again. */
+export const MARK_LONG = 10;
+/** The mark of a durian on the asphalt: worn yellow road paint with a row of spikes along both edges, and durians between them. */
+export function markPicture(): Texture {
+  const WIDTH = 512, HEIGHT = 1024, YELLOW = "#f3b51b", texture = picture(WIDTH, HEIGHT, draw => {
+    const random = dice(59);
+    draw.fillStyle = "rgba(24,17,8,.42)"; draw.fillRect(0, 0, WIDTH, HEIGHT);
+    draw.fillStyle = YELLOW;
+    const TEETH = 16, tall = HEIGHT / TEETH;
+    for (const side of [0, 1]) {
+      draw.fillRect(side ? WIDTH - 22 : 0, 0, 22, HEIGHT);
+      for (let i = 0; i < TEETH; i++) { const edge = side ? WIDTH - 22 : 22, tip = side ? WIDTH - 82 : 82; draw.beginPath(); draw.moveTo(edge, i * tall + 5); draw.lineTo(tip, (i + 0.5) * tall); draw.lineTo(edge, (i + 1) * tall - 5); draw.fill(); }
+    }
+    for (const y of [HEIGHT / 4, HEIGHT * 3 / 4]) {
+      // Longer along the road, as all paint is that is read from a car.
+      draw.save(); draw.translate(WIDTH / 2, y); draw.scale(1, 1.45);
+      const outline = (a: number) => ({ x: Math.cos(a) * 84, y: Math.sin(a) * 104 }), POINTS = 22;
+      draw.beginPath();
+      for (let i = 0; i < POINTS * 2; i++) { const { x, y: high } = outline(i / POINTS * Math.PI), by = i % 2 ? 1 : 1.24; draw.lineTo(x * by, high * by); }
+      draw.closePath(); draw.fill(); draw.fillRect(-11, -158, 22, 44);
+      draw.fillStyle = "rgba(30,20,8,.9)";
+      for (let row = -3; row <= 3; row++) for (let i = -2; i <= 2; i++) {
+        const x = (i + (row % 2 ? 0.5 : 0)) * 31, high = row * 26;
+        if ((x / 74) ** 2 + (high / 94) ** 2 < 0.9) { draw.beginPath(); draw.moveTo(x - 10, high + 9); draw.lineTo(x, high - 11); draw.lineTo(x + 10, high + 9); draw.fill(); }
+      }
+      draw.restore(); draw.fillStyle = YELLOW;
+    }
+    // Tyres have worn it down to the stones.
+    draw.globalCompositeOperation = "destination-out";
+    for (let i = 0; i < 5200; i++) { draw.fillStyle = `rgba(0,0,0,${0.25 + random() * 0.6})`; draw.beginPath(); draw.arc(random() * WIDTH, random() * HEIGHT, 0.6 + random() ** 4 * 6, 0, 7); draw.fill(); }
+  });
+  texture.wrapT = RepeatWrapping;
+  return texture;
 }

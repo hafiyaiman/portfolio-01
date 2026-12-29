@@ -57,3 +57,24 @@ export function backOf(from: RoadPlace, ahead: number, age: number): PathPlace |
   const jumped = jump(BACK.runs - age);
   return onWay({ ...from, metres: from.metres + ahead * BACK.metres }, heels(from, -ahead, BACK.metres, jumped), nearing(age / BACK.runs), jumped);
 }
+
+/** A durian this far to the side of a car rolls past it. Nearer, it comes no farther than this to the middle of the car. */
+const PAST = 1.6, BUMPER = 2.9;
+/** After it met or missed the car: how long it is seen, and how fast it goes, along the road and aside. */
+const ONWARD = { lasts: 1100, rolls: 30, falls: 9, aside: 3.2, hops: 1.5 };
+
+/** The same place, but in front of the bumper of the car it is about to meet. */
+export function atBumper(place: PathPlace, car: RoadPlace, way: number): PathPlace {
+  if (Math.abs(place.across - car.across) >= PAST || (car.metres - place.metres) * way >= BUMPER) return place;
+  return { ...place, metres: car.metres - way * BUMPER };
+}
+
+/** A durian `age` ms after it got to a car, on its side of the road `across`. One that hit bounces off, and one that missed rolls on. */
+export function onwardOf(car: RoadPlace, across: number, way: number, hit: boolean, age: number): PathPlace | null {
+  if (age < 0 || age >= ONWARD.lasts) return null;
+  const seconds = age / 1000;
+  if (!hit) return { metres: car.metres + way * ONWARD.rolls * seconds, across, height: 0, jumped: 0 };
+  // Two hops, the second one lower.
+  const height = seconds < 0.6 ? ONWARD.hops * Math.sin(Math.PI * seconds / 0.6) : 0.35 * ONWARD.hops * Math.sin(Math.PI * clamped((seconds - 0.6) / 0.4));
+  return { metres: car.metres - way * (BUMPER + ONWARD.falls * seconds), across: across + (across > 0 ? -1 : 1) * ONWARD.aside * seconds, height, jumped: 0 };
+}

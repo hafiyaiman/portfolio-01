@@ -31,7 +31,7 @@ export function RaceDirector() {
 
   useEffect(() => {
     const probe = new URLSearchParams(window.location.search).has("perf");
-    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore, packs: usePackStore };
+    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore, packs: usePackStore, car: localCar };
     return letGo;
   }, []);
 

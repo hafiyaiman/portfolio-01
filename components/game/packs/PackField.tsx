@@ -13,7 +13,7 @@ import { LAP_START, placeOf } from "../multiplayer/raceRoutes";
 import { useRaceStore, type RaceState } from "../race/useRaceStore";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { boxPhase } from "./boxPhase";
-import { carOf, createThings, drawMist, drawMonkeys, drawSpills, toRoof, type Things } from "./drawThings";
+import { carOf, createThings, drawDurian, drawMist, drawMonkeys, drawSpills, toRoof, type Things } from "./drawThings";
 import { batikPicture, lightPicture, tiffinPictures } from "./models/pictures";
 import { tiffinGeometry } from "./models/tiffin";
 import { umbrellaGeometry } from "./models/umbrella";
@@ -155,10 +155,11 @@ function finish(mesh: InstancedMesh) {
   mesh.morphTexture!.needsUpdate = true;
 }
 
-/** Spills, monkeys and mist. The tins that monkeys carry stand behind those on the road in the same list. */
+/** Spills, monkeys, the durian and mist. The tins that monkeys carry stand behind those on the road in the same list. */
 function drawThings(things: Things, { tins }: Parts, { position: eye }: Camera, scene: Scene, seconds: number, still: boolean) {
   drawSpills(things, eye);
   drawMonkeys(things, eye, seconds, addShape, at => { matrix.copy(at); add(tins, 0); });
+  drawDurian(things, eye, seconds);
   drawMist(things, scene.fog?.color ?? null, seconds, still);
   finish(tins);
 }
@@ -182,7 +183,7 @@ function Field() {
     const { gl, camera, scene } = three();
     // Made ready before the first of them is seen.
     for (const mesh of [parts.tins, parts.umbrellas, things.monkeys]) { makeRoom(mesh); gl.compile(mesh, camera, scene); }
-    for (const mesh of [parts.halo, parts.pool, things.spills, things.glasses, things.bank.mesh]) gl.compile(mesh, camera, scene);
+    for (const mesh of [parts.halo, parts.pool, things.spills, things.glasses, things.durians, things.mark, things.bank.mesh]) gl.compile(mesh, camera, scene);
     return () => { parts.dispose(); things.dispose(); };
   }, [parts, things, three]);
   useFrame(({ camera, clock, scene }, dt) => {
@@ -193,7 +194,7 @@ function Field() {
   }, -2.4);
   return <>
     <primitive object={parts.pool} dispose={null} /><primitive object={parts.halo} dispose={null} /><primitive object={parts.tins} dispose={null} /><primitive object={parts.umbrellas} dispose={null} />
-    {[things.spills, things.glasses, things.monkeys, things.bank.mesh].map(mesh => <primitive key={mesh.name} object={mesh} dispose={null} />)}
+    {[things.spills, things.glasses, things.monkeys, things.durians, things.mark, things.bank.mesh].map(mesh => <primitive key={mesh.name} object={mesh} dispose={null} />)}
   </>;
 }
 

@@ -39,7 +39,7 @@ import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
 import { levelledCar } from "../packs/levelled";
 import { ownEffect, ownTailwind, packNow } from "../packs/packControl";
-import { gripUnder, pushCar, strengthOf } from "../packs/packDrive";
+import { gripUnder, pushCar, SpinOut, strengthOf } from "../packs/packDrive";
 import { safeSpeed } from "../packs/safeSpeed";
 import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
@@ -96,6 +96,7 @@ export function CarController({ route }: Props) {
   const [stray] = useState(() => new StrayWatch());
   const [crash] = useState(() => new CrashWatch());
   const [startLine] = useState(() => new StartHold());
+  const [spinOut] = useState(() => new SpinOut());
   const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
   // The last place where the car stood on something, for when it has fallen.
   const lastStood = useRef(SPAWN.clone());
@@ -213,6 +214,7 @@ export function CarController({ route }: Props) {
     const v = vehicle.current;
     if (!v) return;
     v.rest();
+    spinOut.stop();
     direction.current = { direction: 1, stoppedFor: 0 };
     sim.current = {
       duration: 0,
@@ -237,7 +239,8 @@ export function CarController({ route }: Props) {
       resetCarInPlace();
       return;
     }
-    const position = rb.translation();
+    const position = rb.translation(), effect = ownEffect(packNow());
+    const spinning = tracker !== null && spinOut.on(rb, effect.spin);
     if (movedCar.place) {
       const { distance, direction, jump } = movedCar.place;
       tracker?.place(distance, direction);
@@ -267,7 +270,7 @@ export function CarController({ route }: Props) {
         ROUTE_STEPS * PHYSICS_DT,
       );
       const { distance } = tracker;
-      activeRun.current?.follow(distance, v.forwardSpeed, elapsed());
+      activeRun.current?.follow(distance, spinning ? v.speed : v.forwardSpeed, elapsed());
       telemetry.current?.write({
         routeDistance: distance,
         area: areaAt(distance),
@@ -323,6 +326,7 @@ export function CarController({ route }: Props) {
     }
 
     if (waiting) rawBrake = 0;
+    if (spinning) rawThrottle = rawBrake = 0;
     const drive = resolveDrive(
       direction.current,
       rawThrottle,
@@ -350,19 +354,19 @@ export function CarController({ route }: Props) {
     }
 
     // Prefer analog stick steering; fallback to digital keys
-    const steer =
+    const steer = spinning ? 0 :
       Math.abs(drivingInput.steerAxis) > 0.02
         ? drivingInput.steerAxis
         : Number(drivingInput.left) - Number(drivingInput.right);
 
-    const isHandbrake =
-      drivingInput.handbrake || drivingInput.controllerHandbrake;
+    const isHandbrake = !spinning &&
+      (drivingInput.handbrake || drivingInput.controllerHandbrake);
 
     controls.current.throttle = drive.throttle;
     controls.current.braking = drive.braking || isHandbrake;
     controls.current.handbrake = isHandbrake;
 
-    const { turbo, slide } = ownEffect(packNow());
+    const { turbo, slide } = effect;
     v.surface = gripUnder(grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState())), slide);
     v.strength = strengthOf(ownTailwind());
     const touched = rawThrottle > 0 || rawBrake > 0 || isHandbrake;
@@ -374,7 +378,7 @@ export function CarController({ route }: Props) {
         steer,
         throttle: drive.throttle,
         direction: drive.direction,
-        braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
+        braking: spinning ? 0 : parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
         handbrake: isHandbrake,
         gear: state.gear,
         shifting: state.shiftCooldown > v.shift.wait - v.shift.gap,
@@ -382,7 +386,8 @@ export function CarController({ route }: Props) {
       },
       dt,
     );
-    if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
+    if (spinning) spinOut.guide(rb, dt);
+    else if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
       pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
     if (waiting) startLine.step(rb);
     else {
