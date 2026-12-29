@@ -265,7 +265,7 @@ Exponential distance fog approximates altitude mist; Drei spotlight cones add vi
 
 - W/up: drive forward; hold S/down to brake, then reverse once stopped; A/D or left/right: steer.
 - A car slower than 0.8 m/s with no pedal or handbrake touched is held by its parking brake (`parkingBrake.ts`) until the driver uses one again; steering alone does not release it.
-- In reverse one light carries both headlights and the other a weak, 12 m glow for the reverse lamps (`models/headlights.ts`), so no light is added.
+- The reverse lamps are a weak, 12 m glow in the shader of the road and scenery (`graphics/nightLights.ts`), so no light is added and the headlights do not change in reverse.
 - Opposite-pedal direction changes require speed below 0.65 m/s for 0.3 seconds. W brakes when reversing, then selects forward. Both pedals together brake. Reverse drive tapers to zero at 8 m/s; downhill rolling can exceed this drive limit.
 - H (LB on a controller, a pad on touch screens in a room): horn.
 - F (pressing the left stick on a controller, a pad on touch screens): a tap goes from normal headlights to high beam to off, holding it flashes.

@@ -1,4 +1,4 @@
-import { Color, Vector4, type Material } from "three";
+import { Color, Vector3, Vector4, type Material } from "three";
 import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
 import { PLAZA, TOLL } from "../environment/toll.ts";
 import { ENTRANCE_LIGHTS } from "./entranceLights.ts";
@@ -9,12 +9,17 @@ import { sunlight } from "./sunlight.ts";
 export const LAMPS = "/maps/genting/scenery/lamps.json?v=6";
 /** How many lamps light the road at once, and how far one reaches. */
 export const LIT = 6, REACH = 32;
+/** Metres that the reverse lamps reach. */
+export const REVERSE_REACH = 12;
 
 /** Shared by every material that lamps light. StreetLamps.tsx updates it every frame. */
 export const nightUniforms = {
   uNight: { value: 0 },
   uLamps: { value: Array.from({ length: LIT }, () => new Vector4()) },
   uLampColor: { value: new Color("#ffd3a0") },
+  /** The reverse lamps of the player's car: their place and strength, and the way they shine. VehicleLights.tsx writes them. */
+  uReverse: { value: new Vector4() },
+  uReverseWay: { value: new Vector3() },
 };
 
 /** The light of now. Lighting.tsx writes it every frame. */
@@ -94,6 +99,20 @@ if (uNight > 0.0) {
 }
 `;
 
+// Two small bulbs that show others the car is backing up, and just reach the road behind it. A light of its own would
+// cost every material, and taking one of the headlights changes the road ahead.
+const REVERSE = /* glsl */ `
+if (uReverse.w > 0.0) {
+  vec3 toBack = uReverse.xyz - (cameraPosition - vViewPosition * mat3(viewMatrix));
+  float squared = dot(toBack, toBack);
+  if (squared < ${(REVERSE_REACH * REVERSE_REACH).toFixed(1)}) {
+    float away = sqrt(squared) + 0.01, edge = 1.0 - squared / ${(REVERSE_REACH * REVERSE_REACH).toFixed(1)};
+    float spread = smoothstep(0.1, 0.9, dot(toBack, -uReverseWay) / away);
+    reflectedLight.directDiffuse += uReverse.w * spread * edge * edge * max(0.0, dot(inverseTransformDirection(normal, viewMatrix), toBack) / away) / (away * sqrt(away) + 0.5) * vec3(1.0, 0.97, 0.9) * material.diffuseColor;
+  }
+}
+`;
+
 /** The same light without a direction, for plants, once per corner: float lampsAt(vec3 place). */
 export const LAMPS_AT = /* glsl */ `${DECLARE}
 float lampsAt(vec3 place) {
@@ -113,8 +132,8 @@ type Shader = { uniforms: Record<string, unknown>; fragmentShader: string };
 export function addLamps(shader: Shader, glow = "") {
   if (!shader.fragmentShader.includes("#include <lights_fragment_end>")) throw new Error("This material is not lit");
   Object.assign(shader.uniforms, nightUniforms);
-  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}`)
-    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE}${glow}`);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}\nuniform vec4 uReverse;\nuniform vec3 uReverseWay;`)
+    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE}${REVERSE}${glow}`);
 }
 
 // Glass in the pictures of the resort is the only dark blue grey there. A third of the rooms have light, some of it cold.
