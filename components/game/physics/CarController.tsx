@@ -29,7 +29,7 @@ import { showCrash } from "./crashJokes";
 import { CrashWatch } from "./crashWatch";
 import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
-import { drivingInput } from "./useDrivingInput";
+import { drivingInput, steering } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
@@ -344,17 +344,14 @@ export function CarController({ route }: Props) {
       }
     }
 
-    // Prefer analog stick steering; fallback to digital keys
-    const steer =
-      Math.abs(drivingInput.steerAxis) > 0.02
-        ? drivingInput.steerAxis
-        : Number(drivingInput.left) - Number(drivingInput.right);
+    const steer = steering();
 
     const isHandbrake =
       drivingInput.handbrake || drivingInput.controllerHandbrake;
 
     controls.current.throttle = drive.throttle;
-    controls.current.braking = drive.braking || isHandbrake;
+    // The handbrake lights no brake lamps.
+    controls.current.braking = drive.braking;
     controls.current.handbrake = isHandbrake;
 
     v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));

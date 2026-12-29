@@ -22,7 +22,7 @@ export const drivingInput = {
   horn: false,
   highBeam: false,
   // Analog inputs from controller:
-  steerAxis: 0, // -1 (full left) to +1 (full right)
+  steerAxis: 0, // +1 (full left) to -1 (full right)
   throttleAxis: 0, // 0 to 1
   brakeAxis: 0, // 0 to 1
   controllerHandbrake: false,
@@ -45,6 +45,22 @@ export function clearDrivingInput() {
   drivingInput.controllerHorn = false;
   drivingInput.controllerHighBeam = false;
 }
+
+/** The side held on its own last: 1 left, -1 right. */
+let alone = 0;
+
+/**
+ * Where to steer, from 1 (full left) to -1 (full right). Read it every step.
+ * With both sides down the newer one wins, because a thumb often presses the next side before it lets go of the last.
+ * Keys and pads go before the stick, which may drift a little on its own.
+ */
+export function steering(): number {
+  const { left, right, steerAxis } = drivingInput;
+  if (left && right) return -alone;
+  alone = Number(left) - Number(right);
+  return alone || (Math.abs(steerAxis) > 0.02 ? steerAxis : 0);
+}
+
 const bindings: Record<string, DrivingAction> = {
   KeyW: "throttle",
   ArrowUp: "throttle",
