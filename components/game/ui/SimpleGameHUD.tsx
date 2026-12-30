@@ -282,6 +282,7 @@ export function SimpleGameHUD() {
   const audioStatus = useAudioStore(state => state.status);
   const raceOn = useRaceStore(othersRace), race = useRaceStore(viewOf);
   const badge = useRoomStore(room => roomBadge(room, raceOn));
+  const ping = useRoomStore(room => room.status === "joined" ? room.pingMs : null);
   const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
   useEffect(() => {
@@ -298,6 +299,7 @@ export function SimpleGameHUD() {
       <LookBackButton />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
+        {ping !== null && <p className={styles.ping} data-slow={ping >= 150 || undefined}>Ping {ping} ms</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>

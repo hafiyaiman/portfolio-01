@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { halfGround } from './lib/textureTiers.mjs';
 
 const SIZE = 1024;
 const OUTPUT = new URL('../public/maps/genting/scenery/ground.webp', import.meta.url);
@@ -189,5 +190,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const image = await sharp(paintGround(), { raw: { width: SIZE, height: SIZE, channels: 4 } }).webp({ lossless: true, exact: true, effort: 6 }).toBuffer();
   await fs.mkdir(new URL('.', OUTPUT), { recursive: true });
   await fs.writeFile(OUTPUT, image);
+  await fs.writeFile(new URL('ground-base.webp', OUTPUT), await halfGround(image));
   console.log(`ground.webp ${image.length} bytes`);
 }

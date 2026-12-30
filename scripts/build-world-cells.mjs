@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { createGlb, packGlb, readAccessor, readGlb, simplifyMesh } from './lib/glb.mjs';
+import { splitAtlas } from './lib/textureTiers.mjs';
 import { CELL_SIZE, cellKey } from '../components/game/world/cells.ts';
 import { createYellowRumbleStrips, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { buildResort } from './scenery/resort.mjs';
@@ -268,6 +269,9 @@ for (const name of [...used.keys()].sort()) {
 }
 const built = library.build();
 for (const [id, name] of renamed) Object.assign(built.gltf.materials[id], { name, doubleSided: made.get(name)?.doubleSided ?? !SINGLE_SIDED.includes(name) });
+for (const [index, image] of (built.gltf.images ?? []).entries()) {
+  await splitAtlas(output, `atlas-${index}`, image, built.views, 4);
+}
 const materialBytes = await write('materials.glb', built);
 
 await fs.writeFile(output + 'manifest.json', JSON.stringify({ version: 1, revision: hash.digest('hex').slice(0, 12), cellSize: CELL_SIZE, cells: entries }));

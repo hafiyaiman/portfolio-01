@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { SIGN } from './climb/entrance.mjs';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import sharp from 'sharp';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
@@ -323,6 +324,16 @@ test('rumble strips lie on the pavement', async () => {
 test('the unused asphalt picture is not shipped', async () => {
   const { gltf } = await readGlb(root + 'materials.glb');
   assert.ok(!gltf.materials.find(m => m.name === 'Pavement').pbrMetallicRoughness.baseColorTexture);
+});
+
+test('the world library has a base and a full image for each atlas', async () => {
+  const { gltf, views } = await readGlb(root + 'materials.glb');
+  for (const image of gltf.images) {
+    const base = await sharp(views[image.bufferView]).metadata();
+    const full = await sharp(root + image.extras.highDetail).metadata();
+    assert.equal(base.width * 4, full.width);
+    assert.equal(base.height * 4, full.height);
+  }
 });
 
 test('every lamp planned on the dividing wall is in the world', () => {

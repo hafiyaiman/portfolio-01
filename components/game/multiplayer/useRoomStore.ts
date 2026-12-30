@@ -24,12 +24,14 @@ export type RoomState = {
   code: string | null;
   slot: number | null;
   name: string;
+  /** Latest round trip to the room server in milliseconds. */
+  pingMs: number | null;
   /** Everyone else in the room. */
   players: Player[];
   /** The latest join or leave, for screen readers and the menu. */
   news: string;
 };
 
-export const useRoomStore = create<RoomState>(() => ({ status: "solo", code: null, slot: null, name: "", players: [], news: "" }));
+export const useRoomStore = create<RoomState>(() => ({ status: "solo", code: null, slot: null, name: "", pingMs: null, players: [], news: "" }));
 
 export const inRoom = (status: RoomStatus) => status === "joined" || status === "reconnecting";

@@ -1,5 +1,6 @@
 import { FramebufferTexture, LinearFilter, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, ShaderMaterial, Vector2, Vector3, type Quaternion, type Scene, type WebGLRenderer } from "three";
 import { streetLamps } from "./darkLamps.ts";
+import { OCCLUDED_LAYER } from "../world/terrainOcclusion.ts";
 
 /** Pixels of the page. HuntHud.module.css keeps the same place free. */
 export const mirrorBox = (width: number, height: number) => {
@@ -22,6 +23,7 @@ export class Mirror {
   private fresh = true;
 
   constructor() {
+    this.camera.layers.enable(OCCLUDED_LAYER);
     const material = new ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: { uPicture: { value: null }, uBox: { value: [0, 0, 0, 0] }, uSize: { value: new Vector2(1, 1) } },

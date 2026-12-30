@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "rea
 import { useGLTF } from "@react-three/drei";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
-import { FileLoader, Group, Mesh, TextureLoader, type Material } from "three";
+import { FileLoader, Group, Mesh, Texture, TextureLoader, type Box3, type Material } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { useQuality } from "../graphics/useGraphicsStore";
@@ -18,12 +18,15 @@ import { groundNotReady, worldGround } from "./ground";
 import { mergeGround, planMeshes, RAILS, ROADSIDE, TOLL_PLAZA, type MeshPlan } from "./mergeGround";
 import { WarmMaterials } from "./warmMaterials";
 import { configureGroundTexture, createWorldMaterials, disposeWorldMaterials, GROUND_TEXTURE } from "./worldMaterials";
+import { streamAtlas, StreamedTexture, worldPerfFlag } from "./streamedTexture";
+import { OCCLUDED_LAYER, Occluder, TerrainOcclusion } from "./terrainOcclusion";
 
 const ROOT = "/maps/genting/world/";
+const GROUND_BASE = "/maps/genting/scenery/ground-base.webp";
 useLoader.preload(FileLoader, `${ROOT}manifest.json`);
-useLoader.preload(TextureLoader, GROUND_TEXTURE);
+useLoader.preload(TextureLoader, GROUND_BASE);
 type Collider = ReturnType<ReturnType<typeof useRapier>["world"]["createCollider"]>;
-type LiveCell = { data: CellData; meshes: Map<string, Mesh>; colliders: Collider[] };
+type LiveCell = { data: CellData; meshes: Map<string, Mesh>; colliders: Collider[]; terrain: Occluder | null; terrainName: string | null };
 
 const nextTask = () => new Promise<void>(resolve => setTimeout(resolve));
 
@@ -51,6 +54,7 @@ function createMesh({ name, reflected, parts }: MeshPlan, drawn: CellData["drawn
   mesh.name = name;
   mesh.matrixAutoUpdate = false;
   mesh.receiveShadow = true;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
   if (reflected) mesh.layers.enable(1);
   return mesh;
 }
@@ -61,6 +65,7 @@ function uploadNow(mesh: Mesh) {
   mesh.frustumCulled = false;
   mesh.onAfterRender = () => {
     mesh.frustumCulled = true;
+    mesh.onAfterRender = Mesh.prototype.onAfterRender;
   };
 }
 
@@ -81,16 +86,36 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   const json = useLoader(FileLoader, `${ROOT}manifest.json`) as string;
   const manifest = useMemo(() => JSON.parse(json) as WorldManifest, [json]);
   const { materials: library } = useGLTF(`${ROOT}materials.glb?v=${manifest.revision}`);
-  const ground = useLoader(TextureLoader, GROUND_TEXTURE);
-  const materials = useMemo(() => {
-    configureGroundTexture(ground);
-    return createWorldMaterials(library, ground);
-  }, [library, ground]);
-  useEffect(() => () => disposeWorldMaterials(materials), [materials]);
+  const groundBase = useLoader(TextureLoader, GROUND_BASE);
+  const invalidate = useThree(state => state.invalidate);
+  const { materials, ground, atlases } = useMemo(() => {
+    const ground = new StreamedTexture(configureGroundTexture(groundBase.clone()), GROUND_TEXTURE, invalidate);
+    const atlases = new Map<string, { stream: StreamedTexture; material: Material; keepUntil: number }>();
+    const local = { ...library };
+    for (const [name, material] of Object.entries(library)) {
+      if (!("map" in material) || !material.map || !(material.map instanceof Texture)) continue;
+      const stream = streamAtlas(material.map, ROOT, invalidate);
+      if (!stream) continue;
+      const clone = material.clone() as Material & { map: Texture };
+      clone.map = stream.texture;
+      local[name] = clone;
+      atlases.set(name, { stream, material: clone, keepUntil: 0 });
+    }
+    return { materials: createWorldMaterials(local, ground.texture), ground, atlases };
+  }, [library, groundBase, invalidate]);
+  useEffect(() => () => {
+    disposeWorldMaterials(materials);
+    ground.dispose();
+    for (const { stream, material } of atlases.values()) {
+      stream.dispose();
+      material.dispose();
+    }
+  }, [materials, ground, atlases]);
   const warm = useRef<WarmMaterials | null>(null);
   const { world, rapier } = useRapier();
-  const invalidate = useThree(state => state.invalidate);
   const quality = useQuality(), { viewDistance, shadows } = quality, plain = isPlain(quality);
+  const fullTextures = worldPerfFlag("fullTextures"), noOcclusion = worldPerfFlag("noOcclusion");
+  const occlusion = useMemo(() => new TerrainOcclusion(), []);
   // Before the first of them is drawn.
   useLayoutEffect(() => setPlain(materials, plain), [materials, plain]);
   const group = useRef<Group>(null);
@@ -117,7 +142,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
 
     const activate = (data: CellData, wanted: Wanted) => {
       let cell = cells.get(data.key);
-      if (!cell) cells.set(data.key, cell = { data, meshes: new Map(), colliders: [] });
+      if (!cell) cells.set(data.key, cell = { data, meshes: new Map(), colliders: [], terrain: null, terrainName: null });
       if (wanted.collide && cell.colliders.length < data.colliders.length) {
         const { vertices, indices, friction } = data.colliders[cell.colliders.length];
         const shape = rapier.ColliderDesc.trimesh(vertices, Uint32Array.from(indices)).setFriction(friction);
@@ -126,6 +151,11 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
       } else if (!wanted.collide) removeColliders(cell);
       const plans = wanted.draw ? planMeshes(data.drawn.map(d => d.name), wanted.detail) : [];
       for (const [name, mesh] of cell.meshes) mesh.visible = plans.some(plan => plan.name === name);
+      const terrainName = wanted.draw ? `Terrain_${wanted.detail}` : null;
+      if (cell.terrainName !== terrainName) {
+        cell.terrainName = terrainName;
+        cell.terrain = null;
+      }
       for (const plan of plans) {
         if (cell.meshes.has(plan.name)) continue;
         const mesh = createMesh(plan, data.drawn, materials[plan.material]);
@@ -196,6 +226,20 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     const { x, z } = carBody.current?.translation() ?? start;
     const velocity = carBody.current?.linvel();
     current.update(x, z, velocity?.x ?? 0, velocity?.z ?? 0, viewDistance);
+    const now = performance.now(), aheadX = x + (velocity?.x ?? 0) * 1.5, aheadZ = z + (velocity?.z ?? 0) * 1.5;
+    ground.update(fullTextures || viewDistance >= 650);
+    for (const [name, atlas] of atlases) {
+      for (const cell of live.current.values()) {
+        const mesh = cell.meshes.get(`Mat_${name}`);
+        if (!mesh?.visible) continue;
+        const bounds = mesh.geometry.boundingBox!;
+        if (horizontalDistance(bounds, x, z) < 220 || horizontalDistance(bounds, aheadX, aheadZ) < 220) {
+          atlas.keepUntil = now + 2500;
+          break;
+        }
+      }
+      atlas.stream.update(fullTextures || now < atlas.keepUntil);
+    }
     if (current.busy) invalidate();
     const ready = current.groundReady(x, z);
     warm.current?.frame(ready);
@@ -205,8 +249,50 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     }
   }, -3.5);
 
+  // The follow camera and controls have both settled. Use its current pose on
+  // every frame so camera cuts, look-around and teleports cannot reuse stale results.
+  useFrame(({ camera }) => {
+    if (noOcclusion) return;
+    occlusion.begin(camera);
+    const candidates = [];
+    for (const cell of live.current.values()) {
+      const source = cell.terrainName && cell.data.drawn.find(part => part.name === cell.terrainName);
+      if (!source) continue;
+      const { geometry } = source;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox!;
+      const distance = bounds.distanceToPoint(occlusion.eye);
+      if (distance <= 480 && occlusion.inView(bounds)) candidates.push({ cell, geometry, distance });
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    let triangles = 18_000;
+    for (const { cell, geometry } of candidates) {
+      const count = geometry.index!.count / 3;
+      if (count > triangles) continue;
+      cell.terrain ??= new Occluder(geometry);
+      occlusion.add(cell.terrain);
+      triangles -= count;
+    }
+    for (const cell of live.current.values()) for (const mesh of cell.meshes.values()) {
+      const bounds = mesh.geometry.boundingBox!;
+      const hidden = mesh.visible && mesh.frustumCulled && !mesh.castShadow &&
+        bounds.distanceToPoint(occlusion.eye) > 30 && occlusion.inView(bounds) && occlusion.hides(bounds);
+      if (hidden) {
+        mesh.layers.disable(0);
+        mesh.layers.enable(OCCLUDED_LAYER);
+      } else {
+        mesh.layers.enable(0);
+        mesh.layers.disable(OCCLUDED_LAYER);
+      }
+    }
+  });
+
   return <>
     <group ref={group} />
     {children}
   </>;
+}
+
+function horizontalDistance({ min, max }: Box3, x: number, z: number) {
+  return Math.hypot(Math.max(min.x - x, 0, x - max.x), Math.max(min.z - z, 0, z - max.z));
 }

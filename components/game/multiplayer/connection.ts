@@ -184,7 +184,13 @@ function receive(message: ServerMessage) {
   if (message.t === "pong") {
     clearTimeout(pongTimer);
     pongTimer = undefined;
-    serverClock.addSample(message.at, net.now(), message.server);
+    const now = net.now();
+    serverClock.addSample(message.at, now, message.server);
+    const elapsed = now - message.at;
+    if (get().status === "joined" && elapsed >= 0 && elapsed <= PONG_WITHIN_MS) {
+      const pingMs = Math.round(elapsed);
+      if (pingMs !== get().pingMs) set({ pingMs });
+    }
     showIfNew();
   } else if (message.t === "welcome") {
     clearTimeout(welcomeTimer);
@@ -246,7 +252,7 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, players: [] });
+  set({ status, slot: null, pingMs: null, players: [] });
   receiveRace(null);
 }
 
@@ -254,7 +260,7 @@ function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }

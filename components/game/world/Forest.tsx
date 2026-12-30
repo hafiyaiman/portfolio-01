@@ -10,8 +10,10 @@ import type { Level, Quality } from "../graphics/quality";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { ForestTiles, readClimbForest, type ClimbForest } from "./climbForest";
 import { binTrees, countInstances, fillInstances, ForestView, plantKind, prepareTrees, readPlants, roomFor, TREE_DETAILS, TREE_VARIANTS, VEGETATION, type PlantKind, type Tree, type TreeCell, type TreeDetail } from "./forestCells";
+import { streamAtlas, worldPerfFlag } from "./streamedTexture";
 
-const MODELS = "/maps/genting/scenery/rainforest.glb?v=2";
+const SCENERY = "/maps/genting/scenery/";
+const MODELS = `${SCENERY}rainforest.glb?v=3`;
 const PLANTS = "/maps/genting/scenery/plants.bin?v=20";
 const CLIMB = "/maps/genting/scenery/climb-forest.bin?v=22";
 const TREES = "/maps/genting/blender/forest.json?v=3";
@@ -104,11 +106,15 @@ class ForestRenderer {
   /** Trees around the car that only the live reflection camera sees (layer 1). */
   private readonly reflection: Layer;
   private readonly eye = new Vector3();
+  private readonly atlas;
+  private keepAtlasUntil = 0;
 
   constructor(cells: TreeCell[], climb: ClimbForest, { geometry, source }: Models) {
     this.view = new ForestView(cells);
     this.tiles = new ForestTiles(climb);
     this.material = new PlantMaterial(source);
+    this.atlas = source.map && streamAtlas(source.map, SCENERY, invalidate);
+    if (this.atlas) this.material.map = this.atlas.texture;
     const createLayer = (detail: TreeDetail, reflected = false): Layer => {
       const meshes = geometry[detail].map((model, variant) => {
         if (!model) return null;
@@ -143,6 +149,13 @@ class ForestRenderer {
     }
     if (changed.reflected) this.fill(this.reflection, this.view.reflected, "far", vegetation);
     return filled;
+  }
+
+  updateAtlas(vegetation: Level, fullTextures: boolean) {
+    if (!this.atlas) return;
+    const now = performance.now();
+    if (vegetation !== "potato" && vegetation !== "low" && this.layers.near.counts.some(Boolean)) this.keepAtlasUntil = now + 2500;
+    this.atlas.update(fullTextures || now < this.keepAtlasUntil);
   }
 
   private fill({ meshes, arrays, counts }: Layer, details: readonly (TreeDetail | null)[], detail: TreeDetail, level: Level) {
@@ -185,12 +198,14 @@ class ForestRenderer {
       mesh?.geometry.dispose();
       mesh?.dispose();
     }
+    this.atlas?.dispose();
     this.material.dispose();
   }
 }
 
 export function Forest() {
   const quality = useQuality();
+  const fullTextures = worldPerfFlag("fullTextures");
   const { scene } = useGLTF(MODELS);
   const json = useLoader(FileLoader, TREES);
   const [plants, climb] = useLoader(BytesLoader, [PLANTS, CLIMB]) as unknown as ArrayBuffer[];
@@ -210,6 +225,7 @@ export function Forest() {
     // Three.js skips one upload for trees that stopped casting shadows in this
     // frame, so a paused canvas needs a second frame to show them correctly.
     if (forest.update(camera, quality, delta)) invalidate();
+    forest.updateAtlas(quality.vegetation, fullTextures);
   });
 
   return <primitive object={forest.group} dispose={null} />;
