@@ -50,8 +50,18 @@ export type VehicleInput = {
   handbrake: boolean;
   gear: number;
   shifting: boolean;
+  engineBraking?: boolean;
   assistLevel?: "arcade" | "sport" | "pro";
 };
+
+/** Torque at one driven wheel from the closed throttle. It drops out near idle as the clutch opens. */
+export function engineBrakeTorque(input: VehicleInput, omega: number, ratio: number, idle: number) {
+  if (!input.engineBraking || ratio === 0 || input.shifting || input.braking || input.handbrake) return 0;
+  const rpm = Math.abs(omega) * ratio * 30 / Math.PI;
+  const overrun = clamp((rpm - idle) / 4000, 0, 1);
+  const lift = clamp(1 - input.throttle / 0.15, 0, 1);
+  return -Math.sign(omega) * ratio * (18 + 22 * overrun) * overrun * lift / 2;
+}
 function wheelState(length: number) {
   return {
     length,
@@ -104,6 +114,7 @@ export abstract class Vehicle {
   shift = { wait: 0.45, gap: 0.2 };
   /** The two wheels the engine turns. */
   abstract readonly driven: readonly number[];
+  abstract readonly forwardGears: number;
   readonly mounts;
   private lengths;
   readonly spec: CarSpec;

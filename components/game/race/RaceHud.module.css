@@ -49,8 +49,8 @@
   .among { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
 }
 @media (max-height: 480px) and (pointer: coarse) {
-  /* Left of the pause button. */
-  .popup { top: 6px; left: 12px; right: 76px; translate: none; margin: 0 auto; max-width: calc(100% - 88px); gap: 14px; padding: 8px 14px; }
+  /* Left of pause, the radio and look back. */
+  .popup { top: 6px; left: 12px; right: 180px; translate: none; margin: 0 auto; max-width: calc(100% - 192px); gap: 14px; padding: 8px 14px; }
   .title { font-size: 16px; line-height: 1.2; }
   .small { font-size: 13px; line-height: 1.25; }
   .popup .choices { gap: 12px; }

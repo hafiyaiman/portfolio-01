@@ -6,6 +6,7 @@ import { S15Vehicle } from './s15Physics.ts';
 import { engineTorque, FrontDriveVehicle } from './frontDrive.ts';
 import { AXIA, MYVI, SAGA, X50 } from './malaysianCars.ts';
 import { S70 } from './s70Physics.ts';
+import { Transmission } from './transmission.ts';
 
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
 await R.init();
@@ -20,14 +21,16 @@ function rig(vehicle, slope = 0) {
   const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0, cgHeight + 0.05, 0).setAngularDamping(0.15).setCanSleep(false));
   world.createCollider(R.ColliderDesc.cuboid(0.8, 0.1, 2.1).setMassProperties(mass, { x: 0, y: 0, z: 0 }, inertia, { x: 0, y: 0, z: 0, w: 1 }), body);
   const state = { gear: 1, wait: 0, worst: 0, stability: 0, abs: 0 };
-  const step = ({ steer = 0, throttle = 0, braking = 0, handbrake = false, direction = 1, assistLevel = 'sport' } = {}) => {
-    state.wait = Math.max(0, state.wait - dt);
-    if (direction === -1) state.gear = -1;
-    else if (!state.wait) {
-      const next = vehicle.nextGear(vehicle.speed, Math.max(1, state.gear), throttle);
-      if (next !== state.gear) { state.gear = next; state.wait = vehicle.shift.wait; }
+  const step = ({ steer = 0, throttle = 0, braking = 0, handbrake = false, direction = 1, assistLevel = 'sport', gear, shifting, engineBraking } = {}) => {
+    if (gear === undefined) {
+      state.wait = Math.max(0, state.wait - dt);
+      if (direction === -1) state.gear = -1;
+      else if (!state.wait) {
+        const next = vehicle.nextGear(vehicle.speed, Math.max(1, state.gear), throttle);
+        if (next !== state.gear) { state.gear = next; state.wait = vehicle.shift.wait; }
+      }
     }
-    vehicle.step(body, world, R, { steer, throttle, braking, handbrake, direction, gear: state.gear, shifting: state.wait > vehicle.shift.wait - vehicle.shift.gap, assistLevel }, dt);
+    vehicle.step(body, world, R, { steer, throttle, braking, handbrake, direction, gear: gear ?? state.gear, shifting: shifting ?? (state.wait > vehicle.shift.wait - vehicle.shift.gap), engineBraking, assistLevel }, dt);
     world.step();
     // How far the rear tires slide. The angle of the whole car also grows in any tight, slow turn.
     if (vehicle.forwardSpeed > 5) state.worst = Math.max(state.worst, Math.abs(vehicle.wheels[2].slip + vehicle.wheels[3].slip) * 90 / Math.PI);
@@ -51,6 +54,67 @@ const CARS = {
   Axia: { car: AXIA, power: [68, 6000], torque: 91, sprint: 14.5, top: 155 },
   Myvi: { car: MYVI, power: [103, 6000], torque: 137, sprint: 10, top: 180 },
 };
+
+const manualCars = {
+  Silvia: [6, () => new S15Vehicle()],
+  ...Object.fromEntries(Object.entries(CARS).map(([name, { car }]) => [name, [car.engine.ratios.length, () => new FrontDriveVehicle(car, 'stock')]])),
+};
+for (const [name, [top, create]] of Object.entries(manualCars)) test(`${name} can hold a gear, shift, coast in neutral, and drive in reverse`, () => {
+  const r = rig(create()), transmission = new Transmission(), { vehicle } = r;
+  const step = (request = 0, throttle = 0, brake = 0, manual = true) => {
+    const drive = transmission.step(vehicle, { throttle, brake }, manual, request, false, dt);
+    r.step({ ...drive, braking: drive.brakeAmount, gear: transmission.gear, shifting: transmission.isShifting(vehicle.shift) });
+  };
+  try {
+    // Start fast enough that Automatic would change up from first.
+    r.roll(21);
+    assert.equal(vehicle.nextGear(21, 1, 1), 2);
+    step(0, 1);
+    assert.equal(transmission.gear, 1);
+    step(1, 1);
+    assert.equal(transmission.gear, 2);
+    for (let i = 0; i < top; i++) step(1);
+    assert.equal(transmission.gear, top);
+    for (let i = 0; i < top; i++) step(-1);
+    assert.equal(transmission.gear, 0);
+    step(-1);
+    assert.equal(transmission.gear, 0, 'reverse is locked out while moving');
+    r.roll(0);
+    for (let i = 0; i < 120; i++) step(0, 1);
+    assert.ok(vehicle.speed < 0.2, `neutral moved at ${vehicle.speed} m/s`);
+    assert.ok(vehicle.rpm > 4500, `neutral only reached ${vehicle.rpm} RPM`);
+    step(-1);
+    for (let i = 0; i < 120; i++) step(0, 1);
+    assert.equal(transmission.gear, -1);
+    assert.ok(vehicle.forwardSpeed < -0.8, `reverse moved at ${vehicle.forwardSpeed} m/s`);
+    step(1, 0, 1);
+    assert.equal(transmission.gear, 0);
+    for (let i = 0; i < 120; i++) step(0, 0, 1);
+    step(0, 1, 0, false);
+    assert.equal(transmission.gear, 1);
+  } finally {
+    r.world.free();
+  }
+});
+
+for (const [name, [top, create]] of Object.entries(manualCars)) test(`${name} slows more in lower gears and coasts in neutral`, () => {
+  const speedAfterLift = (gear, engineBraking) => {
+    const r = rig(create());
+    try {
+      r.roll(15);
+      r.run(3, { gear, engineBraking });
+      return r.vehicle.forwardSpeed;
+    } finally {
+      r.world.free();
+    }
+  };
+  const neutral = speedAfterLift(0, true);
+  const highGear = speedAfterLift(top, true);
+  const lowGear = speedAfterLift(2, true);
+  assert.ok(lowGear < highGear - 0.45, `second: ${lowGear} m/s, top: ${highGear} m/s`);
+  assert.ok(highGear <= neutral, `top: ${highGear} m/s, neutral: ${neutral} m/s`);
+  assert.ok(Math.abs(speedAfterLift(2, false) - neutral) < 0.01, 'in Neutral the engine does not slow the wheels');
+});
 const drive = (work, slope, car, setup) => { const r = rig(new FrontDriveVehicle(car, setup), slope); try { return work(r); } finally { r.world.free(); } };
 /** Seconds to reach 100 km/h from rest. */
 const sprint = r => { let t = 0; while (r.vehicle.speed < 100 / 3.6 && t < 30) { r.step({ throttle: 1 }); t += dt; } return t; };

@@ -1,5 +1,5 @@
 import type { RapierRigidBody } from "@react-three/rapier";
-import { clamp, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
+import { clamp, engineBrakeTorque, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
 
 const WHEEL_INERTIA = 1;
 
@@ -119,6 +119,7 @@ const SPIN = 0.1;
 export class FrontDriveVehicle<S extends string = string> extends Vehicle {
   readonly driven = [0, 1];
   readonly engine: Engine;
+  get forwardGears() { return this.engine.ratios.length; }
   private pressure = [0, 0, 0, 0];
   /** Share of its drive that each front wheel gets. */
   private traction = [1, 1];
@@ -149,7 +150,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     const rpm = (index: number) => (Math.abs(speed) / this.spec.radius) * ratios[index - 1] * (30 / Math.PI);
     // Lightly driven it changes up early, as a family car does. A turbo pulls hardest from 2,000 rpm, so it seldom needs a lower gear.
     const changeAt = (pedal: number) => 2300 + (shiftAt - 2300) * clamp(pedal * 1.15, 0, 1);
-    // Off the pedal it keeps the gear, so the engine slows the car and is ready to pull again.
+    // Off the pedal it avoids an early upshift so the gear is ready when power is needed again.
     const up = throttle < 0.05 ? shiftAt : changeAt(Math.max(throttle, this.demand)), down = changeAt(throttle);
     if (gear < ratios.length && rpm(gear) > up) return gear + 1;
     if (gear > 1 && rpm(gear) < down * kickdown && rpm(gear - 1) < down * 0.88) return gear - 1;
@@ -220,9 +221,9 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     throttle *= 1 - setup.ease * this.tuck;
 
     // Drive goes to the front wheels through the differential.
-    const ratio = input.gear === -1 ? engine.reverse : engine.ratios[clamp(input.gear, 1, engine.ratios.length) - 1];
+    const ratio = input.gear === 0 ? 0 : input.gear === -1 ? engine.reverse : engine.ratios[clamp(input.gear, 1, engine.ratios.length) - 1];
     const coupled = Math.abs((this.wheels[0].omega + this.wheels[1].omega) / 2) * ratio * (30 / Math.PI);
-    const rpm = Math.max(coupled, engine.idle + (engine.launch - engine.idle) * input.throttle);
+    const rpm = Math.max(coupled, engine.idle + ((input.gear === 0 ? engine.redline : engine.launch) - engine.idle) * input.throttle);
     const spooled = engine.turbo && input.throttle > 0.05 ? clamp((rpm - 1100) / 900, 0, 1) * Math.min(1, input.throttle * 1.3) : 0;
     this.boost += (spooled - this.boost) * (1 - Math.exp(-dt / (spooled > this.boost ? 0.3 : 0.12)));
     const full = engineTorque(engine, rpm) * (1 - engine.turbo + engine.turbo * this.boost);
@@ -242,9 +243,9 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     const [left, right] = this.wheels, moved = clamp((right.omega - left.omega) * input.direction * LOCK_RATE, -setup.locking, setup.locking);
     // Traction control asks a tire for no more than it has left beside its cornering force, before it spins.
     const pull = [1 + moved, 1 - moved].map((part, i) => {
-      const { load, grip, slip } = this.wheels[i], side = sideways(slip, setup.stiffness);
+      const { load, grip, slip, omega } = this.wheels[i], side = sideways(slip, setup.stiffness);
       const most = aided ? load * grip * spec.radius * Math.sqrt(Math.max(0.2, 1 - side * side)) : Infinity;
-      return clamp(drive * part * this.traction[i], -most, most);
+      return clamp(drive * part * this.traction[i] + engineBrakeTorque(input, omega, ratio, engine.idle), -most, most);
     });
 
     let brake = clamp(Number(input.braking), 0, 1);
@@ -317,7 +318,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     });
 
     body.applyImpulse(this.impulse.copy(this.velocity).multiplyScalar(-this.drag * this.speed * dt), true);
-    const target = this.grounded === 0 ? engine.idle + input.throttle * 4500 : Math.min(rpm, engine.redline);
+    const target = this.grounded === 0 && input.gear !== 0 ? engine.idle + input.throttle * 4500 : Math.min(rpm, engine.redline);
     this.rpm += (target - this.rpm) * (1 - Math.exp(-12 * dt));
   }
 }

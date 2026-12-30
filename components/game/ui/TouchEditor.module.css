@@ -1,0 +1,37 @@
+.overlay { position: fixed; inset: 0; z-index: 999; pointer-events: auto; touch-action: none; user-select: none; background: var(--ink-deep); }
+/* Over the stopped road the buttons are seen as they will be. */
+.over { background: #06182066; }
+/* The buttons stand as they do on the road, on any screen: a mouse may arrange them too. */
+.field button { cursor: grab; }
+/* What the outline of the chosen one is measured from. */
+.field :is([data-action], [data-control^=shift]) { position: relative; }
+.field [data-control]:focus-visible { outline: 3px solid #fff; outline-offset: 3px; border-radius: 12px; }
+.field [aria-pressed=true] { color: var(--pick); }
+.field [aria-pressed=true]::after { content: ""; position: absolute; inset: -4px; border: 2px dashed var(--pick); border-radius: 12px; pointer-events: none; }
+.field .display { padding: 0; border: 0; background: none; color: #fff; }
+.display :is(circle, rect) { fill: #16272a; fill-opacity: .4; stroke: currentColor; stroke-opacity: .6; stroke-width: 1.5; }
+.display path { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.display text { fill: currentColor; font-size: 24px; font-weight: 600; text-anchor: middle; }
+.field .fixed { opacity: .5; cursor: default; font-weight: 700; }
+
+/* Between the thumbs, and left of the row of pause. */
+.panel { position: absolute; z-index: 11; top: calc(env(safe-area-inset-top, 0px) + 8px); left: calc(50% - 180px); width: 292px; box-sizing: border-box; display: grid; gap: 4px; padding: 6px 12px 10px; background: var(--ink); border: 1px solid var(--line); touch-action: manipulation; transition: opacity var(--quick) var(--out); }
+.panel[data-low] { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+/* Out of the way of what is being dragged. */
+.panel[data-dragging] { opacity: .15; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--tap); }
+.head p { margin: 0; font-size: var(--size-note); line-height: 1.2; color: var(--soft); }
+.head strong { display: block; font-size: var(--size-body); color: var(--pick); }
+.head [data-problem] { color: var(--warn); }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.turner { display: grid; grid-template-columns: var(--tap) 1fr var(--tap); align-items: center; text-align: center; font-size: var(--size-note); font-weight: 600; font-variant-numeric: tabular-nums; }
+.turner > span { grid-column: 1 / -1; line-height: 1.2; color: var(--soft); }
+.turner button, .tool { display: grid; place-items: center; flex-shrink: 0; width: var(--tap); height: 40px; padding: 0; border: 0; background: var(--ink-raised); color: var(--text); cursor: pointer; }
+:is(.turner button, .tool):hover { background: var(--ink-deep); }
+:is(.turner button, .tool):active { background: var(--ink-deep); color: var(--pick); }
+.panel [aria-disabled=true] { opacity: .5; cursor: default; }
+.arrows { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.arrows .tool { width: 100%; }
+.ends { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; padding: 0 6px; }
+.ends button { min-height: var(--tap); padding: 4px 8px; }
+@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }

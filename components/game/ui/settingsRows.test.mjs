@@ -13,14 +13,14 @@ const { useAudioStore } = await import('../audio/useAudioStore.ts');
 const { useCameraStore } = await import('../camera/useCameraStore.ts');
 
 const said = [];
-const build = more => settingsRows({ touch: false, pad: { connected: false, name: '' }, road: true, test: () => said.push('test'), say: text => said.push(text), ...more });
+const build = more => settingsRows({ touch: false, pad: { connected: false, name: '' }, road: true, test: () => said.push('test'), arrange: () => said.push('arrange'), say: text => said.push(text), ...more });
 const labels = rows => rows.map(({ label }) => label);
 
 test('every setting has its place, and only one', () => {
   assert.deepEqual([...SETTINGS_PAGES], ['Driving', 'Graphics', 'Sound', 'Controls']);
   const pages = build();
   assert.deepEqual(Object.fromEntries(SETTINGS_PAGES.map(page => [page, labels(pages[page].rows)])), {
-    Driving: ['Handling', 'Camera', 'Time', 'Weather'],
+    Driving: ['Handling', 'Transmission', 'Camera', 'Time', 'Weather'],
     Graphics: ['Quality', 'Frame limit', 'Show FPS'],
     Sound: ['Sound', 'Volume', 'Radio', 'Radio volume'],
     Controls: ['Keyboard', 'Controller', 'D-pad steering', 'Vibration', 'Adaptive triggers'],
@@ -31,8 +31,8 @@ test('every setting has its place, and only one', () => {
 });
 
 test('a phone without a controller is not told about the keyboard', () => {
-  assert.equal(labels(build({ touch: true }).Controls.rows)[0], 'Controller');
-  assert.equal(labels(build({ touch: true, pad: { connected: true, name: 'Pad' } }).Controls.rows)[0], 'Keyboard');
+  assert.deepEqual(labels(build({ touch: true }).Controls.rows).slice(0, 2), ['Touch layout', 'Controller']);
+  assert.deepEqual(labels(build({ touch: true, pad: { connected: true, name: 'Pad' } }).Controls.rows).slice(0, 2), ['Touch layout', 'Keyboard']);
 });
 
 const row = (page, label, more) => { const { rows, more: rest } = build(more)[page]; return [...rows, ...rest?.rows ?? []].find(entry => entry.label === label); };
@@ -42,6 +42,12 @@ test('the rows change the settings, both ways', () => {
   assert.deepEqual([useGameStore.getState().assistLevel, row('Driving', 'Handling').value, kept.get('genting_drift_assist')], ['pro', 'Pro', 'pro']);
   row('Driving', 'Handling').prev();
   assert.equal(useGameStore.getState().assistLevel, 'sport');
+  assert.equal(row('Driving', 'Transmission').value, 'Automatic');
+  row('Driving', 'Transmission').next();
+  assert.equal(row('Driving', 'Transmission').value, 'Manual');
+  assert.equal(JSON.parse(kept.get('genting-transmission-settings')).state.manual, true);
+  row('Driving', 'Transmission').prev();
+  assert.equal(row('Driving', 'Transmission').value, 'Automatic');
   row('Driving', 'Camera').run();
   assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['free', 'Free']);
   row('Sound', 'Volume').prev();
@@ -49,7 +55,8 @@ test('the rows change the settings, both ways', () => {
   row('Controls', 'Vibration').next();
   assert.equal(row('Controls', 'Vibration').value, 'Off');
   row('Controls', 'Controller').run();
-  assert.deepEqual(said, ['test']);
+  row('Controls', 'Touch layout', { touch: true }).run();
+  assert.deepEqual(said, ['test', 'arrange']);
 });
 
 test('sound that the browser holds back is turned on, but only on the road', () => {

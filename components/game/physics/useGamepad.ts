@@ -2,11 +2,12 @@
 
 import { useEffect } from "react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore.ts";
-import { drivingInput } from "./useDrivingInput.ts";
+import { drivingInput, requestShift } from "./useDrivingInput.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { raceKey } from "../race/useRaceKeys.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
+import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
 import { hunt, isHunting, useHuntStore } from "../hunt/huntControl.ts";
 import { HuntShake } from "../hunt/huntShake.ts";
 
@@ -167,6 +168,7 @@ export function pollGamepad() {
   let lastHapticTime = 0;
   let shake: HuntShake | null = null, shaken = hunt.hunter;
   const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false };
+  let previousShift: { up: boolean; down: boolean } | null = null;
   let animId: number;
 
   const onConnect = (e: GamepadEvent) => {
@@ -203,6 +205,7 @@ export function pollGamepad() {
 
     if (!gp) {
       shake = null;
+      previousShift = null;
       if (useGameStore.getState().controllerConnected) {
         useGameStore.setState({
           controllerConnected: false,
@@ -239,6 +242,10 @@ export function pollGamepad() {
       useGameStore.getState().setPaused(true);
     }
     previous.pause = pausePressed;
+    const shift = { up: !!gp.buttons[0]?.pressed, down: !!gp.buttons[1]?.pressed };
+    const shiftUp = previousShift && shift.up && !previousShift.up;
+    const shiftDown = previousShift && shift.down && !previousShift.down;
+    previousShift = shift;
     if (useGameStore.getState().paused) {
       // Nothing overdue follows a pause.
       shake = null;
@@ -313,12 +320,10 @@ export function pollGamepad() {
       drivingInput.brakeAxis = 0;
     }
 
-    // --- 4. Handbrake: A (0), B (1), or RB (5) ---
-    const handbrakePressed =
-      !!gp.buttons[0]?.pressed ||
-      !!gp.buttons[1]?.pressed ||
-      !!gp.buttons[5]?.pressed;
-    drivingInput.controllerHandbrake = handbrakePressed;
+    const manual = useTransmissionSettings.getState().manual;
+    // The right bumper is always the handbrake. A/Cross and B/Circle shift in Manual.
+    drivingInput.controllerHandbrake = !!gp.buttons[5]?.pressed || (!manual && (shift.up || shift.down));
+    if (manual && !!shiftUp !== !!shiftDown) requestShift(shiftUp ? 1 : -1);
     // Horn: LB (4).
     drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
 

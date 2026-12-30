@@ -1,5 +1,5 @@
 import type { RapierRigidBody } from "@react-three/rapier";
-import { clamp, mountsOf, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
+import { clamp, engineBrakeTorque, mountsOf, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
 
 // Drift-spec S15: stripped interior, extended arms/spacers, coilover drop, chromoly flywheel.
 // CG, inertia, balance and suspension/tire parameters are game-calibration estimates.
@@ -110,6 +110,7 @@ export function rpmForSpeed(
   throttle: number,
   grounded: number,
 ) {
+  if (gear === 0) return 950 + throttle * (7600 - 950);
   const ratio =
     gear === -1 ? S15.reverseRatio : S15.ratios[clamp(gear, 1, 6) - 1];
   const coupled =
@@ -129,6 +130,7 @@ export function rpmForSpeed(
 /** Shared by the game and headless Rapier tests; no React state or visual dependencies. */
 export class S15Vehicle extends Vehicle {
   readonly driven = [2, 3];
+  readonly forwardGears = S15.ratios.length;
   private readonly setup: Setup;
   /** How far full steering has eased the engine off. */
   private tuck = 0;
@@ -239,7 +241,7 @@ export class S15Vehicle extends Vehicle {
     this.suspend(body, world, rapier);
 
     const ratio =
-      input.gear === -1
+      input.gear === 0 ? 0 : input.gear === -1
         ? S15.reverseRatio
         : S15.ratios[clamp(input.gear, 1, 6) - 1];
     const engineSpeed = Math.max(
@@ -291,7 +293,7 @@ export class S15Vehicle extends Vehicle {
       const handbrake = rear && input.handbrake;
       wheel.grip +=
         ((handbrake ? 0.42 : setup.grip[rear ? 1 : 0]) * this.surface - wheel.grip) * (1 - Math.exp(-dt / 0.12));
-      let torque = rear ? driveTorque : 0;
+      let torque = rear ? driveTorque + engineBrakeTorque(input, wheel.omega, ratio * S15.finalDrive, 950) : 0;
       if (hold && rear) {
         const side = lateralGrip(wheel.slip, 1, 1, setup.stiffness);
         const most = wheel.load * wheel.grip * spec.radius * hold.drive * Math.sqrt(Math.max(0.2, 1 - side * side));

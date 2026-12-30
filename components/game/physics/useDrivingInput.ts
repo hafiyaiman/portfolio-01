@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
+import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
+import type { GearShift } from "./transmission.ts";
 
 export type DrivingAction =
   | "throttle"
@@ -24,6 +26,7 @@ export const drivingInput = {
   highBeam: false,
   lookBack: false,
   lookBackButton: false,
+  shift: 0 as GearShift,
   // Analog inputs from controller:
   steerAxis: 0, // +1 (full left) to -1 (full right)
   throttleAxis: 0, // 0 to 1
@@ -43,12 +46,17 @@ export function clearDrivingInput() {
   drivingInput.highBeam = false;
   drivingInput.lookBack = false;
   drivingInput.lookBackButton = false;
+  drivingInput.shift = 0;
   drivingInput.steerAxis = 0;
   drivingInput.throttleAxis = 0;
   drivingInput.brakeAxis = 0;
   drivingInput.controllerHandbrake = false;
   drivingInput.controllerHorn = false;
   drivingInput.controllerHighBeam = false;
+}
+
+export function requestShift(step: Exclude<GearShift, 0>) {
+  if (useTransmissionSettings.getState().manual && !useGameStore.getState().paused) drivingInput.shift = step;
 }
 
 /** The side held on its own last: 1 left, -1 right. */
@@ -125,6 +133,8 @@ export function listenToKeys() {
     }
     if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyE" || event.code === "KeyQ"))
       turnRadio(event.code === "KeyE" ? 1 : -1);
+    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyX" || event.code === "KeyZ"))
+      requestShift(event.code === "KeyX" ? 1 : -1);
     if (down && !event.repeat && event.code === "KeyR") {
       clear();
       useGameStore.getState().resetInPlace();
