@@ -7,14 +7,14 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
 import { CELL_SIZE, cellDistance, cellKey } from '../components/game/world/cells.ts';
-import { readGround } from './climb/ground.mjs';
-import { buildRoads } from './climb/road.mjs';
+import { readGround, terraceOfYard } from './climb/ground.mjs';
+import { buildRoads, YELLOW_PAINT } from './climb/road.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 import { buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
 import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
-import { DRIVE_LENGTH, outsideYard } from '../components/game/environment/hotelDrive.ts';
+import { outsideYard, yardLevel } from '../components/game/environment/hotelDrive.ts';
 import { PLAZA, terraceAt } from '../components/game/environment/papanSuhu.ts';
-import { resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { outsideResort, resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
 import { TOLL } from '../components/game/environment/toll.ts';
 import { nearestLoopPoint, papanSuhuPlace, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
@@ -46,8 +46,8 @@ const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
 const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
-const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
-const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], weathered: [0.2, 0.2, 0.175], dark: [0.03, 0.032, 0.034] };
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
+const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], paint: YELLOW_PAINT, weathered: [0.2, 0.2, 0.175], dark: [0.03, 0.032, 0.034] };
 const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
 const drawn = cell => cell.meshes.filter(m => !m.node.startsWith('Col_'));
 const all = name => cells.flatMap(c => c.meshes.filter(m => m.node === name));
@@ -107,7 +107,7 @@ test('the loop keeps its old terrain except beside its road and near the climb',
     found.add(`${x},${z}`);
     if (Math.abs(was - y) < 1e-3) { same++; continue; }
     moved++;
-    assert.ok(x < 1000 && z > -520 || nearestLoopPoint(x, z).away < 22 || outsideSideRoads(x, z) < 16 || terraceAt(x, z).share > 0, `Terrain moved at ${x}, ${z}`);
+    assert.ok(x < 1000 && z > -520 || nearestLoopPoint(x, z).away < 22 || outsideSideRoads(x, z) < 16 || terraceAt(x, z).share > 0 || terraceOfYard(x, z).share > 0 && y < was, `Terrain moved at ${x}, ${z}`);
   }
   console.log(`${same} loop terrain vertices unchanged, ${moved} moved`);
   assert.equal(found.size, heights.size, 'no hole in the ground');
@@ -120,6 +120,20 @@ test('the hill stays below the paving at the Papan Suhu', () => {
     const x = origin.x + across.x * a + front.x * b, z = origin.z + across.z * a + front.z * b;
     if (outsideYard(x, z) > 1.7) assert.ok(ground.heightAt(x, z) < origin.y + PLAZA.level, `${a}, ${b}`);
   }
+});
+
+test('beside the road past Genting Grand the land is dug down to the car park, and rises again no steeper than 50 degrees', () => {
+  let level = 0, slope = 0;
+  for (let x = 900; x < 1040; x++) for (let z = -1580; z < -1420; z++) {
+    const out = outsideYard(x, z);
+    // Beside the road to First World that one shapes the land.
+    if (terraceOfYard(x, z).share < 1 || out < 2.5 || out > 38 || outsideResort(x, z) < out + 8) continue;
+    const above = ground.heightAt(x, z) - yardLevel(x, z);
+    if (out < 5) { level++; assert.ok(Math.abs(above) < 0.6, `${above.toFixed(2)} m above the car park at ${x}, ${z}`); }
+    assert.ok(ground.steepness(x, z) < 50.5, `${ground.steepness(x, z).toFixed(1)} degrees at ${x}, ${z}`);
+    slope++;
+  }
+  assert.ok(level > 200 && slope > 2000, `${level}, ${slope}`);
 });
 
 test('the ground has no crack: every edge inside a cell belongs to two triangles', () => {
@@ -164,7 +178,7 @@ test('every triangle of the roads and of what is kept of the course appears once
 test('kerbs alternate black with white, and with yellow above the toll, in even shares', () => {
   const [light, yellow, b] = [roads.KerbLight, roads.KerbYellow, roads.KerbDark].map(m => m.indices.length), a = light + yellow;
   // The climb above the toll has yellow, and so have the side roads outside the tunnels; the climb below it and the whole loop have white.
-  const side = [...ROAD_NAMES, 'ring'].reduce((sum, name) => sum + roadLength(name), DRIVE_LENGTH) - Object.values(TUNNELS).reduce((sum, [from, to]) => sum + to - from, 0);
+  const side = [...ROAD_NAMES, 'ring'].reduce((sum, name) => sum + roadLength(name), 0) - Object.values(TUNNELS).reduce((sum, [from, to]) => sum + to - from, 0);
   const share = yellow / a, wanted = (CLIMB_LENGTH - TOLL.distance + side) / (CLIMB_LENGTH + ROAD_LENGTH + side);
   assert.ok(Math.abs(share - wanted) < 0.03, `${share} yellow, not ${wanted}`);
   assert.ok(a / b > 0.9 && a / b < 1.1, `${a} and ${b}`);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
+import { YARD_LINES } from '../environment/resortLines.ts';
+import { BARRIERS, HILL_ROADS, resortFrame, roadLength } from '../environment/resortRoads.ts';
 import { drivingFrame, ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
 import { RACE_ROUTES } from '../multiplayer/raceRoutes.ts';
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewAt, overviewPath, overviewPoint, roundMapPoint, routePart } from './routeMap.ts';
@@ -41,6 +43,17 @@ test('the close map shows the way down where it lies apart from the climb', () =
     const { x, z } = drivingFrame(d, -1).point;
     assert.ok(away(nearbyPath(x, z, 330), x, z) < 7, `${d}: ${away(nearbyPath(x, z, 330), x, z)} m`);
   }
+});
+
+test('the close map shows every lane up to the car park of the Papan Suhu', () => {
+  const path = nearbyPath(770, -1620, 330);
+  for (const name of HILL_ROADS) for (let s = 0; s < roadLength(name); s += 5) { const { x, z } = resortFrame(name, s); assert.ok(away(path, x, z) < 0.6, `${name} ${s} m`); }
+});
+
+test('the close map shows the roads round the car park, and those up to the closed car parks', () => {
+  const path = nearbyPath(870, -1510, 330);
+  for (const name of Object.keys(BARRIERS)) for (let s = 0; s < roadLength(name); s += 4) { const { x, z } = resortFrame(name, s); assert.ok(away(path, x, z) < 0.6, `${name} ${s} m`); }
+  for (const [name, line] of Object.entries(YARD_LINES)) line.slice(1).forEach(([x, z], i) => assert.ok(away(path, (x + line[i][0]) / 2, (z + line[i][1]) / 2) < 0.1, name));
 });
 
 test('a friend nearby is where the road under them is drawn, north up and east right', () => {

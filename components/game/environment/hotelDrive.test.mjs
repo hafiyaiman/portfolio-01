@@ -2,83 +2,74 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { CLIMB_LENGTH } from './climb.ts';
-import { DRIVE_FROM, DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideDrive, outsideYard, YARD_EDGE, yardAt, yardLevel } from './hotelDrive.ts';
+import { DRIVE_FROM, outsideYard, YARD_EDGE, yardAt, yardGround, yardLevel } from './hotelDrive.ts';
+import { YARD_LINES } from './resortLines.ts';
 import { isBesideRoads } from './route.ts';
-import { loopClearance, nearestLoopPoint, papanSuhuPlace, ROAD_WIDTH, roadSurfaceHeightAt } from './track.ts';
+import { loopClearance, papanSuhuPlace, ROAD_WIDTH, roadSurfaceHeightAt } from './track.ts';
 import { RouteTracker } from '../physics/routeTracker.ts';
 import { StrayWatch } from '../physics/strayWatch.ts';
 import { BAYS } from './papanSuhu.ts';
 
-const HALF = ROAD_WIDTH / 2, MOUTH = Array.from({ length: Math.floor(DRIVE_LENGTH) }, (_, s) => s).find(s => { const { x, z } = driveFrame(s); return outsideYard(x, z) < 0; });
+const HALF = ROAD_WIDTH / 2;
 const height = ({ x, z }) => roadSurfaceHeightAt(x, z);
-const beside = (s, o) => { const { x, z, rx, rz } = driveFrame(s); return { x: x + rx * o, z: z + rz * o }; };
+/** Places every half metre or so along a line. */
+const along = line => line.slice(1).flatMap(([bx, bz], i) => { const [ax, az] = line[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) * 2); return Array.from({ length: n + 1 }, (_, k) => [ax + (bx - ax) * k / n, az + (bz - az) * k / n]); });
 
-test('it leaves the loop at KM 17.7, where the real ramp to Genting Grand does', () => {
-  const { x, z, tx, tz } = driveFrame(0), place = nearestLoopPoint(x, z);
-  assert.ok(place.away < 1.5 && Math.abs(place.distance - DRIVE_FROM) < 8 && Math.abs(CLIMB_LENGTH + place.distance - 17730) < 30, `${place.distance}, ${place.away}`);
-  // North by west, as mapped.
-  assert.ok(tz < -0.6 && tx < 0);
-});
+// Middles of the real roads round the car park, from OpenStreetMap: past Genting Grand, along the car park there and the links of both, along Highlands Hotel, and round the west end.
+const MAPPED = {
+  504352705: [[874.5, -1429.4], [898, -1437.1], [909.3, -1441.3], [926.5, -1454.3], [941.2, -1470.2], [947.7, -1482.5], [952.2, -1490.8], [957.1, -1503.2], [959.7, -1514.8], [958.1, -1537.4]],
+  176115694: [[945, -1536.2], [948.3, -1527.6], [949.3, -1514.9], [935.9, -1494.1], [912.7, -1480.8], [899.4, -1470.7], [895.3, -1466.3], [888.1, -1455], [885.4, -1448.8]],
+  176115685: [[947.7, -1482.5], [946.2, -1489.5], [942.6, -1493.3], [935.9, -1494.1]],
+  694036096: [[885.4, -1448.8], [882.3, -1447.9], [877.1, -1448.9], [865.8, -1467.6]],
+  694036097: [[885.4, -1448.8], [887.8, -1443.9], [891.9, -1439.6], [898, -1437.1]],
+  602900835: [[874.5, -1429.4], [869.7, -1450.4], [865.8, -1467.6], [859.7, -1479.2], [846, -1497.7], [781.3, -1565.2], [779.5, -1573.7]],
+  602900834: [[779.5, -1573.7], [779.7, -1582.5], [781.6, -1588.7], [800.1, -1600], [805, -1600.6]],
+};
 
-test('it follows the mapped ramp and its hairpins up to the car park', () => {
-  // Middle of the real ramp, from OpenStreetMap.
-  for (const [x, z] of [[718, -1554], [715, -1608], [719, -1638], [734, -1661], [752, -1674]]) assert.ok(outsideDrive(x, z) < 3, `${x}, ${z}: ${outsideDrive(x, z)}`);
-  let turned = 0;
-  for (let s = 1; s < MOUTH; s++) { const a = driveFrame(s - 1), b = driveFrame(s); turned += Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)); }
-  assert.ok(turned > 2 * Math.PI, `${turned}`);
-  assert.ok(MOUTH > 330 && MOUTH < 420, `${MOUTH}`);
-});
-
-test('the yard holds the real car park and the roads round it, clear of every building', () => {
-  // The car park's outline and the roads along it, from OpenStreetMap.
+test('the yard holds the real car park and all the roads round it', () => {
   for (const [x, z] of [[904, -1480], [890, -1464], [785, -1566], [797, -1590], [811, -1592], [877, -1523], [904, -1518], [934, -1527], [944, -1513], [838, -1569], [877, -1529], [945, -1536], [936, -1494]]) assert.ok(outsideYard(x, z) < -1, `${x}, ${z}: ${outsideYard(x, z)}`);
-  const outlines = [
-    // The hotel's front as it stands in the game's scenery.
-    [[780.5, -1561.6], [831.5, -1509.8], [844.8, -1496.4], [861.1, -1469.8]], [[760, -1576], [752, -1569], [731, -1549]],
+  for (const [way, line] of Object.entries(MAPPED)) for (const [x, z] of along(line)) assert.ok(outsideYard(x, z) < -2.4, `${way} at ${x}, ${z}: ${outsideYard(x, z)}`);
+});
+
+test('its lines are those of the map, and the lane along the front of Highlands Hotel has room', () => {
+  // The lane and its link are not on the map; the link is, as 1213633499.
+  const middle = (line, x, z) => Math.min(...along(line).map(([a, b]) => Math.hypot(a - x, b - z))), all = Object.values(YARD_LINES);
+  for (const [way, line] of Object.entries(MAPPED)) for (const [x, z] of along(line).filter(([, z]) => way !== '602900835' || z < -1467.6)) assert.ok(Math.min(...all.map(l => middle(l, x, z))) < 1, `${way} at ${x}, ${z}`);
+  for (const [x, z] of along([[877.1, -1448.9], [869.7, -1450.4], [860.6, -1452.2]])) assert.ok(middle(YARD_LINES.frontLink, x, z) < 1);
+  for (const [x, z] of [...along(YARD_LINES.front), ...along(YARD_LINES.frontLink)]) assert.ok(outsideYard(x, z) < -2, `${x}, ${z}: ${outsideYard(x, z)}`);
+  for (const [a, b] of [['front', 'hotel'], ['hotelFromGarden', 'hotel'], ['west', 'screen'], ['screen', 'grand']]) assert.ok(Math.min(...[YARD_LINES[a][0], YARD_LINES[a].at(-1)].map(([x, z]) => middle(YARD_LINES[b], x, z))) < 1, `${a} and ${b}`);
+});
+
+test('it keeps clear of every building', () => {
+  const at = (u, v) => { const { x, z } = yardAt(u, v); return [x, z]; };
+  for (const line of [
+    // The hotel's front, set back for the road along it.
+    [at(0, -11.5), at(96, -11.5), at(108, -13.2), at(119, -16.6), at(126, -22), at(130.5, -29.5), at(146, -36.8), at(156, -41.3), at(162, -43.6), at(166, -43.6)], [[760, -1576], [752, -1569], [731, -1549]],
     [[1003, -1521], [996, -1528], [985, -1516], [975, -1504], [967, -1496], [968, -1487], [949, -1444], [935, -1430], [886, -1423]],
     [[864, -1595], [846, -1585], [853, -1571], [872, -1579], [874, -1576], [915, -1565], [942, -1566], [947, -1548]],
-  ];
-  for (const line of outlines) line.slice(1).forEach(([bx, bz], i) => { const [ax, az] = line[i]; for (let t = 0; t <= 1; t += 0.05) { const x = ax + (bx - ax) * t, z = az + (bz - az) * t; assert.ok(outsideDrive(x, z) > 1.5, `${x}, ${z}: ${outsideDrive(x, z)}`); } });
-  for (let a = 0; a < 6.3; a += 0.1) assert.ok(outsideDrive(829 + 21 * Math.cos(a), -1624 + 21 * Math.sin(a)) > 2, 'the landing pad');
+  ]) for (const [x, z] of along(line)) assert.ok(outsideYard(x, z) > 1.5, `${x}, ${z}: ${outsideYard(x, z)}`);
+  for (let a = 0; a < 6.3; a += 0.1) assert.ok(outsideYard(829 + 21 * Math.cos(a), -1624 + 21 * Math.sin(a)) > 2, 'the landing pad');
 });
 
 test('the edge of the yard is round enough for kerbs and rails on either side', () => {
   YARD_EDGE.forEach((p, i) => {
     const q = YARD_EDGE[(i + 1) % YARD_EDGE.length], turn = Math.atan2(p.ox * q.oz - p.oz * q.ox, p.ox * q.ox + p.oz * q.oz), radius = Math.hypot(q.x - p.x, q.z - p.z) / Math.max(1e-6, Math.abs(turn));
-    assert.ok(radius > 3.6, `${p.x}, ${p.z}: ${radius}`);
+    assert.ok(radius > 4, `${p.x}, ${p.z}: ${radius}`);
     assert.ok(outsideYard(p.x + p.ox * 2, p.z + p.oz * 2) > 1.8 && outsideYard(p.x - p.ox * 2, p.z - p.oz * 2) < -1.8, `${p.x}, ${p.z}`);
   });
 });
 
-test('it climbs without a step and no steeper than 16%', () => {
-  for (let s = 0; s < MOUTH + 10; s += 1) for (const o of [-4, 0, 4]) {
-    const a = beside(s, o), b = beside(s + 1, o), rise = (height(b) - height(a)) / Math.max(0.6, Math.hypot(b.x - a.x, b.z - a.z));
-    assert.ok(rise > -0.1 && rise < (o ? 0.25 : 0.16), `${rise} at ${s}, ${o}`);
-    const across = Math.abs(height(beside(s, o + 0.5)) - height(beside(s, o - 0.5)));
-    assert.ok(across < 0.1, `${across} across at ${s}, ${o}`);
-  }
-  assert.ok(height(yardAt(75, 17)) - height(driveFrame(0)) > 40);
-});
-
 test('the yard is one gentle slope, up from the hotel to the screen', () => {
   for (let u = 10; u < 140; u += 10) for (const v of [-2, 10, 30, 40]) { const p = yardAt(u, v); assert.ok(Math.abs(height(p) - yardLevel(p.x, p.z)) < 1e-6, `${u}, ${v}`); }
+  assert.equal(yardGround(884.5, -1540.5), yardLevel(884.5, -1540.5));
   const rise = (height(yardAt(80, 40)) - height(yardAt(80, 0))) / 40;
   assert.ok(rise > 0.03 && rise < 0.08, `${rise}`);
 });
 
-test('the loop keeps its own surface where the drive leaves it', () => {
-  for (let s = 0; s < 60; s++) for (const o of [-10, -5, 0, 5, 10]) {
-    const a = beside(s, o), b = beside(s + 0.5, o);
-    if (loopClearance(a.x, a.z) > HALF + 1) continue;
-    assert.ok(Math.abs(height(a) - height(b)) < 0.12, `step at ${s}, ${o}`);
-  }
-});
-
 test('its asphalt counts as road, and only that', () => {
-  for (let s = 0; s < MOUTH; s += 2) {
-    for (const o of [-DRIVE_HALF + 0.2, 0, DRIVE_HALF - 0.2]) { const { x, z } = beside(s, o); assert.ok(loopClearance(x, z) < HALF && !isBesideRoads(x, z, 0.1)); }
-    if (s > 70 && s < MOUTH - 25) for (const o of [-1, 1]) { const { x, z } = beside(s, o * (DRIVE_HALF + 4)); assert.ok(isBesideRoads(x, z, 3) && !isBesideRoads(x, z, 5), `${s}`); }
-  }
+  YARD_EDGE.forEach(({ x, z, ox, oz }) => assert.ok(loopClearance(x - ox * 0.2, z - oz * 0.2) < HALF && !isBesideRoads(x - ox * 0.2, z - oz * 0.2, 0.1), `${x}, ${z}`));
+  const { x, z } = yardAt(60, -13.5);
+  assert.ok(isBesideRoads(x, z, 3) && !isBesideRoads(x, z, 5));
 });
 
 test('cars may stay in the car park, and one that falls off it is brought back', () => {
@@ -93,7 +84,7 @@ test('cars may stay in the car park, and one that falls off it is brought back',
   }
 });
 
-test('the drive keeps clear of the screen', () => {
+test('the yard keeps clear of the screen', () => {
   const { origin, across } = papanSuhuPlace();
-  for (const a of [-9, 0, 9]) assert.ok(outsideDrive(origin.x + across.x * a, origin.z + across.z * a) > 3, `${a}`);
+  for (const a of [-9, 0, 9]) assert.ok(outsideYard(origin.x + across.x * a, origin.z + across.z * a) > 3, `${a}`);
 });

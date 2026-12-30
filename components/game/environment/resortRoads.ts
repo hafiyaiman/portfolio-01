@@ -3,11 +3,22 @@
 import { CatmullRomCurve3, Vector3 } from "three";
 import { RESORT_LINES, RING, type ResortRoad } from "./resortLines.ts";
 
-/** Metres from the middle of a road to its edge, away from junctions. */
+/** Half the width of most of the roads. */
 export const RESORT_HALF = 4.75;
 export type RoadName = ResortRoad | "ring";
+/** The roads between the main road and the car park of the Papan Suhu. */
+export const HILL_ROADS: readonly ResortRoad[] = ["rampIn", "rampOut", "hill", "up", "down", "service"];
+/** Real one-way lanes: that way the arrows on them point, though a car can take them both ways. */
+export const ONE_WAY: ReadonlySet<RoadName> = new Set<RoadName>(["rampIn", "rampOut", "up", "down"]);
+const HALVES: Partial<Record<RoadName, number>> = { rampIn: 3, rampOut: 3, up: 2.75, down: 2.9, service: 4.35, roofEast: 5.5, passage: 3 };
+/** Ends of roads that lead nowhere: square, with a kerb across. */
+export const SQUARE_ENDS: Partial<Record<RoadName, 0 | 1>> = { service: 0, roofWest: 1, roofEast: 1, passage: 1 };
+/** Metres along a road where a barrier stands across it. Behind that nobody drives. */
+export const BARRIERS: Partial<Record<RoadName, number>> = { roofWest: 36, roofEast: 39.2, passage: 13.4 };
+/** Metres from the middle of a road to its edge, away from junctions. */
+export const halfOf = (name: RoadName) => HALVES[name] ?? RESORT_HALF;
 
-/** Heights at even steps along each road, the first and last included: the land's own, smoothed to at most 16%, and level with the other road where two meet. */
+/** Heights at even steps along each road, the first and last included: the land's own, smoothed to at most 16%, and level with the other road where two meet. Those of the hill come from scripts/climb/fit-hill.mjs. */
 const HEIGHTS: Record<ResortRoad, readonly number[]> = {
   park: [
     428.94, 429.08, 429.51, 430.23, 430.95, 431.68, 432.4, 433.12, 433.84, 434.55, 435.25, 435.95, 436.64, 437.32, 438, 438.67, 439.33, 439.99, 440.64, 441.29, 441.94, 442.57, 443.21, 443.83, 444.31, 444.51, 444.39, 444.05,
@@ -38,13 +49,53 @@ const HEIGHTS: Record<ResortRoad, readonly number[]> = {
     451.68, 452.35, 453.01, 453.68, 454.34, 455, 455.65, 456.24, 456.72, 457.06, 457.22, 457.15, 456.81, 456.16, 455.49, 454.81, 454.12, 453.43, 452.73, 452.03, 451.33, 450.62, 449.91, 449.2, 448.49, 447.77, 447.06, 446.34,
     445.62, 444.9, 444.18, 443.49, 443.27,
   ],
+  rampIn: [
+    424.33, 424.07, 423.81, 423.54, 423.26, 422.99, 422.73, 422.49, 422.25, 422.02, 421.8, 421.61, 421.4, 421.21, 421.07, 420.95, 420.68, 420.3, 420.59, 421.25, 422.01, 422.53, 423.24, 423.88, 424.48, 425.17, 425.79, 426.43,
+    427.09, 427.72, 428.37, 429, 429.66, 430.28,
+  ],
+  rampOut: [
+    430.37, 429.74, 429.13, 428.5, 427.88, 427.26, 426.64, 426.03, 425.4, 424.78, 424.18, 423.52, 422.92, 422.36, 421.7, 420.97, 420.57, 420.67, 420.85, 420.8, 420.76,
+  ],
+  hill: [
+    430.33, 430.96, 431.47, 432.15, 432.85, 433.39, 434.07, 434.75, 435.32, 435.98, 436.65, 437.24, 437.89, 438.56, 439.16, 439.79, 440.47, 441.09, 441.68, 442.41, 443.01, 443.5, 444.43, 444.9, 445.01, 445.18, 445.91, 446.52,
+    447.15, 447.54,
+  ],
+  up: [
+    447.54, 448.15, 448.81, 449.44, 450.09, 450.72, 451.36, 452.02, 452.62, 453.3, 453.94, 454.5, 455.21, 455.95, 456.2, 456.2, 456.24, 456.91, 457.55, 458.19, 458.83, 459.47, 460.12, 460.74, 461.4, 462.06, 462.63, 463.36,
+    463.98, 464.44, 465.12, 465.83, 466.48, 466.96, 467.71, 468.52, 468.72, 468.58, 468.23,
+  ],
+  down: [
+    466.28, 466.43, 466.63, 466.76, 466.54, 466, 465.33, 464.68, 464.11, 463.45, 462.76, 462.26, 462.09, 462.07, 462.04, 461.7, 461.02, 460.26, 459.74, 459.13, 458.4, 457.78, 457.3, 456.47, 455.82, 456.14, 456.49, 455.95,
+    455.06, 454.6, 453.95, 453.26, 452.69, 452.03, 451.39, 450.8, 450.12, 449.49, 448.97, 448.19, 447.54, 447.37, 446.39, 445.99, 445.25, 444.77,
+  ],
+  service: [
+    450.29, 450.94, 451.59, 452.24, 452.89, 453.54, 454.19, 454.85, 455.48, 456, 456.27, 456.19, 456.06, 456.06, 456.31, 456.27,
+  ],
+  // Gently up to the roof, on the land and in the plane of the car park.
+  roofWest: [469.28, 469.6, 469.98, 470.55, 471.2, 471.7, 471.88, 471.9, 471.9],
+  roofEast: [475.53, 475.62, 475.71, 475.80, 475.89, 475.99, 476.08, 476.17, 476.26],
+  passage: [467.09, 466.99, 466.89, 466.79, 466.70],
 };
 /** The roundabout lies in one plane that falls a little with the land. */
 const ringLevel = (x: number, z: number) => 414 - 0.04 * (x - RING.x) - 0.03 * (z - RING.z);
 
 /** How much wider a road gets on either side where it meets another at a right angle, so that cars can turn in, at its start and at its end. */
-const MOUTHS: Record<ResortRoad, readonly [start: number, end: number]> = { park: [0, 2], link: [2, 0], sky: [0, 2], tunnel: [0, 2], arcade: [2, 3] };
+const MOUTHS: Record<ResortRoad, readonly [start: number, end: number]> = { park: [0, 2], link: [2, 0], sky: [0, 2], tunnel: [0, 2], arcade: [2, 3], rampIn: [0, 0], rampOut: [0, 2], hill: [0, 0], up: [1.5, 1.5], down: [0, 2], service: [0, 0], roofWest: [1.5, 0], roofEast: [2, 0], passage: [1.5, 0] };
 const MOUTH_LENGTH = 13, MOUTH_FROM = 2.5;
+type Width = readonly [s: number, right: number, left: number];
+/** Where a road is not as wide as usual, as in the picture from the air: metres from its middle to either edge at metres along it, smooth between them. `right` is the hand of `rx`, `rz`. */
+const WIDTHS: Partial<Record<RoadName, readonly Width[]>> = {
+  // Wide below the car park, where the yellow bars lie across it, one broad sweep round the bend at the foot of that, and an open sheet where the service lane meets it.
+  down: [[0, 4.2, 4.7], [36, 4.2, 4.7], [47, 3, 6.2], [53, 2.8, 6.7], [62, 3.4, 4.1], [70, 3.6, 3.7], [80, 3.6, 3.7], [93, 6.5, 4.4], [119, 5.2, 5.6], [136, 2.9, 2.9], [158, 2.9, 2.9], [166, 4, 4]],
+  // Two narrow lanes side by side: as wide as the hill where they meet it, and with a wide mouth towards the main road.
+  rampIn: [[60, 3, 3], [74, 3.4, 3], [84, 2.8, 2.5], [96, 2.5, 2.5], [118, 2.5, 2.5], [133, 4.2, 3]],
+  rampOut: [[0, 4.2, 3], [15, 2.5, 2.5], [32, 2.6, 2.5], [50, 5, 2.5], [58, 6, 3], [66, 6, 3], [73, 4, 3], [77, 3, 3]],
+  // In the bend round the landing pad, away from that.
+  up: [[98, 2.75, 2.75], [108, 2.75, 3.6], [124, 2.75, 3.6], [136, 2.75, 2.75]],
+  // The foot of the landing pad's ramp takes room on its right hand.
+  roofWest: [[0, 3.2, 4.75]],
+  service: [[0, 4.35, 4.35], [32, 4.35, 4.35], [46, 7, 7], [50, 7, 7], [56, 4, 4], [61, 1, 1]],
+};
 /** Metres along a road between which it runs under the hotels. */
 export const TUNNELS: Partial<Record<RoadName, readonly [from: number, to: number]>> = { tunnel: [300, 627], arcade: [0, 250] };
 /** Clear height of the tunnels, and metres from the edge of the asphalt to their walls. */
@@ -55,7 +106,7 @@ type Road = { length: number; count: number; points: Vector3[]; heights: Float64
 const smooth = (t: number) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 /** Heights at every metre. Between the given ones a line with its corners rounded off. */
-function profile(knots: readonly number[], count: number) {
+export function profile(knots: readonly number[], count: number) {
   const at = (i: number) => { const u = Math.min(1, Math.max(0, i / count)) * (knots.length - 1), k = Math.min(knots.length - 2, Math.floor(u)); return knots[k] + (knots[k + 1] - knots[k]) * (u - k); };
   return Float64Array.from({ length: count + 1 }, (_, i) => {
     // Near an end the reach shrinks, so the end itself stays.
@@ -75,13 +126,21 @@ const ROADS = Object.fromEntries(ROAD_NAMES.map(name => {
 
 export const roadLength = (name: RoadName) => name === "ring" ? 2 * Math.PI * RING.radius : ROADS[name].length;
 
-/** Half the width at a place along a road. */
-export function halfAt(name: RoadName, s: number) {
+function widthAt(name: RoadName, s: number, side: number) {
+  const widths = WIDTHS[name];
+  if (!widths) return halfOf(name);
+  const half = ([, right, left]: Width) => side > 0 ? right : side < 0 ? left : (right + left) / 2, i = widths.findIndex(([at]) => at > s);
+  if (i < 1) return half(widths.at(i)!);
+  const a = widths[i - 1], b = widths[i];
+  return half(a) + (half(b) - half(a)) * smooth((s - a[0]) / (b[0] - a[0]));
+}
+/** Metres from the middle to the edge at a place along a road, on the `side` of `rx`, `rz` (1) or the other (-1). Without a side half the whole width. */
+export function halfAt(name: RoadName, s: number, side = 0) {
   if (name === "ring") return RESORT_HALF;
   const [start, end] = MOUTHS[name], left = ROADS[name].length - s;
   // On the other road it narrows again, or it would reach out on the far side of that.
   const wider = (most: number, from: number) => most * (from < MOUTH_FROM ? from / MOUTH_FROM : Math.max(0, 1 - Math.max(0, from - RESORT_HALF) / MOUTH_LENGTH) ** 2);
-  return RESORT_HALF + wider(start, s) + wider(end, left);
+  return widthAt(name, s, side) + wider(start, s) + wider(end, left);
 }
 
 /** Place on the middle of a road, the way it runs and the way to its left, as `right` of the other roads. */
@@ -116,26 +175,33 @@ function piecesAt(x: number, z: number) {
   return found;
 }
 
-export type RoadPlace = { name: RoadName; /** Metres along the road. */ s: number; /** Metres to its middle. */ away: number };
+export type RoadPlace = { name: RoadName; /** Metres along the road. */ s: number; /** Metres to its middle. */ away: number; /** On which hand of the road: 1 on that of `rx`, `rz`, or -1. */ side: number };
 /** The nearest place on every road within some 60 m. */
 export function resortPlaces(x: number, z: number): RoadPlace[] {
   if (x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1) return [];
   const found: RoadPlace[] = piecesAt(x, z).map(({ name, from }) => {
     const { length, count, points } = ROADS[name];
-    let best = Infinity, s = 0;
+    let best = Infinity, s = 0, side = 1;
     for (const i of from) {
       const a = points[i], dx = points[i + 1].x - a.x, dz = points[i + 1].z - a.z, px = x - a.x, pz = z - a.z, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz)));
       const away = (px - t * dx) ** 2 + (pz - t * dz) ** 2;
-      if (away < best) { best = away; s = (i + t) / count * length; }
+      if (away < best) { best = away; s = (i + t) / count * length; side = px * dz - pz * dx < 0 ? -1 : 1; }
     }
-    return { name, s, away: Math.sqrt(best) };
+    let away = Math.sqrt(best);
+    const square = SQUARE_ENDS[name];
+    if (square !== undefined && s === (square ? length : 0)) {
+      const { x: ex, z: ez, tx, tz } = resortFrame(name, s), past = ((x - ex) * tx + (z - ez) * tz) * (square ? 1 : -1), half = halfAt(name, s, side);
+      if (past > 1e-6) away = half + Math.hypot(past, Math.max(0, Math.abs((x - ex) * tz - (z - ez) * tx) - half));
+    }
+    return { name, s, away, side };
   });
   const long = Math.hypot(x - RING.x, z - RING.z);
-  if (long < RING.radius + FAR) found.push({ name: "ring", s: (Math.atan2(z - RING.z, x - RING.x) + 2 * Math.PI) % (2 * Math.PI) * RING.radius, away: Math.abs(long - RING.radius) });
+  if (long < RING.radius + FAR) found.push({ name: "ring", s: (Math.atan2(z - RING.z, x - RING.x) + 2 * Math.PI) % (2 * Math.PI) * RING.radius, away: Math.abs(long - RING.radius), side: long < RING.radius ? -1 : 1 });
   return found;
 }
 
-const outsideOf = ({ name, s, away }: RoadPlace) => away - halfAt(name, s);
+/** Metres outside the asphalt of the road at a place on or beside it; negative on it. */
+export const outsideOf = ({ name, s, away, side }: RoadPlace) => away - halfAt(name, s, side);
 /** Metres outside the asphalt of one of the roads, or Infinity when far away. */
 export function outsideRoad(name: RoadName, x: number, z: number) {
   const place = resortPlaces(x, z).find(p => p.name === name);
@@ -149,11 +215,16 @@ const heightOn = ({ name, s }: RoadPlace, x: number, z: number) => {
   const { length, count, heights } = ROADS[name], at = Math.min(count - 1e-9, Math.max(0, s / length * count)), i = Math.floor(at);
   return heights[i] + (heights[i + 1] - heights[i]) * (at - i);
 };
+/** How much the height of a road counts at a place, less the farther that is from its middle. On asphalt wider than usual it counts as much at the edge as elsewhere; some metres outside that makes no difference. */
+export function weightOf({ name, s, away, side }: RoadPlace) {
+  const width = widthAt(name, s, side), wider = width - halfOf(name), near = away < width ? away * halfOf(name) / width : away - wider * Math.max(0, 1 - (away - width) / 4);
+  return 1 / (near ** 4 + 1e-3);
+}
 /** Height of the roads at a place on or beside them, or NaN far away. Near the middle of a road only its own height counts; between two they blend. */
 export function resortLevel(x: number, z: number) {
   let sum = 0, weights = 0;
   for (const place of resortPlaces(x, z)) {
-    const weight = 1 / (place.away ** 4 + 1e-3);
+    const weight = weightOf(place);
     sum += heightOn(place, x, z) * weight; weights += weight;
   }
   return sum / weights;

@@ -10,7 +10,7 @@ import { buildResort } from './scenery/resort.mjs';
 import { buildTowns } from './scenery/towns.mjs';
 import { buildRouteRoadside, buildTollPlaza } from './scenery/climbRoadside.mjs';
 import { readGround } from './climb/ground.mjs';
-import { buildRoads } from './climb/road.mjs';
+import { buildRoads, YELLOW_PAINT } from './climb/road.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 
 const input = 'public/maps/genting/blender/course.glb', output = process.argv[2] ?? 'public/maps/genting/world/';
@@ -72,6 +72,16 @@ function readPrimitive(node, p) {
   return mesh;
 }
 
+/** Where many corners fall together, two triangles can end up back to back on the same three: neither is ground. */
+export function withoutFolds(mesh) {
+  const { indices } = mesh, spots = new Map(), names = [];
+  for (let i = 0; i < indices.length; i += 3) { const name = Array.from(indices.subarray(i, i + 3), k => `${mesh.positions[k * 3]},${mesh.positions[k * 3 + 2]}`).sort().join('|'); names.push(name); spots.set(name, (spots.get(name) ?? 0) + 1); }
+  return { ...mesh, indices: indices.filter((_, i) => spots.get(names[Math.floor(i / 3)]) === 1) };
+}
+
+/** The Papan Suhu and the front of Genting Grand reach a few metres into the next cells, which already draw nine meshes: that edge stays with the rest. */
+const drawnIn = (x, z, name) => cellKey(name === 'Mat_Toll' && x >= 960 && x < 985 && z > -1600 && z < -1460 ? 959 : x, z);
+
 /** Adds the triangles that nameOf accepts to the cells of their centroids. `color` is one RGB, or a function from a triangle's corners to one. */
 function distribute(mesh, nameOf, color, withUvs, opened = 0) {
   const maps = new Map();
@@ -81,7 +91,7 @@ function distribute(mesh, nameOf, color, withUvs, opened = 0) {
     const flat = typeof color === 'function' ? color(corners) : color;
     const middle = axis => (mesh.positions[corners[0] * 3 + axis] + mesh.positions[corners[1] * 3 + axis] + mesh.positions[corners[2] * 3 + axis]) / 3;
     if (opened && ground.outsideClimb(middle(0), middle(2)) < opened) continue;
-    const key = cellKey(middle(0), middle(2)), target = part(key, name), id = `${key}/${name}/${flat}`;
+    const key = drawnIn(middle(0), middle(2), name), target = part(key, name), id = `${key}/${name}/${flat}`;
     if (!maps.has(id)) maps.set(id, new Map());
     const map = maps.get(id);
     for (const v of corners) {
@@ -123,6 +133,7 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   distribute(roads.Rail, () => 'Mat_Galvanized steel');
   for (const name of ['Edge', 'Center']) distribute(roads[name], () => 'Flat', colorOf('White paint'));
   for (const [name, color] of Object.entries(KERB_COLORS)) distribute(roads[name], () => 'Flat', color);
+  distribute(roads.Yellow, () => 'Flat', YELLOW_PAINT);
   distribute(roads.Median, () => 'Flat', WEATHERED);
   distribute(roads.MedianLight, () => 'Flat', colorOf('Hazard yellow'));
   distribute(roads.MedianDark, () => 'Flat', KERB_COLORS.KerbDark);
@@ -200,7 +211,7 @@ async function write(file, glb) {
 const used = new Map(), entries = [];
 const totals = { near: 0, far: 0, bytes: 0, meshes: 0 };
 for (const [key, parts] of [...cells].sort(([a], [b]) => a < b ? -1 : 1)) {
-  const near = parts.get('Terrain_0'), far = join(simplifyMesh(parts.get('Terrain_far').data(), FAR_TERRAIN), parts.get('Terrain_corners')?.data()), skirt = parts.get('Skirt');
+  const near = parts.get('Terrain_0'), far = join(withoutFolds(simplifyMesh(parts.get('Terrain_far').data(), FAR_TERRAIN)), parts.get('Terrain_corners')?.data()), skirt = parts.get('Skirt');
   ground.pressFar(far, key);
   const glb = createGlb(), min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity], ids = new Map();
   const add = (name, data) => {

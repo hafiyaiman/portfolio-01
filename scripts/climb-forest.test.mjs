@@ -8,8 +8,8 @@ import { RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../components/g
 import { PRESETS } from '../components/game/graphics/quality.ts';
 import { ForestTiles, packClimbForest, readClimbForest, TILE } from '../components/game/world/climbForest.ts';
 import { binTrees, CLUMPS, crownRadius, fillInstances, ForestView, plantKind, prepareTrees, roomFor, TREE_VARIANTS, TREES, treeTop, VERGE } from '../components/game/world/forestCells.ts';
-import { placeClimbForest, readLoopPlants } from './build-climb-forest.mjs';
-import { createCover } from './build-plants.mjs';
+import { placeClimbForest, readLoopPlants, replantClimb } from './build-climb-forest.mjs';
+import { checkFarPlants, createCover, isAroundHill } from './build-plants.mjs';
 import { PINES, SIGN } from './climb/entrance.mjs';
 import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
 import { VERGE as STRIP } from './climb/road.mjs';
@@ -31,9 +31,14 @@ test('the file is small', () => {
   console.log(`${plants.length} plants in ${packed.tiles.length} tiles, ${bytes.length} bytes`);
 });
 
-test('the script places the same forest again', async () => {
-  const again = await placeClimbForest(site, loopPlants);
+test('the script plants the hill of the Papan Suhu the same again and leaves every plant far from it as it is', async () => {
+  const made = await placeClimbForest(site, loopPlants), again = replantClimb(packed, made);
   assert.ok(Buffer.from(packClimbForest(again.plants, again.moves)).equals(bytes));
+  assert.match(checkFarPlants(plants, again.plants), /as before/);
+  // One tree less by the hill gives every plant along the climb other random numbers; none of those may come through.
+  const shuffled = { ...made, plants: made.plants.map(([x, y, z, scale, yaw, variant], i) => isAroundHill(x, z) ? [x, y, z, scale, yaw, variant] : [x + (i % 3) - 1, y, z, 1, yaw, variant]) };
+  assert.match(checkFarPlants(plants, replantClimb(packed, shuffled).plants), /as before/);
+  assert.throws(() => checkFarPlants(plants, shuffled.plants), /changed/);
 });
 
 /** Plants on the ground between the two ways of the climb, and all others. */

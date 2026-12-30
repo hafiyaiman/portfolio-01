@@ -50,7 +50,7 @@ test('forest.json trees keep their place and size; only a few leave, for a view,
   for (const [index, [x, old, z, scale, , variant]] of forest.entries()) if (!kept.has(place(x, 0, z))) {
     const y = site.heightAt(x, z);
     assert.ok(Number.isFinite(viewLimit(x, y, z)) || Number.isFinite(viewLimit(x, old, z)) || Number.isFinite(viewLimit(x, y - site.sink(x, z, loopVariant([x, old, z, scale, 0, variant], index, y), scale), z)) || roadside.slopeAt(x, z) || course.nearBuilding(x, z, 0)
-      || inTheWay(site, x, z, crownRadius(variant) * scale, y + treeTop(variant) * scale, y) || course.roadDistance(x, z) < 40 && hidesCorner([x, old, z, scale, 0, variant], index) || outsideSideRoads(x, z) < 14, `tree at ${x}, ${old}, ${z}`);
+      || inTheWay(site, x, z, crownRadius(variant) * scale, y + treeTop(variant) * scale, y) || course.roadDistance(x, z) < 40 && hidesCorner([x, old, z, scale, 0, variant], index) || outsideSideRoads(x, z) < 14 || course.isOpen(x, z, y), `tree at ${x}, ${old}, ${z}`);
   }
   const conifers = trees.filter(t => t[5] === 10);
   assert.ok(conifers.length > 200 && conifers.every(t => t[1] > 250), `${conifers.length} conifers`);

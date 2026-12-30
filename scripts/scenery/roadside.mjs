@@ -416,10 +416,12 @@ export function planLamps(road = LOOP, from = 20, to = road.length) {
 /** Street lamps along the small roads round the resort, 45 m apart, where no building or tunnel takes their place. */
 export function planSideLamps(course) {
   const lamps = [], GAP = 45;
-  for (const name of [...ROAD_NAMES, 'ring']) for (let s = GAP / 2; s < roadLength(name); s += name === 'ring' ? 10 : GAP) {
+  // The way out at the main road has none in reality.
+  for (const name of [...ROAD_NAMES, 'ring'].filter(name => name !== 'rampOut')) for (let s = GAP / 2; s < roadLength(name); s += name === 'ring' ? 10 : GAP) {
     if (inTunnel(name, s - 4) || inTunnel(name, s + 4)) continue;
-    const { x, z, rx, rz } = resortFrame(name, s), away = halfAt(name, s) - ROAD_WIDTH / 2 + RAIL_OFFSET + 1.05;
+    const { x, z, rx, rz } = resortFrame(name, s);
     for (const side of [1, -1]) {
+      const away = halfAt(name, s, side) - ROAD_WIDTH / 2 + RAIL_OFFSET + 1.05;
       const p = new Vector3(x + rx * away * side, 0, z + rz * away * side);
       // The island in the middle stays free.
       if (Math.hypot(p.x - RING.x, p.z - RING.z) < RING.radius || !isClear(p, CLEARANCE) || course.built(p.x, p.z) || lamps.some(other => plan(other.p, p) < 25)) continue;
