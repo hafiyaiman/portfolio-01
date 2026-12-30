@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type Ref } from "react";
-import { Pause, Undo2, Users, Volume2 } from "lucide-react";
+import { Pause, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
 import { clearDrivingInput, drivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
@@ -248,6 +248,20 @@ function RacingTelemetry() {
   </>;
 }
 
+const SIGNALS = {
+  good: { Icon: Wifi, label: "Connection: good" }, slow: { Icon: WifiHigh, label: "Connection: slow" },
+  poor: { Icon: WifiLow, label: "Connection: very slow" }, lost: { Icon: WifiOff, label: "Connection: lost" },
+};
+
+/** How well the room is reached. Nothing when driving alone. */
+function Signal() {
+  const status = useRoomStore(room => room.status), pingMs = useRoomStore(room => room.pingMs);
+  const signal = status === "reconnecting" ? "lost" : status !== "joined" || pingMs === null ? null : pingMs < 150 ? "good" : pingMs < 300 ? "slow" : "poor";
+  if (!signal) return null;
+  const { Icon, label } = SIGNALS[signal];
+  return <p className={styles.signal} data-signal={signal}><Icon size={12} strokeWidth={3} role="img" aria-label={label} />{signal !== "lost" && <span>{pingMs}ms</span>}</p>;
+}
+
 function LookBackButton() {
   const release = () => { drivingInput.lookBackButton = false; };
   useEffect(() => () => { drivingInput.lookBackButton = false; }, []);
@@ -282,7 +296,6 @@ export function SimpleGameHUD() {
   const audioStatus = useAudioStore(state => state.status);
   const raceOn = useRaceStore(othersRace), race = useRaceStore(viewOf);
   const badge = useRoomStore(room => roomBadge(room, raceOn));
-  const ping = useRoomStore(room => room.status === "joined" ? room.pingMs : null);
   const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
   useEffect(() => {
@@ -297,9 +310,9 @@ export function SimpleGameHUD() {
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause" title="Pause (Esc)"><Pause size={20} /></button>
       <RadioButton className={`${styles.pause} ${styles.radio}`} />
       <LookBackButton />
+      <Signal />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
-        {ping !== null && <p className={styles.ping} data-slow={ping >= 150 || undefined}>Ping {ping} ms</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>

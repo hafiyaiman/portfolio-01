@@ -122,7 +122,7 @@ test('ping is the latest room round trip and clears on disconnect', t => {
 test('creating a room puts it in the address', t => {
   setup(t);
   room.createRoom();
-  assert.match(window.location.href, /\?perf=&room=[a-z2-9]{12}$/);
+  assert.match(window.location.href, /\?perf=&room=[a-z2-9]{6}$/);
   assert.equal(new URL(window.location.href).searchParams.get('room'), useRoomStore.getState().code);
 });
 

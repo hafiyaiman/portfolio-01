@@ -7,7 +7,7 @@ import { useGameStore } from "../stores/useGameStore.ts";
 import { useStage } from "../ui/stageStore.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
-  cleanName, CLOSE, decodeState, encodeState, isRoomCode, newRoomCode, parseServerMessage, PROTOCOL,
+  cleanName, CLOSE, decodeState, encodeState, isRoomCode, newId, newRoomCode, parseServerMessage, PROTOCOL,
   type CarState, type ClientMessage, type Player, type ServerMessage, type Status,
 } from "./protocol.ts";
 import type { RaceRequest } from "./raceMessages.ts";
@@ -81,7 +81,7 @@ let token: string | null = null;
 function ownToken() {
   token ??= read(() => sessionStorage, TOKEN_KEY);
   if (!token) {
-    token = newRoomCode() + newRoomCode();
+    token = newId() + newId();
     write(() => sessionStorage, TOKEN_KEY, token);
   }
   return token;
@@ -92,7 +92,7 @@ let playerKey: string | null = null;
 export function ownKey(): string {
   playerKey ??= read(() => localStorage, PLAYER_KEY);
   if (!isKey(playerKey)) {
-    playerKey = newRoomCode() + newRoomCode();
+    playerKey = newId() + newId();
     write(() => localStorage, PLAYER_KEY, playerKey);
   }
   return playerKey;
@@ -378,13 +378,6 @@ export function openInvite(): boolean {
   if (code === null) return false;
   set(isRoomCode(code) ? { status: "invited", code } : { status: "badlink", code: null });
   return true;
-}
-
-export function inviteLink(code: string): string {
-  const url = new URL(window.location.href);
-  url.search = `?room=${code}`;
-  url.hash = "";
-  return url.href;
 }
 
 export const buildOf = (player: Player) => decodeBuild(player.build);

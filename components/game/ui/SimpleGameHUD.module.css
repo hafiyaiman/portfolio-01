@@ -32,8 +32,12 @@
 .lookBack { display: none; right: 128px; touch-action: none; user-select: none; }
 .corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .room, .fps, .enableSound { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border-radius: 16px; background: #15252ca3; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ping { margin: 0; padding-inline: 8px; font-size: 11px; line-height: 1.15; font-variant-numeric: tabular-nums; text-shadow: var(--edge); }
-.ping[data-slow] { color: #ffcf6b; }
+/* Tiny, in the very corner, and faint until the connection is worse. */
+.signal { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; font-weight: 600; line-height: 12px; font-variant-numeric: tabular-nums; text-shadow: var(--edge); }
+.signal svg { filter: drop-shadow(0 0 1px #0b1417) drop-shadow(0 0 3px #0b1417cc); }
+.signal[data-signal=good] { opacity: .65; }
+.signal:is([data-signal=slow], [data-signal=poor]) { color: #ffcf6b; }
+.signal[data-signal=lost] { color: var(--limit); }
 .enableSound { min-height: 32px; color: white; font-family: inherit; border: 0; pointer-events: auto; cursor: pointer; }
 .enableSound:hover { background: #15252ce6; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
@@ -109,6 +113,7 @@
   /* Beside the pause button, out of reach of the thumb on the handbrake. */
   .corner { top: 18px; right: 78px; }
   .pause { top: 14px; }
+  .signal { top: 1px; }
   .radio { top: 64px; right: 24px; }
   .lookBack { top: 64px; right: 76px; }
   /* Under the place name, clear of the dial. */

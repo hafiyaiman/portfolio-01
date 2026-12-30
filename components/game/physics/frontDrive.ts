@@ -259,6 +259,8 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     // The brakes ask the rear wheels for no more than their share of the load.
     const share = clamp(rearLoad / Math.max(1, frontLoad), 0.1, 0.8);
 
+    const bite = brake > 0 ? this.brakeBite() : 1;
+
     this.wheels.forEach((wheel, i) => {
       const front = i < 2, torque = front ? pull[i] : 0;
       if (!wheel.contact || wheel.load < 1) {
@@ -274,7 +276,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
       wheel.slip = Math.atan2(across, Math.max(Math.abs(along), 1.5));
 
       // The parking brake is electric: it slows the car through the rear brakes and lets no wheel lock.
-      const asked = brakes * (brake * (front ? 2300 : 2300 * share) + (!front && input.handbrake ? 900 : 0)) + extra[i];
+      const asked = brakes * (brake * bite * (front ? 2300 : 2300 * share) + (!front && input.handbrake ? 900 : 0)) + extra[i];
       const slip = (wheel.omega * spec.radius - along) / Math.max(Math.abs(along), 1.5), slipping = slip * Math.sign(along) < -0.09;
       if (slipping && Math.abs(along) > 1.5 && asked > 0) {
         this.pressure[i] = Math.max(0, this.pressure[i] - 14 * dt);
@@ -296,14 +298,14 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
         const free = wheel.omega + ((torque - braking * turning) * dt) / WHEEL_INERTIA;
         omega = (free + (dt / WHEEL_INERTIA) * spec.radius * stiffness * along) / (1 + (dt / WHEEL_INERTIA) * spec.radius ** 2 * stiffness);
         fx = stiffness * (omega * spec.radius - along);
-        if (Math.abs(fx) > most) {
-          fx = Math.sign(fx) * most;
+        if (Math.abs(fx) > most * bite) {
+          fx = Math.sign(fx) * most * bite;
           omega = free - (fx * spec.radius * dt) / WHEEL_INERTIA;
         }
         // Brakes stop a wheel; they never turn it backwards.
         if (braking > 0 && omega * turning < 0) omega = 0;
       }
-      const both = Math.min(1, most / Math.max(0.001, Math.hypot(fx, fy)));
+      const both = Math.min(1, most / Math.max(0.001, Math.hypot(fx / bite, fy)));
       fx *= both;
       // The rear gains a little more than the front, so the tail stays behind on the parking brake.
       fy *= both * (front ? cornering : 1 + (cornering - 1) * 1.25);

@@ -5,6 +5,9 @@ export type PhysicsContext = ReturnType<typeof useRapier>;
 export const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
 
+/** In a straight line the brake pedal pulls this much harder than the tires really could. */
+const BRAKE_BITE = 0.07;
+
 /** Sizes, weights and springs of a car. Pairs are front, then rear. */
 export type CarSpec = {
   mass: number;
@@ -114,6 +117,11 @@ export abstract class Vehicle {
 
   /** The gear for this speed, one step from the current one. */
   abstract nextGear(speed: number, current: number, throttle: number): number;
+
+  /** How much of the grip along the car the brake pedal finds. Nothing extra in a bend, where a lighter tail would come round. */
+  protected brakeBite() {
+    return 1 + BRAKE_BITE * (1 - clamp(Math.abs(this.angular.dot(this.up)) * this.speed / 3, 0, 1));
+  }
 
   /** Stops everything that turns, for a car that is put somewhere else. */
   rest() {

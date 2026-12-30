@@ -204,11 +204,17 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
 const CODE_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
 
-/** 60 random bits. The code is the only key to a room. */
-export function newRoomCode(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => CODE_LETTERS[byte & 31]).join("");
-}
+const randomLetters = (count: number) => Array.from(crypto.getRandomValues(new Uint8Array(count)), byte => CODE_LETTERS[byte & 31]).join("");
 
-export function isRoomCode(value: unknown): value is string {
-  return typeof value === "string" && /^[a-km-np-z2-9]{12}$/.test(value);
-}
+/** Short enough to read out. It is the only key to a room: a billion codes, and the server slows down whoever tries many. */
+export const newRoomCode = () => randomLetters(6);
+/** 60 random bits, for what nobody types. */
+export const newId = () => randomLetters(12);
+
+/** In capitals and in threes: "K7M 2XP". */
+export const showCode = (code: string) => code.toUpperCase().replace(/...(?=.)/g, "$& ");
+
+export const isId = (value: unknown): value is string => typeof value === "string" && /^[a-km-np-z2-9]{12}$/.test(value);
+
+/** Links from before the short codes have twelve letters. */
+export const isRoomCode = (value: unknown): value is string => isId(value) || (typeof value === "string" && /^[a-km-np-z2-9]{6}$/.test(value));

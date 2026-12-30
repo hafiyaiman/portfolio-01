@@ -2,14 +2,14 @@
 // It takes about seven minutes, because the server times every run with its own clock.
 // With OWNER_KEY set it takes its players off the list again, so set it for a server that people use.
 import assert from 'node:assert/strict';
-import { newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
+import { newId, newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
 import { finishOf, lengthOf, ROUTE_IDS, START_METRES } from '../components/game/multiplayer/raceRoutes.ts';
 import { parseListReply } from '../components/game/multiplayer/scoreMessages.ts';
 import { soonest } from './scoreRules.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787', url = `${base.replace(/^ws/, 'http')}/scores`, owner = process.env.OWNER_KEY;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const newKey = () => newRoomCode() + newRoomCode();
+const newKey = () => newId() + newId();
 const ask = (message, headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(message) });
 const told = async message => { const response = await ask(message); assert.equal(response.status, 200, await response.clone().text()); return response.json(); };
 const listed = async (key, room, route, car, road) => { const list = parseListReply(await told({ t: 'list', key, ...(route && { route }), ...(room && { room }), ...(car && { car }), ...(road && { road }) })); assert.ok(list); assert.equal(list.road, road ?? 'dry'); return list; };

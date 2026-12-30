@@ -1,5 +1,5 @@
 import { isCar, type CarId } from "../garage/catalog.ts";
-import { cleanName, isRoomCode } from "./protocol.ts";
+import { cleanName, isId, isRoomCode } from "./protocol.ts";
 import { isRoad, type RaceKind, type Road } from "./raceMessages.ts";
 import { isRoute, type RouteId } from "./raceRoutes.ts";
 
@@ -60,7 +60,7 @@ export function parseScoreRequest(text: string): ScoreRequest | null {
   if (t === "show") return typeof show === "boolean" ? { t, key, show } : null;
   // Only the S15 scores drift points.
   if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car !== "s15") ? { t, key, kind, route, road, car } : null;
-  if (!isRoomCode(run) || !isPositive(points)) return null;
+  if (!isId(run) || !isPositive(points)) return null;
   if (t === "progress") return isPositive(metres) ? { t, key, run, metres, points } : null;
   const name = typeof value.name === "string" ? cleanName(value.name) : "";
   return t === "finish" && name && isPositive(time) ? { t, key, run, name, time, points } : null;

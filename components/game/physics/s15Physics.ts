@@ -336,20 +336,22 @@ export class S15Vehicle extends Vehicle {
             ? 1
             : 0;
       const isBraking = brakeInput > 0 || handbrake;
+      let bite = 1;
       if (isBraking) {
+        if (brakeInput > 0 && !handbrake) bite = this.brakeBite();
         const maxBrake =
-          brakeInput > 0 ? (rear ? 3200 : 5000) * brakeInput : 3500;
+          brakeInput > 0 ? (rear ? 3200 : 5000) * brakeInput * bite : 3500;
         let most = maxBrake;
         if (hold && !handbrake) {
           // More brake for the axle that carries more, and never what the tire needs to hold the car in the bend.
           const [a, b, c, d] = this.wheels, side = lateralGrip(slip, 1, 1, setup.stiffness);
-          if (rear) most = 5000 * brakeInput * clamp((c.load + d.load) / Math.max(1, a.load + b.load), 0.1, 1);
-          most = Math.min(most, wheel.load * wheel.grip * Math.sqrt(Math.max(0.1, 1 - side * side)));
+          if (rear) most = 5000 * brakeInput * bite * clamp((c.load + d.load) / Math.max(1, a.load + b.load), 0.1, 1);
+          most = Math.min(most, wheel.load * wheel.grip * bite * Math.sqrt(Math.max(0.1, 1 - side * side)));
         }
         fx = -clamp((longitudinal * spec.mass) / (4 * dt), -most, most);
       }
       const limit = wheel.grip * wheel.load;
-      const scale = Math.min(1, limit / Math.max(0.001, Math.hypot(fx, fy)));
+      const scale = Math.min(1, limit / Math.max(0.001, Math.hypot(fx / bite, fy)));
       fx *= scale;
       fy *= scale * (rear ? 1 + (cornering - 1) * 1.25 : isBraking ? 1 : cornering); // Braking lifts the tail, so the nose may not turn in harder then.
       if (isBraking) wheel.omega = handbrake ? 0 : longitudinal / S15.radius;

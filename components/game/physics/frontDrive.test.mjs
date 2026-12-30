@@ -100,7 +100,7 @@ both('full brakes from 100 km/h lock no wheel, stop within 45 m and leave the st
     }
     const far = r.body.translation().z - from;
     assert.equal(locked, 0);
-    assert.ok(far > 34 && far < 45, `${far} m`);
+    assert.ok(far > 33 && far < 45, `${far} m`);
     assert.ok(r.state.abs > 20, 'the brakes worked at the limit');
   });
   drive(r => {

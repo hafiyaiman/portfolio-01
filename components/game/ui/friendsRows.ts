@@ -1,5 +1,5 @@
 import { inRoom } from "../multiplayer/useRoomStore.ts";
-import { MAX_NAME, numberedName, type Player } from "../multiplayer/protocol.ts";
+import { MAX_NAME, numberedName, showCode, type Player } from "../multiplayer/protocol.ts";
 import type { Unreachable, Whereabouts } from "../multiplayer/teleport.ts";
 import type { RoomState, RoomStatus } from "../multiplayer/useRoomStore.ts";
 import type { MenuRow } from "./RowList";
@@ -16,7 +16,7 @@ export type FriendsActions = {
 };
 
 const MESSAGES: Record<RoomStatus, string> = {
-  solo: "Create a room and send its link to up to seven friends. You drive the same mountain together.",
+  solo: "Create a room and give its code to up to seven friends, or enter a friend's code. You drive the same mountain together.",
   invited: "You are invited to drive with friends.",
   badlink: "This invite link is not complete. Ask your friend to send it again.",
   connecting: "Connecting to the room.",
@@ -26,7 +26,7 @@ const MESSAGES: Record<RoomStatus, string> = {
   busy: "The servers are busy. Too many people are driving online right now. Try again later, or keep driving alone.",
   daily: "Online rooms have reached today's limit. They open again at 8:00 am Malaysia time. You can keep driving alone.",
   replaced: "This room is open in another tab. Join here instead?",
-  outdated: "This link needs a newer version of the game. Reload the page.",
+  outdated: "This room needs a newer version of the game. Reload the page.",
   unavailable: "Rooms are not available right now. You can keep driving alone, or try again later.",
 };
 
@@ -35,7 +35,7 @@ const refused = (status: RoomStatus) => REFUSED.has(status);
 
 export function roomMessage({ status, players }: RoomState): string {
   if (status !== "joined") return MESSAGES[status];
-  return players.length ? "You are driving together." : "Nobody else is here yet. Send the invite link to a friend.";
+  return players.length ? "You are driving together." : "Nobody else is here yet. Give friends the room code. If a friend gave it to you, check it with them.";
 }
 
 /** For screen readers. */
@@ -57,9 +57,6 @@ export function homeBadge(room: RoomState, raceOn = false): string | null {
   const badge = roomBadge(room, raceOn);
   return badge && `${inRoom(room.status) ? "In a room" : "Your room"}: ${badge}`;
 }
-
-/** How copying went. The link is shown when the browser refused. */
-export type Copying = { link: string | null; copied: boolean };
 
 const UNREACHABLE: Record<Unreachable, { note: string; help: (name: string) => string }> = {
   unknown: { note: "No position", help: name => `The game does not know yet where ${name} is.` },
@@ -87,12 +84,12 @@ function friendRow(player: Player, place: Whereabouts, teleport: FriendsActions[
 /** Where each friend is, by slot. */
 export type Places = Partial<Record<number, Whereabouts>>;
 
-export function friendsRows(room: RoomState, copying: Copying | null, actions: FriendsActions, places: Places, locked = false, onRoad = true): MenuRow[] {
+export function friendsRows(room: RoomState, copied: boolean, actions: FriendsActions, places: Places, locked = false, onRoad = true): MenuRow[] {
   const name: MenuRow = {
     id: "name", label: "Name", help: "Friends see this name above your car.", run: () => actions.edit("name"),
     input: { value: room.name, maxLength: MAX_NAME, onCommit: actions.rename },
   };
-  const create: MenuRow = { id: "create", label: "Create room", help: "Start a private room. Only people with the link can join.", run: actions.create };
+  const create: MenuRow = { id: "create", label: "Create room", help: "Start a private room. Only people with its code can join.", run: actions.create };
   const join: MenuRow = { id: "join", label: "Join room", help: "Drive with everyone in this room.", run: actions.join };
   const retry: MenuRow = { id: "retry", label: "Try again", help: "Try to join the room again.", run: actions.retry };
   const alone: MenuRow = { id: "alone", label: "Drive alone", help: "Drive without friends.", run: actions.driveAlone };
@@ -106,9 +103,8 @@ export function friendsRows(room: RoomState, copying: Copying | null, actions: F
     case "busy": case "daily": case "unavailable": return [retry, name, alone];
     default: return [
       {
-        id: "copy", label: copying?.copied ? "Link copied" : "Copy invite link", help: "Send the link to your friends. It opens this room.",
-        run: copying?.link ? () => actions.edit("copy") : actions.copy,
-        ...(copying?.link && { input: { value: copying.link, readOnly: true } }),
+        id: "copy", label: copied ? "Code copied" : "Copy room code", note: room.code ? showCode(room.code) : undefined,
+        help: "Friends open Friends in the game and enter this code.", run: actions.copy,
       },
       name,
       ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport, locked, onRoad)),
