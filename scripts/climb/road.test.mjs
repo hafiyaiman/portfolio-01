@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
-import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideLane, outsideYard } from '../../components/game/environment/hotelDrive.ts';
-import { halfAt, inTunnel, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNELS } from '../../components/game/environment/resortRoads.ts';
+import { outsideYard, yardLevel } from '../../components/game/environment/hotelDrive.ts';
+import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
+import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { edgeShift, loopClearance, NARROW_LANE, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, THREE_LANES, thirdLaneAt } from '../../components/game/environment/track.ts';
+import { across } from './beds.mjs';
+import { readGround } from './ground.mjs';
 import { buildRoads, LEDGE, outline, RAIL, railPosts } from './road.mjs';
 
 // Level ground close below the road, so that only the road itself is under test.
@@ -15,8 +18,8 @@ const fromMiddle = (x, z) => Math.min(climbClearance(x, z), nearestLoopPoint(x, 
 const away = (x, z) => Math.min(climbClearance(x, z), loopClearance(x, z)), inCircle = (x, z) => Math.hypot(x - start.x, z - start.z);
 const point = (mesh, i) => Array.from(mesh.positions.subarray(i * 3, i * 3 + 3));
 
-/** Whether a place lies on the drive to the hotel or a small road of the resort, where the loop does not claim it. */
-const onDrive = (x, z) => nearestLoopPoint(x, z).away > HALF - 0.5 && Math.min(outsideLane(x, z), outsideYard(x, z)) < 0;
+/** Whether a place lies in the car park or on a small road of the resort, where the loop does not claim it. */
+const inYard = (x, z) => nearestLoopPoint(x, z).away > HALF - 0.5 && outsideYard(x, z) < 0;
 const onResort = (x, z) => nearestLoopPoint(x, z).away > HALF - 0.5 && outsideResort(x, z) < 0;
 
 /** Pieces of a mesh that hang together: their vertex numbers. */
@@ -49,18 +52,17 @@ test('4.5 m marks every 12 m run between the two lanes of each way, down the mid
     const length = rows.slice(1).reduce((sum, [px, pz], i) => sum + Math.hypot(px - rows[i][0], pz - rows[i][1]), 0);
     return { x, z, length, off: fromMiddle(x, z), loop };
   });
-  const drive = every.filter(({ x, z }) => onDrive(x, z));
-  for (const name of ROAD_NAMES) {
-    const own = every.filter(({ x, z }) => onResort(x, z) && resortPlaces(x, z).some(p => p.name === name && p.away < 0.3)), wanted = Array.from({ length: Math.floor(roadLength(name)) }, (_, s) => resortFrame(name, s))
-      .filter(({ x, z }, s) => !inTunnel(name, s) && nearestLoopPoint(x, z).away > HALF + 1 && outsideYard(x, z) > 1 && resortPlaces(x, z).every(p => p.name === name || p.away > halfAt(p.name, p.s) + 1)).length / 12;
-    assert.ok(Math.abs(own.length - wanted) < 3 && own.every(({ length, x, z }) => length > 4 || Object.values(TUNNELS[name] ?? []).some(end => { const f = resortFrame(name, end); return Math.hypot(f.x - x, f.z - z) < 4; })), `${own.length} marks on ${name}, not ${wanted}`);
+  // On the two roads of the hill with two ways most of it is solid.
+  for (const name of ROAD_NAMES.filter(name => !['hill', 'service'].includes(name))) {
+    // Single lanes have no line in their middle.
+    const alone = halfOf(name) < 4, own = every.filter(({ x, z }) => onResort(x, z) && resortPlaces(x, z).some(p => p.name === name && p.away < 0.3)), wanted = Array.from({ length: Math.floor(roadLength(name)) }, (_, s) => resortFrame(name, s))
+      .filter(({ x, z }, s) => !inTunnel(name, s) && nearestLoopPoint(x, z).away > HALF + 1 && outsideYard(x, z) > 1 && resortPlaces(x, z).every(p => p.name === name || outsideOf(p) > 1)).length / 12 * +!alone;
+    assert.ok(Math.abs(own.length - wanted) < (alone ? 0.5 : 3) && own.every(({ length, x, z }) => length > 4 || Object.values(TUNNELS[name] ?? []).some(end => { const f = resortFrame(name, end); return Math.hypot(f.x - x, f.z - z) < 4; })), `${own.length} marks on ${name}, not ${wanted}`);
   }
-  let ramp = 0;
-  for (let s = 0; s < DRIVE_LENGTH; s++) { const { x, z } = driveFrame(s); if (nearestLoopPoint(x, z).away > HALF + 1 && outsideYard(x, z) > 1) ramp++; }
-  assert.ok(Math.abs(drive.length - ramp / 12) < 1.5 && drive.every(({ x, z, length }) => outsideLane(x, z) < -DRIVE_HALF + 0.3 && length > 4), `${drive.length} marks on the drive, ${ramp} m`);
+  assert.equal(every.filter(({ x, z }) => inYard(x, z)).length, 0, 'none in the car park');
   // Metres left of the loop's middle; the climb's own marks run down its middle.
   const beside = ({ x, z, loop }) => { const { point, right } = roadFrame(loop.distance / ROAD_LENGTH); return (x - point.x) * right.x + (z - point.z) * right.z; };
-  const undivided = every.filter(({ x, z }) => !onSplit(x, z) && !onDrive(x, z) && !onResort(x, z)), onRight = mark => mark.loop.away < 3 && thirdLaneAt(mark.loop.distance) > 0.8 && beside(mark) < 0;
+  const undivided = every.filter(({ x, z }) => !onSplit(x, z) && !inYard(x, z) && !onResort(x, z)), onRight = mark => mark.loop.away < 3 && thirdLaneAt(mark.loop.distance) > 0.8 && beside(mark) < 0;
   const marks = undivided.filter(mark => !onRight(mark)), third = undivided.filter(onRight), split = every.filter(({ x, z }) => onSplit(x, z)).map(mark => ({ ...mark, ...onSplit(mark.x, mark.z) }));
   const middle = d => { const { point, right } = climbFrame(d); return point.addScaledVector(right, downAt(d)); };
   let longer = 0;
@@ -92,19 +94,25 @@ test('4.5 m marks every 12 m run between the two lanes of each way, down the mid
   for (let i = 0; i < marks.length; i++) for (let k = i + 1; k < marks.length; k++) assert.ok(Math.hypot(marks[i].x - marks[k].x, marks[i].z - marks[k].z) > 4.5, `two marks at ${marks[i].x}, ${marks[i].z}`);
 });
 
+/** Roads whose lines are yellow, and those to a barrier without any. */
+const YELLOW = [...HILL_ROADS, 'passage'], BARE = ['roofWest', 'roofEast'];
 test('solid lines at 3.55 m, or 5.15 m with three lanes, never double, cross a lane or end', () => {
   const { Edge } = roads, uses = new Map();
-  let beside = 0, passing = 0, drive = 0, small = 0;
+  let beside = 0, passing = 0, yard = 0, small = 0;
   for (let i = 0; i < Edge.indices.length; i += 3) {
     const [a, b, c] = [0, 1, 2].map(k => point(Edge, Edge.indices[i + k]));
     const x = (a[0] + b[0] + c[0]) / 3, z = (a[2] + b[2] + c[2]) / 3;
+    // Roads that lead nowhere have a line across their end.
+    if (resortPlaces(x, z).some(p => p.name in SQUARE_ENDS && Math.abs(p.s - SQUARE_ENDS[p.name] * roadLength(p.name)) < 1.5 && outsideOf(p) < 0)) continue;
     if (onResort(x, z)) {
-      const places = resortPlaces(x, z).filter(p => p.away < halfAt(p.name, p.s) + 14);
+      const places = resortPlaces(x, z).filter(p => outsideOf(p) < 14);
+      // The hill has yellow lines, which have a test of their own.
+      if (places.some(p => YELLOW.includes(p.name))) continue;
       // Near a junction the lines turn the corner, and broken ones cross the lane that gives way.
-      if (places.length === 1 && nearestLoopPoint(x, z).away > 16 && outsideYard(x, z) > 9) { const out = places[0].away - halfAt(places[0].name, places[0].s); small++; assert.ok(out > -1.4 && out < -0.6, `line ${out} m from the edge of ${places[0].name} at ${x}, ${z}`); }
+      if (places.length === 1 && nearestLoopPoint(x, z).away > 16 && outsideYard(x, z) > 9) { const out = outsideOf(places[0]), line = halfOf(places[0].name) < 4 ? -0.5 : -1.3; small++; assert.ok(Math.abs(out - line) < 0.15, `line ${out} m from the edge of ${places[0].name} at ${x}, ${z}`); }
       continue;
     }
-    if (onDrive(x, z)) { drive++; assert.ok(Math.min(outsideLane(x, z), outsideYard(x, z) + 1.15) > -2.2, `line in the way on the drive at ${x}, ${z}`); continue; }
+    if (inYard(x, z)) { yard++; continue; }
     const circle = inCircle(x, z) - TURNAROUND + HALF;
     const middle = Math.min(fromMiddle(x, z), circle > -HALF ? circle : Infinity), split = onSplit(x, z), aside = split && Math.min(...[medianAt, lowerWallAt].map(at => Math.abs(split.across - at(split.d))));
     // Beside the wall each way has a line of its own.
@@ -113,13 +121,13 @@ test('solid lines at 3.55 m, or 5.15 m with three lanes, never double, cross a l
     const wider = split ? laybyAt(split.d, split.across) : 0;
     if (wider > 0.05) { passing++; assert.ok(Math.abs(middle + wider - 3.55) < 0.25 || LAYBYS.some(({ bays, from, to }) => bays && split.d > from && split.d < to) && middle > 0.9 && middle < 5.6, `${split.d}: line ${middle + wider} m from the middle`); continue; }
     const loop = nearestLoopPoint(x, z), out = loop.away < climbClearance(x, z) ? edgeShift(loop.distance) : 0;
-    // Where the drive leaves, it turns away in a small bow.
+    // Where a side road leaves, it turns away in a small bow.
     assert.ok(middle - out > 3.35 && middle - out < (outsideSideRoads(x, z) < 1 ? 5.6 : 4.6), `line ${middle.toFixed(2)} m from the middle at ${x}, ${z}`);
     for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) { const key = [Edge.indices[i + p], Edge.indices[i + q]].sort((m, n) => m - n).join(); uses.set(key, (uses.get(key) ?? 0) + 1); }
   }
-  assert.ok(beside > 40000 && passing > 300 && drive > 300 && small > 3000, `${beside}, ${passing} and ${small} triangles`);
+  assert.ok(beside > 40000 && passing > 300 && yard < 200 && small > 3000, `${beside}, ${passing} and ${small} triangles`);
   // Every piece is a ring: across its width no edge is left with one triangle.
-  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); if (LAYBYS.some(({ from, to }) => { const at = onSplit(p[0], p[2]); return at && at.d > from - 4 && at.d < to + 4; }) || outsideSideRoads(p[0], p[2]) < 1) continue; assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, 'a line ends'); }
+  for (const [key, count] of uses) if (count === 1) { const [p, q] = key.split(',').map(i => point(Edge, +i)); if (LAYBYS.some(({ from, to }) => { const at = onSplit(p[0], p[2]); return at && at.d > from - 4 && at.d < to + 4; }) || outsideSideRoads(p[0], p[2]) < 1) continue; assert.ok(p && q && Math.abs(+key.split(',')[0] - +key.split(',')[1]) !== 1, `a line ends at ${p}`); }
 });
 
 test('rails run round in closed lines, clear of the pavement, with rounded ends between two roads and inside tight bends', () => {
@@ -136,7 +144,9 @@ test('rails run round in closed lines, clear of the pavement, with rounded ends 
 });
 
 test('kerb, ledge and rail lie side by side everywhere', () => {
-  for (const { places } of outline()) for (const { x, z, ox, oz } of places) for (const [out, least] of [[RAIL - HALF, RAIL], [LEDGE - HALF, LEDGE]]) {
+  for (const { places } of outline()) for (const { x, z, ox, oz, nose } of places) for (const [out, least] of [[RAIL - HALF, RAIL], [LEDGE - HALF, LEDGE]]) {
+    // Where the hairpin passes the way up closely, their ledges share a strip of a metre and a half, and the rail moves to where both have room.
+    if (nose < 1.3) continue;
     const px = x + ox * out, pz = z + oz * out;
     assert.ok(Math.min(away(px, pz), inCircle(px, pz) - TURNAROUND + HALF) > least - 0.12, `${px}, ${pz}`);
   }
@@ -189,7 +199,7 @@ test('both ways are level across, and the ground between them has no holes', () 
 
 test('posts stand on the rail on both roads', () => {
   const posts = railPosts(9);
-  const small = ROAD_NAMES.reduce((sum, name) => sum + Array.from({ length: Math.floor(roadLength(name)) }).filter((_, s) => !inTunnel(name, s)).length, 0);
+  const small = ROAD_NAMES.filter(name => !YELLOW.includes(name) && !BARE.includes(name)).reduce((sum, name) => sum + Array.from({ length: Math.floor(roadLength(name)) }).filter((_, s) => !inTunnel(name, s)).length, 0);
   assert.ok(Math.abs(posts.length - 2 * (CLIMB_LENGTH + ROAD_LENGTH + small) / 9) < 120, `${posts.length}`);
   for (const { p, out, side, road, d } of posts) {
     const off = Math.min(away(p.x, p.z), inCircle(p.x, p.z) - TURNAROUND + HALF);
@@ -256,11 +266,240 @@ const against = (mesh, wrong) => Array.from({ length: mesh.positions.length / 3 
 
 test('the edge lines lie on the pavement, not in it', () => {
   // At the mouth of the turning circle two surfaces meet.
-  const sunk = against(roads.Edge, (above, x, z) => above < -0.05 && inCircle(x, z) > TURNAROUND + 3);
-  assert.equal(sunk.length, 0, `${sunk.length} points, first ${sunk[0]}`);
+  for (const name of ['Edge', 'Center', 'Yellow']) {
+    const sunk = against(roads[name], (above, x, z) => above < (name === 'Edge' ? -0.05 : -0.002) && inCircle(x, z) > TURNAROUND + 3 && (name !== 'Yellow' || outsideSideRoads(x, z) < -0.1));
+    assert.equal(sunk.length, 0, `${name}: ${sunk.length} points, first ${sunk[0]}, on ${sunk[0] && roadSurfaceHeightAt(sunk[0][0], sunk[0][2])}, ${sunk[0] && paved(...sunk[0])}`);
+  }
 });
 
 test('the shoulder does not show through the pavement', () => {
   const inner = against(roads.Shoulder, (above, x, z) => above > 0.001 && away(x, z) < HALF - 0.05);
   assert.equal(inner.length, 0, `${inner.length} points, first ${inner[0]}`);
+});
+
+/** Ground close below the roads up to the car park, as the hill has it there. */
+const byHill = (x, z) => resortPlaces(x, z).some(p => HILL_ROADS.includes(p.name) && p.away < 20);
+const laid = buildRoads({ heightAt: (x, z) => byHill(x, z) ? roadSurfaceHeightAt(x, z) - 0.2 : -1e4 });
+const hillPlaces = HILL_ROADS.flatMap(name => Array.from({ length: Math.floor(roadLength(name) * 2) }, (_, i) => ({ name, s: i / 2 + 0.2, ...resortFrame(name, i / 2 + 0.2) })));
+/** Metres outside everything paved. */
+const outsidePaved = (x, z) => Math.min(loopClearance(x, z) - HALF, outsideSideRoads(x, z));
+
+test('the asphalt of the roads up to the car park is whole', () => {
+  let checked = 0;
+  for (const { name, s, x, z, rx, rz } of hillPlaces) {
+    const left = 0.1 - halfAt(name, s, -1), right = halfAt(name, s, 1) - 0.1;
+    for (let o = left; o <= right; o += (right - left) / 12) {
+      const px = x + rx * o, pz = z + rz * o, y = roadSurfaceHeightAt(px, pz), h = paved(px, y, pz);
+      assert.ok(h !== undefined && Math.abs(h - y) < 0.12, `${name} ${s} m, ${o.toFixed(1)}: ${h} instead of ${y}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 15000, `${checked}`);
+});
+
+test('nothing beside one of them reaches over the asphalt, kerb or rail of another', () => {
+  let checked = 0;
+  for (const name of ['Verge', 'Wall', 'Shoulder', 'CollisionRail', 'Rail']) {
+    const mesh = laid[name];
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map(k => point(mesh, mesh.indices[i + k]));
+      if (!HILL_ROADS.some(road => { const p = resortPlaces(a[0], a[2]).find(q => q.name === road); return p && p.away < 9; })) continue;
+      for (let u = 0; u <= 4; u++) for (let v = 0; u + v <= 4; v++) {
+        const [x, y, z] = [0, 1, 2].map(axis => a[axis] + (b[axis] - a[axis]) * u / 4 + (c[axis] - a[axis]) * v / 4), out = outsidePaved(x, z), over = y - roadSurfaceHeightAt(x, z);
+        assert.ok(out > -0.08 || over < 0.01, `${name} ${over.toFixed(2)} m above the road at ${x}, ${z}`);
+        // The ledge with the rail takes 1.2 m on either side.
+        if (name === 'Verge') for (const p of resortPlaces(x, z)) {
+          const past = outsideOf(p);
+          if (!HILL_ROADS.includes(p.name) || past < 0 || past > 1.1) continue;
+          const f = resortFrame(p.name, p.s), half = halfAt(p.name, p.s, p.side) / p.away, above = y - roadSurfaceHeightAt(f.x + (x - f.x) * half, f.z + (z - f.z) * half);
+          assert.ok(above < 0.02, `verge ${above.toFixed(2)} m above the ledge of ${p.name} at ${x}, ${z}`);
+        }
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 30000, `${checked}`);
+});
+
+/** Heights above the road at which a line between two places meets the rail that stops cars. */
+function railsBetween(a, b) {
+  const { positions: p, indices } = laid.CollisionRail, found = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const t = [0, 1, 2].map(k => indices[i + k] * 3), feet = t.map(k => [p[k], p[k + 2]]);
+    if (feet.every(([x, z]) => Math.hypot(x - a.x, z - a.z) > 40)) continue;
+    const side = ([x, z]) => (b.x - a.x) * (z - a.z) - (b.z - a.z) * (x - a.x), at = ([x, z]) => ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / Math.hypot(b.x - a.x, b.z - a.z) ** 2;
+    const s = feet.map(side), near = feet.findIndex((_, k) => s[k] * s[(k + 1) % 3] < 0);
+    if (near < 0) continue;
+    const next = (near + 1) % 3, share = at(feet[near]) + (at(feet[next]) - at(feet[near])) * s[near] / (s[near] - s[next]);
+    if (share > 0 && share < 1) found.push(share);
+  }
+  return found.sort((m, n) => m - n).filter((share, i, all) => !i || share - all[i - 1] > 0.02);
+}
+
+test('a rail stands on both sides of the land between the way up and the way down', () => {
+  let checked = 0;
+  for (let s = 0; s < roadLength('up'); s += 2) {
+    const a = resortFrame('up', s), down = resortPlaces(a.x, a.z).find(p => p.name === 'down');
+    if (!down || down.away > 16 || down.s < 1 || down.s > roadLength('down') - 1) continue;
+    const b = resortFrame('down', down.s), between = Array.from({ length: 41 }, (_, i) => outsidePaved(a.x + (b.x - a.x) * i / 40, a.z + (b.z - a.z) * i / 40));
+    // Only where both run free, with one piece of land between them.
+    if (Math.max(...between) < 1.35 || between.filter((v, i) => i && v > 0 !== between[i - 1] > 0).length !== 2) continue;
+    assert.equal(railsBetween(a, b).length, 2, `${s} m, down ${down.s}`);
+    checked++;
+  }
+  assert.ok(checked > 20, `${checked}`);
+});
+
+test('the service lane ends at a kerb and a rail', () => {
+  const { x, z, tx, tz } = resortFrame('service', 0), back = outline().flatMap(({ places }) => places).filter(p => Math.hypot(p.x - x, p.z - z) < halfAt('service', 0));
+  assert.ok(back.some(p => p.ox * tx + p.oz * tz < -0.99), 'the edge runs across');
+  for (const o of [-1.5, 0, 1.5]) assert.equal(railsBetween({ x: x + tx * 3 + tz * o, z: z + tz * 3 - tx * o }, { x: x - tx * 3 + tz * o, z: z - tz * 3 - tx * o }).length, 1);
+});
+
+/** Triangles of a mesh as their middles. */
+const middles = mesh => Array.from({ length: mesh.indices.length / 3 }, (_, i) => { const p = [0, 1, 2].map(k => point(mesh, mesh.indices[i * 3 + k])); return [0, 1, 2].map(axis => (p[0][axis] + p[1][axis] + p[2][axis]) / 3); });
+const isPaint = ([x, y, z]) => Math.abs(y - roadSurfaceHeightAt(x, z)) < 0.07 && outsideSideRoads(x, z) < -0.1;
+/** Whether a place lies near one along a road, `o` metres aside. */
+const near = (list, name, s, o, reach) => { const { x, z, rx, rz } = resortFrame(name, s); return list.some(p => Math.hypot(p[0] - x - rx * o, p[2] - z - rz * o) < reach); };
+
+test('yellow lines run unbroken 0.3 m from the kerbs of the hill and the car park, and white ones only where cars wait or turn', () => {
+  const yellow = middles(roads.Yellow).filter(isPaint), white = middles(roads.Edge).filter(isPaint);
+  let checked = 0, parting = 0;
+  for (const { places } of outline()) for (const { x, z, ox, oz, road } of places) {
+    if (!HILL_ROADS.includes(road) && road !== 'yard' || nearestLoopPoint(x, z).away < 14 || resortPlaces(x, z).some(p => !HILL_ROADS.includes(p.name) && outsideOf(p) < 5)) continue;
+    const at = [x - ox * 0.3, z - oz * 0.3];
+    // Round the strip between the two ways at the main road it is white.
+    if (PARTING_LINE.some(p => Math.hypot(p.x - x, p.z - z) < 1.7)) { parting++; assert.ok(white.some(p => Math.hypot(p[0] - at[0], p[2] - at[1]) < 1.3) && !yellow.some(p => Math.hypot(p[0] - at[0], p[2] - at[1]) < 0.2), `no white line at ${x}, ${z}`); continue; }
+    assert.ok(yellow.some(p => Math.hypot(p[0] - at[0], p[2] - at[1]) < 1.3), `no line on ${road} at ${x}, ${z}`);
+    assert.ok(!white.some(p => Math.hypot(p[0] - at[0], p[2] - at[1]) < 0.3) || road === 'down' || road === 'rampOut' || road === 'service', `white line on ${road} at ${x}, ${z}`);
+    checked++;
+  }
+  assert.ok(checked > 850 && parting > 40, `${checked}, ${parting}`);
+  // Far from junctions nothing white lies on the single lanes and the hill.
+  for (const [x, , z] of white) { const at = resortPlaces(x, z).filter(p => outsideOf(p) < 0); if (at.length === 1 && ['rampIn', 'up', 'hill'].includes(at[0].name) && !(at[0].name === 'rampIn' && Math.abs(at[0].s - 87) < 2.5)) assert.ok(nearestLoopPoint(x, z).away < 14 || outsideYard(x, z) < 9 || outsideOf(resortPlaces(x, z).filter(p => p !== at[0] && p.name !== at[0].name).sort((a, b) => outsideOf(a) - outsideOf(b))[0]) < 3, `white on ${at[0].name} at ${at[0].s}`); }
+  for (const [x, , z] of [...yellow, ...white]) assert.ok(!resortPlaces(x, z).some(p => BARE.includes(p.name) && p.s > 14 && outsideOf(p) < 0), `a line on the pale way at ${x}, ${z}`);
+});
+
+test('the middle of the hill has a double line, then dashes, then one line, and the service lane a line up to where cars stop', () => {
+  const list = middles(roads.Center), has = (name, s, o) => near(list, name, s, o, 0.6);
+  for (let s = 6; s < 27; s++) assert.ok(has('hill', s, 0.15) && has('hill', s, -0.15), `${s}`);
+  for (let s = 47; s < 104; s++) assert.ok(has('hill', s, 0), `${s}`);
+  assert.ok(Array.from({ length: 16 }, (_, i) => has('hill', 29.5 + i, 0)).includes(false));
+  for (let s = 27; s < 38; s++) assert.ok(has('service', s, 0), `${s}`);
+  const white = middles(roads.Edge);
+  for (const o of [0.5, 2, 3.4]) { assert.ok(near(white, 'service', 39.2, o, 0.7), `no stop line at ${o}`); assert.ok(!near(white, 'service', 39.2, -o, 0.4)); }
+});
+
+test('the service lane has an arrow each way, and each lane at the main road has one', () => {
+  const every = pieces(roads.Edge).map(ids => ids.map(i => point(roads.Edge, i)));
+  for (const [s, side] of [[34, 1], [32, -1]]) {
+    const { x, z, tx, tz, rx, rz } = resortFrame('service', s), o = side * halfAt('service', s, side) / 2, cx = x + rx * o, cz = z + rz * o;
+    const arrow = every.find(p => p.length < 120 && p.some(q => Math.hypot(q[0] - cx, q[2] - cz) < 0.5) && p.every(q => Math.hypot(q[0] - cx, q[2] - cz) < 2.4));
+    const wide = (from, to) => Math.max(...arrow.map(q => [side * ((q[0] - cx) * tx + (q[2] - cz) * tz), Math.abs((q[0] - cx) * rx + (q[2] - cz) * rz)]).filter(([ahead]) => ahead > from && ahead < to).map(([, aside]) => aside));
+    assert.ok(arrow && wide(0.2, 1) > 0.45 && wide(-2.3, -0.5) < 0.25 && wide(1.8, 2.3) < 0.25, `${s}`);
+  }
+  const white = middles(roads.Edge);
+  assert.ok(near(white, 'rampIn', 87, 0, 0.6) && near(white, 'rampOut', 42.5, 0, 0.8) && near(white, 'rampOut', 43.7, -1.1, 0.8));
+});
+
+test('double yellow bars lie across the way down, six below the car park and six on its lower leg', () => {
+  const over = heightOver(roads.Yellow), isYellow = (s, o) => { const { x, z, rx, rz } = resortFrame('down', s), px = x + rx * o, pz = z + rz * o; return Math.abs(over(px, pz) - roadSurfaceHeightAt(px, pz)) < 0.05; };
+  for (const [i, s] of [16, 21.5, 27, 32.5, 38, 43.5, 126, 131.2, 136.5, 141.8, 147, 152.3].entries()) for (const side of [-1, 1]) {
+    if (i === 5 && side > 0) continue;
+    for (let o = 0.4; o < halfAt('down', s, side) - 0.6; o += 0.8) {
+      for (const more of [-0.16, 0.16]) assert.ok(isYellow(s + more, side * o), `${s}, ${side * o}`);
+    }
+  }
+  const { Yellow } = roads, at = Array.from({ length: Yellow.positions.length / 3 }, (_, i) => point(Yellow, i)).filter(isPaint).map(([x, , z]) => resortPlaces(x, z).find(p => p.name === 'down' && Math.abs(p.side * p.away) < 2)).filter(Boolean);
+  // Between the two stripes the asphalt shows, and nothing yellow lies elsewhere on the lane.
+  for (const { s } of at) assert.ok([16, 21.5, 27, 32.5, 38, 43.5, 126, 131.2, 136.5, 141.8, 147, 152.3].some(bar => Math.abs(s - bar) > 0.015 && Math.abs(s - bar) < 0.35), `${s}`);
+});
+
+// The one outside the bend at the top stands in a bed: see scenery/papanSuhu.test.mjs.
+test('the hill has no steel rail of the road but above the lower leg of the way down', () => {
+  const list = middles(roads.Rail).filter(([x, y, z]) => Math.min(...resortPlaces(x, z).filter(p => HILL_ROADS.includes(p.name)).map(outsideOf), outsideYard(x, z)) < 1 && nearestLoopPoint(x, z).away > 12 && resortPlaces(x, z).every(p => HILL_ROADS.includes(p.name) || outsideOf(p) > 3) && Math.abs(y - roadSurfaceHeightAt(x, z)) < 2);
+  assert.ok(list.length > 40, `${list.length}`);
+  for (const [x, , z] of list) assert.ok(resortPlaces(x, z).some(p => p.name === 'up' && p.s > 37 && p.s < 59 && p.side < 0), `${x}, ${z}`);
+});
+
+test('kerbs are black and amber beside the landing pad; between the lanes and along the way down the asphalt goes on to the walls without one', () => {
+  const kerb = Object.fromEntries(['KerbLight', 'KerbYellow', 'KerbDark'].map(name => [name, middles(roads[name]).filter(p => !isPaint(p))]));
+  const beside = (name, road, s, side) => near(kerb[name], road, s, side * (halfAt(road, s, side) + 0.2), 1.9);
+  for (let s = 102; s < 144; s += 3) assert.ok(beside('KerbYellow', 'up', s, 1) && beside('KerbDark', 'up', s, 1) && !beside('KerbLight', 'up', s, 1), `up ${s}`);
+  for (let s = 14; s < 144; s += 3) if (outsideOf(resortPlaces(...(({ x, z, rx, rz }) => [x - rx * 4, z - rz * 4])(resortFrame('up', s))).find(p => p.name === 'service') ?? { name: 'service', s: 0, away: 99, side: 1 }) > 3 && s < 143) assert.ok(!['KerbLight', 'KerbYellow', 'KerbDark'].some(name => beside(name, 'up', s, -1)), `up ${s}, inner`);
+  for (let s = 20; s < 80; s += 3) for (const side of [-1, 1]) assert.ok(!['KerbLight', 'KerbYellow', 'KerbDark'].some(name => beside(name, 'down', s, side)), `down ${s}`);
+  for (let s = 20; s < 36; s += 3) assert.ok(beside('KerbLight', 'roofEast', s, 1) && beside('KerbDark', 'roofEast', s, 1) && !beside('KerbYellow', 'roofEast', s, 1), `roof ${s}`);
+});
+
+test('nothing lies across the ends of the ways into the buildings', () => {
+  for (const [name, half] of [['roofWest', 2], ['roofEast', 3], ['passage', 2]]) for (let o = -half; o <= half; o++) for (const mesh of ['KerbLight', 'KerbYellow', 'KerbDark']) assert.ok(!near(middles(roads[mesh]), name, roadLength(name), o, 0.5), `${name} ${o}`);
+});
+
+/** Height of a triangle mesh at places near the hill, the highest there. */
+function heightOver(mesh) {
+  const cells = new Map(), key = (x, z) => `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+  for (let i = 0; i < mesh.indices.length; i += 3) {
+    const t = [0, 1, 2].map(k => point(mesh, mesh.indices[i + k])), [xs, zs] = [0, 2].map(axis => t.map(p => p[axis]));
+    if (!byHill(xs[0], zs[0])) continue;
+    for (let a = Math.floor(Math.min(...xs) / 4); a <= Math.max(...xs) / 4; a++) for (let b = Math.floor(Math.min(...zs) / 4); b <= Math.max(...zs) / 4; b++) { const k = `${a},${b}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t); }
+  }
+  return (x, z) => Math.max(-Infinity, ...(cells.get(key(x, z)) ?? []).map(([a, b, c]) => {
+    const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]), u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / area, v = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / area;
+    return Math.abs(area) > 1e-6 && u >= 0 && v >= 0 && u + v <= 1 ? a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]) : -Infinity;
+  }));
+}
+
+/** Height of the asphalt whose edge is less than 0.75 m away, or -Infinity. */
+const kerbHeight = (x, z) => Math.max(outsideYard(x, z) < 0.75 ? yardLevel(x, z) : -Infinity, ...resortPlaces(x, z).filter(p => HILL_ROADS.includes(p.name) && outsideOf(p) < 0.75).map(p => {
+  const f = resortFrame(p.name, p.s), share = halfAt(p.name, p.s, p.side) / p.away;
+  return roadSurfaceHeightAt(f.x + (x - f.x) * share, f.z + (z - f.z) * share);
+}));
+
+test('between the lanes no land rises above the straight line from asphalt to asphalt, and narrow beds are closed', async () => {
+  const ground = await readGround(), built = buildRoads(ground), over = ['Shoulder', 'Verge'].map(name => heightOver(built[name]));
+  let checked = 0, narrow = 0;
+  for (const { places, noses } of outline()) for (const { x, z, ox, oz, y, road, mix } of places) {
+    if (!['up', 'down', 'yard'].includes(road) || mix) continue;
+    const other = across(x, z, ox, oz);
+    if (!other || other.gap > 14) continue;
+    for (let t = 0.1; t < other.gap; t += 0.2) {
+      const px = x + ox * t, pz = z + oz * t, line = y + (other.y - y) * t / other.gap, land = Math.max(...over.map(at => at(px, pz))), hill = ground.heightAt(px, pz);
+      // The concrete at the kerb of the upper lane carries the wall there. Some lines cross it at an angle.
+      const foot = kerbHeight(px, pz);
+      assert.ok(Math.max(land, hill) < Math.max(line, foot) + 0.03, `${(Math.max(land, hill) - line).toFixed(2)} m above the line on ${road} at ${px.toFixed(1)}, ${pz.toFixed(1)}, ${t.toFixed(1)} of ${other.gap.toFixed(1)}`);
+      if (other.gap < 5 && noses.every(n => Math.hypot(n.x - px, n.z - pz) > 4)) { narrow++; assert.ok(Math.max(land, hill) > Math.min(y, other.y) - 0.4, `a hole in the bed at ${px.toFixed(1)}, ${pz.toFixed(1)}: ${land}`); }
+      checked++;
+    }
+  }
+  assert.ok(checked > 3000 && narrow > 800, `${checked}, ${narrow}`);
+});
+
+test('the hairpin keeps a strip of land between it and the way up', () => {
+  for (let s = 118; s < 132; s++) {
+    const { x, z, rx, rz } = resortFrame('up', s), half = halfAt('up', s, -1), other = across(x - rx * half, z - rz * half, -rx, -rz);
+    if (!other) continue;
+    const at = half + other.gap / 2, y = roadSurfaceHeightAt(x, z);
+    assert.ok(other.gap > 1.4 && paved(x - rx * at, y - 1, z - rz * at) === undefined && paved(x - rx * at, y - 2.4, z - rz * at) === undefined, `paved at ${s}, ${other.gap}`);
+  }
+});
+
+test('from low on the way up one sees the yellow bars of the way down over the land', async () => {
+  const ground = await readGround(), built = buildRoads(ground), over = ['Shoulder', 'Verge', 'Pavement'].map(name => heightOver(built[name])), e = resortFrame('up', 107), eye = [e.x - e.rx * 0.6, roadSurfaceHeightAt(e.x, e.z) + 2.3, e.z - e.rz * 0.6];
+  let seen = 0;
+  for (const s of [32.5, 38, 43.5]) for (const o of [-3, -1, 1]) {
+    const f = resortFrame('down', s), b = [f.x + f.rx * o, 0, f.z + f.rz * o];
+    b[1] = roadSurfaceHeightAt(b[0], b[2]) + 0.05;
+    if (Array.from({ length: 95 }, (_, i) => (i + 2) / 98).every(t => { const [x, y, z] = eye.map((v, k) => v + (b[k] - v) * t); return Math.max(ground.heightAt(x, z), ...over.map(at => at(x, z))) < y; })) seen++;
+  }
+  assert.ok(seen >= 6, `${seen} of 9 places`);
+});
+
+test('the ground beside the road is made of small triangles only by the hill', () => {
+  const hill = HILL_ROADS.flatMap(name => Array.from({ length: Math.floor(roadLength(name) / 5) }, (_, i) => resortFrame(name, i * 5))), { positions: p, indices } = roads.Verge, near = [0, 0], far = [0, 0];
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => indices[i + k] * 3), x = p[a], z = p[a + 2], away = Math.min(...hill.map(q => Math.hypot(q.x - x, q.z - z))), list = away < 40 ? near : away > 200 ? far : null;
+    if (list) { list[0]++; list[1] += Math.abs((p[b] - x) * (p[c + 2] - z) - (p[b + 2] - z) * (p[c] - x)) / 2; }
+  }
+  console.log(`triangles per square metre of verge: ${(near[0] / near[1]).toFixed(2)} by the hill, ${(far[0] / far[1]).toFixed(2)} elsewhere, ${far[0]} there`);
+  assert.ok(near[0] / near[1] > 3 && far[0] > 5000 && far[0] / far[1] < 0.25);
 });

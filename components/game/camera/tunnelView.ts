@@ -1,5 +1,5 @@
 import type { Vector3 } from "three";
-import { inTunnel, resortPlaces, TUNNEL, TUNNELS, halfAt } from "../environment/resortRoads.ts";
+import { inTunnel, outsideOf, resortPlaces, TUNNEL, TUNNELS } from "../environment/resortRoads.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
 
 /** Metres that the camera keeps from walls and roof, and the thickness of both that nothing is seen through. */
@@ -9,7 +9,7 @@ const NEAR = 32;
 
 /** Whether a place lies in the concrete of a tunnel, or too close to it. */
 function isBlocked(x: number, y: number, z: number) {
-  const roads = resortPlaces(x, z).filter(({ name, s }) => inTunnel(name, s)).map(({ name, s, away }) => away - halfAt(name, s));
+  const roads = resortPlaces(x, z).filter(({ name, s }) => inTunnel(name, s)).map(outsideOf);
   if (!roads.length) return false;
   const outside = Math.min(...roads), up = y - roadSurfaceHeightAt(x, z);
   if (outside < TUNNEL.wall - GAP) return up > TUNNEL.clear - GAP && up < TUNNEL.clear + THICK;

@@ -1,13 +1,15 @@
 // Grows the rainforest along the climb and fits the loop's own trees to the ground the climb moved.
 // Run after build-plants.mjs, and again after a change to climb/, scenery/ or rainforest.glb.
-// Run: node --experimental-strip-types scripts/build-climb-forest.mjs [output file]
+// Run: node --experimental-strip-types scripts/build-climb-forest.mjs [--hill] [output file]
+// With --hill only what stands round the car park of the Papan Suhu and the roads up to it is new. All other plants stay as the last run left them: they come from
+// one row of random numbers, so that a single tree less by the hill would move every plant along the climb.
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { betweenWays, clearLegs, CLIMB_LENGTH, CLIMB_WIDEST, climbFrame, climbLegs, climbSurfaceAt } from '../components/game/environment/climb.ts';
-import { packClimbForest } from '../components/game/world/climbForest.ts';
+import { packClimbForest, readClimbForest } from '../components/game/world/climbForest.ts';
 import { bandAt, lowerWallAt, medianAt, plazaExtra, WALL } from '../components/game/environment/toll.ts';
 import { CLUMPS, crownRadius, plantKind, readPlants, CONIFER, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
-import { BEHIND_RAIL, CLUMP_LINE, createCover, patches, plantRoadside, seeded, snap, TREE_LINE } from './build-plants.mjs';
+import { BEHIND_RAIL, checkFarPlants, CLUMP_LINE, createCover, patches, plantRoadside, replantHill, seeded, snap, TREE_LINE } from './build-plants.mjs';
 import { ISLAND, PINES } from './climb/entrance.mjs';
 import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite, TRUNK } from './climb/site.mjs';
 
@@ -169,15 +171,27 @@ export async function placeClimbForest(site, loopPlants) {
   return { plants, moves: new Map(moves) };
 }
 
+/** The forest of `last` with only what stands round the hill from `made`. The loop's own trees always follow the ground. */
+export function replantClimb(last, { plants, moves }) {
+  const old = last.tiles.flatMap(last.plantsOf);
+  return { old, plants: replantHill(old, plants), moves };
+}
+
 export async function readLoopPlants() {
   const file = await fs.readFile(LOOP_PLANTS);
   return readPlants(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const site = await readSite(), { plants, moves } = await placeClimbForest(site, await readLoopPlants());
-  const bytes = packClimbForest(plants, moves), counts = {};
-  await fs.writeFile(process.argv[2] ?? OUTPUT, bytes);
+  const site = await readSite();
+  let made = await placeClimbForest(site, await readLoopPlants());
+  if (process.argv.includes('--hill')) {
+    const { buffer, byteOffset, byteLength } = await fs.readFile(OUTPUT);
+    made = replantClimb(readClimbForest(buffer.slice(byteOffset, byteOffset + byteLength)), made);
+    console.log(checkFarPlants(made.old, made.plants));
+  }
+  const { plants, moves } = made, bytes = packClimbForest(plants, moves), counts = {};
+  await fs.writeFile(process.argv.slice(2).find(word => word !== '--hill') ?? OUTPUT, bytes);
   for (const [, , , , , variant] of plants) counts[variant] = (counts[variant] ?? 0) + 1;
   const hidden = [...moves.values()].filter(move => move === -32768).length;
   console.log(`${plants.length} plants, ${(bytes.length / 1024).toFixed(0)} KB, per variant ${JSON.stringify(counts)}`);

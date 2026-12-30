@@ -1,5 +1,6 @@
 // Lines of the small roads round the resort, after OpenStreetMap: raw points only, because the first page load draws them on the map.
-// The real ones are pairs of one-way lanes. Here each is a single road for both ways between them, moved a little where the hotels stand closer in the game.
+// Most of the real ones are pairs of one-way lanes. Here each of those is a single road for both ways between them, moved a little where the hotels stand closer in the game.
+// The roads of the hill below the Papan Suhu are the real lanes themselves, to within a metre.
 
 type Place = readonly [x: number, z: number];
 
@@ -32,5 +33,64 @@ export const RESORT_LINES = {
     [1187, -1593], [1183, -1579], [1177, -1564], [1169.5, -1550.5], [1158, -1541.5], [1141, -1534.5], [1124, -1528.5], [1111, -1519.5], [1102.5, -1505], [1093, -1482], [1083, -1457], [1073, -1433.5], [1062, -1415], [1055, -1400], [1054, -1386], [1059, -1369.5],
     [1068, -1352], [1074, -1336], [1075.5, -1321], [1072, -1306], [1070, -1288],
   ],
+  /** From the main road at KM 17.7, whose asphalt it shares at first, towards the car park of the Papan Suhu. */
+  rampIn: [
+    [764, -1492.4], [762, -1498.2], [759.4, -1503.7], [755.8, -1508.7], [751.7, -1513.2], [747.3, -1517.5], [742.8, -1521.6], [738.4, -1525.8], [734, -1530.2], [730, -1534.8], [726.3, -1539.7], [722.7, -1545.4],
+    [717.2, -1558.2], [715.1, -1564.3], [712.9, -1570.9], [711.3, -1577.5], [710.2, -1584], [709.8, -1590.3], [710.5, -1596.6], [712.5, -1602.6], [714.6, -1608.2],
+  ],
+  /** Beside it back down, parted from it by a strip with a hedge, across the way in and onto the main road. */
+  rampOut: [
+    [714.6, -1608.2], [715.3, -1602.2], [716.1, -1596.2], [716.4, -1590.5], [716.8, -1584.8], [717.7, -1578.9], [719.3, -1572.7], [721.3, -1566.5], [723.6, -1560.6], [726, -1554.9], [726.6, -1547.6], [725.3, -1542.8],
+    [722, -1538.6], [717.5, -1535.4],
+  ],
+  /** Both ways between those two and the hairpins. */
+  hill: [
+    [714.6, -1608.2], [714.9, -1614.3], [715.4, -1620.4], [716.1, -1626.5], [717.1, -1632.6], [718.5, -1638.5], [720.7, -1644.3], [723.5, -1649.7], [727.1, -1654.7], [731.2, -1659.2], [735.6, -1663.4], [740.5, -1667.2],
+    [745.4, -1670.8], [750.5, -1674.3], [755.7, -1677.4], [761.2, -1680.2], [766.9, -1682.3], [773, -1682.9], [779, -1681.9], [784.8, -1679.8],
+  ],
+  /** From there up two hairpins and under the landing pad into the car park. */
+  up: [
+    [784.8, -1679.8], [785.9, -1676.5], [786.6, -1673.1], [786.6, -1669.6], [786.2, -1666.1], [784.9, -1662.9], [782.8, -1660.1], [780.2, -1657.8], [777.4, -1655.8], [774.5, -1653.8], [771.8, -1651.6], [769.5, -1649], [767.7, -1646],
+    [766.4, -1642.7], [765.4, -1639.4], [764.6, -1636], [764.8, -1632.5], [766, -1629.3], [768.5, -1626.9], [771.8, -1626.1], [775.1, -1627], [777.9, -1629.1], [780.5, -1631.4], [783.2, -1633.6], [786.1, -1635.5], [789.2, -1637.2],
+    [792.5, -1638.4], [795.8, -1639.4], [799.2, -1640.2], [802.7, -1640.8], [806.2, -1640.8], [809.6, -1640.2], [812.7, -1638.6], [815, -1636], [816.2, -1632.8], [816.6, -1629.3], [816.2, -1625.8], [815.6, -1622.4], [814.8, -1619],
+    [813.7, -1615.7], [812.2, -1612.5], [810.6, -1609.5], [808.8, -1606.4], [807, -1603.5], [805, -1600.6],
+  ],
+  /** From the car park down hairpins of its own. */
+  down: [
+    [780.1, -1584.5], [780.6, -1588], [781, -1591.5], [781.4, -1595], [782, -1598.4], [783, -1601.8], [784.5, -1605], [786.4, -1607.9], [788.7, -1610.6], [791.2, -1613], [794, -1615.1], [797, -1617.1], [799.9, -1619.1],
+    [802.5, -1621.4], [804, -1624.5], [803.4, -1627.9], [800.9, -1630.3], [797.5, -1630.8], [794.1, -1629.9], [790.9, -1628.4], [788, -1626.5], [785.3, -1624.2], [782.7, -1621.9], [779.9, -1619.7], [777, -1617.8], [773.8, -1616.3],
+    [770.4, -1615.5], [766.9, -1615.6], [763.4, -1616.4], [760.2, -1617.8], [757.3, -1619.7], [754.7, -1622.1], [752.7, -1625], [751.4, -1628.3], [750.7, -1631.7], [750.6, -1635.2], [751.1, -1638.7], [752.1, -1642.1], [753.2, -1645.4],
+    [754.8, -1648.6], [756.7, -1651.5], [759, -1654.2], [761.5, -1656.6], [764.2, -1658.9], [766.9, -1661.2], [769.4, -1663.7], [771.1, -1666.7], [771.5, -1670.2], [770.7, -1673.6], [768.8, -1676.5], [766, -1678.7], [762.9, -1680.3],
+  ],
+  /** From the back of Highlands Hotel across the way down to the way up. */
+  service: [
+    [752.3, -1569.1], [753, -1575.2], [753.8, -1581.3], [754.6, -1587.4], [755.5, -1593.4], [756.5, -1599.5], [757.6, -1605.5], [759.1, -1611.5], [761.1, -1617.3], [763.8, -1622.8], [766.9, -1628.1],
+  ],
+  /** From the road past the screen up to the car park on the roof, beside the ramp of the landing pad. A barrier closes it at the end. */
+  roofWest: [[837.9, -1568.9], [846.5, -1573.3], [855, -1577.7], [863.6, -1582.2], [872.2, -1586.6]],
+  /** To the same roof from the junction at the post office, closed there too. */
+  roofEast: [[958.1, -1537.4], [955.8, -1547.6], [953.5, -1557.8], [951.2, -1568], [948.9, -1578.2]],
+  /** From the front of Highlands Hotel to the mouth of the car park under it, and a few metres in. A barrier stands in the mouth. */
+  passage: [[874.5, -1429.4], [875.9, -1422.3], [877.3, -1415.3], [878.8, -1408.8]],
 } as const satisfies Record<string, readonly Place[]>;
 export type ResortRoad = keyof typeof RESORT_LINES;
+
+/** Middles of the roads round the car park and of its aisles, in the direction of travel: all of it is one sheet of asphalt, so only the map and the paint need them. */
+export const YARD_LINES = {
+  /** Past the screen, from the way up to the junction at the post office. */
+  screen: [[805, -1600.6], [810.3, -1598], [837.9, -1568.9], [877.2, -1528.8], [888.2, -1523.2], [900.2, -1521.8], [914.3, -1524.6], [945, -1536.2], [958.1, -1537.4]],
+  /** Past Genting Grand. */
+  grand: [[874.5, -1429.4], [898, -1437.1], [909.3, -1441.3], [926.5, -1454.3], [941.2, -1470.2], [947.7, -1482.5], [952.2, -1490.8], [957.1, -1503.2], [959.7, -1514.8], [958.1, -1537.4]],
+  /** Between the car park and the garden in front of Genting Grand, and the link to it. */
+  garden: [[945, -1536.2], [948.3, -1527.6], [949.3, -1514.9], [935.9, -1494.1], [912.7, -1480.8], [899.4, -1470.7], [895.3, -1466.3], [888.1, -1455], [885.4, -1448.8]],
+  gardenLink: [[947.7, -1482.5], [946.2, -1489.5], [942.6, -1493.3], [935.9, -1494.1]],
+  /** Along the front of Highlands Hotel to the way down, and the two that lead there from Genting Grand. */
+  hotel: [[865.8, -1467.6], [859.7, -1479.2], [846, -1497.7], [781.3, -1565.2], [779.5, -1573.7], [779.7, -1582.5], [781.6, -1588.7]],
+  hotelFromGarden: [[885.4, -1448.8], [882.3, -1447.9], [877.1, -1448.9], [865.8, -1467.6]],
+  hotelFromGrand: [[898, -1437.1], [891.9, -1439.6], [887.8, -1443.9], [885.4, -1448.8]],
+  /** Round the west end of the car park. */
+  west: [[781.6, -1588.7], [800.1, -1600], [805, -1600.6]],
+  /** One lane from the end of the hotel's porch along its front to the mouth of the car park under it, round the paved island, and the link beside that. Not on the map: from photos and the owner's drawing. */
+  front: [[865.8, -1467.6], [863.2, -1460.4], [862.2, -1454.3], [864.4, -1446.5], [869.9, -1432.6], [872.4, -1425.5]],
+  frontLink: [[860.6, -1452.2], [869.7, -1450.4], [877.1, -1448.9]],
+} as const satisfies Record<string, readonly Place[]>;

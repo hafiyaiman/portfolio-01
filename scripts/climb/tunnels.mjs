@@ -37,7 +37,7 @@ export function tunnelPieces() {
 }
 
 /** The part of a polygon on one side of a plane, corners being [x, y, z, ...anything]. `side(corner)` is positive on that side. */
-function cut(polygon, side) {
+export function cut(polygon, side) {
   return polygon.flatMap((b, i) => {
     const a = polygon.at(i - 1), p = side(a), q = side(b), kept = q >= 0 ? [b] : [];
     return p >= 0 === q >= 0 ? kept : [a.map((v, k) => v + (b[k] - v) * p / (p - q)), ...kept];
@@ -45,8 +45,11 @@ function cut(polygon, side) {
 }
 let blocks;
 /** A mesh of a building, { positions, normals, uvs, colors, indices }, without what stands in a tunnel. */
-export function openTunnels(mesh) {
-  blocks ??= tunnelPieces().map(({ corners, low, high }) => {
+export const openTunnels = mesh => openBlocks(mesh, blocks ??= blocksOf(tunnelPieces()));
+/** The same without what stands in upright blocks like those of `tunnelPieces`. */
+export const openPieces = (mesh, pieces) => openBlocks(mesh, blocksOf(pieces));
+function blocksOf(pieces) {
+  return pieces.map(({ corners, low, high }) => {
     const xs = corners.map(p => p[0]), zs = corners.map(p => p[1]), [mx, mz] = [xs, zs].map(list => list.reduce((a, b) => a + b) / 4);
     const sides = corners.map(([ax, az], i) => {
       const [bx, bz] = corners[(i + 1) % 4], way = Math.sign((bz - az) * (mx - ax) - (bx - ax) * (mz - az));
@@ -54,6 +57,8 @@ export function openTunnels(mesh) {
     });
     return { box: [[Math.min(...xs), Math.max(...xs)], [low, high], [Math.min(...zs), Math.max(...zs)]], sides: [...sides, ([, y]) => y - low, ([, y]) => high - y] };
   });
+}
+function openBlocks(mesh, blocks) {
   const keys = [['positions', 3], ['normals', 3], ['uvs', 2], ['colors', 3]], indices = [], made = keys.map(() => []);
   const near = blocks.filter(({ box }) => box.every(([from, to], axis) => mesh.positions.some((v, i) => i % 3 === axis && v > from) && mesh.positions.some((v, i) => i % 3 === axis && v < to)));
   if (!near.length) return mesh;

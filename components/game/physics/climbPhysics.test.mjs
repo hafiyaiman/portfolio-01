@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
-import { climbClearance, CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
-import { outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
+import { CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
+import { YARD_LINES } from '../environment/resortLines.ts';
+import { BARRIERS, halfAt, HILL_ROADS, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
 import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
 import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
-import { DRIVE_LENGTH, driveFrame } from '../environment/hotelDrive.ts';
-import { BAYS } from '../environment/papanSuhu.ts';
+import { yardAt } from '../environment/hotelDrive.ts';
+import { BAYS, outsideSolids } from '../environment/papanSuhu.ts';
+import { outsideSideRoads } from '../environment/sideRoads.ts';
 import { nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt } from '../environment/track.ts';
 import { finishOf, RACE_ROUTES } from '../multiplayer/raceRoutes.ts';
 import { RaceRun } from '../race/raceRun.ts';
@@ -20,11 +22,11 @@ import { DEFAULT_BUILD } from '../garage/catalog.ts';
 import { around, brief, car, course, dt, follow, open, R, tidy, worlds } from './climbDriver.mjs';
 
 const climb = await open(0, CLIMB_LENGTH + 400), loop = await open(CLIMB_LENGTH + 8100, CLIMB_LENGTH + 9000);
-// The Papan Suhu: its start point, the ramp and the whole yard.
-const suhu = await open(START_POINTS.papanSuhu.distance - 30, START_POINTS.papanSuhu.distance + 120, 330), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
+// The Papan Suhu: its start point on the main road, the hill and the whole car park.
+const suhu = await around([-60, 0, 60].map(more => drivingFrame(START_POINTS.papanSuhu.distance + more, 1).point).concat([...HILL_ROADS, ...Object.keys(BARRIERS)].flatMap(name => [0, 0.5, 1].map(share => resortFrame(name, roadLength(name) * share))), YARD_LINES.grand.map(([x, z]) => ({ x, z }))), 60), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
 // The small roads round the resort. Every world is loaded before the first test: a wait between tests would end the run early and free them all.
 const resort = await around([...ROAD_NAMES, 'ring'].flatMap(name => Array.from({ length: Math.ceil(roadLength(name) / 40) }, (_, i) => resortFrame(name, i * 40))), 60);
-worlds.push(resort);
+worlds.push(resort, suhu);
 tidy(test);
 
 test('the car settles on the road at every start point', () => {
@@ -158,14 +160,20 @@ test('the join is smooth, both ways', () => {
   }
 });
 
+/** How far the wheel that is highest over the road hangs in the air, in metres. A stiff car lifts one by a few centimetres where a steep bend twists the road. */
+function hanging({ vehicle: { wheels, mounts, spec }, position, up, body }) {
+  const turn = new Quaternion().copy(body.rotation());
+  return Math.max(0, ...wheels.map((wheel, i) => { if (wheel.contact) return 0; const foot = new Vector3(...mounts[i]).applyQuaternion(turn).add(position).addScaledVector(up, -wheel.length - spec.radius); return foot.y - roadSurfaceHeightAt(foot.x, foot.z); }));
+}
+
 /** Drives along points at up to `limit` m/s and records the worst that happened. Nothing on the road may stop, tip or turn the car. */
 function along(world, points, limit, seconds = 60) {
-  const start = points[0], ahead = points[1].clone().sub(start).setY(0).normalize(), driver = car(world, 0, 1, 0), result = { time: 0, jolt: 0, off: 0, slowest: Infinity, upright: 1, airborne: 0 };
+  const start = points[0], ahead = points[1].clone().sub(start).setY(0).normalize(), driver = car(world, 0, 1, 0), result = { time: 0, jolt: 0, off: 0, slowest: Infinity, upright: 1, airborne: 0, lifted: 0, hung: 0, hang: 0, fastest: 0 };
   driver.body.setTranslation(start.clone().setY(start.y + S15.cgHeight + 0.25), true);
   driver.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(ahead.x, ahead.z)), true);
   driver.body.setLinvel(ahead.clone().multiplyScalar(6), true);
   driver.vehicle.wheels.forEach(wheel => { wheel.omega = 6 / S15.radius; });
-  let at = 0, air = 0;
+  let at = 0, air = 0, lift = 0, hung = 0;
   // At the last points v is nothing; adding 0 keeps atan2 from reading a minus zero as a turn by half a circle.
   const speeds = [], turnAt = i => { const [a, b, c] = [i, i + 3, i + 6].map(k => points[Math.min(points.length - 1, k)]), u = b.clone().sub(a), v = c.clone().sub(b); return Math.abs(Math.atan2(u.x * v.z - u.z * v.x, u.x * v.x + u.z * v.z + 0)) / Math.max(1, u.length()); };
   for (let i = 0; i < seconds / dt; i++) {
@@ -185,7 +193,15 @@ function along(world, points, limit, seconds = 60) {
       result.slowest = Math.min(result.slowest, driver.vehicle.speed);
       air = driver.vehicle.grounded ? 0 : air + dt;
       result.airborne = Math.max(result.airborne, air);
+      const hang = hanging(driver);
+      lift = driver.vehicle.grounded < 4 ? lift + dt : 0;
+      hung = hang > 0.05 ? hung + dt : 0;
+      result.hung = Math.max(result.hung, hung);
+      if (hang > result.hang) { result.hang = hang; result.hangAt = points[at].toArray().map(Math.round).join(); }
+      if (lift > result.lifted) { result.lifted = lift; result.liftedAt = points[at].toArray().map(Math.round).join(); }
+      result.fastest = Math.max(result.fastest, driver.vehicle.speed);
     }
+    assert.equal(driver.strayedAt, null, `brought back while on the road, at ${points[at].toArray().map(Math.round)}`);
     result.off = Math.max(result.off, flat(at));
     result.upright = Math.min(result.upright, driver.up.y);
   }
@@ -193,22 +209,185 @@ function along(world, points, limit, seconds = 60) {
   assert.fail(`stuck at ${points[at].toArray().map(Math.round)}: ${JSON.stringify(result)}`);
 }
 
-test('the drive to the Papan Suhu goes up and down without a snag, and a car may park there', () => {
-  // Up on the left, round the yard to the hotel's porch, and down again on the other side.
-  const level = (x, z) => new Vector3(x, roadSurfaceHeightAt(x, z), z), begin = START_POINTS.papanSuhu.distance;
-  const onDrive = (s, side) => { const f = driveFrame(s); return level(f.x + f.rx * side * 2.2, f.z + f.rz * side * 2.2); };
-  const start = Array.from({ length: 36 }, (_, i) => drivingFrame(begin + i, 1).point), turn = onDrive(26, 1), last = start.at(-1), gap = Math.round(last.distanceTo(turn));
-  const up = [...start, ...Array.from({ length: gap - 1 }, (_, i) => last.clone().lerp(turn, (i + 1) / gap)), ...Array.from({ length: Math.floor(DRIVE_LENGTH) - 26 }, (_, i) => onDrive(26 + i, 1))];
-  const down = Array.from({ length: Math.floor(DRIVE_LENGTH) - 14 }, (_, i) => onDrive(DRIVE_LENGTH - 2 - i, -1));
-  for (const [name, points] of Object.entries({ up, down })) {
-    const result = along(suhu, points, 12, 90);
-    console.log(`drive ${name}`, brief(result));
-    assert.ok(result.jolt < 1.6 && result.off < 3 && result.slowest > 2 && result.upright > 0.9 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
+const isPaved = (x, z) => outsideSideRoads(x, z) < 0 || nearestLoopPoint(x, z).away < ROAD_WIDTH / 2, WANTED = 1.7;
+/** Metres from a car's middle to the nearest edge of the asphalt, hedge, wall or barrier at the Papan Suhu, as far as that matters. */
+function roomAt(x, z) {
+  let room = Math.min(WANTED, outsideSolids(x, z));
+  // Where two roads run into each other the edge of neither counts.
+  if (-outsideSideRoads(x, z) < room) for (let k = 0; k < 16; k++) for (let r = 0; r < room; r += 0.1) if (!isPaved(x + Math.cos(k * Math.PI / 8) * r, z + Math.sin(k * Math.PI / 8) * r)) { room = r; break; }
+  return room;
+}
+const metres = line => line.slice(1).reduce((sum, p, i) => sum + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0);
+/** Places a metre apart on a line, `from` and `to` in metres along it, `aside` metres to its left. */
+function onLine(line, from = 0, to = metres(line), aside = 0) {
+  const count = Math.max(1, Math.round(Math.abs(to - from)));
+  return Array.from({ length: count + 1 }, (_, k) => {
+    let left = from + (to - from) * k / count, i = 0, long;
+    while (left > (long = Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1])) && i < line.length - 2) { left -= long; i++; }
+    const [[ax, az], [bx, bz]] = [line[i], line[i + 1]], dx = (bx - ax) / long, dz = (bz - az) / long;
+    return new Vector3(ax + dx * left + dz * aside, 0, az + dz * left - dx * aside);
+  });
+}
+/** The same on a small road: in the middle of its asphalt, or `aside` metres from its line. */
+function onRoad(name, from, to, aside) {
+  const count = Math.max(1, Math.round(Math.abs(to - from)));
+  return Array.from({ length: count + 1 }, (_, k) => { const s = from + (to - from) * k / count, f = resortFrame(name, s), a = aside ?? (halfAt(name, s, 1) - halfAt(name, s, -1)) / 2; return new Vector3(f.x + f.rx * a, 0, f.z + f.rz * a); });
+}
+/** A driver's way along lines one after the other: curves between them, and everywhere with room beside the kerbs. */
+function driven(lines) {
+  const [first, ...rest] = lines.map(line => line.map(p => p.clone().setY(0)));
+  let points = first;
+  for (const next of rest) {
+    const a = points.at(-1), b = next[0], gap = a.distanceTo(b), n = Math.max(2, Math.round(gap)), out = a.clone().sub(points.at(-3) ?? points[0]).normalize(), into = (next[2] ?? next.at(-1)).clone().sub(b).normalize();
+    const c = a.clone().addScaledVector(out, gap * 0.45), d = b.clone().addScaledVector(into, -gap * 0.45);
+    points.push(...Array.from({ length: n - 1 }, (_, i) => { const u = (i + 1) / n, v = 1 - u; return a.clone().multiplyScalar(v ** 3).addScaledVector(c, 3 * v * v * u).addScaledVector(d, 3 * v * u * u).addScaledVector(b, u ** 3); }), ...next);
   }
-  for (const { x, z } of BAYS.filter((_, i) => i % 19 === 0)) {
-    const driver = car(suhu, begin);
+  for (let round = 0; round < 60; round++) {
+    let moved = false;
+    for (const p of points.slice(1, -1)) if (roomAt(p.x, p.z) < WANTED) {
+      const [x, z] = [roomAt(p.x + 0.2, p.z) - roomAt(p.x - 0.2, p.z), roomAt(p.x, p.z + 0.2) - roomAt(p.x, p.z - 0.2)], long = Math.hypot(x, z);
+      if (long) { p.x += x / long * 0.12; p.z += z / long * 0.12; moved = true; }
+    }
+    if (!moved) break;
+    points = points.map((p, i) => i && i < points.length - 1 ? p.clone().multiplyScalar(2).add(points[i - 1]).add(points[i + 1]).multiplyScalar(0.25) : p);
+  }
+  return points.map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
+}
+/** Drives a way at the Papan Suhu and checks that nothing on it holds, lifts or strikes the car. A wheel may hang more than 5 cm over the road for at most 0.3 seconds: over less the stiff S15 lifts one in every steep bend, on the other roads up here too. */
+function drives(name, lines, limit = 12) {
+  const points = driven(lines), room = Math.min(...points.map(p => roomAt(p.x, p.z))), tight = points.find(p => roomAt(p.x, p.z) === room);
+  const result = along(suhu, points, limit, 200);
+  console.log(name, `${points.length} m, ${room.toFixed(2)} m of room at ${tight.x.toFixed(0)}, ${tight.z.toFixed(0)}`, brief(result));
+  assert.ok(room > 1.1, `${name}: a car on this line is ${room} m from the edge at ${tight.toArray().map(Math.round)}`);
+  assert.ok(result.jolt < 1.6 && result.off < 3 && result.slowest > 2 && result.upright > 0.9 && result.airborne < 0.1 && result.hung < 0.3 && result.hang < 0.12, `${name}: ${JSON.stringify(result)}`);
+  return result;
+}
+const back = lines => lines.toReversed().map(line => line.toReversed());
+const MAIN = START_POINTS.papanSuhu.distance, L = Object.fromEntries(Object.keys(HILL_ROADS).map(i => [HILL_ROADS[i], roadLength(HILL_ROADS[i])]));
+const mainRoad = (from, to) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => drivingFrame(MAIN + from + Math.sign(to - from) * i, Math.sign(to - from)).point.clone().setY(0));
+const uvLine = (...places) => places.map(([u, v]) => { const { x, z } = yardAt(u, v); return [x, z]; });
+
+test('the way to the Papan Suhu drives up and down, with the arrows and against them, without a snag', () => {
+  const { screen, garden, hotelFromGarden, hotel, grand, hotelFromGrand } = YARD_LINES;
+  const up = [onRoad('rampIn', 26, L.rampIn - 6), onRoad('hill', 8, L.hill - 8, 2.2), onRoad('up', 6, L.up)], down = [onRoad('down', 0, L.down - 8), onRoad('hill', L.hill - 38, 10, -2.2), onRoad('rampOut', 8, L.rampOut - 10)];
+  // With the arrows past the screen, down before the garden and along the hotel; then the outer way, past Genting Grand.
+  const inner = [onLine(screen, 6, metres(screen) - 22), onLine(garden, 6, metres(garden) - 4), onLine(hotelFromGarden, 4), onLine(hotel, 4, metres(hotel) - 6)];
+  const outer = [onLine(screen, 6, metres(screen) - 8), onLine(grand, metres(grand) - 10, 30), onLine(hotelFromGrand, 5), onLine(hotelFromGarden, 4), onLine(hotel, 4, metres(hotel) - 6)];
+  for (const [name, yard] of Object.entries({ inner, outer })) {
+    const way = [mainRoad(-20, 6), ...up, ...yard, ...down, mainRoad(48, 15)];
+    drives(`${name} way`, way);
+    drives(`${name} way, against the arrows`, back(way));
+  }
+});
+test('from the main road into the way up at 30 and at 60 km/h', () => {
+  for (const speed of [30 / 3.6, 60 / 3.6]) {
+    const result = drives(`turning in at ${Math.round(speed * 3.6)} km/h`, [mainRoad(-60, 6), onRoad('rampIn', 26, L.rampIn - 6), onRoad('hill', 8, 50, 2.2)], speed);
+    assert.ok(result.fastest > speed * 0.95, `${result.fastest} m/s`);
+  }
+});
+
+test('the car park drives through each of its openings and round every aisle, both ways', () => {
+  const { garden, gardenLink, grand, hotelFromGarden, hotelFromGrand, hotel, west, screen } = YARD_LINES;
+  const north = uvLine([144, 13.2], [6, 9.7]), middle = uvLine([5, 28.9], [92, 29.4], [144, 30.7]), end = uvLine([-2.4, 26.6], [-5, 18.7], [-1.2, 11]), third = uvLine([144, 48.3], [123, 49]), slant = uvLine([118.6, 49], [125.9, 62.9], [131.3, 66.4], [144, 66.4]);
+  // Metres along the road beside the garden at which each opening lies.
+  const all = onLine(garden), at = Object.fromEntries([[13.3, 1], [30.9, 2], [48.5, 3], [66.4, 4]].map(([v, n]) => { const { x, z } = yardAt(156, v); return [n, all.reduce((best, p, i) => Math.hypot(p.x - x, p.z - z) < Math.hypot(all[best].x - x, all[best].z - z) ? i : best, 0)]; }));
+  const ways = {
+    'in at the first opening, out at the second': [onLine(garden, 6, at[1] - 7), onLine(north, 2), onLine(end.toReversed(), 2), onLine(middle), onLine(garden, at[2] + 7, metres(garden) - 4), onLine(hotelFromGarden, 4)],
+    'in at the third opening, out at the fourth': [onLine(garden, 4, at[3] - 7), onLine(third), onLine(slant, 5), onLine(garden, at[4] - 7, 4)],
+    'round the garden and over the link': [onLine(garden, 6, metres(garden) - 4), onLine(hotelFromGrand, metres(hotelFromGrand) - 4, 2), onLine(grand, 34, 80), onLine(gardenLink, 3), onLine(garden, at[3], at[2])],
+    'round the west end': [onLine(hotel, 60, metres(hotel) - 6), onLine(west, 5, metres(west) - 6), onLine(screen, 12, 60)],
+  };
+  for (const [name, lines] of Object.entries(ways)) {
+    drives(name, lines, 10);
+    drives(`${name}, the other way`, back(lines), 10);
+  }
+});
+
+test('the lane in front of the hotel drives round the paved island both ways', () => {
+  const { front, frontLink, hotelFromGrand, hotel, grand } = YARD_LINES, long = metres(front);
+  const ways = {
+    'past the hotel to Genting Grand': [onLine(hotel, 40, 6), onLine(front, 5, long - 9), onLine(grand, 14, 60)],
+    'all round the island': [onLine(front, 21, long - 12), onLine(hotelFromGrand, 9), onLine(frontLink, metres(frontLink) - 3, 7), onLine(front, 23, long - 13)],
+  };
+  for (const [name, lines] of Object.entries(ways)) {
+    drives(name, lines, 7);
+    drives(`${name}, the other way`, back(lines), 7);
+  }
+});
+
+test('the service lane drives from the hotel to both hill roads and back', () => {
+  const service = roadLength('service'), crossing = resortPlaces(760.9, -1618.2).find(p => p.name === 'down').s;
+  const ways = {
+    'service lane to the way up': [onRoad('service', 5, service - 9, 2), onRoad('up', resortPlaces(766.9, -1628.1).find(p => p.name === 'up').s + 9, 90)],
+    'service lane to the way down': [onRoad('service', 5, 38, 2), onRoad('down', crossing + 12, L.down - 12)],
+    'service lane to the straight above': [onRoad('service', 5, 38, 2), onRoad('down', crossing - 14, 50)],
+  };
+  for (const [name, lines] of Object.entries(ways)) {
+    drives(name, lines, 8);
+    drives(`${name}, the other way`, back(lines), 8);
+  }
+});
+
+test('the two ways to the roof and the one under the hotel drive up to their barriers and back', () => {
+  const { screen, grand, front } = YARD_LINES, stop = name => BARRIERS[name] - 2.9;
+  const near = (line, name) => { const { x, z } = resortFrame(name, 0), points = onLine(line); return points.reduce((best, p, i) => Math.hypot(p.x - x, p.z - z) < Math.hypot(points[best].x - x, points[best].z - z) ? i : best, 0); };
+  const sides = { roofWest: [1.6, -2.7], roofEast: [3, -2.6], passage: [0, 0] };
+  for (const [name, [one, other]] of Object.entries(sides)) {
+    const line = { roofWest: screen, roofEast: grand, passage: front }[name], at = near(line, name), from = Math.max(1, at - 28), into = [onLine(line, from, Math.max(from + 4, at - 9))];
+    for (const aside of new Set([one, other])) {
+      drives(`${name} on ${aside > 0 ? 'its right' : aside < 0 ? 'its left' : 'the middle'}`, [...into, onRoad(name, 9, stop(name), aside)], 8);
+      drives(`${name} on ${aside > 0 ? 'its right' : aside < 0 ? 'its left' : 'the middle'}, back`, back([...into, onRoad(name, 9, stop(name), aside)]), 8);
+    }
+  }
+  drives('the way under the hotel from Genting Grand', [onLine(grand, 40, 14), onRoad('passage', 9, stop('passage'))], 8);
+});
+
+/** Throws a car from a place at a speed in m/s and calls `check` with where it is, every step for `seconds`. */
+function thrown(from, dir, speed, seconds, check) {
+  const driver = car(suhu, MAIN);
+  driver.body.setTranslation(from.clone().setY(roadSurfaceHeightAt(from.x, from.z) + S15.cgHeight + 0.25), true);
+  driver.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(dir.x, dir.z)), true);
+  driver.body.setLinvel(dir.clone().multiplyScalar(speed), true);
+  for (let i = 0; i < seconds / dt; i++) { driver.step({}); check(driver.position, i * dt); }
+  driver.remove();
+}
+
+test('the barriers hold a car at up to 100 km/h, over their whole width', () => {
+  for (const [name, at] of Object.entries(BARRIERS)) for (const aside of [-2.4, 0, 2.4]) for (const speed of [4, 14, 28]) {
+    const f = resortFrame(name, at - (name === 'passage' ? 6 : 9)), g = resortFrame(name, at), dir = new Vector3(g.tx, 0, g.tz), share = aside * (name === 'roofEast' ? 1.4 : 0.8);
+    thrown(new Vector3(f.x + f.rx * share, 0, f.z + f.rz * share), dir, speed, 3, ({ x, y, z }, t) => {
+      const past = (x - g.x) * g.tx + (z - g.z) * g.tz;
+      assert.ok(past < 0.3 && y > roadSurfaceHeightAt(g.x, g.z) - 1.5, `${name}, ${share} m aside at ${speed} m/s: ${past.toFixed(1)} m past the barrier after ${t.toFixed(2)} s`);
+    });
+  }
+});
+
+test('a car that slides over the kerb stays on its lane of the hill and does not drop onto the other', () => {
+  /** Where a car thrown at the kerb from there leaves its lane, or nothing. */
+  const strays = (name, side, s, to, [speed, along, aside]) => {
+    let gone = false, out;
+    const f = resortFrame(name, s), dir = new Vector3(f.tx * along + f.rx * side * aside, 0, f.tz * along + f.rz * side * aside);
+    thrown(new Vector3(f.x, 0, f.z), dir, speed, 2.5, ({ x, y, z }, t) => {
+      const other = name === 'up' ? 'down' : 'up', places = resortPlaces(x, z), [own, beside] = [name, other].map(road => places.find(p => p.name === road)), level = roadSurfaceHeightAt(x, z);
+      // Past the end of the bed the roads meet.
+      gone ||= own.s > to + 3;
+      if (!gone && !(outsideOf(own) < 1.3 && outsideOf(own) < outsideOf(beside) + 0.5 && y > level - 1)) out ??= `${name} ${s} m at ${speed} m/s, ${aside}: out at ${x.toFixed(0)}, ${z.toFixed(0)} after ${t.toFixed(2)} s`;
+    });
+    return out;
+  };
+  // The hands on which the two lanes lie side by side, in metres along each.
+  for (const [name, side, from, to] of [['up', -1, 72, 140], ['down', -1, 18, 88], ['up', -1, 8, 56], ['down', -1, 112, 160]]) for (let s = from; s <= to; s += 8) for (const way of [[8, 0.87, 0.5], [16, 0.87, 0.5], [16, 0.64, 0.77], [25, 0.87, 0.5]]) {
+    const out = strays(name, side, s, to, way);
+    // A tumbling car that digs its nose into the road may vault over anything. Where the kerb has a gap, cars from right beside there get out too.
+    if (out) for (const near of [-0.1, 0.1]) assert.equal(strays(name, side, s + near, to, way), undefined, `and ${out}`);
+  }
+});
+
+test('a car in the car park at the Papan Suhu stays where it was put', () => {
+  for (const { x, z } of BAYS.filter((_, i) => i % 23 === 0)) {
+    const driver = car(suhu, MAIN);
     driver.parking = new ParkingBrake();
-    driver.body.setTranslation(level(x, z).setY(roadSurfaceHeightAt(x, z) + S15.cgHeight + 0.25), true);
+    driver.body.setTranslation(new Vector3(x, roadSurfaceHeightAt(x, z) + S15.cgHeight + 0.25, z), true);
     for (let i = 0; i < 1 / dt; i++) driver.step({});
     const settled = driver.position;
     for (let i = 0; i < 30 / dt; i++) driver.step({});
@@ -337,12 +516,14 @@ test('the whole route drives both ways on every line without a snag', { skip: !l
   for (const [name, start, end] of [['climb', 60, CLIMB_LENGTH - 60], ['loop', CLIMB_LENGTH + 60, CLIMB_LENGTH + ROAD_LENGTH - 60]].filter(([name]) => (process.env.ROADS ?? 'climb,loop').includes(name))) for (const side of lines) for (const way of [1, -1]) {
     const points = [];
     for (let d = start; d <= end; d++) {
-      const offset = name === 'loop' ? side : drivingOffset(d, way) + side / 4;
+      // A lane of the toll plaza leaves the car 0.7 m at each side: there it drives in the middle.
+      const beside = Math.min(1, Math.max(0, (Math.abs(d - TOLL.distance) - 15) / 60)), offset = name === 'loop' ? side : drivingOffset(d, way) + side / 4 * beside;
       const { point, right } = routeFrame(d), p = point.clone().addScaledVector(right, offset);
       // Inside a kink tighter than the line's offset, the line cuts the corner instead of folding back.
-      const near = name === 'loop' ? nearestLoopPoint(p.x, p.z).away : climbClearance(p.x, p.z);
+      const near = name === 'loop' ? nearestLoopPoint(p.x, p.z).away : climbLegs(p.x, p.z, 64)[0].away;
       if (near > Math.abs(offset) - 0.05 && !(points.length && p.distanceTo(points.at(-1)) < 0.4)) points.push(p);
     }
+    assert.ok(points.length > (end - start) * 0.9, `${name} ${side} ${way}: drives only ${points.length} of ${(end - start).toFixed(0)} m`);
     // The loop has kinks of 2.5 m radius, sharper than any car can turn. There the line is rounded as a driver would, on the pavement.
     if (name === 'loop') for (let pass = 0; pass < 600; pass++) {
       const sharp = new Set();

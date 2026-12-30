@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { halfAt, inTunnel, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { outsideSolids } from '../components/game/environment/papanSuhu.ts';
+import { BARRIERS, halfAt, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../components/game/environment/resortRoads.ts';
 import { nearestLoopPoint, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { cellDistance } from '../components/game/world/cells.ts';
 import { openTunnels, tunnelLamps, tunnelPieces } from './climb/tunnels.mjs';
@@ -30,15 +31,17 @@ function above(x, z) {
   }
   return found;
 }
-const places = function* (step) { for (const name of ALL) for (let s = 0.3; s < roadLength(name); s += step) { const f = resortFrame(name, s), half = halfAt(name, s) - 0.25; for (const o of [-half, -half / 2, 0.37, half / 2, half]) yield { name, s, o, x: f.x + f.rx * o, z: f.z + f.rz * o }; } };
+const places = function* (step) { for (const name of ALL) for (let s = 0.3; s < roadLength(name); s += step) { const f = resortFrame(name, s), [left, right] = [-1, 1].map(side => halfAt(name, s, side) - 0.25); for (const o of [-left, -left / 2, 0.37, right / 2, right]) yield { name, s, o, x: f.x + f.rx * o, z: f.z + f.rz * o }; } };
+/** Free height over a place: less in the car park under the hotel, where a barrier keeps cars out. */
+const clearOver = (x, z) => resortPlaces(x, z).some(p => p.name === 'passage' && outsideOf(p) < 0.5 && p.s > BARRIERS.passage) ? 3.1 : 4.5;
 
-test('asphalt lies everywhere on them, the hill below it and nothing over it up to 4.5 m', () => {
+test('asphalt lies everywhere on them, the hill below it and nothing over it up to 4.5 m but the islands and barriers cars keep clear of', () => {
   for (const { name, s, o, x, z } of places(1.3)) {
-    const level = roadSurfaceHeightAt(x, z), met = above(x, z), label = `${name} ${s.toFixed(1)} m, ${o.toFixed(1)}`;
+    const level = roadSurfaceHeightAt(x, z), met = above(x, z), clear = clearOver(x, z), label = `${name} ${s.toFixed(1)} m, ${o.toFixed(1)}`;
     assert.ok(met.some(([mesh, y]) => ['Pavement', 'Mat_Tunnel'].includes(mesh) && Math.abs(y - level) < 0.12), `no asphalt at ${label}`);
     for (const [mesh, y] of met) {
-      if (mesh.startsWith('Terrain_')) assert.ok(y < level || y > level + 4.5, `${mesh} ${(y - level).toFixed(2)} m over ${label}`);
-      else assert.ok(y < level + 0.12 || y > level + 4.5, `${mesh} hangs ${(y - level).toFixed(2)} m over ${label}`);
+      if (mesh.startsWith('Terrain_')) assert.ok(y < level || y > level + clear, `${mesh} ${(y - level).toFixed(2)} m over ${label}`);
+      else if (mesh !== 'Mat_Toll' || outsideSolids(x, z) > 0) assert.ok(y < level + 0.12 || y > level + clear, `${mesh} hangs ${(y - level).toFixed(2)} m over ${label}`);
     }
   }
 });
@@ -50,8 +53,8 @@ test('no wall of a building, no post and no sign stands on them', () => {
     for (const [u, v] of [[1, 0], [0, 1], [0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5], [0.33, 0.33]]) {
       const [x, y, z] = [0, 1, 2].map(k => a[k] * u + b[k] * v + c[k] * (1 - u - v));
       if (nearestLoopPoint(x, z).away < 8) continue;
-      const on = resortPlaces(x, z).find(p => p.away < halfAt(p.name, p.s) + 0.1), level = on && roadSurfaceHeightAt(x, z);
-      if (on && y > level + 0.12 && y < level + 4.5) upright.push(`${name} ${on.name} ${on.s.toFixed(0)} m, ${(y - level).toFixed(1)} m up`);
+      const on = resortPlaces(x, z).find(p => outsideOf(p) < 0.1), level = on && roadSurfaceHeightAt(x, z);
+      if (on && y > level + 0.12 && y < level + clearOver(x, z)) upright.push(`${name} ${on.name} ${on.s.toFixed(0)} m, ${(y - level).toFixed(1)} m up`);
     }
   }
   assert.deepEqual(upright.slice(0, 5), [], `${upright.length} points`);

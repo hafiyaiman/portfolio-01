@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vector3 } from 'three';
-import { halfAt, resortFrame, resortPlaces, roadLength, inTunnel, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
+import { inTunnel, outsideOf, resortFrame, resortPlaces, roadLength, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
 import { climbFrame } from '../environment/climb.ts';
 import { roadSurfaceHeightAt } from '../environment/track.ts';
 import { keepInTunnel } from './tunnelView.ts';
@@ -13,7 +13,7 @@ test('behind a car in a tunnel, or on its way in or out, the camera stays betwee
     seen++;
     if (camera.distanceTo(wanted) > 0.01) pulled++;
     const inside = resortPlaces(camera.x, camera.z).filter(p => inTunnel(p.name, p.s));
-    if (inside.length) { const out = Math.min(...inside.map(p => p.away - halfAt(p.name, p.s))); if (out < TUNNEL.wall + 1.4) assert.ok(out < TUNNEL.wall - 0.3 && camera.y < roadSurfaceHeightAt(camera.x, camera.z) + TUNNEL.clear - 0.3, `${name} ${s} m`); }
+    if (inside.length) { const out = Math.min(...inside.map(outsideOf)); if (out < TUNNEL.wall + 1.4) assert.ok(out < TUNNEL.wall - 0.3 && camera.y < roadSurfaceHeightAt(camera.x, camera.z) + TUNNEL.clear - 0.3, `${name} ${s} m`); }
     assert.ok(camera.distanceTo(car) > 3, `${name} ${s} m, ${o}: ${camera.distanceTo(car)} m behind`);
   }
   assert.ok(pulled < seen * 0.35, `pulled in at ${pulled} of ${seen} places`);
