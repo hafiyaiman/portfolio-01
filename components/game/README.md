@@ -139,7 +139,7 @@ components/game/
 
 Rear-wing choices include five source designs (low lip, raised wing and three GT wings) plus None. The base GT wing (source 47) is managed by the same exclusive selection as the alternatives. Trunk choices are original lid (11), smooth lid (10), or deliberately exposed frame (9). Existing saved builds default to the original trunk. The exporter derives base-asset ownership automatically to avoid duplicate meshes; the updated alternate asset is approximately 0.99 MB.
 
-Use **Garage / customize** in `/game` to enter the body shop. The garage has an orbitable 3D preview, front/rear bumper variants, bonnet variants (including exposed engine), side skirts, rear wings and six paint finishes. Part names such as "Street 01" are neutral UI labels, not verified aftermarket brands. Geometry comes from the user's source kit, not generated substitute bodywork.
+Use **Garage / customize** in `/game` to enter the body shop. The garage has an orbitable 3D preview, front/rear bumper variants, bonnet variants (including exposed engine), side skirts, rear wings, six paint finishes and a colour of the player's own (`garage/PaintMixer.tsx`). Part names such as "Street 01" are neutral UI labels, not verified aftermarket brands. Geometry comes from the user's source kit, not generated substitute bodywork.
 
 Selections preview immediately. **Fit & drive** saves a validated build in browser local storage; **Cancel / back** discards the preview. Both put the car back where it was on the route, standing still, with the score kept. Driving controls/audio are unmounted inside the garage. Saved selections survive resets and reloads; storage-blocked browsers retain the selection only for the session. These changes are cosmetic and do not alter collision geometry, aero or performance.
 
@@ -321,6 +321,6 @@ All cars with driven front wheels share `physics/frontDrive.ts`. `setupsFor` the
 
 Real tire grip feels stubborn on this road, so in Sport and Arcade every setup except Drift corners 15 to 38 per cent harder, eases the engine off while the steering is held over at speed, never turns the front wheels further than their tires can use, and takes half a second to reach full steering. Pro keeps the real grip.
 
-All share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) whose first digit is the car, which the room server passes on unread.
+All share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) whose first digit is the car, which the room server passes on unread. It lets 16 digits through, and an S15 in a colour of the player's own uses them all.
 
 The bodies, except the S15, are converted by `scripts/build-cars.mjs` from originals kept outside this repository. `scripts/cars/<car>.mjs` says what each original material and lamp is. Rebuild one with `node --experimental-strip-types scripts/build-cars.mjs <car> <car.kn5>`, raise its version in `garage/cars.ts` and run `scripts/car-models.test.mjs`. A friend's car is only loaded when somebody in the room drives it.

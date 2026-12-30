@@ -8,6 +8,7 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import CarStage from "./CarStage";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, PAINTS, validateBuild, type Category } from "./catalog";
+import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { Board } from "../ui/Board";
 import { useMenuKeys } from "../ui/useMenuKeys";
@@ -23,6 +24,8 @@ function Option({ name, detail, fitted, swatch, choose }: { name: string; detail
   </button>;
 }
 
+const RAINBOW = "linear-gradient(90deg, #f33, #fc3, #3c5, #3cf, #54f, #f3c)";
+
 type Page = Category | "car" | "setup" | "paint";
 
 /** `driving`: a run waits, and `onDrive` goes back to it. */
@@ -30,6 +33,13 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
   const [page, setPage] = useState<Page>("car");
+  // The player's own colour stays here while another paint is looked at.
+  const [mixing, setMixing] = useState(() => !PAINTS.some(({ color }) => color === build.paint));
+  const [mix, setMix] = useState<Mix | null>(() => mixing ? mixOf(build.paint) : null);
+  const paint = (color: string) => setBuild(now => ({ ...now, paint: color }));
+  const changeMix = (next: Mix) => { setMix(next); setMixing(true); paint(paintOf(next)); };
+  // On silver the colour slider would seem to do nothing, so the first mix is a strong colour.
+  const mixOwn = () => { if (!mixing) changeMix(mix ?? { hue: mixOf(build.paint).hue, strength: 80, brightness: 50 }); };
   const car = carOf(build), { engine } = car;
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
@@ -44,7 +54,10 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     : page === "setup"
       ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
     : page === "paint"
-      ? PAINTS.map(({ name, color }) => <Option key={color} name={name} swatch={color} fitted={build.paint === color} choose={() => setBuild(now => ({ ...now, paint: color }))} />)
+      ? [
+        ...PAINTS.map(({ name, color }) => <Option key={color} name={name} swatch={color} fitted={!mixing && build.paint === color} choose={() => { setMixing(false); paint(color); }} />),
+        <Option key="own" name="Your own colour" swatch={mix ? paintOf(mix) : RAINBOW} fitted={mixing} choose={mixOwn} />,
+      ]
       : CATALOG[page].options.map(({ name }, index) => <Option key={`${page}-${index}`} name={name} fitted={build.parts[page] === index} choose={() => setBuild(now => ({ ...now, parts: { ...now.parts, [page]: index } }))} />);
   return <section ref={root} aria-label="Workshop" className={styles.shop}>
     <div className={styles.sun} />
@@ -62,11 +75,12 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
-        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }))}>Original build</button>
+        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => { setMixing(false); setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts })); }}>Original build</button>
         <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={() => { useGarageStore.getState().save(build); (driving ? onDrive : onLeave)(); }}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>
       <div key={page} className={menu.scroll}>
         <div className={`${menu.rows} ${page === "paint" ? styles.paints : ""}`} role="group" aria-label={pages.find(({ id }) => id === page)?.label}>{options}</div>
+        {page === "paint" && mixing && mix && <PaintMixer mix={mix} change={changeMix} />}
         {page === "setup" && !car.drifts && <p className={`${menu.note} ${styles.note}`}>No drift setup: this car pulls with its front wheels, so the back stays in line.</p>}
         {page !== "car" && page !== "setup" && <p className={`${menu.note} ${styles.note}`}>This changes the look only, not how the car drives.</p>}
         {page === "car" && driving && <p className={`${menu.note} ${styles.note}`}>Your run goes on where you left it.</p>}

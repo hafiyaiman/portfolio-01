@@ -40,6 +40,8 @@ export const PAINTS = [
   { name: "Racing red", color: "#af2029" }, { name: "Glacier", color: "#e4e9e6" },
   { name: "Petrol blue", color: "#17687c" }, { name: "Acid yellow", color: "#c9d63a" },
 ];
+/** A paint is one of these or any other colour, as `#rrggbb` in small letters. */
+const isPaint = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 /** The parts above fit the S15 only. */
 export type CarId = "s15" | "s70" | "saga" | "x50" | "axia" | "myvi";
 /** How a car is set up to drive. Each car keeps its own choice. The first one is what a new player gets.
@@ -60,7 +62,7 @@ export function validateBuild(value: unknown): Build {
   }
   const car = isCar(input?.car) ? input.car : DEFAULT_BUILD.car;
   const setupOf = <T extends CarId>(id: T) => (SETUPS[id] as Setups[T][]).find(setup => setup === input?.setups?.[id]) ?? DEFAULT_BUILD.setups[id];
-  return { car, setups: { s15: setupOf("s15"), s70: setupOf("s70"), saga: setupOf("saga"), x50: setupOf("x50"), axia: setupOf("axia"), myvi: setupOf("myvi") }, parts, paint: PAINTS.some(p => p.color === input?.paint) ? input!.paint! : DEFAULT_BUILD.paint };
+  return { car, setups: { s15: setupOf("s15"), s70: setupOf("s70"), saga: setupOf("saga"), x50: setupOf("x50"), axia: setupOf("axia"), myvi: setupOf("myvi") }, parts, paint: isPaint(input?.paint) ? input.paint : DEFAULT_BUILD.paint };
 }
 export function selectedParts(build: Build) {
   const valid = validateBuild(build);

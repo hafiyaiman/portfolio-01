@@ -21,6 +21,19 @@ test('every option and paint survives', () => {
   assert.equal(digits.size, Object.keys(SETUPS).length);
 });
 
+test('a mixed colour reaches friends in a code the room server lets through', () => {
+  const parts = Object.fromEntries(CATEGORIES.map(category => [category, CATALOG[category].options.length - 1]));
+  for (const car of Object.keys(SETUPS)) for (const paint of ['#000000', '#ff7a12', '#0000fe', '#fffffe']) {
+    const build = { ...DEFAULT_BUILD, car, paint, ...(car === 's15' && { parts }) }, code = encodeBuild(build);
+    assert.match(code, /^\d{1,16}$/);
+    assert.equal(carIn(code), car);
+    assert.deepEqual(decodeBuild(code), build);
+  }
+  // The last bit of blue is left out.
+  assert.equal(decodeBuild(encodeBuild({ ...DEFAULT_BUILD, paint: '#ffffff' })).paint, '#fffffe');
+  assert.equal(decodeBuild('209999999').paint, DEFAULT_BUILD.paint);
+});
+
 test('a friend who still has the non-turbo S70 shows up in the S70', () => assert.deepEqual(decodeBuild('211'), decodeBuild('201')));
 
 test('anything else is the default car', () => {

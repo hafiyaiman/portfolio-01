@@ -26,6 +26,21 @@
 .paint > span { white-space: nowrap; display: flex; align-items: center; min-height: 26px; }
 .paint > svg { position: absolute; top: 6px; right: 12px; padding: 3px; background: var(--pick); color: var(--ink); }
 .paint:focus-visible::before, .paint.option:focus-visible::before { outline-color: #fff; outline-offset: 5px; }
+/* The seventh paint is the player's own, on a row to itself. */
+.paint:last-child { grid-column: 1 / -1; }
+.mixer { display: grid; gap: 10px; padding: 10px 6px 4px; }
+.slider { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
+.slider label { grid-column: 1 / -1; font-size: var(--size-note); font-weight: 600; color: var(--soft); }
+.slider input { appearance: none; width: 100%; min-width: 0; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; forced-color-adjust: none; }
+.slider input::-webkit-slider-runnable-track { height: 20px; background: var(--track); box-shadow: 0 0 0 2px var(--control-line); }
+.slider input::-moz-range-track { height: 20px; background: var(--track); box-shadow: 0 0 0 2px var(--control-line); }
+.slider input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 18px; height: 36px; margin-top: -8px; border: 3px solid var(--ink); border-radius: 0; background: var(--paper); box-shadow: 0 0 0 2px var(--paper); }
+.slider input::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 36px; border: 3px solid var(--ink); border-radius: 0; background: var(--paper); box-shadow: 0 0 0 2px var(--paper); }
+.slider input:hover::-webkit-slider-thumb { background: #fff; }
+.slider input:hover::-moz-range-thumb { background: #fff; }
+.slider input:focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
+.slider input:focus-visible::-webkit-slider-thumb, .slider input:active::-webkit-slider-thumb { background: var(--pick); }
+.slider input:focus-visible::-moz-range-thumb, .slider input:active::-moz-range-thumb { background: var(--pick); }
 .note { margin-top: 12px; }
 .foot { flex: 1; }
 .foot:last-child { flex: 2; font: 400 20px/1.1 var(--display); }
