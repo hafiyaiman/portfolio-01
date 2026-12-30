@@ -54,6 +54,26 @@ test('Space let go over a button still lets go of the handbrake', () => {
   stop();
 });
 
+test('B looks back while held and a pause clears the hold', () => {
+  const stop = listenToKeys();
+  try {
+    key('keydown', 'KeyB');
+    assert.equal(drivingInput.lookBack, true);
+    key('keyup', 'KeyB');
+    assert.equal(drivingInput.lookBack, false);
+    key('keydown', 'KeyB');
+    key('keydown', 'Escape');
+    assert.equal(store().paused, true);
+    assert.equal(drivingInput.lookBack, false);
+    useGameStore.setState({ paused: false });
+    win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyB', repeat: true }));
+    assert.equal(drivingInput.lookBack, false);
+  } finally {
+    useGameStore.setState({ paused: false });
+    stop();
+  }
+});
+
 test('X on the gamepad turns the radio once per press and is no handbrake', () => {
   const press = down => { pad = { id: 'Xbox', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down && i === 2, value: Number(down && i === 2) })) }; frame(1e6); };
   const stop = pollGamepad();

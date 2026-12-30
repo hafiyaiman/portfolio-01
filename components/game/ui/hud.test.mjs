@@ -77,6 +77,13 @@ test('a thumb keeps its pad until it slides onto another one', () => {
   assert.equal(padUnder(pads, 100, 45, 0), 1, 'slides across');
 });
 
+test('the Look Back button is shown only with the touch controls', () => {
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 720]]) {
+    assert.equal(style('.lookBack', width, height, true).display, 'grid');
+    assert.equal(style('.lookBack', width, height, false).display, 'none');
+  }
+});
+
 const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const luminance = rgb => rgb.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
 /** Contrast of white on a translucent #rrggbbaa backing over a white scene. */

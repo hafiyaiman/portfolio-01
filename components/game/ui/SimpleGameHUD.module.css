@@ -3,6 +3,7 @@
 .routeMessage { position: absolute; top: 24px; left: 24px; }
 /* Nothing of the drive shows on the picture of the first load. The menu may. */
 [data-cover] ~ .hud > :not([role=dialog]):not(.pause) { visibility: hidden; }
+[data-cover] ~ .hud > .lookBack { visibility: hidden; }
 .routeMessage p, .score, .toll p { text-shadow: var(--edge); }
 .pause { isolation: isolate; }
 .pause::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: #15252ca3; }
@@ -28,6 +29,7 @@
 .pause:active::before { background: #0b1417e6; box-shadow: inset 0 0 0 2px var(--pick); }
 .radio { right: 76px; }
 .radio[data-on] { color: var(--pick); }
+.lookBack { display: none; right: 128px; touch-action: none; user-select: none; }
 .corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .room, .fps, .enableSound { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border-radius: 16px; background: #15252ca3; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .enableSound { min-height: 32px; color: white; font-family: inherit; border: 0; pointer-events: auto; cursor: pointer; }
@@ -76,6 +78,7 @@
   .scoreNumber { font-size: 24px; }
   .pause { right: 16px; top: 18px; }
   .radio { right: 68px; }
+  .lookBack { right: 120px; }
   .corner { right: 12px; top: 67px; }
   .minimap { left: 8px; width: 130px; }
   .gauge { right: 8px; width: 170px; }
@@ -83,6 +86,7 @@
 }
 @media (pointer: coarse) {
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
+  .lookBack { display: grid; }
   .steering, .signals { display: flex; }
   .pedals { display: grid; }
   /* The map stands on the steering, the dial on the brake, beside the gas and the handbrake. */
@@ -104,6 +108,7 @@
   .corner { top: 18px; right: 78px; }
   .pause { top: 14px; }
   .radio { top: 64px; right: 24px; }
+  .lookBack { top: 64px; right: 76px; }
   /* Under the place name, clear of the dial. */
   .toll { top: 64px; left: 20px; transform: none; }
   .toll p { font-size: 12px; line-height: 1.3; text-wrap: balance; max-width: 170px; white-space: normal; }

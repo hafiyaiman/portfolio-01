@@ -10,6 +10,7 @@ import { keepInTunnel } from "./tunnelView";
 import { useCameraStore } from "./useCameraStore";
 import { isHunting } from "../hunt/huntControl";
 import { useGameStore } from "../stores/useGameStore";
+import { drivingInput } from "../physics/useDrivingInput";
 
 type OrbitControlsRef = ComponentRef<typeof OrbitControls>;
 
@@ -23,6 +24,7 @@ const HUNTED = { lower: 0.7, up: 0.7 };
 export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   const controls = useRef<OrbitControlsRef>(null);
   const reset = useRef(true);
+  const lookingBack = useRef(false);
   /** The distance chosen in the free view, while a tunnel wall holds the camera nearer. */
   const zoom = useRef(0);
   /** The camera behind the car turns with a drag while the car stands, and swings back once it drives. */
@@ -38,6 +40,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     desired: new Vector3(),
     look: new Vector3(),
     rotation: new Quaternion(),
+    previousCameraPosition: new Vector3(),
+    previousCameraRotation: new Quaternion(),
   });
 
   useEffect(() => {
@@ -74,7 +78,27 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     s.forward.set(0, 0, 1).applyQuaternion(s.rotation);
     s.forward.y = 0;
     s.forward.normalize();
-    const { speed, paused } = useGameStore.getState(), around = view.current === "around";
+    const { speed, paused, routeDistance } = useGameStore.getState();
+    if (!paused && (drivingInput.lookBack || drivingInput.lookBackButton)) {
+      if (!lookingBack.current) {
+        s.previousCameraPosition.copy(camera.position);
+        s.previousCameraRotation.copy(camera.quaternion);
+        lookingBack.current = true;
+      }
+      orbit.enabled = false;
+      camera.position.copy(s.position).addScaledVector(s.forward, 8.5);
+      camera.position.y += HEIGHT;
+      liftOverRoad(camera.position, routeDistance);
+      keepInTunnel(camera.position, s.position);
+      camera.lookAt(s.look.copy(s.position).addScaledVector(s.forward, -AHEAD));
+      return;
+    }
+    if (lookingBack.current) {
+      camera.position.copy(s.previousCameraPosition);
+      camera.quaternion.copy(s.previousCameraRotation);
+      lookingBack.current = false;
+    }
+    const around = view.current === "around";
     const looks = mode === "follow" && !paused && mayLook(speed, around);
     orbit.enabled = mode === "free" || looks;
     if (mode === "free") view.current = "behind";
@@ -95,7 +119,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       orbit.reset();
       camera.position.copy(s.position).addScaledVector(s.forward, -8.5);
       camera.position.y += height;
-      liftOverRoad(camera.position, useGameStore.getState().routeDistance);
+      liftOverRoad(camera.position, routeDistance);
       keepInTunnel(camera.position, s.position);
       orbit.target.copy(s.position);
       orbit.update();
@@ -112,13 +136,13 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
         .copy(s.position)
         .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)));
       s.desired.y += height;
-      liftOverRoad(s.desired, useGameStore.getState().routeDistance);
+      liftOverRoad(s.desired, routeDistance);
       keepInTunnel(s.desired, s.position);
       if (view.current === "returning") {
         s.delta.subVectors(camera.position, s.position);
         if (swingBack(s.delta, s.desired.sub(s.position), dt)) view.current = "behind";
         camera.position.copy(s.position).add(s.delta);
-        liftOverRoad(camera.position, useGameStore.getState().routeDistance);
+        liftOverRoad(camera.position, routeDistance);
         keepInTunnel(camera.position, s.position);
       } else camera.position.lerp(s.desired, 1 - Math.exp(-4 * Math.min(dt, 0.1)));
       orbit.target.copy(s.position);

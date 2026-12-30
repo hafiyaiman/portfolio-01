@@ -11,7 +11,8 @@ export type DrivingAction =
   | "right"
   | "handbrake"
   | "horn"
-  | "highBeam";
+  | "highBeam"
+  | "lookBack";
 
 export const drivingInput = {
   throttle: false,
@@ -21,6 +22,8 @@ export const drivingInput = {
   handbrake: false,
   horn: false,
   highBeam: false,
+  lookBack: false,
+  lookBackButton: false,
   // Analog inputs from controller:
   steerAxis: 0, // +1 (full left) to -1 (full right)
   throttleAxis: 0, // 0 to 1
@@ -38,6 +41,8 @@ export function clearDrivingInput() {
   drivingInput.handbrake = false;
   drivingInput.horn = false;
   drivingInput.highBeam = false;
+  drivingInput.lookBack = false;
+  drivingInput.lookBackButton = false;
   drivingInput.steerAxis = 0;
   drivingInput.throttleAxis = 0;
   drivingInput.brakeAxis = 0;
@@ -73,6 +78,7 @@ const bindings: Record<string, DrivingAction> = {
   Space: "handbrake",
   KeyH: "horn",
   KeyF: "highBeam",
+  KeyB: "lookBack",
 };
 
 export function useDrivingInput() {
@@ -101,6 +107,7 @@ export function listenToKeys() {
       return;
     }
     if (bindings[event.code]) {
+      if (down && event.code === "KeyB" && (event.repeat || event.ctrlKey || event.metaKey || event.altKey)) return;
       // Space presses a button that has the focus. Let go there, it still lets go of the handbrake.
       const pressesButton = event.target instanceof HTMLButtonElement && event.code === "Space";
       if (pressesButton && down) return;

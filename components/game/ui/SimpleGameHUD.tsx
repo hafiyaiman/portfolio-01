@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, type Ref } from "react";
-import { Pause, Users, Volume2 } from "lucide-react";
+import { Pause, Undo2, Users, Volume2 } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
-import { clearDrivingInput } from "../physics/useDrivingInput";
+import { clearDrivingInput, drivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
 import { MenuScreens } from "./MenuScreens";
@@ -248,6 +248,35 @@ function RacingTelemetry() {
   </>;
 }
 
+function LookBackButton() {
+  const release = () => { drivingInput.lookBackButton = false; };
+  useEffect(() => () => { drivingInput.lookBackButton = false; }, []);
+  return <button
+    type="button"
+    className={`${styles.pause} ${styles.lookBack}`}
+    aria-label="Hold to look back"
+    aria-keyshortcuts="B"
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drivingInput.lookBackButton = true;
+    }}
+    onPointerUp={release}
+    onPointerCancel={release}
+    onLostPointerCapture={release}
+    onBlur={release}
+    onKeyDown={event => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      event.preventDefault();
+      if (!event.repeat) drivingInput.lookBackButton = true;
+    }}
+    onKeyUp={event => {
+      if (event.key === " " || event.key === "Enter") release();
+    }}
+  ><Undo2 size={20} aria-hidden="true" /></button>;
+}
+
 export function SimpleGameHUD() {
   const paused = useGameStore(state => state.paused);
   const audioStatus = useAudioStore(state => state.status);
@@ -266,6 +295,7 @@ export function SimpleGameHUD() {
       <TollNotice />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause" title="Pause (Esc)"><Pause size={20} /></button>
       <RadioButton className={`${styles.pause} ${styles.radio}`} />
+      <LookBackButton />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
