@@ -4,6 +4,8 @@ import { create } from "zustand";
 import type { EmoteId } from "./emotes.ts";
 import type { Player } from "./protocol.ts";
 
+export type RoomEmote = { id: EmoteId; name: string; sequence: number };
+
 export type RoomStatus =
   | "solo"
   /** Opened a link, not joined yet. */
@@ -33,12 +35,12 @@ export type RoomState = {
   news: string;
   emotes: boolean;
   nextEmote: number;
-  emote: { id: EmoteId; name: string; sequence: number } | null;
+  carEmotes: Partial<Record<number, RoomEmote>>;
 };
 
 export const useRoomStore = create<RoomState>(() => ({
   status: "solo", code: null, slot: null, name: "", pingMs: null, players: [], news: "",
-  emotes: false, nextEmote: 0, emote: null,
+  emotes: false, nextEmote: 0, carEmotes: {},
 }));
 
 export const inRoom = (status: RoomStatus) => status === "joined" || status === "reconnecting";

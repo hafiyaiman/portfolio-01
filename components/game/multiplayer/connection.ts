@@ -122,23 +122,31 @@ function say(message: ClientMessage) {
 }
 
 let emoteSequence = 0;
-let emoteTimer: ReturnType<typeof setTimeout> | undefined;
+const emoteTimers = new Map<number, ReturnType<typeof setTimeout>>();
 let emoteCooldown: ReturnType<typeof setTimeout> | undefined;
 
-function showEmote(id: EmoteId, name: string) {
-  clearTimeout(emoteTimer);
-  set({ emote: { id, name, sequence: ++emoteSequence } });
-  emoteTimer = setTimeout(() => set({ emote: null }), EMOTE_DISPLAY_MS);
+function clearCarEmote(slot: number) {
+  clearTimeout(emoteTimers.get(slot));
+  if (!emoteTimers.delete(slot)) return;
+  const carEmotes = { ...get().carEmotes };
+  delete carEmotes[slot];
+  set({ carEmotes });
+}
+
+function showEmote(slot: number, id: EmoteId, name: string) {
+  clearTimeout(emoteTimers.get(slot));
+  set(({ carEmotes }) => ({ carEmotes: { ...carEmotes, [slot]: { id, name, sequence: ++emoteSequence } } }));
+  emoteTimers.set(slot, setTimeout(() => clearCarEmote(slot), EMOTE_DISPLAY_MS));
 }
 
 export function sendEmote(id: EmoteId) {
   const room = get(), now = net.now();
-  if (room.status !== "joined" || !room.emotes || now < room.nextEmote || socket?.readyState !== 1) return false;
+  if (room.status !== "joined" || room.slot === null || !room.emotes || now < room.nextEmote || socket?.readyState !== 1) return false;
   say({ t: "emote", id });
   clearTimeout(emoteCooldown);
   set({ nextEmote: now + EMOTE_COOLDOWN_MS });
   emoteCooldown = setTimeout(() => set({ nextEmote: 0 }), EMOTE_COOLDOWN_MS);
-  showEmote(id, "You");
+  showEmote(room.slot, id, "You");
   return true;
 }
 /** The car first, which may have changed just now. */
@@ -232,16 +240,20 @@ function receive(message: ServerMessage) {
     receiveRace(message.race);
   } else if (message.t === "scored") {
     hearRoomScore(message.race, message.news);
+  } else if (message.t === "emote") {
+    const player = remotes.get(message.slot)?.player;
+    if (player && get().status === "joined") showEmote(message.slot, message.id, player.name);
   } else if (message.t === "leave") {
     const gone = remotes.get(message.slot);
     remotes.delete(message.slot);
+    clearCarEmote(message.slot);
     set(({ players }) => ({ players: players.filter(({ slot }) => slot !== message.slot), ...(gone && { news: `${gone.player.name} left.` }) }));
-  } else if (message.t === "emote") {
-    const player = remotes.get(message.slot)?.player;
-    if (player && get().status === "joined") showEmote(message.id, player.name);
   } else {
     const { player } = message;
-    if (message.t === "join") remotes.delete(player.slot);
+    if (message.t === "join") {
+      remotes.delete(player.slot);
+      clearCarEmote(player.slot);
+    }
     addPlayer(player);
     set(({ players }) => ({
       players: [...players.filter(({ slot }) => slot !== player.slot), player].sort((a, b) => a.slot - b.slot),
@@ -256,12 +268,13 @@ function dropSocket(code?: number) {
   const old = socket;
   socket = null;
   clearTimeout(welcomeTimer);
+  emoteTimers.forEach(timer => clearTimeout(timer));
+  emoteTimers.clear();
+  clearTimeout(emoteCooldown);
   clearTimeout(pongTimer);
   pongTimer = undefined;
   burst.forEach(clearTimeout);
   burst = [];
-  clearTimeout(emoteTimer);
-  clearTimeout(emoteCooldown);
   remotes.clear();
   shown = false;
   if (!old) return;
@@ -283,7 +296,7 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, pingMs: null, players: [], emotes: false, nextEmote: 0, emote: null });
+  set({ status, slot: null, pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {} });
   receiveRace(null);
 }
 
@@ -291,7 +304,7 @@ function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, nextEmote: 0, emote: null, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }

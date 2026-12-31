@@ -14,6 +14,7 @@ import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
+import { LocalCarEmote } from "./ui/CarEmotes";
 import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
@@ -92,6 +93,7 @@ export default function GameCanvas() {
         <HuntDirector />
         <StateSender />
         <RemoteCars />
+        <LocalCarEmote />
       </Physics>
     </Suspense>
   </Canvas>

@@ -57,7 +57,7 @@ function setup(t) {
   return ms => { for (let i = 0; i < ms; i += 50) { clock += 50; t.mock.timers.tick(50); } };
 }
 
-test('room emotes require a compatible server and expire without replaying', t => {
+test('room emotes require a compatible server and expire by car', t => {
   const tick = setup(t);
   room.joinRoom(CODE);
   latest().welcome([ali]);
@@ -72,20 +72,27 @@ test('room emotes require a compatible server and expire without replaying', t =
   assert.equal(room.sendEmote('steady'), true);
   assert.equal(room.sendEmote('finish'), false);
   assert.deepEqual(socket.of('emote'), [{ t: 'emote', id: 'steady' }]);
-  assert.equal(useRoomStore.getState().emote.name, 'You');
+  const reactions = () => useRoomStore.getState().carEmotes;
+  assert.equal(reactions()[2].name, 'You');
 
   socket.say({ t: 'emote', slot: 0, id: 'toString' });
-  assert.equal(useRoomStore.getState().emote.id, 'steady');
+  assert.equal(reactions()[0], undefined);
+  tick(500);
   socket.say({ t: 'emote', slot: 0, id: 'tarik' });
-  assert.equal(useRoomStore.getState().emote.name, 'Ali');
-  assert.equal(useRoomStore.getState().emote.id, 'tarik');
-  tick(2200);
-  assert.equal(useRoomStore.getState().emote, null);
+  assert.equal(reactions()[0].name, 'Ali');
+  assert.equal(reactions()[0].id, 'tarik');
+  assert.equal(reactions()[2].id, 'steady');
+  tick(1700);
+  assert.equal(reactions()[2], undefined);
+  assert.equal(reactions()[0].id, 'tarik');
   assert.equal(room.sendEmote('finish'), false);
   tick(400);
   assert.equal(room.sendEmote('finish'), true);
+  socket.say({ t: 'leave', slot: 0 });
+  assert.equal(reactions()[0], undefined);
+  assert.equal(reactions()[2].id, 'finish');
   room.leaveRoom();
-  assert.equal(useRoomStore.getState().emote, null);
+  assert.deepEqual(reactions(), {});
   assert.equal(room.sendEmote('finish'), false);
 });
 
