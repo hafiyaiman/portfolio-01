@@ -95,7 +95,7 @@ test('the formula agrees with the recorded times', () => {
 
 - [ ] **Step 7: Set the limits** in the widest gaps near 800, 700 and 570, in whole tens. If a class has one car model only, move the nearest limit; if that does not help, use three classes.
 
-- [ ] **Step 8: Commit**, then **STOP. Show the user** the table: ride, three times, formula time, difference, points, class, with every ride marked that is over 5% off or measured in another class. Go on only when the user agrees. The numbers in the tasks below are today's; replace them by the agreed ones.
+- [ ] **Step 8: Commit**, then **STOP. Show the user** the table: ride, three times, formula time, difference, points, class, with every ride marked that is over 5% off or measured in another class. Go on only when the user agrees. Agreed on 2027-01-01; the numbers in the tasks below are the agreed ones.
 
 ---
 
@@ -112,7 +112,7 @@ export type Ride = { car: CarId; setup: SetupId };
 export const CLASSES = ["S", "A", "B", "C"] as const;
 export type CarClass = (typeof CLASSES)[number];
 export const POINTS: { [car in CarId]: Record<Setups[car], number> };
-export const LEAST: Record<CarClass, number>;            // { S: 800, A: 700, B: 570, C: 0 }
+export const LEAST: Record<CarClass, number>;            // { S: 800, A: 710, B: 640, C: 0 }
 export const RIDES: readonly Ride[];                     // cars in the order of SETUPS
 export const pointsOf: (ride: Ride) => number;
 export const classOf: (ride: Ride) => CarClass;
@@ -121,7 +121,7 @@ export const readRide: (car: unknown, setup: unknown) => Ride | null;
 export const ridesIn: (cls: CarClass | null) => Ride[];  // null: all
 export const nearestRide: (ride: Ride, cls: CarClass | null) => Ride;
 export const rideOf: (build: Build) => Ride;
-export const rideText: (ride: Ride) => string;           // "A 720"
+export const rideText: (ride: Ride) => string;           // "A 759"
 // fitCar.ts
 export function fitRide(ride: Ride): boolean;            // whether anything changed
 ```
@@ -327,7 +327,7 @@ popupText(race, now, own: Ride, offer: Ride)
   - With `useRoomStore.classes` false, `cls` is always null and neither class nor ride is sent.
 - [ ] **Step 2: Fail, implement, pass:** `T` with the five files.
 - [ ] **Step 3: The ride is fixed from joining to the end of the race** (Review Focus 4). `changeCar` already refuses while waiting and racing. Refuse saving another car or setup from the workshop in the same two states, with the notice `"Your car is fixed until this race is over."`; paint, parts and plate may be saved. Test in `changeCar.test.mjs`.
-- [ ] **Step 4: Race screen.** Rows in this order: Route, Class, Car, Setup. Class values: `Open to all`, `Class S` to `Class C`, with no Class row for drift or where the server is known not to have classes. The car shows its points: `Proton S70 R3 · A 720`. The line about the own best uses the setup's best in a class and the car's best in Open. The small leaderboard asks for the class.
+- [ ] **Step 4: Race screen.** Rows in this order: Route, Class, Car, Setup. Class values: `Open to all`, `Class S` to `Class C`, with no Class row for drift or where the server is known not to have classes. The car shows its points: `Proton S70 R3 · A 759`. The line about the own best uses the setup's best in a class and the car's best in Open. The small leaderboard asks for the class.
 - [ ] **Step 5: Invitation,** on the road and in menus: Join, a second button `Other car` where the class has more than one ride and the own ride does not fit, and Not now. On the road it is reached by touch and by the key `K`; not by a controller, whose D-pad can steer. A controller player joins in the offered car, or turns through the others in the menu.
 - [ ] **Step 6: Look at it** in the browser at 1280 x 720 and 568 x 320, by mouse, keyboard and touch: all rows fit, nothing overflows, each control changes something. Then `TYPES`, and commit `feat(game): race open to all or in one class`
 
@@ -357,8 +357,8 @@ popupText(race, now, own: Ride, offer: Ride)
 
 **Files:** Modify `garage/Garage.tsx`, `garage/CarScreen.tsx`, `components/game/README.md`
 
-- [ ] **Step 1: Workshop.** `Option` shows `rideText` beside each car (with its saved setup) and beside each setup. The facts beside the car get a row `Class`, `A 720`.
-- [ ] **Step 2: Change car.** The help line of each car names it: `Proton, 181 PS / 290 Nm, 7-speed dual clutch. Modded setup, A 720.`
+- [ ] **Step 1: Workshop.** `Option` shows `rideText` beside each car (with its saved setup) and beside each setup. The facts beside the car get a row `Class`, `A 759`.
+- [ ] **Step 2: Change car.** The help line of each car names it: `Proton, 181 PS / 290 Nm, 7-speed dual clutch. Modded setup, A 759.`
 - [ ] **Step 3: README.** A section "Car classes": the formula, the table, what to do for a new car (record its times, copy the number the test names), `scripts/class-times.mjs`, and server before website.
 - [ ] **Step 4: Together, on a local server with two browser pages:** a run alone; an Open race with a class S and a class C car; a race in class B where the second player has to take another car; the leaderboard afterwards, global and room, Open and B; and an old page (the build of `development`) in the same room.
 - [ ] **Step 5: All tests,** in parts side by side, `TYPES`, `npm run lint`, `npm run build`, and `scripts/class-times.mjs` without `--record`. Compare failures with those written down in Task 1.
