@@ -147,16 +147,22 @@ test('the longest messages from a page fit', () => {
 });
 
 test('the longest race and welcome stay small enough', () => {
-  const name = 'Sixteen letters!', long = 12345.678901234567;
-  const racers = Array.from({ length: 8 }, (_, grid) => ({ grid, slot: grid, name, progress: long, points: long, time: 1234567.8901234567, outcome: 'finished', car: 'civic', setup: 'modded', mode: 'arcade' }));
-  const race = { id: 4294967295, kind: 'time', route: 'downhill', road: 'wet', phase: 'finished', by: name, closes: 4294967295, go: 4294967295, racers };
-  const evening = Array.from({ length: 16 }, () => ({ grid: null, name, points: 1000, added: 100 })), hits = racers.map(({ grid }) => ({ grid, got: 1000, gave: 1000 }));
-  const players = racers.slice(1).map(({ slot }) => ({ slot, name, build: '1'.repeat(16), plate: 'ABCDEFGHIJ' }));
-  for (const longest of [{ ...race, cls: 'S' }, { ...race, kind: 'pack', route: 'loop', evening, hits }]) {
-    for (const message of [{ t: 'race', race: longest }, { t: 'welcome', slot: 0, players, race: longest, emotes: true, classes: true }]) {
-      const text = JSON.stringify(message);
-      assert.ok(text.length < 4096, `${message.t} ${longest.kind}: ${text.length}`);
-      assert.deepEqual(parseServerMessage(text), message);
+  // Names are counted in code points, so these take twice the room of plain letters on the wire.
+  for (const name of ['\u{20BB7}'.repeat(16), '"'.repeat(16)]) {
+    const long = 12345.678901234567, clock = 4294967295;
+    const plain = Array.from({ length: 8 }, (_, grid) => ({ grid, slot: grid, name, progress: long, points: 1234567.8901234567, time: 1234567.8901234567, outcome: 'finished' }));
+    const base = { id: clock, route: 'downhill', road: 'wet', phase: 'finished', by: name, closes: clock, go: clock };
+    const evening = Array.from({ length: 16 }, () => ({ grid: null, name, points: 1000, added: 100 })), hits = plain.map(({ grid }) => ({ grid, got: 1000, gave: 1000 }));
+    // A pack race never carries car, setup or mode.
+    const pack = { ...base, kind: 'pack', route: 'loop', racers: plain, evening, hits };
+    const timed = { ...base, kind: 'time', cls: 'S', racers: plain.map(racer => ({ ...racer, car: 'civic', setup: 'modded', mode: 'arcade' })) };
+    const players = plain.slice(1).map(({ slot }) => ({ slot, name, build: '1'.repeat(16), plate: 'ABCDEFGHIJ' }));
+    for (const race of [pack, timed]) {
+      for (const message of [{ t: 'race', race }, { t: 'welcome', slot: 0, players, race, emotes: true, classes: true }]) {
+        const text = JSON.stringify(message);
+        assert.ok(text.length < 4096, `${message.t} ${race.kind} ${name}: ${text.length}`);
+        assert.deepEqual(parseServerMessage(text), message);
+      }
     }
   }
 });

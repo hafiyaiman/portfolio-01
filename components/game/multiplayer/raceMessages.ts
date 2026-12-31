@@ -37,6 +37,7 @@ export type Racer = {
   /** Milliseconds from Go. */
   time: number | null;
   outcome: Outcome;
+  /** This, `setup` and `mode` are left out in a pack race, whose message is long already. */
   car?: CarId;
   setup?: SetupId;
   /** The easiest one used, told once finished. */
