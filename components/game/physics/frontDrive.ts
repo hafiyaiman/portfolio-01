@@ -197,6 +197,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     }
     this.steer += clamp(aim - this.steer, -rate * dt, rate * dt);
     this.suspend(body, world, rapier);
+    const lifted = aided ? this.lifted() : 0;
     this.aids.abs = this.aids.stability = false;
 
     // How fast the car should turn for this steering, within what the tires can hold.
@@ -332,7 +333,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
       wheel.omega = clamp(omega, -250, 250);
       fx -= clamp(along * 30, -wheel.load * 0.012, wheel.load * 0.012);
       body.applyImpulseAtPoint(this.impulse.copy(wheel.forward).multiplyScalar(fx * dt), wheel.point, true);
-      body.applyImpulseAtPoint(this.impulse.copy(wheel.right).multiplyScalar(fy * dt), this.origin.copy(wheel.point).addScaledVector(this.up, setup.rollCenter), true);
+      body.applyImpulseAtPoint(this.impulse.copy(wheel.right).multiplyScalar(fy * dt), this.sidePoint(wheel, setup.rollCenter, lifted), true);
       this.tireSlip += clamp((Math.abs(across) + Math.abs(spec.radius * wheel.omega - along) * 0.3) / 9, 0, 1) / 4;
     });
 

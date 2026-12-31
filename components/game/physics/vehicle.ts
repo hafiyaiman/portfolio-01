@@ -8,6 +8,9 @@ export const clamp = (v: number, lo: number, hi: number) =>
 /** In a straight line the brake pedal pulls this much harder than the tires really could. */
 const BRAKE_BITE = 0.07;
 
+/** Share of the load that has moved to the wheels of one side when the others are about to leave the road. */
+const LIFTING = 0.9;
+
 /** Sizes, weights and springs of a car. Pairs are front, then rear. */
 export type CarSpec = {
   mass: number;
@@ -134,6 +137,20 @@ export abstract class Vehicle {
   /** How much of the grip along the car the brake pedal finds. Nothing extra in a bend, where a lighter tail would come round. */
   protected brakeBite() {
     return 1 + BRAKE_BITE * (1 - clamp(Math.abs(this.angular.dot(this.up)) * this.speed / 3, 0, 1));
+  }
+
+  /** From 0 on all wheels to 1 when one side carries the whole car. */
+  protected lifted() {
+    const [a, b, c, d] = this.wheels, left = a.load + c.load, right = b.load + d.load;
+    return left + right < 1 ? 0 : clamp((Math.abs(left - right) / (left + right) - LIFTING) / (1 - LIFTING), 0, 1);
+  }
+
+  /** Where a tire's side force meets the body: `rollCenter` above the road. As the inner wheels lift it moves up to the
+   *  middle of the mass, where it still steers but tips the car no further, and the weight sets the car down again.
+   *  The easier settings corner harder than real tires, so without this a car knocked onto two wheels would roll over. */
+  protected sidePoint(wheel: Wheel, rollCenter: number, lifted: number) {
+    const above = this.arm.copy(this.com).sub(wheel.point).dot(wheel.normal) - rollCenter * this.up.dot(wheel.normal);
+    return this.origin.copy(wheel.point).addScaledVector(this.up, rollCenter).addScaledVector(wheel.normal, Math.max(0, above) * lifted);
   }
 
   /** Stops everything that turns, for a car that is put somewhere else. */

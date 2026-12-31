@@ -15,6 +15,8 @@ import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
 import type { CellEntry, Wanted, WorldManifest } from "./cells";
 import { CellStreamer, type CellData } from "./CellStreamer";
+import { worldGap } from "../breakaway/breakControl";
+import { openWorld } from "../breakaway/openWorld";
 import { fetchBytes } from "./fetchBytes";
 import { groundNotReady, worldGround } from "./ground";
 import { mergeGround, planMeshes, RAILS, ROADSIDE, TOLL_PLAZA, type MeshPlan } from "./mergeGround";
@@ -212,11 +214,20 @@ export function WorldCells({ children, start, onReadyChange, onComplete, world, 
     const ready = (x: number, z: number) => !useGameStore.getState().loading && current.groundReady(x, z);
     streamer.current = current;
     if (world) worldGround.ready = ready;
+    let mend = () => {};
+    const open: typeof worldGap.open = ({ line }) => {
+      const opened = openWorld(cells.values(), line, { world: world!, rapier: rapier! });
+      mend = opened.mend;
+      return opened.pieces;
+    };
+    const close = () => { mend(); mend = () => {}; };
+    if (world && rapier) Object.assign(worldGap, { open, mend: close });
     invalidate();
     return () => {
       current.dispose();
       streamer.current = null;
       if (worldGround.ready === ready) worldGround.ready = groundNotReady;
+      if (worldGap.open === open) Object.assign(worldGap, { open: () => [], mend: () => {} });
     };
   }, [manifest, materials, world, rapier, invalidate]);
 

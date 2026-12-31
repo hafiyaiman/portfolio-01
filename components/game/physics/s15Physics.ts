@@ -239,6 +239,7 @@ export class S15Vehicle extends Vehicle {
       steerSpeed * dt,
     );
     this.suspend(body, world, rapier);
+    const lifted = level === "pro" ? 0 : this.lifted();
 
     const ratio =
       input.gear === 0 ? 0 : input.gear === -1
@@ -368,7 +369,7 @@ export class S15Vehicle extends Vehicle {
       body.applyImpulseAtPoint(this.impulse.copy(wheel.forward).multiplyScalar(fx * dt), wheel.point, true);
       body.applyImpulseAtPoint(
         this.impulse.copy(wheel.right).multiplyScalar(fy * dt),
-        this.origin.copy(wheel.point).addScaledVector(this.up, setup.rollCenter),
+        this.sidePoint(wheel, setup.rollCenter, lifted),
         true,
       );
       this.tireSlip +=

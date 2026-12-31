@@ -13,6 +13,8 @@ import { CableCars } from "./environment/CableCars";
 import { RoofCircuit } from "./environment/RoofCircuit";
 import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
+import { Memorials } from "./breakaway/Memorials";
+import { Wreckage } from "./breakaway/Wreckage";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
 import { LocalCarEmote } from "./ui/CarEmotes";
@@ -94,6 +96,8 @@ export default function GameCanvas() {
           <RoadBillboards />
           <FinishLine />
           <PackField />
+          <Memorials />
+          <Wreckage />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <RaceDirector />

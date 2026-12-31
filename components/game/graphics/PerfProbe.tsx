@@ -8,6 +8,7 @@ import { roofSurface } from "../environment/roofStrip";
 import { roadSurfaceHeightAt } from "../environment/track";
 import { carBody } from "../physics/carBody";
 import { PHYSICS_DT } from "../physics/driftMath";
+import { routeFrame } from "../environment/route";
 import { placeCar } from "../physics/placeCar";
 import type { WeatherChoice } from "../weather/skies";
 import { useWeatherStore } from "../weather/useWeatherStore";
@@ -35,6 +36,8 @@ type PerfApi = {
   teleport: (distance: number, way?: 1 | -1) => void;
   /** Puts the car anywhere on asphalt, such as the car park at the Papan Suhu, looking along a compass bearing in degrees. With `roof` it stands on the deck of the roof car park, or on that floor below it. */
   park: (x: number, z: number, bearing: number, roof?: boolean | number) => void;
+  /** Throws the car at the divider beside a distance, on the right hand (1) or the left (-1), at a speed in km/h. */
+  crash: (distance: number, side: 1 | -1, kmh?: number) => void;
   /** Stops time at an hour in Malaysia, 0 to 24, with this much kabus at the top, 0 to 1. */
   pretend: (hour: number, kabus: number, choice?: WeatherChoice) => void;
   /** Moves the car along the centreline at a speed in m/s and records it. A negative speed
@@ -152,6 +155,17 @@ function ActiveProbe() {
         body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
         body.setLinvel({ x: 0, y: 0, z: 0 }, true);
         body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        recenterCamera();
+      },
+      crash: (distance, side, kmh = 150) => {
+        const body = carBody.current;
+        if (!body || gliding.current) throw new Error("The car is not free.");
+        placeCar(distance, 0, 1, true);
+        const { point, tangent, right } = routeFrame(distance), turn = 28 * Math.PI / 180, speed = kmh / 3.6;
+        const x = tangent.x * Math.cos(turn) + right.x * side * Math.sin(turn), z = tangent.z * Math.cos(turn) + right.z * side * Math.sin(turn), half = Math.atan2(x, z) / 2;
+        body.setTranslation({ x: point.x + right.x * side * 4, y: point.y + carBody.cgHeight + 0.15, z: point.z + right.z * side * 4 }, true);
+        body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
+        body.setLinvel({ x: x * speed, y: tangent.y * speed, z: z * speed }, true);
         recenterCamera();
       },
       pretend: (hour, kabus, choice = "real") => {
