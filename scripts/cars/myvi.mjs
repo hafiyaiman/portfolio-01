@@ -120,7 +120,7 @@ export default {
   tire: 'CAR_TYRE', tireWidth: 0.185,
   /** The painted shell and its published width. The mirrors are of another material. */
   shell: mesh => mesh.material === '00 - BODY', width: 1.735,
-  plate: mesh => mesh.material === 'plates', letters: 'MYVI',
+  plate: mesh => mesh.material === 'plates',
   // Simpler cars let the shape of paint and windows go before their shading: bent light shows as dents and dark spots.
   levels: {
     full: {

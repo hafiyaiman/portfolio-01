@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { carIn } from "../components/game/garage/buildCode.ts";
 import type { CarId } from "../components/game/garage/catalog.ts";
+import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
 import type { Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
@@ -135,7 +136,7 @@ function isSilent(socket: WebSocket) {
   return typeof since === "number" && Date.now() - since > HELLO_WITHIN_MS;
 }
 /** What others may know. The token and the key stay here. */
-const playerOf = ({ slot, name, build }: Seat): Player => ({ slot, name, build });
+const playerOf = ({ slot, name, build, plate }: Seat): Player => ({ slot, name, build, ...(plate && { plate }) });
 
 function send(socket: WebSocket, message: ServerMessage | ArrayBuffer) {
   try {
@@ -205,7 +206,7 @@ export class Scores extends DurableObject<Env> {
 
 /** One room. It keeps nothing but the sockets, the race and the results of its races, so it can sleep whenever nobody sends. */
 export class Room extends DurableObject<Env> {
-  private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit }>();
+  private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit; nextEmote: number }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
   private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"), this.ctx.storage.kv.get<Evening>("evening"));
@@ -384,7 +385,7 @@ export class Room extends DurableObject<Env> {
     if (attached(socket) === REFUSED) return;
     let limit = this.limits.get(socket);
     // A new build makes every other player put a car together, so there are few of those.
-    if (!limit) this.limits.set(socket, (limit = { all: new MessageLimit(), profiles: new MessageLimit(1, 20) }));
+    if (!limit) this.limits.set(socket, (limit = { all: new MessageLimit(), profiles: new MessageLimit(1, 20), nextEmote: 0 }));
     if (!limit.all.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
 
     const seat = seatOf(socket);
@@ -406,16 +407,23 @@ export class Room extends DurableObject<Env> {
       await this.join(socket, message);
     } else {
       if (!seat) return this.refuse(socket, CLOSE.invalid, "invalid");
+      if (message.t === "emote") {
+        const now = Date.now();
+        if (now < limit.nextEmote) return;
+        limit.nextEmote = now + EMOTE_DISPLAY_MS;
+        this.tellOthers(socket, { ...message, slot: seat.slot });
+        return;
+      }
       const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
       if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
       if (message.t !== "profile") return this.hearRace(socket, seat, message);
-      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build };
+      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build, plate: message.plate };
       socket.serializeAttachment(changed);
       this.tellOthers(socket, { t: "profile", player: playerOf(changed) });
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, race, key, wet, packs }: { token: string; name: string; build: string; race?: number; key?: string; wet?: true; packs?: true }) {
+  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -431,11 +439,11 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat) });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true });
     if (seat.packs && this.race.packs) send(socket, { t: "packs", packs: this.race.packs });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();

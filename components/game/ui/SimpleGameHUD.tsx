@@ -38,6 +38,7 @@ import { hudInterval, writeAttribute, writeText } from "./hudWrite";
 import { localCar } from "../multiplayer/localCar";
 import { HIGH_BEAM } from "./highBeamSign";
 import styles from "./SimpleGameHUD.module.css";
+import { EmoteButton, RoomEmotes } from "./RoomEmotes";
 
 // The round map's line is redrawn before the car reaches the end of it.
 const MAP_REACH = 450, MAP_REDRAW = 100;
@@ -298,7 +299,7 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
 }
 
 export function SimpleGameHUD() {
-  const paused = useGameStore(state => state.paused);
+  const paused = useGameStore(state => state.paused), loading = useGameStore(state => state.loading);
   const manual = useShiftsByHand();
   const touchLayout = useTouchLayout(), touch = useTouch();
   const dress = (id: Control) => ({ style: touch ? placeOf(id, touchLayout) : undefined });
@@ -326,8 +327,10 @@ export function SimpleGameHUD() {
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
+        <EmoteButton />
       </div>
       <RadioDial />
+      <RoomEmotes />
       <RaceHud />
       <PackHud />
       <HuntHud />
@@ -336,6 +339,6 @@ export function SimpleGameHUD() {
     </>}
     {/* The menu hides this one from screen readers and has its own. */}
     <p className="sr-only" role="status">{news}</p>
-    {paused && <MenuScreens root={<PauseMenu />} />}
+    {paused && <MenuScreens root={loading ? null : <PauseMenu />} />}
   </div>;
 }

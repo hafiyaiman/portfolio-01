@@ -2,7 +2,7 @@
 // @refresh reset
 
 import { LoadingSign } from "./ui/LoadingSign";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
@@ -14,6 +14,7 @@ import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
+import { LocalCarEmote } from "./ui/CarEmotes";
 import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
@@ -23,11 +24,15 @@ import { PackField } from "./packs/PackField";
 import { FinishLine } from "./race/FinishLine";
 import { RaceDirector } from "./race/RaceDirector";
 import { useGameStore } from "./stores/useGameStore";
+import { Curtain } from "./graphics/Curtain";
 import { FrameDriver } from "./graphics/FrameDriver";
 import { Lighting } from "./graphics/Lighting";
 import { PerfProbe } from "./graphics/PerfProbe";
 import { Forest } from "./world/Forest";
 import { StreamedWorld } from "./world/StreamedWorld";
+
+/** Milliseconds that the picture waits for the farther road, once the car could go. */
+const LONGEST_WAIT = 4000;
 
 function LoadingWorld({ full }: { full: boolean }) {
   const { name } = carOf(useGarageStore(state => state.build));
@@ -45,8 +50,19 @@ export default function GameCanvas() {
   const route = useMemo(() => ({ ...spawnFrame(start, resumeAt), nearestFrame: nearestRoute }), [start, resumeAt]);
   const [hidden, setHidden] = useState(false);
   const [groundReady, setGroundReady] = useState(false);
-  const [seen, setSeen] = useState(false);
-  if (groundReady && !seen) setSeen(true);
+  const [curtain, setCurtain] = useState<"loading" | "drawing" | "open">("loading"), seen = curtain === "open";
+  const [viewReady, setViewReady] = useState(false);
+  const [lift] = useState(() => ({ view: () => setViewReady(true), draw: () => setCurtain("drawing"), open: () => setCurtain("open") }));
+  useEffect(() => {
+    if (!groundReady) return;
+    const timer = setTimeout(lift.view, LONGEST_WAIT);
+    return () => clearTimeout(timer);
+  }, [groundReady, lift]);
+  useLayoutEffect(() => {
+    useGameStore.setState({ loading: !seen });
+    // Whoever left while it loaded finds the car waiting. Measurements run without the focus.
+    if (seen && !document.hasFocus() && !new URLSearchParams(window.location.search).has("perf")) useGameStore.getState().setPaused(true);
+  }, [seen]);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
     update();
@@ -59,12 +75,13 @@ export default function GameCanvas() {
   // React Three Fiber from resetting that resolution on each render.
   return <><Canvas dpr={0} shadows="percentage" frameloop={live || hidden ? "never" : "demand"} camera={{ fov: 58, near: 0.1, far: 750 }} gl={{ antialias: false, powerPreference: "high-performance" }} fallback={<div className="p-12 text-white">WebGL is unavailable. Enable hardware acceleration and reload.</div>}>
     <FrameDriver driving={live} />
+    {!seen && <Curtain loaded={groundReady && viewReady} onDraw={lift.draw} onOpen={lift.open} />}
     <Suspense fallback={null}>
       {/* Physics/interpolation must finish before the follow camera (-2) and controls (-1). */}
       <Physics updatePriority={-3} timeStep={PHYSICS_DT} paused={paused || hidden} gravity={[0, -9.81, 0]}>
         <PerfProbe />
-        <Lighting />
-        <StreamedWorld start={route.spawn} onReadyChange={setGroundReady}>
+        <Lighting waiting={curtain === "loading"} />
+        <StreamedWorld start={route.spawn} onReadyChange={setGroundReady} onComplete={lift.view}>
           <Forest />
           <TollGates />
           <SuhuScreen />
@@ -78,10 +95,11 @@ export default function GameCanvas() {
         <HuntDirector />
         <StateSender />
         <RemoteCars />
+        <LocalCarEmote />
       </Physics>
     </Suspense>
   </Canvas>
     {/* Also shown when the road ahead loads too slowly and the car has to wait. */}
-    {!groundReady && <LoadingWorld full={!seen} />}
+    {(!seen || !groundReady) && <LoadingWorld full={!seen} />}
   </>;
 }

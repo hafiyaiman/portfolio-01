@@ -3,14 +3,16 @@ import { CARS } from "../garage/cars";
 import type { CarId } from "../garage/catalog";
 import { buildOf, listener, net, remotes, serverClock, type Remote } from "../multiplayer/connection";
 import { localCar } from "../multiplayer/localCar";
+import { useGameStore } from "../stores/useGameStore";
 import { nearest } from "../multiplayer/remoteView";
 import { since } from "../multiplayer/serverClock";
+import { sirenPitch } from "./siren";
 import { steadyFilter } from "./steadyFilter";
 import { ENGINE, hear, HORN, loudness, MOST_ENGINES, slideNoise } from "./hearing";
 
 /** Two notes in Hz, as a real pair of horns. One pair per kind of car, to tell them apart. */
-const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554] };
-const HORN_LEVEL = 0.6, ENGINE_LEVEL = 0.9, TIRE_LEVEL = 0.9;
+const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554], civic: [392, 494] };
+const HORN_LEVEL = 0.6, SIREN_LEVEL = 0.5, ENGINE_LEVEL = 0.9, TIRE_LEVEL = 0.9;
 /** A horn must not hang on after the connection stalls. */
 const HORN_SILENT_AFTER = 1200;
 const FADE = 0.25;
@@ -67,6 +69,49 @@ class Horn {
   }
 }
 
+/** Costs nothing while it is quiet, like the horn. */
+class SirenSound {
+  private playing: { note: OscillatorNode; gain: GainNode; tone: BiquadFilterNode; since: number } | null = null;
+  private context: AudioContext;
+  private output: AudioNode;
+
+  constructor(context: AudioContext, output: AudioNode) {
+    this.context = context;
+    this.output = output;
+  }
+
+  play(on: boolean, volume = 1, pitch = 1, distance = 0) {
+    if (!on) return this.stop();
+    const { context } = this;
+    if (!this.playing) {
+      const note = context.createOscillator(), tone = steadyFilter(context), gain = context.createGain();
+      note.type = "triangle";
+      note.frequency.value = sirenPitch(0) * pitch;
+      // The narrow voice of a horn loudspeaker.
+      tone.type = "bandpass";
+      tone.frequency.value = 1500;
+      tone.Q.value = 0.8;
+      gain.gain.value = 0;
+      note.connect(tone).connect(gain).connect(this.output);
+      note.start();
+      this.playing = { note, gain, tone, since: context.currentTime };
+    }
+    const { note, gain, tone, since } = this.playing;
+    glide(context, note.frequency, sirenPitch(context.currentTime - since) * pitch, 0.012);
+    glide(context, tone.frequency, 1500 / (1 + distance / 300));
+    glide(context, gain.gain, SIREN_LEVEL * volume, 0.03);
+  }
+
+  stop() {
+    if (!this.playing) return;
+    const { note, gain, tone } = this.playing, { context } = this;
+    this.playing = null;
+    glide(context, gain.gain, 0, 0.05);
+    note.onended = () => { for (const node of [note, tone, gain]) node.disconnect(); };
+    note.stop(context.currentTime + FADE);
+  }
+}
+
 type Engine = { firing: OscillatorNode; tone: BiquadFilterNode; gain: GainNode; tire: { source: AudioBufferSourceNode; gain: GainNode } | null };
 
 /** One friend's car. */
@@ -75,6 +120,7 @@ class FriendVoice {
   private context: AudioContext;
   private pan: StereoPannerNode;
   private horn: Horn;
+  private siren: SirenSound;
   private engine: Engine | null = null;
 
   constructor(context: AudioContext, output: AudioNode, remote: Remote) {
@@ -83,14 +129,16 @@ class FriendVoice {
     this.pan = context.createStereoPanner();
     this.pan.connect(output);
     this.horn = new Horn(context, this.pan);
+    this.siren = new SirenSound(context, this.pan);
   }
 
-  update(wave: PeriodicWave, tireLoop: AudioBuffer | undefined, engineOn: boolean, hornOn: boolean) {
+  update(wave: PeriodicWave, tireLoop: AudioBuffer | undefined, engineOn: boolean, hornOn: boolean, sirenOn: boolean) {
     const { context, remote: { track, pose, player } } = this, state = track.latest!;
     const id = buildOf(player)?.car ?? "s15", { quiet, spec, engine: { cylinders } } = CARS[id];
     const { distance, pan, pitch } = hear(listener, localCar.state.velocity, pose, scratch);
     glide(context, this.pan.pan, pan);
     this.horn.play(hornOn && distance < HORN.range, id, loudness(distance, HORN), pitch, distance);
+    this.siren.play(sirenOn && distance < HORN.range, loudness(distance, HORN), pitch, distance);
 
     if (!engineOn) return this.stopEngine();
     const engine = (this.engine ??= this.startEngine(wave, state.rpm)), near = loudness(distance, ENGINE);
@@ -143,6 +191,7 @@ class FriendVoice {
 
   dispose() {
     this.horn.stop();
+    this.siren.stop();
     this.stopEngine();
     setTimeout(() => this.pan.disconnect(), FADE * 2000);
   }
@@ -153,6 +202,7 @@ export class RoomSound {
   private context: AudioContext;
   private output: AudioNode;
   private own: Horn;
+  private ownSiren: SirenSound;
   private wave: PeriodicWave;
   private voices = new Map<number, FriendVoice>();
 
@@ -160,12 +210,14 @@ export class RoomSound {
     this.context = context;
     this.output = output;
     this.own = new Horn(context, output);
+    this.ownSiren = new SirenSound(context, output);
     const harmonics = new Float32Array([0, 1, 0.82, 0.32, 0.16, 0.08, 0.12, 0.05, 0.07, 0.03, 0.05, 0.02, 0.03]);
     this.wave = context.createPeriodicWave(new Float32Array(harmonics.length), harmonics);
   }
 
   update(ownCar: CarId, friends: boolean, tireLoop: AudioBuffer | undefined) {
     this.own.play(localCar.state.horn, ownCar);
+    this.ownSiren.play(localCar.state.siren === 2 && !useGameStore.getState().paused);
 
     const now = serverClock.now(net.now()), near: [number, number][] = [], audible = new Set<number>();
     if (friends) for (const [slot, { track, pose }] of remotes) {
@@ -185,7 +237,7 @@ export class RoomSound {
       const remote = remotes.get(slot)!, state = remote.track.latest!;
       let voice = this.voices.get(slot);
       if (!voice) this.voices.set(slot, (voice = new FriendVoice(this.context, this.output, remote)));
-      voice.update(this.wave, tireLoop, engines.has(slot), state.horn && since(now, state.time) < HORN_SILENT_AFTER);
+      voice.update(this.wave, tireLoop, engines.has(slot), state.horn && since(now, state.time) < HORN_SILENT_AFTER, state.siren === 2 && since(now, state.time) < HORN_SILENT_AFTER);
     }
   }
 }

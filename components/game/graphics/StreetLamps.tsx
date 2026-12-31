@@ -8,6 +8,11 @@ import { carBody } from "../physics/carBody";
 import { localCar } from "../multiplayer/localCar";
 import { tunnelAt } from "../environment/resortRoads";
 import { addTail, showGlints } from "./wetRoad";
+import { addBeacon, BeaconCast } from "./beaconCast";
+import { carOf } from "../garage/cars";
+import { isPolice } from "../garage/catalog";
+import { useGarageStore } from "../garage/useGarageStore";
+import { fogDensity } from "../multiplayer/friendLights";
 import { streetLamps } from "../hunt/darkLamps";
 import type { SkyUniforms } from "./Sky";
 
@@ -78,6 +83,12 @@ function shineBack() {
   for (const side of [-LAMP.side, LAMP.side]) addTail(place, turn, LAMP.back + carBody.middle, LAMP.up, strength, side);
 }
 
+/** The roof lights of the player's own police car. */
+function flashRoof() {
+  const body = carBody.current, { build } = useGarageStore.getState();
+  if (body && isPolice(build)) addBeacon(place.copy(body.translation()), turn.copy(body.rotation()), carOf(build), localCar.state.siren);
+}
+
 function createGlow(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
@@ -101,7 +112,9 @@ export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; ancho
     return { heads: new Float32Array(heads), geometry, all, lit };
   }, [json]);
   const [material] = useState(() => createGlow(uniforms));
+  const [beacons] = useState(() => new BeaconCast());
   const [night, setNight] = useState(false);
+  useEffect(() => () => beacons.dispose(), [beacons]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
   // A hunt puts some of them out.
@@ -111,9 +124,11 @@ export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; ancho
   }, [heads, all, lit, material]);
 
   // After the follow camera (-2) and the air (-0.5).
-  useFrame(({ camera, gl }, dt) => {
+  useFrame(({ camera, gl, scene }, dt) => {
     if (daylight.night > 0 !== night) setNight(!night);
     if (!anchor && daylight.night > 0) shineBack();
+    if (!anchor) flashRoof();
+    beacons.show(camera, fogDensity(scene));
     showGlints(camera.position, daylight.night);
     if (daylight.night === 0) return;
     shine(camera, heads, nightUniforms.uLamps.value, dt, anchor);
@@ -121,5 +136,8 @@ export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; ancho
   }, -0.4);
 
   // Before the wisps, so that kabus lies over them.
-  return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={-2} visible={night} />;
+  return <>
+    <points geometry={geometry} material={material} frustumCulled={false} renderOrder={-2} visible={night} />
+    <primitive object={beacons.glare} dispose={null} />
+  </>;
 }

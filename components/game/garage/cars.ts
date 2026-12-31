@@ -3,12 +3,16 @@ import type { CarDetail } from "../models/mergeCar.ts";
 import { S15, S15Vehicle } from "../physics/s15Physics.ts";
 import { FrontDriveVehicle, type FrontDriveCar } from "../physics/frontDrive.ts";
 import { AXIA, MYVI, SAGA, X50 } from "../physics/malaysianCars.ts";
+import { CIVIC } from "../physics/civicPhysics.ts";
 import { S70 } from "../physics/s70Physics.ts";
 import type { CarSpec, Vehicle } from "../physics/vehicle.ts";
 import type { Build, CarId, SetupId } from "./catalog.ts";
 
 type Size = [x: number, y: number, z: number];
 type Engine = { name: string; detail: string; redline: number; cylinders: 3 | 4 };
+
+/** Middle of a number plate, from the ground under the middle of the mass, and how far its top leans to the car, in radians. */
+export type PlateSpot = { y: number; z: number; lean: number };
 
 /** Everything that differs from car to car. */
 export type Car = {
@@ -28,6 +32,10 @@ export type Car = {
   files: Record<CarDetail, string[]>;
   /** Name of the material that takes the chosen paint. */
   paint: string;
+  /** Where the number plates go, one front place for each front bumper. The Civic has them in its model instead. scripts/build-cars.mjs prints the places of the originals. */
+  plates?: { width: number; front: PlateSpot[]; rear: PlateSpot };
+  /** It can wear a livery. This is the place of its roof lights, which only the police livery has. */
+  police?: { x: number; y: number; z: number };
   bodyScale: Size;
   wheelScale: Size;
   /** Middle of the body along its length, from the middle of the mass. */
@@ -75,10 +83,11 @@ export const CARS: Record<CarId, Car> = {
     middle: 0,
     floor: { half: [0.78, 0.12, 2.05], y: -0.07 }, cabin: { half: [0.63, 0.2, 1], y: 0.42, z: -0.1 },
     beam: { y: 0.606, z: 2.035 },
+    plates: { width: 0.46, front: [{ y: 0.47, z: 2.185, lean: 0.08 }, { y: 0.49, z: 2.245, lean: 0.08 }, { y: 0.47, z: 2.245, lean: 0.08 }, { y: 0.51, z: 2.215, lean: 0.08 }], rear: { y: 0.5, z: -2.258, lean: 0 } },
     drifts: true, aids: false, quiet: false,
   },
   s70: {
-    ...frontDriven("s70", "S70 R3", 3, S70), maker: "Proton", short: "S70",
+    ...frontDriven("s70", "S70 R3", 4, S70), maker: "Proton", short: "S70",
     engine: { name: "1.5 turbo", detail: "181 PS / 290 Nm, 7-speed dual clutch", redline: 6000, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "Family car springs and road tires. Runs wide when you hurry." },
@@ -88,9 +97,10 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.33,
     floor: { half: [0.84, 0.12, 2.2], y: -0.12 }, cabin: { half: [0.62, 0.2, 1.05], y: 0.52, z: -0.5 },
     beam: { y: 0.74, z: 1.8 },
+    plates: { width: 0.52, front: [{ y: 0.456, z: 1.977, lean: 0.033 }], rear: { y: 0.78, z: -2.523, lean: 0.193 } },
   },
   saga: {
-    ...frontDriven("saga", "Saga", 1, SAGA), maker: "Proton", short: "Saga",
+    ...frontDriven("saga", "Saga", 2, SAGA), maker: "Proton", short: "Saga",
     engine: { name: "1.3 VVT", detail: "95 PS / 120 Nm, 5-speed manual", redline: 6300, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "Soft springs and road tires. Keep the engine turning on the climb." },
@@ -100,9 +110,10 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.36,
     floor: { half: [0.78, 0.12, 2.08], y: -0.12 }, cabin: { half: [0.58, 0.2, 1], y: 0.52, z: -0.55 },
     beam: { y: 0.67, z: 1.54 },
+    plates: { width: 0.52, front: [{ y: 0.423, z: 1.809, lean: 0.04 }], rear: { y: 0.787, z: -2.345, lean: 0.131 } },
   },
   x50: {
-    ...frontDriven("x50", "X50 Flagship", 1, X50), maker: "Proton", short: "X50",
+    ...frontDriven("x50", "X50 Flagship", 2, X50), maker: "Proton", short: "X50",
     engine: { name: "1.5 turbo", detail: "177 PS / 255 Nm, 7-speed dual clutch", redline: 6000, cylinders: 3 },
     setups: [
       { id: "stock", name: "Stock", detail: "Tall and comfortable. Quick on the straights, leans in the bends." },
@@ -112,9 +123,10 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.25,
     floor: { half: [0.84, 0.14, 2.08], y: -0.1 }, cabin: { half: [0.64, 0.24, 1.2], y: 0.58, z: -0.7 },
     beam: { y: 0.84, z: 1.58 },
+    plates: { width: 0.514, front: [{ y: 0.535, z: 1.915, lean: 0.015 }], rear: { y: 0.937, z: -2.358, lean: 0.257 } },
   },
   axia: {
-    ...frontDriven("axia", "Axia G", 1, AXIA), maker: "Perodua", short: "Axia",
+    ...frontDriven("axia", "Axia G", 2, AXIA), maker: "Perodua", short: "Axia",
     engine: { name: "1.0 VVT-i", detail: "68 PS / 91 Nm, 4-speed automatic", redline: 6500, cylinders: 3 },
     setups: [
       { id: "stock", name: "Stock", detail: "Light, narrow and slow. The hardest way to the top." },
@@ -124,9 +136,10 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.22,
     floor: { half: [0.74, 0.12, 1.74], y: -0.12 }, cabin: { half: [0.56, 0.22, 1.1], y: 0.54, z: -0.65 },
     beam: { y: 0.78, z: 1.3 },
+    plates: { width: 0.493, front: [{ y: 0.435, z: 1.626, lean: 0.023 }], rear: { y: 0.44, z: -2.023, lean: 0.177 } },
   },
   myvi: {
-    ...frontDriven("myvi", "Myvi", 1, MYVI), maker: "Perodua", short: "Myvi",
+    ...frontDriven("myvi", "Myvi", 2, MYVI), maker: "Perodua", short: "Myvi",
     engine: { name: "1.5 VVT-i", detail: "103 PS / 137 Nm, CVT", redline: 6500, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "Easy and light on its feet. Runs wide when you hurry." },
@@ -136,6 +149,19 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.24,
     floor: { half: [0.8, 0.12, 1.86], y: -0.12 }, cabin: { half: [0.6, 0.22, 1.2], y: 0.54, z: -0.7 },
     beam: { y: 0.72, z: 1.44 },
+    plates: { width: 0.495, front: [{ y: 0.426, z: 1.73, lean: 0 }], rear: { y: 0.376, z: -2.106, lean: 0.125 } },
+  },
+  civic: {
+    ...frontDriven("civic", "Civic Type R", 8, CIVIC), maker: "Honda", short: "Civic",
+    engine: { name: "2.0 VTEC turbo", detail: "320 PS / 400 Nm, 6-speed manual", redline: 7000, cylinders: 4 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Road tires and springs. More power than the front wheels can always use." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle. The fastest of the front-driven cars." },
+    ],
+    paint: "Civic paint", police: { x: 0.36, y: 1.5, z: -0.63 },
+    middle: -0.32,
+    floor: { half: [0.88, 0.12, 2.2], y: -0.12 }, cabin: { half: [0.64, 0.2, 1.1], y: 0.52, z: -0.5 },
+    beam: { y: 0.69, z: 1.75 },
   },
 };
 export const CAR_IDS = Object.keys(CARS) as CarId[];

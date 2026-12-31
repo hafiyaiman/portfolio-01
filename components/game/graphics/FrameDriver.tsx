@@ -4,10 +4,12 @@ import { isHunting } from "../hunt/huntControl";
 import { useCallback, useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { carBody } from "../physics/carBody";
+import { useGameStore } from "../stores/useGameStore";
 import { frameStats } from "./frameStats";
 import { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, limitOnPhone, LongestGap, RefreshEstimate, targetFrameMs } from "./pacing";
 import { isPlain } from "./plainShading";
-import { resolveQuality } from "./quality";
+import { PRESETS, resolveQuality, type Level } from "./quality";
+import { Rehearsal } from "./rehearsal";
 import { useGraphicsStore } from "./useGraphicsStore";
 
 // Every change reallocates the drawing buffers.
@@ -62,6 +64,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
     if (!driving || frameloop !== "never") return;
     const clock = new FrameClock();
     const gaps = new LongestGap();
+    let next: { level: Level; rehearsal: Rehearsal } | null = null;
     let request = requestAnimationFrame(tick);
 
     function tick(now: number) {
@@ -82,7 +85,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
 
     function judge(frameMs: number) {
       // Loading is slow at every level; judging it would rule out good ones.
-      if (frameMs === 0 || !carBody.current) return;
+      if (frameMs === 0 || !carBody.current || useGameStore.getState().loading) return;
       const store = useGraphicsStore.getState();
       const resolution = adaptive.current;
       const targetMs = targetFrameMs(frameLimit, refresh.ms);
@@ -95,7 +98,11 @@ export function FrameDriver({ driving }: { driving: boolean }) {
       }
       // The mirror of a hunt is slow only for a while, and a level that was given up does not come back.
       const level = isHunting() ? null : auto.current?.push(frameMs, resolution?.atMinimum ?? true);
-      if (level && level !== store.autoLevel) store.setAutoLevel(level);
+      if (!level || level === store.autoLevel) next = null;
+      // Its shaders are built beside the drive first. Drawing with it at once would stop the picture until the last one is there.
+      else if (next?.level !== level) next = { level, rehearsal: new Rehearsal(PRESETS[level]) };
+      const { gl, scene, camera } = get();
+      if (next?.rehearsal.step(gl, scene, camera)) store.setAutoLevel(next.level);
     }
 
     return () => cancelAnimationFrame(request);

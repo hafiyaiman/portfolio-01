@@ -46,7 +46,7 @@ const lapsElsewhere = id => new Promise((resolve, reject) => {
   child.on('close', code => (code ? reject(new Error(`${id}: ${wrong.slice(-1500)}`)) : resolve(JSON.parse(out))));
 });
 
-test('all six lap the loop equally fast, dry and wet, calm and flat out', async () => {
+test('all of them lap the loop equally fast, dry and wet, calm and flat out', async () => {
   const driven = await Promise.all(CAR_IDS.map(lapsElsewhere));
   for (const [i, { aim, surface }] of driven[0].entries()) {
     const times = driven.map(laps => laps[i].time), spread = Math.max(...times) / Math.min(...times);

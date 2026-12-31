@@ -104,6 +104,8 @@ export function TireSmoke({
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
+    // Colours added at the first wheelspin would need another shader, built in the middle of the drive.
+    if (!mesh.instanceColor) mesh.setColorAt(0, baseColor.current);
     dummyMatrix.current.makeScale(0, 0, 0);
     for (let i = limit; i < MAX_SMOKE; i++) {
       particles.current[i].active = false;

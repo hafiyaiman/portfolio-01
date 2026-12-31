@@ -184,3 +184,26 @@ test('losing the window pauses, except while measuring', () => {
   }
   useGameStore.setState({ paused: false });
 });
+
+test('nothing pauses the game before the road is first there', () => {
+  win.location = { search: '' };
+  const stop = listenToKeys(), stopPad = pollGamepad();
+  try {
+    useGameStore.setState({ paused: false, loading: true });
+    key('keydown', 'Escape');
+    assert.equal(store().paused, false, 'Escape');
+    win.dispatchEvent(new Event('blur'));
+    assert.equal(store().paused, false, 'another window');
+    pad = { connected: true, id: 'Pad', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 9, value: 0 })) };
+    frame(1e6);
+    assert.equal(store().paused, false, 'controller');
+    useGameStore.setState({ loading: false });
+    win.dispatchEvent(new Event('blur'));
+    assert.equal(store().paused, true, 'as before once it is there');
+  } finally {
+    pad = null;
+    useGameStore.setState({ paused: false, loading: false });
+    stopPad();
+    stop();
+  }
+});

@@ -78,7 +78,7 @@ export default {
   shell: mesh => mesh.material === '00 - BODY' && !MIRRORS.includes(mesh.name), width: 1.62,
   // Brings the roof to the published height above larger tires than the original has.
   tall: 1.045,
-  plate: mesh => mesh.material === 'Material #1456.001', letters: 'AXIA G',
+  plate: mesh => mesh.material === 'Material #1456.001',
   // Badges and lamps keep more of their curves than usual; the roof and the sides are smooth enough to pay for it.
   // A high "bend" for the paint keeps reflections calm, at next to no cost. The other "bend" is for the wheels.
   levels: {

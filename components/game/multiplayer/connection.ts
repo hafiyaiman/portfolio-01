@@ -6,6 +6,7 @@ import { raceToResume, receiveRace } from "../race/useRaceStore.ts";
 import { hearRoomScore } from "../scores/useScoreStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { useStage } from "../ui/stageStore.ts";
+import { EMOTE_COOLDOWN_MS, EMOTE_DISPLAY_MS, type EmoteId } from "./emotes.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
   cleanName, CLOSE, decodeState, encodeState, isRoomCode, newId, newRoomCode, parseServerMessage, PROTOCOL,
@@ -120,13 +121,46 @@ const ownBuild = () => encodeBuild(useGarageStore.getState().build);
 function say(message: ClientMessage) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
 }
+
+let emoteSequence = 0;
+const emoteTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let emoteCooldown: ReturnType<typeof setTimeout> | undefined;
+
+function clearCarEmote(slot: number) {
+  clearTimeout(emoteTimers.get(slot));
+  if (!emoteTimers.delete(slot)) return;
+  const carEmotes = { ...get().carEmotes };
+  delete carEmotes[slot];
+  set({ carEmotes });
+}
+
+function showEmote(slot: number, id: EmoteId, name: string) {
+  clearTimeout(emoteTimers.get(slot));
+  set(({ carEmotes }) => ({ carEmotes: { ...carEmotes, [slot]: { id, name, sequence: ++emoteSequence } } }));
+  emoteTimers.set(slot, setTimeout(() => clearCarEmote(slot), EMOTE_DISPLAY_MS));
+}
+
+export function sendEmote(id: EmoteId) {
+  const room = get(), now = net.now();
+  if (room.status !== "joined" || room.slot === null || !room.emotes || now < room.nextEmote || socket?.readyState !== 1) return false;
+  say({ t: "emote", id });
+  clearTimeout(emoteCooldown);
+  set({ nextEmote: now + EMOTE_COOLDOWN_MS });
+  emoteCooldown = setTimeout(() => set({ nextEmote: 0 }), EMOTE_COOLDOWN_MS);
+  showEmote(room.slot, id, "You");
+  return true;
+}
 /** The car first, which may have changed just now. The server closes a connection that asks before its welcome, also while coming back. */
 export function sendRace(message: RaceRequest) {
   if (get().status !== "joined") return;
   sendProfile();
   say(message);
 }
-const profile = () => ({ name: get().name, build: ownBuild() });
+const ownPlate = () => {
+  const { plate } = useGarageStore.getState().build;
+  return plate ? { plate } : {};
+};
+const profile = () => ({ name: get().name, build: ownBuild(), ...ownPlate() });
 
 function sendProfile() {
   clearTimeout(profileTimer);
@@ -200,7 +234,7 @@ function receive(message: ServerMessage) {
     wasJoined = true;
     remotes.clear();
     message.players.forEach(addPlayer);
-    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room." });
+    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room.", emotes: message.emotes === true });
     receiveRace(message.race, true);
     sendProfile();
     showIfNew();
@@ -210,13 +244,20 @@ function receive(message: ServerMessage) {
     receivePacks(message.packs);
   } else if (message.t === "scored") {
     hearRoomScore(message.race, message.news);
+  } else if (message.t === "emote") {
+    const player = remotes.get(message.slot)?.player;
+    if (player && get().status === "joined") showEmote(message.slot, message.id, player.name);
   } else if (message.t === "leave") {
     const gone = remotes.get(message.slot);
     remotes.delete(message.slot);
+    clearCarEmote(message.slot);
     set(({ players }) => ({ players: players.filter(({ slot }) => slot !== message.slot), ...(gone && { news: `${gone.player.name} left.` }) }));
   } else {
     const { player } = message;
-    if (message.t === "join") remotes.delete(player.slot);
+    if (message.t === "join") {
+      remotes.delete(player.slot);
+      clearCarEmote(player.slot);
+    }
     addPlayer(player);
     set(({ players }) => ({
       players: [...players.filter(({ slot }) => slot !== player.slot), player].sort((a, b) => a.slot - b.slot),
@@ -231,6 +272,9 @@ function dropSocket(code?: number) {
   const old = socket;
   socket = null;
   clearTimeout(welcomeTimer);
+  emoteTimers.forEach(timer => clearTimeout(timer));
+  emoteTimers.clear();
+  clearTimeout(emoteCooldown);
   clearTimeout(pongTimer);
   pongTimer = undefined;
   burst.forEach(clearTimeout);
@@ -256,7 +300,7 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, pingMs: null, players: [] });
+  set({ status, slot: null, pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {} });
   receiveRace(null);
 }
 
@@ -264,7 +308,7 @@ function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }
@@ -384,4 +428,4 @@ export function openInvite(): boolean {
   return true;
 }
 
-export const buildOf = (player: Player) => decodeBuild(player.build);
+export const buildOf = (player: Player) => ({ ...decodeBuild(player.build), plate: player.plate ?? "" });

@@ -1,6 +1,8 @@
 import { parsePacks, type PackView } from "../packs/packMessages.ts";
 import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
+import { cleanPlate } from "../garage/catalog.ts";
 import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
+import { isEmoteId, type EmoteId } from "./emotes.ts";
 
 export const PROTOCOL = 3, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
@@ -9,6 +11,8 @@ const STATUSES = ["driving", "paused", "workshop", "away"] as const;
 export type Status = (typeof STATUSES)[number];
 type Triple = [number, number, number];
 
+/** Roof lights of a police car: off, flashing, flashing with the siren. */
+export type Siren = 0 | 1 | 2;
 export type CarState = {
   slot: number;
   status: Status;
@@ -19,6 +23,8 @@ export type CarState = {
   highBeam: boolean;
   /** Switched off. The high beam can still flash. */
   lightsOff: boolean;
+  /** Roof lights and siren of a police car. */
+  siren: Siren;
   /** 0..255. Changes when the car jumps instead of driving. */
   teleport: number;
   /** Server clock in ms, unsigned 32 bit. */
@@ -70,7 +76,7 @@ export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)
   }
   for (let i = 0; i < 4; i++) view.setInt16(20 + i * 2, int16(state.rotation[i] * 32767), true);
   view.setInt8(40, clamp(Math.round(state.steer * 100), -127, 127));
-  view.setUint8(41, state.contacts);
+  view.setUint8(41, state.contacts | (state.siren << 4));
   view.setUint8(42, clamp(Math.round(state.rpm / 40), 0, 255));
   view.setUint8(43, clamp(Math.round(state.throttle * 255), 0, 255));
   view.setInt16(44, int16(state.rearOmega * 100), true);
@@ -115,23 +121,28 @@ export function decodeState(data: ArrayBuffer): CarState | null {
     spin: triple(i => view.getInt16(34 + i * 2, true) / 1000),
     steer: view.getInt8(40) / 100,
     contacts: view.getUint8(41) & 15,
+    // Added later, in bits that a page from before then sends as 0 and ignores.
+    siren: Math.min(2, (view.getUint8(41) >> 4) & 3) as Siren,
     rpm: view.getUint8(42) * 40,
     throttle: view.getUint8(43) / 255,
     rearOmega: view.getInt16(44, true) / 100,
   };
 }
 
-export type Player = { slot: number; name: string; build: string };
+/** `plate` is the text of the number plate. Pages and rooms from before then leave it out. */
+export type Player = { slot: number; name: string; build: string; plate?: string };
 /** A player's number on the maps, the same for everyone in the room. */
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true }
+  | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true }
   | RaceRequest
-  | { t: "profile"; name: string; build: string }
+  | { t: "profile"; name: string; build: string; plate?: string }
+  | { t: "emote"; id: EmoteId }
   | { t: "ping"; at: number };
 export type ServerMessage =
-  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null }
+  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null; emotes?: true }
+  | { t: "emote"; slot: number; id: EmoteId }
   | { t: "race"; race: RaceView | null }
   /** After each change, and after the welcome. */
   | { t: "packs"; packs: PackView }
@@ -166,7 +177,8 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 
 function readProfile(value: Fields) {
   if (typeof value.name !== "string" || typeof value.build !== "string" || !/^\d{1,16}$/.test(value.build)) return null;
-  return { name: cleanName(value.name), build: value.build };
+  const plate = cleanPlate(value.plate);
+  return { name: cleanName(value.name), build: value.build, ...(plate && { plate }) };
 }
 
 function readPlayer(value: unknown): Player | null {
@@ -179,6 +191,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   const value = readObject(text, 512);
   if (!value) return null;
   if (value.t === "ping") return isNumber(value.at) ? { t: "ping", at: value.at } : null;
+  if (value.t === "emote") return isEmoteId(value.id) ? { t: "emote", id: value.id } : null;
   if (typeof value.t === "string" && value.t.startsWith("race-")) return parseRaceRequest(value);
   if (value.t !== "hello" && value.t !== "profile") return null;
   // Other versions may send other fields, and still have to be told to update.
@@ -195,6 +208,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
   if (!value) return null;
   if (value.t === "pong") return isNumber(value.at) && isNumber(value.server) ? { t: "pong", at: value.at, server: value.server } : null;
   if (value.t === "leave") return isSlot(value.slot) ? { t: "leave", slot: value.slot } : null;
+  if (value.t === "emote") return isSlot(value.slot) && isEmoteId(value.id) ? { t: "emote", slot: value.slot, id: value.id } : null;
   if (value.t === "join" || value.t === "profile") {
     const player = readPlayer(value.player);
     return player && { t: value.t, player };
@@ -213,7 +227,9 @@ export function parseServerMessage(text: string): ServerMessage | null {
   }
   if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
   const players = value.players.map(readPlayer);
-  return players.every(player => player !== null) ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race) } : null;
+  return players.every(player => player !== null)
+    ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race), ...(value.emotes === true && { emotes: true }) }
+    : null;
 }
 
 const CODE_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";

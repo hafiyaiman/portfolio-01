@@ -283,7 +283,7 @@ Exponential distance fog approximates altitude mist; Drei spotlight cones add vi
 - A car slower than 0.8 m/s with no pedal or handbrake touched is held by its parking brake (`parkingBrake.ts`) until the driver uses one again; steering alone does not release it.
 - The reverse lamps are a weak, 12 m glow in the shader of the road and scenery (`graphics/nightLights.ts`), so no light is added and the headlights do not change in reverse.
 - Opposite-pedal direction changes require speed below 0.65 m/s for 0.3 seconds. W brakes when reversing, then selects forward. Both pedals together brake. Reverse drive tapers to zero at 8 m/s; downhill rolling can exceed this drive limit.
-- H (LB on a controller, a pad on touch screens in a room): horn.
+- H (LB on a controller, a pad on touch screens in a room): horn. In the Civic with the Polis livery a tap goes from the roof lights to lights and siren to off, and holding it is the horn. The lit half of the bar is one blue light in the shaders of everything around it (`graphics/beaconCast.ts`), for the two police cars nearest to the camera.
 - F (pressing the left stick on a controller, a pad on touch screens): a tap goes from normal headlights to high beam to off, holding it flashes.
 - Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first. In a menu, R does this in pause only.
 - Pointer controls support simultaneous steering and throttle.
@@ -333,10 +333,12 @@ API references: [Rapier scene-query filtering](https://rapier.rs/docs/user_guide
 
 All cars with driven front wheels share `physics/frontDrive.ts`. `setupsFor` there scales the two setups of the S70 to the weight and size of each car.
 
+Every car has number plates with the player's own text, or none when it is empty. `models/numberPlate.ts` builds them where `plates` in `garage/cars.ts` says, one front place for each front bumper of the S15; the Civic has them in its model. It also has a livery (`LIVERIES` in `garage/catalog.ts`). `models/livery.ts` draws both in the shader of the paint, so changing them needs no new model and a friend's car no extra draw call. The livery is a digit of the build code; the plate is a field of its own beside it (`plate` in `multiplayer/protocol.ts`), which only a room server from after this change passes on. The roof bar, the plates and the letters on the windows are parts that only some builds show (`CIVIC_PARTS`). Rebuild the pictures with `scripts/build-civic-liveries.mjs`.
+
 `SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `setupsFor`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
 
 Real tire grip feels stubborn on this road, so in Sport and Arcade every setup except Drift corners 15 to 38 per cent harder, eases the engine off while the steering is held over at speed, never turns the front wheels further than their tires can use, and takes half a second to reach full steering. Pro keeps the real grip.
 
 All share `physics/vehicle.ts` (suspension and road contact). A friend's car travels as a digit code (`garage/buildCode.ts`) whose first digit is the car, which the room server passes on unread. It lets 16 digits through, and an S15 in a colour of the player's own uses them all.
 
-The bodies, except the S15, are converted by `scripts/build-cars.mjs` from originals kept outside this repository. `scripts/cars/<car>.mjs` says what each original material and lamp is. Rebuild one with `node --experimental-strip-types scripts/build-cars.mjs <car> <car.kn5>`, raise its version in `garage/cars.ts` and run `scripts/car-models.test.mjs`. A friend's car is only loaded when somebody in the room drives it.
+The bodies, except the S15, are converted by `scripts/build-cars.mjs` from originals kept outside this repository. `scripts/cars/<car>.mjs` says what each original material and lamp is. Rebuild one with `node --experimental-strip-types scripts/build-cars.mjs <car> <car.kn5>`, raise its version in `garage/cars.ts` and run `scripts/car-models.test.mjs`. It leaves out the original number plates and prints their places for `garage/cars.ts`. A friend's car is only loaded when somebody in the room drives it.

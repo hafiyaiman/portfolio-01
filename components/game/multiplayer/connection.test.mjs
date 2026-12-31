@@ -57,6 +57,45 @@ function setup(t) {
   return ms => { for (let i = 0; i < ms; i += 50) { clock += 50; t.mock.timers.tick(50); } };
 }
 
+test('room emotes require a compatible server and expire by car', t => {
+  const tick = setup(t);
+  room.joinRoom(CODE);
+  latest().welcome([ali]);
+  assert.equal(room.sendEmote('steady'), false);
+  assert.deepEqual(latest().of('emote'), []);
+
+  room.joinRoom(CODE);
+  const socket = latest();
+  socket.accept();
+  socket.say({ t: 'welcome', slot: 2, players: [ali], emotes: true });
+  socket.pong();
+  assert.equal(room.sendEmote('steady'), true);
+  assert.equal(room.sendEmote('finish'), false);
+  assert.deepEqual(socket.of('emote'), [{ t: 'emote', id: 'steady' }]);
+  const reactions = () => useRoomStore.getState().carEmotes;
+  assert.equal(reactions()[2].name, 'You');
+
+  socket.say({ t: 'emote', slot: 0, id: 'toString' });
+  assert.equal(reactions()[0], undefined);
+  tick(500);
+  socket.say({ t: 'emote', slot: 0, id: 'tarik' });
+  assert.equal(reactions()[0].name, 'Ali');
+  assert.equal(reactions()[0].id, 'tarik');
+  assert.equal(reactions()[2].id, 'steady');
+  tick(1700);
+  assert.equal(reactions()[2], undefined);
+  assert.equal(reactions()[0].id, 'tarik');
+  assert.equal(room.sendEmote('finish'), false);
+  tick(400);
+  assert.equal(room.sendEmote('finish'), true);
+  socket.say({ t: 'leave', slot: 0 });
+  assert.equal(reactions()[0], undefined);
+  assert.equal(reactions()[2].id, 'finish');
+  room.leaveRoom();
+  assert.deepEqual(reactions(), {});
+  assert.equal(room.sendEmote('finish'), false);
+});
+
 test('a first visit gets a name', t => {
   setup(t);
   stored.clear();
@@ -310,6 +349,12 @@ test('a new name or build is passed on', t => {
   assert.equal(useRoomStore.getState().name, 'Siti');
   useGarageStore.setState({ build: { ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, front: 2 } } });
   assert.equal(latest().of('profile').at(-1).build, '1200000000');
+  for (const car of ['s15', 's70', 'saga', 'x50', 'axia', 'myvi', 'civic']) {
+    useGarageStore.setState({ build: { ...DEFAULT_BUILD, car, plate: 'WXY 1234' } });
+    assert.equal(latest().of('profile').at(-1).plate, 'WXY 1234', car);
+  }
+  useGarageStore.setState({ build: DEFAULT_BUILD });
+  assert.equal(latest().of('profile').at(-1).plate, undefined);
   latest().say({ t: 'profile', player: { ...ali, name: 'Abu' } });
   assert.equal(useRoomStore.getState().players[0].name, 'Abu');
   assert.equal(room.remotes.get(0).player.name, 'Abu');

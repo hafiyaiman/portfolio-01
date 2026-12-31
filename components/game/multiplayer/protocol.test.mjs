@@ -10,6 +10,13 @@ const state = (change = {}) => ({
 });
 const near = (actual, expected, off, name) => assert.ok(Math.abs(actual - expected) <= off, `${name}: ${actual} is not ${expected}`);
 
+test('emotes pass through both parsers with validated IDs', () => {
+  const emote = { t: 'emote', id: 'tarik' };
+  assert.deepEqual(parseClientMessage(JSON.stringify(emote)), emote);
+  assert.equal(parseClientMessage(JSON.stringify({ ...emote, id: 'unknown' })), null);
+  assert.deepEqual(parseServerMessage(JSON.stringify({ ...emote, slot: 3 })), { ...emote, slot: 3 });
+});
+
 test('a state survives the trip', () => {
   const sent = state(), data = encodeState(sent), got = decodeState(data);
   assert.equal(data.byteLength, STATE_BYTES);

@@ -13,9 +13,11 @@ Object.assign(globalThis, {
 });
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 const { listenToMenu, menuKey } = await import('./menuKeys.ts');
-const { listenToKeys } = await import('../physics/useDrivingInput.ts');
+const { drivingInput, listenToKeys } = await import('../physics/useDrivingInput.ts');
 const { pollGamepad } = await import('../physics/useGamepad.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
+const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
+const { useEmoteWheel } = await import('./emoteWheel.ts');
 
 const key = (name, more = {}) => menuKey({ key: name, repeat: false, inField: false, modified: false, ...more });
 const paused = () => useGameStore.getState().paused;
@@ -79,6 +81,43 @@ test('a menu that is not on the screen hears nothing', () => {
   press('Escape', 'Escape');
   assert.equal(backs, 0);
   stop();
+});
+
+test('the right stick selects an emote without using A or B for driving', t => {
+  frames = [];
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const axes = [0, 0, 0, 0];
+  pads = [{ id: 'Pad', index: 0, connected: true, axes, buttons }];
+  useGameStore.setState({ paused: false, loading: false });
+  useRoomStore.setState({ status: 'joined', emotes: true });
+  const stop = pollGamepad();
+  t.after(() => {
+    stop();
+    frames = [];
+    pads = [];
+    useRoomStore.setState({ status: 'solo', emotes: false });
+  });
+
+  let now = 0;
+  const frame = () => { const due = frames; frames = []; now += 16; due.forEach(call => call(now)); };
+  frame();
+  buttons[11].pressed = true;
+  frame();
+  assert.deepEqual({ ...useEmoteWheel.getState() }, { open: true, choice: null });
+  buttons[11].pressed = false;
+  axes[2] = Math.sin(Math.PI / 5);
+  axes[3] = -Math.cos(Math.PI / 5);
+  frame();
+  assert.equal(useEmoteWheel.getState().choice, 'fuyoh');
+  buttons[0].pressed = true;
+  frame();
+  assert.equal(drivingInput.controllerHandbrake, false);
+  buttons[0].pressed = false;
+  buttons[1].pressed = true;
+  frame();
+  assert.equal(useEmoteWheel.getState().open, false);
+  frame();
+  assert.equal(drivingInput.controllerHandbrake, false);
 });
 
 test('left and right turn the value of the row, and a click on its arrows counts as the row', () => {

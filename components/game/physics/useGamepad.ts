@@ -10,6 +10,7 @@ import { spendPack } from "../packs/packControl.ts";
 import { inPackRace } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { shiftsByHand } from "./gears.ts";
+import { closeEmoteWheel, confirmEmote, openEmoteWheel, pointEmoteWheel, useEmoteWheel } from "../ui/emoteWheel.ts";
 import { hunt, isHunting, useHuntStore } from "../hunt/huntControl.ts";
 import { HuntShake } from "../hunt/huntShake.ts";
 import { packNow } from "../packs/packControl.ts";
@@ -176,6 +177,7 @@ export function pollGamepad() {
   let packs: { cues: PackCues; shake: PackShake } | null = null;
   const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false, pack: false };
   let previousShift: { up: boolean; down: boolean } | null = null;
+  let emoteFaceCaptured = false;
   let animId: number;
 
   const onConnect = (e: GamepadEvent) => {
@@ -213,6 +215,7 @@ export function pollGamepad() {
     if (!gp) {
       shake = packs = null;
       previousShift = null;
+      emoteFaceCaptured = false;
       if (useGameStore.getState().controllerConnected) {
         useGameStore.setState({
           controllerConnected: false,
@@ -245,7 +248,7 @@ export function pollGamepad() {
     }
 
     const pausePressed = !!gp.buttons[9]?.pressed;
-    if (pausePressed && !previous.pause && !useGameStore.getState().paused) {
+    if (pausePressed && !previous.pause && !useGameStore.getState().paused && !useGameStore.getState().loading) {
       useGameStore.getState().setPaused(true);
     }
     previous.pause = pausePressed;
@@ -256,6 +259,7 @@ export function pollGamepad() {
     if (useGameStore.getState().paused) {
       // Nothing overdue follows a pause.
       shake = packs = null;
+      closeEmoteWheel();
       drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
       drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
       previous.reset = !!gp.buttons[8]?.pressed;
@@ -267,6 +271,20 @@ export function pollGamepad() {
       animId = requestAnimationFrame(poll);
       return;
     }
+    const yesPressed = !!gp.buttons[11]?.pressed, noPressed = !!gp.buttons[10]?.pressed;
+    const yesEdge = yesPressed && !previous.yes;
+    const emoteOpen = useEmoteWheel.getState().open;
+    if (emoteOpen) {
+      pointEmoteWheel(gp.axes[2] ?? 0, gp.axes[3] ?? 0);
+      if (yesEdge || shiftDown) closeEmoteWheel();
+      else if (shiftUp) confirmEmote();
+    } else if (yesEdge && !raceKey("KeyJ")) {
+      openEmoteWheel();
+    }
+    // A / B are also driving controls. Keep a menu press consumed until both are released.
+    if (!shift.up && !shift.down) emoteFaceCaptured = false;
+    else if (emoteOpen || useEmoteWheel.getState().open) emoteFaceCaptured = true;
+
     const settings = useControllerSettings.getState();
     // --- 1. Steering: Left Stick X (axes[0]) + D-Pad fallback ---
     const rawStick = gp.axes[0] ?? 0;
@@ -332,8 +350,8 @@ export function pollGamepad() {
     if (packing && packPressed && !previous.pack) spendPack();
     previous.pack = packPressed;
     // The right bumper is the handbrake, and uses the pack in a pack race. A/Cross and B/Circle shift in Manual, which a pack race does not have.
-    drivingInput.controllerHandbrake = (packPressed && !packing) || (!manual && (shift.up || shift.down));
-    if (manual && !!shiftUp !== !!shiftDown) requestShift(shiftUp ? 1 : -1);
+    drivingInput.controllerHandbrake = (packPressed && !packing) || (!emoteFaceCaptured && !manual && (shift.up || shift.down));
+    if (!emoteFaceCaptured && manual && !!shiftUp !== !!shiftDown) requestShift(shiftUp ? 1 : -1);
     // Horn: LB (4).
     drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
 
@@ -351,13 +369,14 @@ export function pollGamepad() {
     previous.camera = cameraPressed;
 
     const radioPressed = !!gp.buttons[2]?.pressed;
-    if (radioPressed && !previous.radio) turnRadio(1);
+    if (radioPressed && !previous.radio) {
+      closeEmoteWheel();
+      turnRadio(1);
+    }
     previous.radio = radioPressed;
 
-    // Pressing a stick answers what a race asks: R3 (11) yes, L3 (10) no. At other times L3 is the high beam.
-    const yesPressed = !!gp.buttons[11]?.pressed, noPressed = !!gp.buttons[10]?.pressed;
-    if (yesPressed && !previous.yes) raceKey("KeyJ");
-    const answered = noPressed && !previous.no && !(yesPressed && !previous.yes) && raceKey("KeyN");
+    // L3 answers no when asked by a race. At other times it is the high beam.
+    const answered = noPressed && !previous.no && !yesEdge && raceKey("KeyN");
     drivingInput.controllerHighBeam = noPressed && !answered && (!previous.no || drivingInput.controllerHighBeam);
     previous.yes = yesPressed;
     previous.no = noPressed;
@@ -393,6 +412,7 @@ export function pollGamepad() {
     window.removeEventListener("gamepadconnected", onConnect);
     window.removeEventListener("gamepaddisconnected", onDisconnect);
     cancelAnimationFrame(animId);
+    closeEmoteWheel();
     drivingInput.steerAxis = 0;
     drivingInput.throttleAxis = 0;
     drivingInput.brakeAxis = 0;

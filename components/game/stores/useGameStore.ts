@@ -106,6 +106,8 @@ export function losesRun(state: Pick<GameState, "startPoint" | "runStart" | "sco
 
 type GameState = Telemetry & {
   paused: boolean;
+  /** The road is not there for the first time yet. Until then neither pause nor its menu shows. */
+  loading: boolean;
   resetId: number;
   softResetId: number;
   assistLevel: AssistLevel;
@@ -163,6 +165,7 @@ const firstStart = savedStart();
 export const useGameStore = create<GameState>((set, get) => ({
   ...initialTelemetry,
   paused: false,
+  loading: false,
   resetId: 0,
   softResetId: 0,
   assistLevel: "sport",

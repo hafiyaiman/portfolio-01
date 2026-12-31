@@ -8,7 +8,7 @@ const FRIENDS = MAX_PLAYERS - 1, LAMP_SIDE = 0.5;
 /** The light on the road before a friend's car: where it begins, its length and width, and its strength. */
 const POOL = { low: { from: 0.6, long: 15, wide: 7, light: 0.2 }, high: { from: 0.6, long: 30, wide: 9, light: 0.34 } };
 
-function texture(width: number, height: number, light: (x: number, y: number) => number) {
+export function texture(width: number, height: number, light: (x: number, y: number) => number) {
   const pixels = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
     pixels.fill(255 * Math.min(1, Math.max(0, light((x + 0.5) / width * 2 - 1, (y + 0.5) / height))), (y * width + x) * 4, (y * width + x) * 4 + 4);
@@ -19,7 +19,7 @@ function texture(width: number, height: number, light: (x: number, y: number) =>
 }
 
 /** Light that is added to the picture. It carries no haze of its own, so it fades by hand. */
-function added(map: DataTexture, count: number) {
+export function added(map: DataTexture, count: number) {
   const material = new MeshBasicMaterial({ map, blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, count);
   mesh.setColorAt(0, new Color(0));

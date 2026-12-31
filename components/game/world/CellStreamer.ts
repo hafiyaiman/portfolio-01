@@ -55,7 +55,7 @@ export class CellStreamer {
     return this.pending;
   }
 
-  /** Call once per frame. Activates at most one cell's drawing or collision. */
+  /** Call once per frame. Activates at most one cell's drawing or collision, and returns whether it did. */
   update(x: number, z: number, vx: number, vz: number, viewDistance: number) {
     const states = new Map(Array.from(this.slots, ([key, slot]) => [key, slot.state]));
     const wanted = selectCells(this.options.manifest, x, z, vx, vz, viewDistance, states, this.options.collisions);
@@ -83,6 +83,7 @@ export class CellStreamer {
       activated = true;
       if (this.options.activate(slot.data, { ...w, ...next }) !== false) slot.state = next;
     }
+    return activated;
   }
 
   /** True when every existing cell near a position has its collision, or is drawn for a scenery-only scene. */

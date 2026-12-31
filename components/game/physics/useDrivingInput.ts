@@ -125,7 +125,7 @@ export function listenToKeys() {
       else held.delete(event.code);
       drivingInput[heldAction] = codesForAction(bindings, heldAction).some((code) => held.has(code));
     }
-    if (down && !event.repeat && event.code === "Escape") {
+    if (down && !event.repeat && event.code === "Escape" && !useGameStore.getState().loading) {
       useGameStore.getState().setPaused(!useGameStore.getState().paused);
       clear();
     }
@@ -144,7 +144,8 @@ export function listenToKeys() {
   };
   const pause = () => {
     clear();
-    useGameStore.getState().setPaused(true);
+    // GameCanvas pauses once the road is there, if the player is still away.
+    if (!useGameStore.getState().loading) useGameStore.getState().setPaused(true);
   };
   const blur = () => {
     if (measuring) clear();

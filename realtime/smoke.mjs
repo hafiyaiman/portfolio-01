@@ -58,6 +58,16 @@ players.forEach(({ states }, i) => {
 assert.equal(ninth.states.length, 0);
 console.log('packets reach the other seven, with the true slot');
 
+assert.equal(players[3].got('welcome')[0].emotes, true);
+players[3].socket.send(JSON.stringify({ t: 'emote', id: 'tarik', slot: 7 }));
+players[3].socket.send(JSON.stringify({ t: 'emote', id: 'finish' }));
+await until(() => players.filter(client => client.got('emote').length).length === 7, 'the emote at seven players');
+await wait(200);
+players.forEach((client, i) => {
+  assert.deepEqual(client.got('emote'), i === 3 ? [] : [{ t: 'emote', id: 'tarik', slot: 3 }]);
+});
+console.log('emotes reach the room with the true slot and the cooldown limits repeats');
+
 players[0].socket.send(JSON.stringify({ t: 'ping', at: 5 }));
 await until(() => players[0].got('pong').length, 'a pong');
 assert.equal(players[0].got('pong')[0].at, 5);
