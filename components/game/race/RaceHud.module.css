@@ -29,7 +29,7 @@
 .result h2 { margin: 0 0 4px; font: italic 800 28px/1.1 var(--font-text), Arial, sans-serif; color: var(--text); text-transform: uppercase; }
 .result .score { margin-top: 8px; font-size: 16px; font-weight: 700; line-height: 1.3; color: var(--pick); font-variant-numeric: tabular-nums; }
 .result .choices { flex-wrap: wrap; gap: 10px 14px; padding-left: 4px; }
-.own { min-height: 0; margin: 10px 0 14px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #c4a6709c transparent; }
+.own { min-height: 0; margin: 6px 0 6px; padding-block: 4px 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #c4a6709c transparent; }
 .own .places { margin: 8px 0; overflow: visible; }
 .own .places li, .own .places li:first-child { font-size: 17px; font-weight: 500; border-left: 5px solid transparent; padding-left: 8px; }
 .own .places .you, .own .places .you:first-child { border-left-color: var(--pick); font-weight: 700; }
@@ -40,6 +40,21 @@
 .places:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .places li { column-gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.25; }
 .places li:first-child { font-size: 20px; font-weight: 700; }
+/* Places with points. The heads stay while the list is scrolled. */
+.points { padding-right: 12px; }
+.points table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 17px; line-height: 1.25; }
+.points th, .points td { padding: 7px 0 7px 10px; font-weight: inherit; text-align: right; white-space: nowrap; }
+.points thead th { position: sticky; top: 0; padding-block: 0 4px; background: #1b2b35; font-size: 14px; color: var(--soft); }
+.points thead th:nth-child(1) { width: 14px; padding-left: 0; }
+.points thead th:nth-child(3) { width: 108px; }
+.points thead th:nth-child(4) { width: 46px; }
+.points thead th:nth-child(5) { width: 56px; }
+.points td:first-child { padding-left: 0; text-align: left; }
+.points tbody th { text-align: left; }
+.points tbody tr { border-top: 1px solid var(--line); }
+.points tbody tr:first-child, .points .you { font-weight: 700; }
+.points td:last-child { font-weight: 700; }
+.result .leads { margin-bottom: 14px; }
 @keyframes appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .popup, .result { animation: none; } }
 
@@ -76,6 +91,13 @@
   .places { margin: 8px 0 10px; }
   .places li { padding: 4px 0; font-size: 15px; }
   .places li:first-child { font-size: 17px; }
+  .points table { font-size: 15px; }
+  .points th, .points td { padding: 3px 0 3px 8px; }
+  .points thead th { font-size: 13px; }
+  .points thead th:nth-child(3) { width: 92px; }
+  .points thead th:nth-child(4) { width: 42px; }
+  .points thead th:nth-child(5) { width: 50px; }
+  .result .leads { margin-bottom: 8px; }
 }
 /* The map reaches up to the place name, which the list replaces. */
 @media (max-height: 385px) and (pointer: coarse) {

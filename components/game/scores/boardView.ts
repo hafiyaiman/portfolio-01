@@ -1,6 +1,6 @@
 import { CARS } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
+import type { ScoredKind, Road } from "../multiplayer/raceMessages.ts";
 import type { ListReply, ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
 import { aheadBy, everyRow, ordinal, showName } from "./scoreText.ts";
 import type { Trouble } from "./useScoreStore.ts";
@@ -10,7 +10,7 @@ type Now = {
   status: "loading" | "ready" | Trouble;
   lists: ListReply | null;
   place: BoardPlace;
-  kind: RaceKind;
+  kind: ScoredKind;
   /** Only results in this car. Null for all cars. */
   car: CarId | null;
   road?: Road;
@@ -28,12 +28,12 @@ export function boardView(list: ScoreList, all: boolean): (ScoreRow | "gap")[] {
 }
 
 /** How far a row is behind the one above it. Nothing after a gap. */
-export function gapText(kind: RaceKind, row: ScoreRow, above?: ScoreRow): string {
+export function gapText(kind: ScoredKind, row: ScoreRow, above?: ScoreRow): string {
   return above ? `${kind === "time" ? "+" : "-"}${aheadBy(kind, above, row)}` : "";
 }
 
 /** "7th of 23. 4.4 s behind Farah." Nothing for a player without a result. */
-export function standingText(list: ScoreList, kind: RaceKind): string {
+export function standingText(list: ScoreList, kind: ScoredKind): string {
   const rows = everyRow(list), at = rows.findIndex(({ you }) => you), mine = rows[at], above = rows[at - 1];
   if (!mine) return "";
   const where = `${ordinal(mine.place)}${list.of === undefined ? "" : ` of ${list.of}`}.`;

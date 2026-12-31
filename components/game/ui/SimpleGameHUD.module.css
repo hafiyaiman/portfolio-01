@@ -51,6 +51,8 @@
 .steering { left: 0; align-items: end; }
 .signals { left: calc(2 * var(--steer-width) + 36px); flex-direction: column; }
 .horn, .highBeam { width: 52px; height: 52px; }
+/* The pack in the hand. With a finger it is a pad above the lights and the horn, for the thumb that steers. */
+.packSlot { position: absolute; left: calc(50% - 42px); bottom: 34px; width: 84px; height: 84px; }
 .pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
 .shifts { display: none; position: absolute; right: calc(var(--gas-width) + 22px); bottom: calc(var(--gas) + 22px); gap: 6px; pointer-events: auto; touch-action: none; }
 .shifts button { width: 44px; height: 44px; border: 1px solid #ffffff8c; border-radius: 50%; background: #15252ca3; color: white; font: 600 21px/1 var(--font-text), sans-serif; touch-action: none; }
@@ -97,6 +99,7 @@
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
   .lookBack { display: grid; }
   .steering, .signals { display: flex; }
+  .packSlot { left: calc(2 * var(--steer-width) + 50px); bottom: 150px; width: 68px; height: 68px; }
   .pedals { display: grid; }
   .shifts { display: flex; }
   /* Each button stands in the place its player gave it, and brings along the reach that its group had. */

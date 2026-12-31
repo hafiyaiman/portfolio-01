@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { CarScreen } from "../garage/CarScreen";
 import { HuntScreen } from "../hunt/HuntScreen";
+import { PackScreen } from "../packs/PackScreen";
 import { RaceScreen } from "../race/RaceScreen";
 import { LeaderboardScreen } from "../scores/LeaderboardScreen";
 import { TandemScreen } from "../tandem/TandemScreen";
@@ -19,6 +20,7 @@ export function MenuScreens({ root }: { root: ReactNode }) {
   switch (useMenu(({ stack }) => stack.at(-1))) {
     case "race": return <RaceScreen onBack={backScreen} />;
     case "fun": return <FunPlayScreen onBack={backScreen} />;
+    case "pack": return <PackScreen onBack={backScreen} />;
     case "hunt": return <HuntScreen onBack={backScreen} />;
     case "tandem": return <TandemScreen onBack={backScreen} />;
     case "car": return <CarScreen onBack={backScreen} />;

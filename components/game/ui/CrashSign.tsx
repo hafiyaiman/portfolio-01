@@ -17,16 +17,16 @@ const lift = (event: PointerEvent) => { if (event.pointerType === "touch") reset
 
 /** After an accident: a joke, and the way back onto the road without the pause menu. */
 export function CrashSign() {
-  const joke = useCrash(state => state.joke), result = useRaceStore(state => viewOf(state) === "result");
+  const joke = useCrash(state => state.joke), fell = useCrash(state => state.fell), result = useRaceStore(state => viewOf(state) === "result");
   const hunted = useHuntStore(({ view }) => view);
   const tandem = useTandemStore(({ view }) => view === "result" || view === "between");
   const touch = useTouch(), controller = useGameStore(state => state.controllerConnected);
   // The result of a race, a hunt and a tandem stands in the same place.
-  const shown = result || tandem || hunted === "caught" || hunted === "escaped" ? null : joke;
+  const free = !(result || tandem || hunted === "caught" || hunted === "escaped"), shown = free ? joke : null;
   return <div className={styles.crash} data-hunt={hunted !== "off" || undefined}>
     <div role="status">{shown && <p lang="ms">{shown}</p>}</div>
     {/* A button that keeps the focus would take the next press of Space, which is the handbrake. */}
-    {shown && <button type="button" className={`${menu.button} ${menu.primary} ${styles.reset}`} onMouseDown={event => event.preventDefault()} onPointerUp={lift} onClick={reset}>
+    {(shown || (free && fell)) && <button type="button" className={`${menu.button} ${menu.primary} ${styles.reset}`} onMouseDown={event => event.preventDefault()} onPointerUp={lift} onClick={reset}>
       <RotateCcw size={18} aria-hidden="true" /> Reset car {controller ? <kbd>Back</kbd> : !touch && <kbd>R</kbd>}
     </button>}
   </div>;

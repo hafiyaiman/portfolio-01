@@ -1,3 +1,4 @@
+import { parsePacks, type PackView } from "../packs/packMessages.ts";
 import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
 import { cleanPlate } from "../garage/catalog.ts";
 import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
@@ -57,6 +58,9 @@ const FARTHEST = 100_000;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const int16 = (value: number) => clamp(Math.round(value), -32767, 32767);
 
+const triple = (read: (i: number) => number): Triple => [read(0), read(1), read(2)];
+const turnOf = (view: DataView) => [0, 1, 2, 3].map(i => view.getInt16(20 + i * 2, true));
+
 /** Little-endian. The layout is listed in the multiplayer plan; change PROTOCOL with it, and whenever roads or coordinates move. */
 export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)): ArrayBuffer {
   const view = new DataView(into);
@@ -80,23 +84,30 @@ export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)
   return into;
 }
 
-export function decodeState(data: ArrayBuffer): CarState | null {
+/** Where a car is and what it is doing, for the referee of a pack race. */
+export type CarPlace = Pick<CarState, "status" | "teleport" | "position" | "routeDistance">;
+
+/** Null for a state that no page would show. */
+export function readPlace(data: ArrayBuffer): CarPlace | null {
   if (data.byteLength !== STATE_BYTES) return null;
   const view = new DataView(data);
-  const slot = view.getUint8(1), flags = view.getUint8(2), half = view.getUint16(46, true);
-  if (view.getUint8(0) !== PROTOCOL || slot >= MAX_PLAYERS) return null;
-  const triple = (read: (i: number) => number): Triple => [read(0), read(1), read(2)];
+  if (view.getUint8(0) !== PROTOCOL || view.getUint8(1) >= MAX_PLAYERS) return null;
   const position = triple(i => view.getFloat32(8 + i * 4, true));
   // Written so that NaN fails too.
   if (!position.every(value => Math.abs(value) < FARTHEST)) return null;
-  const turn = [0, 1, 2, 3].map(i => view.getInt16(20 + i * 2, true));
-  const length = Math.hypot(...turn);
-  if (length < 16000) return null;
-  const routeDistance = half === UNKNOWN_DISTANCE ? null : half / 2;
+  if (Math.hypot(...turnOf(view)) < 16000) return null;
+  const half = view.getUint16(46, true), routeDistance = half === UNKNOWN_DISTANCE ? null : half / 2;
   if (routeDistance !== null && routeDistance > ROUTE_END) return null;
+  return { status: STATUSES[(view.getUint8(2) >> 3) & 3], teleport: view.getUint8(3), position, routeDistance };
+}
+
+export function decodeState(data: ArrayBuffer): CarState | null {
+  const place = readPlace(data);
+  if (!place) return null;
+  const view = new DataView(data), flags = view.getUint8(2), turn = turnOf(view), length = Math.hypot(...turn);
   return {
-    slot,
-    status: STATUSES[(flags >> 3) & 3],
+    ...place,
+    slot: view.getUint8(1),
     braking: (flags & 1) !== 0,
     reversing: (flags & 2) !== 0,
     handbrake: (flags & 4) !== 0,
@@ -104,9 +115,7 @@ export function decodeState(data: ArrayBuffer): CarState | null {
     horn: (flags & 32) !== 0,
     highBeam: (flags & 64) !== 0,
     lightsOff: (flags & 128) !== 0,
-    teleport: view.getUint8(3),
     time: view.getUint32(4, true),
-    position,
     rotation: [turn[0] / length, turn[1] / length, turn[2] / length, turn[3] / length],
     velocity: triple(i => view.getInt16(28 + i * 2, true) / 100),
     spin: triple(i => view.getInt16(34 + i * 2, true) / 1000),
@@ -117,7 +126,6 @@ export function decodeState(data: ArrayBuffer): CarState | null {
     rpm: view.getUint8(42) * 40,
     throttle: view.getUint8(43) / 255,
     rearOmega: view.getInt16(44, true) / 100,
-    routeDistance,
   };
 }
 
@@ -127,7 +135,7 @@ export type Player = { slot: number; name: string; build: string; plate?: string
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true }
+  | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true }
   | RaceRequest
   | { t: "profile"; name: string; build: string; plate?: string }
   | { t: "emote"; id: EmoteId }
@@ -136,6 +144,8 @@ export type ServerMessage =
   | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null; emotes?: true }
   | { t: "emote"; slot: number; id: EmoteId }
   | { t: "race"; race: RaceView | null }
+  /** After each change, and after the welcome. */
+  | { t: "packs"; packs: PackView }
   | { t: "join" | "profile"; player: Player }
   | { t: "leave"; slot: number }
   | { t: "pong"; at: number; server: number }
@@ -190,7 +200,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (!profile) return null;
   if (value.t === "profile") return { t: "profile", ...profile };
   if (value.v !== PROTOCOL || typeof value.token !== "string" || !/^[\w-]{8,64}$/.test(value.token)) return null;
-  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }), ...(isKey(value.key) && { key: value.key }), ...(value.wet === true && { wet: true as const }) };
+  return { t: "hello", v: PROTOCOL, token: value.token, ...profile, ...(isNumber(value.race) && { race: value.race }), ...(isKey(value.key) && { key: value.key }), ...(value.wet === true && { wet: true as const }), ...(value.packs === true && { packs: true as const }) };
 }
 
 export function parseServerMessage(text: string): ServerMessage | null {
@@ -206,6 +216,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
   if (value.t === "race") {
     const race = parseRace(value.race);
     return race || value.race === null ? { t: "race", race } : null;
+  }
+  if (value.t === "packs") {
+    const packs = parsePacks(value.packs);
+    return packs && { t: "packs", packs };
   }
   if (value.t === "scored") {
     const news = parseScoreNews(value.news);

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
-import { finishOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
+import { PACK_ROWS } from '../components/game/packs/packRows.ts';
+import { finishOf, LAP_START, placeOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
 import { RoomRace, viewFor } from './raceRules.ts';
 import { soonest } from './scoreRules.ts';
 
@@ -407,14 +408,14 @@ test('the invitation tells an old page to reload, and only while it can still jo
   const all = wetSeats(true, false), room = new RoomRace();
   room.start('time', { ...all[0], name: 'Hafiy' }, all, 0, 'full', 'wet');
   const view = room.view();
-  assert.equal(viewFor(view, true), view);
-  assert.deepEqual(viewFor(view, false), { ...view, by: 'Reload to join. Hafiy' });
-  assert.equal(viewFor(null, false), null);
+  assert.equal(viewFor(view, { wet: true }), view);
+  assert.deepEqual(viewFor(view, {}), { ...view, by: 'Reload to join. Hafiy' });
+  assert.equal(viewFor(null, {}), null);
   room.tick(all, 15_000);
-  assert.equal(viewFor(room.view(), false).by, 'Hafiy');
+  assert.equal(viewFor(room.view(), {}).by, 'Hafiy');
   const dry = new RoomRace();
   dry.start('time', all[0], all, 0);
-  assert.equal(viewFor(dry.view(), false).by, 'P0');
+  assert.equal(viewFor(dry.view(), {}).by, 'P0');
 });
 
 test('the leaderboards hear which road a result is from', () => {
@@ -425,4 +426,148 @@ test('the leaderboards hear which road a result is from', () => {
   Object.assign(room.race.entrants[0], { outcome: 'finished', time: 700_000, fair: true });
   assert.deepEqual(room.fairResult(all[0].token), { kind: 'time', route: 'full', road: 'wet', result: 700_000 });
   assert.equal(room.race.id, id);
+});
+
+const packSeats = count => seats(count).map(seat => ({ ...seat, wet: true, packs: true }));
+/** A pack race in the asked phase. */
+function packRace(phase, count = 2) {
+  const all = packSeats(count), room = new RoomRace();
+  all[0].name = 'Aina';
+  assert.equal(room.start('pack', all[0], all, 0, 'loop'), true);
+  const { id } = room.race;
+  if (phase !== 'joining') all.slice(1).forEach(seat => room.answer(id, seat, true, all, 0));
+  if (phase === 'racing') room.tick(all, room.race.go);
+  assert.equal(room.race.phase, phase);
+  return { room, all, id, go: room.race.go };
+}
+
+test('an older page reads what to do, joins nothing and stays in the room', () => {
+  const { room, all, id } = packRace('joining'), view = room.view(), old = { ...all[1], packs: undefined };
+  assert.equal(viewFor(view, { wet: true, packs: true }), view);
+  const shown = viewFor(view, { wet: true });
+  assert.deepEqual([shown.kind, shown.route, shown.by, shown.phase], ['time', 'full', 'Reload to join. Aina', 'joining']);
+  assert.equal(viewFor(view, {}).by, 'Reload to join. Aina');
+  for (const phase of ['countdown', 'racing']) assert.equal(viewFor(packRace(phase).room.view(), { wet: true }), null, phase);
+  assert.equal(room.answer(id, old, true, all, 1000), false);
+  assert.equal(room.race.phase, 'joining');
+  assert.equal(new RoomRace().start('pack', old, all, 0, 'loop'), false);
+  assert.equal(room.answer(id, all[1], true, all, 2000), true, 'and once it is reloaded it joins');
+});
+
+test('a pack race gives no result for a leaderboard', () => {
+  const { room, id, go } = packRace('racing');
+  for (let s = 10; s < 400; s += 10) room.progress(id, 't0', 60 + s * 25, 0, go + s * 1000);
+  assert.equal(room.finish(id, 't0', 400_000, 0, go + 400_000), true);
+  assert.equal(room.view().racers[0].outcome, 'finished');
+  assert.equal(room.fairResult('t0'), null);
+});
+
+test('nobody laps the loop faster than 70 m/s all the way', () => {
+  const { room, id, go } = packRace('racing');
+  assert.equal(room.finish(id, 't0', 143_900, 0, go + 143_900), false);
+  assert.equal(room.finish(id, 't0', 200_000, 0, go + 200_000), true);
+  assert.equal(room.race.ends, go + 200_000 + 3 * MINUTE);
+  assert.equal(room.view().racers[0].progress, finishOf('loop'));
+});
+
+const ROW = PACK_ROWS[0];
+const carAt = metres => ({ status: 'driving', teleport: 0, position: [0, 0, 0], routeDistance: placeOf('loop', LAP_START + metres) });
+/** A pack race in which everybody has just driven to the first row. */
+function atTheRow(count = 2) {
+  const { room, all, id, go } = packRace('racing', count);
+  for (let metres = 0; metres <= ROW.metres; metres += 30) all.forEach(({ token }, i) => room.see(token, carAt(metres - i), go + metres * 20));
+  return { room, all, id, go, now: go + ROW.metres * 20 };
+}
+const claim = (id, box, row = 0) => ({ t: 'race-pack-claim', id, row, box });
+
+test('there is a referee only while a pack race is racing', () => {
+  for (const phase of ['joining', 'countdown']) assert.equal(packRace(phase).room.packs, null, phase);
+  const { room, all, id, go } = packRace('racing');
+  assert.deepEqual([room.packs.race, room.packs.order, room.packs.held], [id, [0, 1], [null, null]]);
+  for (const { token } of all) assert.ok(room.finish(id, token, 500_000, 0, go + 500_000));
+  assert.deepEqual([room.race.phase, room.packs], ['finished', null]);
+  const other = racing(2);
+  assert.equal(other.room.packs, null, 'none for a time attack');
+  assert.equal(other.room.see('t0', carAt(0), other.go + 10), false);
+  assert.equal(other.room.pack(claim(other.id, 0), 't0', other.go + 10), false);
+});
+
+test('the referee hears of claims and uses, of this race and from its racers only', () => {
+  const { room, id, now } = atTheRow();
+  assert.equal(room.pack(claim(id + 1, 0), 't0', now), false, 'another race');
+  assert.equal(room.pack(claim(id, 0), 'stranger', now), false);
+  assert.ok(room.pack(claim(id, 0), 't0', now));
+  assert.ok(room.packs.held[0]);
+  assert.ok(room.pack({ t: 'race-pack-use', id }, 't0', now + 100));
+  assert.equal(room.packs.held[0], null);
+  // The first never draws one that needs a target.
+  assert.equal(room.packs.effects.length + room.packs.shields.length + room.packs.spills.length, 1);
+});
+
+test('the news of the packs is told once, and a changed order not on every state', () => {
+  const { room, id, now } = atTheRow();
+  room.packNews(now);
+  assert.equal(room.packNews(now + 1000), null, 'nothing new');
+  room.pack(claim(id, 0), 't0', now + 1000);
+  assert.equal(room.packNews(now + 1000).taken.length, 1, 'a claim at once');
+  for (let i = 1; i <= 2; i++) assert.ok(room.see('t1', carAt(ROW.metres + i * 20), now + 1000 + i) || i > 1);
+  assert.equal(room.packNews(now + 1010), null, 'overtaken right after other news');
+  assert.deepEqual(room.packNews(now + 1250).order, [1, 0]);
+  assert.equal(room.packNews(now + 1260), null);
+});
+
+test('who finishes, leaves or stands still is out of the order, and what they held is lost', () => {
+  const { room, all, id, go, now } = atTheRow(4);
+  all.forEach(({ token }, box) => assert.ok(room.pack(claim(id, box), token, now)));
+  room.leave(id, 't1', now + 100);
+  assert.deepEqual([room.packs.order, room.packs.held[1]], [[0, 2, 3], null]);
+  assert.ok(room.packNews(now + 100));
+  assert.ok(room.finish(id, 't0', 500_000, 0, go + 500_000));
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[2, 3], null]);
+  room.progress(id, 't2', 9000, 0, go + 500_000);
+  room.tick(all, go + 500_001);
+  assert.deepEqual([room.packs.order, room.packs.held[3]], [[2], null], 'stood still');
+});
+
+test('who is back within the minute finds the pack they held', () => {
+  const { room, all, id, now } = atTheRow();
+  room.pack(claim(id, 0), 't0', now);
+  const held = room.packs.held[0];
+  room.lost('t0', all.slice(1), now + 100);
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[1], held]);
+  assert.ok(room.back('t0', id, now + 20_000, 0));
+  room.see('t0', carAt(ROW.metres + 500), now + 20_100);
+  assert.deepEqual([room.packs.order, room.packs.held[0]], [[0, 1], held]);
+  room.lost('t0', all.slice(1), now + 30_000);
+  room.tick(all.slice(1), now + 90_000);
+  assert.deepEqual(room.packs?.held[0] ?? null, null, 'too late');
+});
+
+test('a restarted server goes on with the packs as they were', () => {
+  const { room, id, now } = atTheRow();
+  room.pack(claim(id, 0), 't0', now);
+  const again = new RoomRace(JSON.parse(JSON.stringify(room.saved)));
+  assert.deepEqual(again.packs, room.packs);
+  assert.ok(again.pack({ t: 'race-pack-use', id }, 't0', now + 100));
+  assert.equal('packs' in racing(2).room.saved, false, 'other races are saved as before');
+});
+
+test('a driver the referee has lost sight of is back with the next report', () => {
+  const at = metres => ({ status: 'driving', teleport: 0, position: [0, 0, 0], routeDistance: placeOf('loop', LAP_START + metres) }), [{ metres: ROW }] = PACK_ROWS;
+  const silences = {
+    'nothing heard since Go': () => {},
+    // What stood in the line arrives together, and the car is far on.
+    'a line that stood still': (room, go) => { room.see('t1', at(0), go + 1000); room.see('t1', at(ROW - 100), go + 1001); },
+  };
+  for (const [name, silence] of Object.entries(silences)) {
+    const { room, id, go } = packRace('racing'), claim = now => { room.pack({ t: 'race-pack-claim', id, row: 0, box: 0 }, 't1', now); return room.packs.held[1]; };
+    silence(room, go);
+    // It drives on, and its states come as always.
+    let now = go + 1002, far = ROW - 40;
+    for (; far < ROW; far += 2, now += 67) room.see('t1', at(far), now);
+    assert.equal(claim(now), null, `${name}: too far to believe`);
+    room.progress(id, 't1', LAP_START + far, 0, now);
+    room.see('t1', at(far + 2), now + 67);
+    assert.ok(claim(now + 68), name);
+  }
 });

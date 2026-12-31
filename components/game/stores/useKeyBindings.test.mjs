@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const kept = new Map();
 globalThis.localStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key) };
 
-const { actionForCode, codesForAction, DEFAULT_KEY_BINDINGS, formatKeyCode, swapKeyBinding } = await import('./useKeyBindings.ts');
+const { actionForCode, codesForAction, DEFAULT_KEY_BINDINGS, formatKeyCode, mergeBindings, swapKeyBinding } = await import('./useKeyBindings.ts');
 
 test('default arrow aliases still work unless explicitly bound elsewhere', () => {
   assert.equal(actionForCode(DEFAULT_KEY_BINDINGS, 'ArrowUp'), 'throttle');
@@ -26,4 +26,13 @@ test('key codes format into short readable labels', () => {
   assert.equal(formatKeyCode('Space'), 'Space');
   assert.equal(formatKeyCode('ArrowLeft'), '←');
   assert.equal(formatKeyCode('ShiftLeft'), 'L Shift');
+});
+
+test('a key the player chose before there were packs stays theirs, and the pack gets a free one', () => {
+  const { usePack, ...before } = DEFAULT_KEY_BINDINGS;
+  assert.equal(usePack, 'KeyG');
+  assert.equal(mergeBindings(before).usePack, 'KeyG');
+  const merged = mergeBindings({ ...before, horn: 'KeyG', recover: 'KeyT' });
+  assert.deepEqual([merged.horn, merged.recover, merged.usePack], ['KeyG', 'KeyT', 'KeyY']);
+  assert.equal(new Set(Object.values(merged)).size, Object.keys(DEFAULT_KEY_BINDINGS).length);
 });

@@ -7,7 +7,7 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 import type { Road } from "../multiplayer/raceMessages";
 import { RACE_ROUTES, ROUTE_IDS, wayOf } from "../multiplayer/raceRoutes";
-import { openRace, shownCar, useRaceChoice } from "../race/raceChoice";
+import { listedKind, openRace, shownCar, useRaceChoice } from "../race/raceChoice";
 import { formatPoints, formatTime } from "../race/raceText";
 import { chooseRoute, startable, useRaceStore } from "../race/useRaceStore";
 import { MenuScreen } from "../ui/MenuScreen";
@@ -27,7 +27,7 @@ const PLACES = [{ id: "global", label: "Global" }, { id: "room", label: "Room" }
 
 /** The best results of one route. The left side chooses, the right side shows. */
 export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
-  const choice = useRaceChoice(), { kind } = choice, route = useRaceStore(state => state.route), free = useRaceStore(startable);
+  const choice = useRaceChoice(), kind = listedKind(choice.kind), route = useRaceStore(state => state.route), free = useRaceStore(startable);
   const own = useGarageStore(state => state.build.car), fromRace = useMenu(({ stack }) => stack.includes("race")), thisCar = fromRace ? shownCar({ kind: "time", car: choice.car }) : own;
   const roomCode = useRoomStore(({ status, code }) => (inRoom(status) ? code : null)), { status, lists, perCar, roads } = useScoreStore();
   const [chosen, setPlace] = useState<BoardPlace>("global"), [oneCar, setOneCar] = useState(false), [all, setAll] = useState(false), [notice, setNotice] = useState("");
@@ -73,7 +73,7 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
           {list && !trouble && standingText(list, kind) && <p>{standingText(list, kind)}</p>}
           {more && !trouble && <button type="button" data-item className={menu.link} onClick={() => setAll(!all)}>{all ? "Show fewer" : "Show all"}</button>}
           {trouble && <button type="button" data-item className={menu.button} onClick={() => loadScores(roomCode, route, car ?? undefined, road)}>Try again</button>}
-          {empty && free && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={() => { if (!fromRace) openRace({ road }); else { useRaceChoice.setState({ road }); openScreen("race"); } }}>Race</button>}
+          {empty && free && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={() => { if (!fromRace) openRace({ kind, road }); else { useRaceChoice.setState({ kind, road }); openScreen("race"); } }}>Race</button>}
           {place === "global" && lists && !trouble && <button type="button" data-item className={menu.link} aria-pressed={lists.shown} onClick={show}>Show my results: {lists.shown ? "On" : "Off"}</button>}
         </div>
         {notice && <p className={styles.notice} role="status">{notice}</p>}

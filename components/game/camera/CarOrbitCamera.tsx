@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useRef, type ComponentRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
+import { breakaway } from "../breakaway/breakControl";
 import { OrbitControls } from "@react-three/drei";
 import { Group, Quaternion, Vector3 } from "three";
+import { useReducedMotion } from "../graphics/useReducedMotion";
+import { carBody } from "../physics/carBody";
+import { CalmView } from "./calmView";
 import { liftOverRoad } from "./roadClearance";
 import { mayLook, swingBack } from "./lookAround";
 import { keepInTunnel } from "./tunnelView";
@@ -22,7 +27,15 @@ const HEIGHT = 3.4;
 /** In a hunt it stands lower and looks up by this much more, or the mirror would cover the road ahead. */
 const HUNTED = { lower: 0.7, up: 0.7 };
 
+/** Metres that the camera stays above the hillside while it follows a falling car. */
+const OVER_GROUND = 1.6;
+/** The leaves between the camera and a fallen car are not drawn: the picture begins this far before the car. */
+const CLEAR = 3, NEAR = 0.1;
+/** Where a car has come to rest in the forest it moves in to this share of its distance, under the leaves. */
+const CLOSE = 0.55;
+
 export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
+  const { world, rapier } = useRapier();
   const controls = useRef<OrbitControlsRef>(null);
   const reset = useRef(true);
   const lookingBack = useRef(false);
@@ -34,6 +47,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   /** 0 is the usual place, 1 the lower one of a hunt. */
   const low = useRef(0);
   const mode = useCameraStore((state) => state.mode);
+  const still = useReducedMotion(), [calm] = useState(() => new CalmView());
   const scratch = useRef({
     position: new Vector3(),
     delta: new Vector3(),
@@ -80,6 +94,14 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     s.forward.set(0, 0, 1).applyQuaternion(s.rotation);
     s.forward.y = 0;
     s.forward.normalize();
+    if (reset.current && !carBody.spins) calm.clear();
+    if (still) {
+      const heading = calm.step(Math.atan2(s.forward.x, s.forward.z), carBody.spins, dt);
+      s.forward.set(Math.sin(heading), 0, Math.cos(heading));
+    }
+    // A tumbling car would whirl the view round, so in a fall it keeps looking the way the car went.
+    const falling = breakaway.current, fall = falling?.gap.thrown;
+    if (fall) s.forward.set(fall.x, 0, fall.z).normalize();
     const { speed, paused, routeDistance } = useGameStore.getState();
     if (!paused && (drivingInput.lookBack || drivingInput.lookBackButton)) {
       if (!lookingBack.current) {
@@ -134,11 +156,17 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       zoom.current = 0;
       s.delta.subVectors(s.position, orbit.target);
       camera.position.add(s.delta);
+      const near = falling && falling.seconds > 1.5 ? CLOSE + (1 - CLOSE) * Math.min(1, speed / 60) : 1;
       s.desired
         .copy(s.position)
-        .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)));
-      s.desired.y += height;
+        .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)) * near);
+      s.desired.y += height * near;
       liftOverRoad(s.desired, routeDistance);
+      if (fall) {
+        const from = s.position.y + 60, { x, z } = s.desired;
+        const under = world.castRay(new rapier.Ray({ x, y: from, z }, { x: 0, y: -1, z: 0 }), 120, true, rapier.QueryFilterFlags.EXCLUDE_DYNAMIC);
+        if (under) s.desired.y = Math.max(s.desired.y, from - under.timeOfImpact + OVER_GROUND);
+      }
       keepInTunnel(s.desired, s.position);
       if (view.current === "returning") {
         s.delta.subVectors(camera.position, s.position);
@@ -157,6 +185,12 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       if (zoom.current) s.delta.setLength(zoom.current);
       camera.position.copy(s.position).add(s.delta);
       orbit.target.copy(s.position);
+    }
+    // Trees hold nothing back, so the camera may stand inside one.
+    const near = falling && falling.seconds > 1.5 ? Math.max(NEAR, camera.position.distanceTo(s.position) - CLEAR) : NEAR;
+    if ("near" in camera && Math.abs(camera.near - near) > 0.01) {
+      camera.near += (near - camera.near) * (falling ? 1 - Math.exp(-3 * Math.min(dt, 0.1)) : 1);
+      camera.updateProjectionMatrix();
     }
   }, -2); // Update the follow target before Drei's OrbitControls tick at -1.
 

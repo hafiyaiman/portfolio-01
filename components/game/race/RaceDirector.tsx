@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { localCar } from "../multiplayer/localCar";
-import { carBody } from "../physics/carBody";
+import { carBody, carPlace } from "../physics/carBody";
 import { gridPlace, placeCar } from "../physics/placeCar";
 import { grantWish, useStage } from "../ui/stage";
 import { startHold } from "../physics/startHold";
@@ -13,7 +13,12 @@ import { useRaceChoice } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun, RaceRun } from "./raceRun";
 import { nextStep } from "./raceSteps";
-import { chooseRoute, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
+import { isRoute } from "../multiplayer/raceRoutes";
+import { localStatus } from "../multiplayer/connection";
+import { followHits, followPacks, packNow, practise } from "../packs/packControl";
+import { packPlace } from "../packs/packPlace";
+import { usePackStore } from "../packs/usePackStore";
+import { chooseRoute, drivesLevelled, isSolo, ownRacer, useRaceStore } from "./useRaceStore";
 
 function letGo() {
   startHold.on = false;
@@ -26,9 +31,14 @@ export function RaceDirector() {
 
   useEffect(() => {
     const probe = new URLSearchParams(window.location.search).has("perf");
-    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore };
+    if (probe) (window as unknown as { __RACE__?: unknown }).__RACE__ = { ...control, activeRun, startHold, store: useRaceStore, packs: usePackStore, car: localCar };
     return letGo;
   }, []);
+
+  // Another car, standing where the first one was. `place` below puts it on the grid.
+  useEffect(() => useRaceStore.subscribe((now, before) => {
+    if (drivesLevelled(now) !== drivesLevelled(before)) useGameStore.getState().rebuildCar(carPlace.read());
+  }), []);
 
   // Before physics (-3).
   useFrame(() => {
@@ -60,7 +70,7 @@ export function RaceDirector() {
         activeRun.current = new RaceRun(race.kind, race.route, undefined, race.road);
         // The Race screen and the leaderboard open on the race last driven.
         useRaceChoice.setState({ kind: race.kind });
-        chooseRoute(race.route);
+        if (isRoute(race.route)) chooseRoute(race.route);
       }
       placed.current = { race: race.id, car };
       startHold.on = elapsed < 0;
@@ -71,7 +81,15 @@ export function RaceDirector() {
       const { x, z } = car!.translation();
       if (worldGround.ready(x, z) && !localCar.held) control.armSolo();
     }
-    control.report(activeRun.current!);
+    const run = activeRun.current!;
+    control.report(run);
+    if (race.kind !== "pack") return;
+    const { routeDistance, teleport } = localCar.state, { x, y, z } = car!.translation(), now = packNow();
+    practise({ metres: routeDistance, driving: localStatus() === "driving", teleport, position: [x, y, z] });
+    const place = routeDistance === null || localCar.held ? null : packPlace(routeDistance, { x, z }, run.farthest);
+    if (!place) return;
+    followPacks(place.metres, place.across, now);
+    followHits({ x, z }, place.across, now);
   }, -3.2);
   return null;
 }

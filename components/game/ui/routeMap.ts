@@ -1,6 +1,7 @@
 import { CLIMB_POINTS, CLIMB_SPACING } from "../environment/climbRoute.mjs";
 import { ROUTE_POINTS } from "../environment/gentingRoute.mjs";
 import { RESORT_LINES, RING, YARD_LINES } from "../environment/resortLines.ts";
+import { FINISH_METRES, LOOP_METRES } from "../multiplayer/raceRoutes.ts";
 import { downAt } from "../environment/toll.ts";
 
 type Point = readonly [x: number, z: number];
@@ -47,14 +48,15 @@ export const overviewPath = LINES.map((line) => {
   return `M${kept.map((p) => p.map((v) => v.toFixed(1)).join(",")).join("L")}`;
 }).join("");
 
-/** Where the climb is on the overview, in metres from Sempah. */
+/** Where the road is on the overview, in metres from Sempah: the climb, then the loop round and round. The points of the loop lie evenly along it. */
 export function overviewAt(metres: number): Point {
-  const [climb] = LINES, at = Math.max(0, Math.min(climb.length - 1, metres / CLIMB_SPACING)), i = Math.min(climb.length - 2, Math.floor(at)), part = at - i;
-  const [a, b] = [climb[i], climb[i + 1]];
+  const [climb, loop] = LINES, onLoop = metres > FINISH_METRES, line = onLoop ? loop : climb, last = line.length - 1;
+  const at = onLoop ? ((metres - FINISH_METRES) / LOOP_METRES % 1) * last : Math.max(0, Math.min(last, metres / CLIMB_SPACING)), i = Math.min(last - 1, Math.floor(at)), part = at - i;
+  const [a, b] = [line[i], line[i + 1]];
   return overviewPoint(a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part);
 }
 
-/** The climb between two places on the overview, in the direction it is driven. */
+/** The road between two places on the overview, in the direction it is driven. */
 export function routePart(from: number, to: number): string {
   const steps = Math.ceil(Math.abs(to - from) / 40);
   return `M${Array.from({ length: steps + 1 }, (_, i) => overviewAt(from + (to - from) * i / steps).map((v) => v.toFixed(2)).join(",")).join("L")}`;

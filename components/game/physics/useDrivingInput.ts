@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { spendPack } from "../packs/packControl.ts";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { actionForCode, codesForAction, useKeyBindings } from "../stores/useKeyBindings.ts";
-import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
+import { shiftsByHand } from "./gears.ts";
 import type { GearShift } from "./transmission.ts";
 
 export type DrivingAction =
@@ -57,7 +58,7 @@ export function clearDrivingInput() {
 }
 
 export function requestShift(step: Exclude<GearShift, 0>) {
-  if (useTransmissionSettings.getState().manual && !useGameStore.getState().paused) drivingInput.shift = step;
+  if (shiftsByHand() && !useGameStore.getState().paused) drivingInput.shift = step;
 }
 
 /** The side held on its own last: 1 left, -1 right. */
@@ -133,6 +134,8 @@ export function listenToKeys() {
       else if (action === "radioPrev") turnRadio(-1);
       else if (action === "shiftUp") requestShift(1);
       else if (action === "shiftDown") requestShift(-1);
+      // Enter always uses the pack too, unless it is bound to something else or presses a button that has the focus.
+      else if (action === "usePack" || (!action && /^(Numpad)?Enter$/.test(event.code) && !(event.target instanceof HTMLButtonElement))) spendPack();
       else if (action === "recover") {
         clear();
         useGameStore.getState().resetInPlace();

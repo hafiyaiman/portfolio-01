@@ -4,6 +4,7 @@ import { useRef, type CSSProperties } from "react";
 import type { Group } from "three";
 import { EMOTES } from "../multiplayer/emotes";
 import { useRoomStore } from "../multiplayer/useRoomStore";
+import { packNow, slotTopped } from "../packs/packControl";
 import { carBody } from "../physics/carBody";
 import { EmoteBurst, EmoteIcon } from "./EmoteIcon";
 import styles from "./RoomEmotes.module.css";
@@ -35,7 +36,8 @@ function LocalEmoteAnchor({ slot }: { slot: number }) {
     if (anchor.current) anchor.current.style.display = body ? "" : "none";
     if (body && place.current) {
       const { x, y, z } = body.translation();
-      place.current.position.set(x, y + 1.45, z);
+      // Above an open umbrella, as the names of others are.
+      place.current.position.set(x, y + (slotTopped(slot, packNow()) ? 2.35 : 1.45), z);
     }
   }, -2.3);
   return <group ref={place}>

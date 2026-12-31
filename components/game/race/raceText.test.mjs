@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES } from '../multiplayer/raceMessages.ts';
-import { formatTime, listRows, popupText, clockText, resultRows, resultTitle, toGo } from './raceText.ts';
+import { finishOf } from '../multiplayer/raceRoutes.ts';
+import { EVENTS, formatTime, listRows, popupText, clockText, eveningLine, funnyLine, resultRows, resultTitle, toGo } from './raceText.ts';
 
 const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
 const race = (racers, more = {}) => ({ id: 7, kind: 'time', route: 'full', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
@@ -65,7 +66,50 @@ test('the clock stops at the finish line, before the room has heard of it', () =
   assert.deepEqual(clockText('drift', { elapsed: 70_000, time: 65_000, points: 1200, farthest: FINISH_METRES }), ['1,200', '01:05.0, finished']);
 });
 
+test('a pack race reads as what it is, in every car', () => {
+  const pack = (racers, more) => race(racers, { kind: 'pack', route: 'loop', ...more });
+  assert.equal(EVENTS.pack, 'Kelam Kabut');
+  assert.deepEqual(popupText(pack([]), 0, false), { title: 'Ali wants to race: Kelam Kabut', text: 'Once round the resort. Grab packs, use them on your friends. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(pack([], { road: 'wet' }), 0, true).text, 'Once round the resort, wet road. Grab packs, use them on your friends. Starts in 12 s');
+  assert.deepEqual(clockText('pack', { elapsed: 65_000, time: null, points: 0, farthest: finishOf('loop') - 1200, finish: finishOf('loop') }), ['01:05.0', '1.2 km to go']);
+  const racers = [racer(0, { outcome: 'finished', time: 521_200 }), racer(1, { outcome: 'late' })];
+  assert.deepEqual(resultRows(pack(racers), 0).map(row => [row.place, row.detail]), [[1, '08:41.2'], [2, toGo(finishOf('loop') - 5000)]], 'who is still driving has a place');
+  assert.equal(listRows(pack([racer(0, { progress: 5100 }), racer(1)]), 1, 8)[0].detail, '+100 m');
+  assert.equal(resultTitle(pack([racers[0], racer(1)]), 0), 'You won', 'the first over the line has won');
+});
+
+test('in a pack race the referee says who is where, and no old distances are shown', () => {
+  const pack = race([racer(3, { outcome: 'finished', time: 252_690 }), racer(0, { progress: 5100 }), racer(1), racer(2), racer(4, { outcome: 'out' })], { kind: 'pack' });
+  assert.deepEqual(listRows(pack, 1, 8, [2, 1, 0]).map(row => [row.place, row.grid, row.detail]), [[1, 3, '04:12.6'], [2, 2, ''], [3, 1, ''], [4, 0, ''], [5, 4, 'Out']]);
+  assert.deepEqual(listRows(pack, 1, 8, [1, 0]).map(row => row.grid), [3, 1, 0, 2, 4], 'who is lost comes after those on the road');
+});
+
 test('an invitation to a wet race says so', () => {
   assert.equal(popupText(race([], { road: 'wet' }), 0, true).text, 'Sempah to the resort, wet road. Starts in 12 s');
   assert.equal(popupText(race([], { road: 'wet', kind: 'drift' }), 0, false).text, 'Your car scores no points. Wet road. Starts in 12 s');
+});
+
+test('who still drives at the end of a pack race has a place, who is out has none', () => {
+  const ended = race([racer(0, { outcome: 'finished', time: 521_200 }), racer(1, { outcome: 'late', progress: finishOf('loop') - 850 }), racer(2, { outcome: 'out' })], { kind: 'pack', route: 'loop', phase: 'finished' });
+  assert.deepEqual(resultRows(ended, 1).map(row => [row.place, row.detail]), [[1, '08:41.2'], [2, '850 m to go'], [null, 'Did not finish']]);
+  assert.deepEqual([0, 1, 2].map(own => resultTitle(ended, own)), ['You won', 'You came 2nd', 'You did not finish']);
+  assert.equal(resultTitle(race([racer(0, { outcome: 'late' })], { kind: 'pack', route: 'loop' }), 0), 'You did not finish', 'alone there are no places');
+});
+
+test('one funny line', () => {
+  const names = grid => ['Aina', 'Ben', 'Citra'][grid], line = (...totals) => funnyLine(totals.map(([got, gave], grid) => ({ grid, got, gave })), names);
+  assert.equal(line([6, 1], [2, 4], [0, 3]), 'Aina was hit 6 times. Sorry, Aina.');
+  assert.equal(line([1, 0], [0, 1]), 'Aina was hit once. Sorry, Aina.');
+  assert.equal(line([2, 0], [0, 2]), 'Aina was hit twice. Sorry, Aina.');
+  assert.equal(line([2, 1], [2, 3], [0, 0]), 'Ben hit the others 3 times. Watch out for Ben.');
+  assert.equal(line([1, 1], [1, 1]), '2 hits, fairly shared.');
+  assert.equal(line([0, 0], [0, 0]), 'Nobody was hit. Too polite.');
+});
+
+test('who leads the evening, from the second race on', () => {
+  const row = (name, points, added) => ({ grid: null, name, points, added });
+  assert.equal(eveningLine([row('Aina', 10, 10), row('Ben', 8, 8)]), null);
+  assert.equal(eveningLine([row('Aina', 18, 8), row('Ben', 14, 6)]), 'Aina leads the evening with 18 points.');
+  assert.equal(eveningLine([row('Aina', 18, 8), row('Ben', 18, 10), row('Citra', 5, 0)]), 'Aina and Ben lead the evening with 18 points.');
+  assert.equal(eveningLine([row('A', 9, 0), row('B', 9, 5), row('C', 9, 5)]), '3 drivers lead the evening with 9 points.');
 });

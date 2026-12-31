@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronRight } from "lucide-react";
 import { createRoom, joinRoom, leaveRoom, setName } from "../multiplayer/connection";
 import { showCode } from "../multiplayer/protocol";
 import { teleportTo, whereabouts } from "../multiplayer/teleport";
@@ -9,6 +10,7 @@ import { racing, useRaceStore, viewOf } from "../race/useRaceStore";
 import { friendsRows, roomMessage, roomNews, type Places } from "./friendsRows";
 import { LeaveSign } from "./LeaveSign";
 import { MenuScreen, resume } from "./MenuScreen";
+import { useMenu } from "./menuStore";
 import { RowList } from "./RowList";
 import { continueDriving, hostOnline, joinOnline, playSolo, useStage } from "./stage";
 import menu from "./menu.module.css";
@@ -111,12 +113,15 @@ export function FriendsScreen({ onBack }: { onBack: () => void }) {
       }
     },
   }, places, racing(race), onRoad);
+  // Hosted from Kelam Kabut: the race waits one screen back.
+  const racingNext = useMenu(({ stack }) => stack.includes("pack")) && room.status === "joined";
   if (leaving) return <LeaveSign then={quit} onBack={() => setLeaving(false)} />;
-  return <MenuScreen split title="Online Room" about={roomMessage(room)} onBack={onBack}>
+  return <MenuScreen split title="Online Room" about={racingNext ? "Share the code. Start the race once your friends are here." : roomMessage(room)} onBack={onBack}>
     <div className={styles.roomPanels}>
       <section ref={list} className={layout.panel} aria-labelledby="room-actions">
         <h2 id="room-actions">{room.status === "solo" ? "Host a room" : "Room details"}</h2>
         <RowList rows={rows} label="Room" notice={notice} turned={() => setNotice("")} />
+        {racingNext && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={onBack}>Go to Kelam Kabut <ChevronRight size={18} aria-hidden="true" /></button>}
       </section>
       {room.status === "solo" && <section className={layout.panel} aria-labelledby="room-join">
         <h2 id="room-join">Join by code</h2>

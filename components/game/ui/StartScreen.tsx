@@ -86,7 +86,7 @@ function Home({ onGarage }: { onGarage: () => void }) {
 /** The first screen of the game, and the hub of its menus. */
 export function StartScreen({ onGarage }: { onGarage: () => void }) {
   const screen = useMenu(({ stack }) => stack.at(-1));
-  const racing = screen === "race";
+  const racing = screen === "race" || screen === "pack";
   const car = useRaceChoice(shownCar);
   return <div className={styles.screen}>
     <div className={`${styles.backdrop} ${screen ? styles.eventBackdrop : ""}`} data-home-photo aria-hidden="true"><Hero raceCar={racing ? car : undefined} /></div>

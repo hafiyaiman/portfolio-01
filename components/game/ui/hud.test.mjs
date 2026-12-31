@@ -45,6 +45,13 @@ test('the touch pads are thumb sized, stay apart and leave the car free on every
     // The high beam stands on it.
     assert.equal(style('.signals', width, height)['flex-direction'], 'column');
     assert.ok(px(style('.highBeam', width, height).width) >= 48);
+    // The pack stands above the lights and the horn, a finger's reach away from both and from the steering and the pedals.
+    const pack = style('.packSlot', width, height), size_ = px(pack.width), up = px(pack.bottom);
+    assert.ok(size_ >= 64 && px(pack.height) === size_);
+    assert.equal(pack.left, 'calc(2 * var(--steer-width) + 50px)');
+    assert.ok(up >= bottom + 2 * 52 + gap + PAD_REACH, `${up} px up`);
+    assert.ok(horn + size_ + PAD_REACH <= width - right, `pack at ${width}`);
+    assert.ok(up + size_ + 60 <= height, `below the clock at ${height}`);
     // The handbrake stays below the pause button.
     const pause = style('.pause', width, height);
     assert.ok(bottom + gas + gap + lever + px(pause.top) + px(pause.height) + 8 <= height, `${height}`);

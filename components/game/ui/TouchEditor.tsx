@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, PanelBottom, PanelTop, Plus, Radio, Undo2 } from "lucide-react";
+import { PackPicture } from "../packs/PackPicture";
 import { useTouchLayout } from "../stores/useTouchLayout";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings";
 import { padUnder, type Box } from "./padUnder";
@@ -10,6 +11,7 @@ import { useStage } from "./stage";
 import { CONTROL_NAMES, CONTROLS, covered, inside, OPACITY, placeOf, SIZE, turn, USUAL, type Control, type Layout, type Place, type TouchLayout } from "./touchLayout";
 import { PadShapes, Shifts } from "./TouchPads";
 import { useMenuKeys } from "./useMenuKeys";
+import pack from "../packs/PackHud.module.css";
 import hud from "./SimpleGameHUD.module.css";
 import menu from "./menu.module.css";
 import styles from "./TouchEditor.module.css";
@@ -17,7 +19,7 @@ import styles from "./TouchEditor.module.css";
 /** How far a finger moves before it drags rather than taps, and how far one press of an arrow goes. In CSS pixels. */
 const SLACK = 6, NUDGE = 8;
 const WAYS = [["left", -1, 0, ArrowLeft], ["up", 0, -1, ArrowUp], ["down", 0, 1, ArrowDown], ["right", 1, 0, ArrowRight]] as const;
-const NOTES: Partial<Record<Control, string>> = { horn: "Shown while you are in a room.", shiftDown: "Shown with manual transmission.", shiftUp: "Shown with manual transmission." };
+const NOTES: Partial<Record<Control, string>> = { horn: "Shown while you are in a room.", shiftDown: "Shown with manual transmission.", shiftUp: "Shown with manual transmission.", pack: "Shown in Kelam Kabut while you hold one." };
 const isDisplay = ({ dataset }: HTMLElement) => dataset.control === "map" || dataset.control === "dial";
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 /** How much of `b` lies under `a`. */
@@ -38,7 +40,7 @@ export function TouchEditor({ onClose }: { onClose: () => void }) {
   const saved = useTouchLayout(), manual = useTransmissionSettings(state => state.manual), road = useStage(state => state.stage === "drive");
   const [chosen, setChosen] = useState<Control>("throttle"), [dragged, setDragged] = useState<Layout | null>(null);
   const [low, setLow] = useState(false), [over, setOver] = useState<string | null>(null), [before, setBefore] = useState<TouchLayout | null>(null);
-  const finger = useRef<{ id: number; control: Control; x: number; y: number; from: Layout; to: Layout | null } | null>(null);
+  const finger = useRef<{ id: number; control: Control; x: number; y: number; from: Required<Layout>; to: Required<Layout> | null } | null>(null);
   useMenuKeys(root, onClose);
   useEffect(() => { root.current?.querySelector<HTMLElement>("[data-first]")?.focus({ preventScroll: true }); }, []);
 
@@ -46,19 +48,20 @@ export function TouchEditor({ onClose }: { onClose: () => void }) {
   const button = (id: Control) => field.current!.querySelector<HTMLElement>(`[data-control=${id}]`)!;
   const screen = () => field.current!.getBoundingClientRect();
   /** Where everything stands now. The usual places are read from the screen, since only the style sheet knows them. */
-  const current = (): Layout => {
-    if (saved.layout) return saved.layout;
+  const current = (): Required<Layout> => {
     const frame = screen();
     return Object.fromEntries(CONTROLS.map(id => {
+      const own = saved.layout?.[id];
+      if (own) return [id, own];
       const { left, top, width, height } = button(id).getBoundingClientRect();
       return [id, { x: (left + width / 2 - frame.left) / frame.width, y: (top + height / 2 - frame.top) / frame.height, size: 1 }];
-    })) as Layout;
+    })) as Required<Layout>;
   };
-  const put = (layout: Layout, id: Control, place: Place): Layout => {
+  const put = (layout: Required<Layout>, id: Control, place: Place): Required<Layout> => {
     const { offsetWidth: width, offsetHeight: height } = button(id);
     return { ...layout, [id]: inside(place, { width, height }, screen()) };
   };
-  const keep = (layout: Layout, id: Control) => {
+  const keep = (layout: Required<Layout>, id: Control) => {
     const frame = screen(), boxes: Partial<Record<Control | "pause", Box>> = { pause: field.current!.querySelector("[data-fixed]")!.getBoundingClientRect() };
     for (const other of CONTROLS) {
       if (!manual && (other === "shiftDown" || other === "shiftUp")) continue;
@@ -124,7 +127,7 @@ export function TouchEditor({ onClose }: { onClose: () => void }) {
     };
   };
   const round = (id: Control, name: string, icon: ReactNode) => <button type="button" {...dress(id)} className={`${hud.pause} ${name}`}>{icon}</button>;
-  const size = shown.layout?.[chosen].size ?? 1, usual = !saved.layout && saved.opacity === 1;
+  const size = shown.layout?.[chosen]?.size ?? 1, usual = !saved.layout && saved.opacity === 1;
   return <div ref={root} className={`${styles.overlay} ${road ? styles.over : ""}`} role="dialog" aria-modal="true" aria-labelledby="touch-title"
     onPointerDownCapture={press} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop} onLostPointerCapture={drop}
     onClickCapture={event => {
@@ -147,6 +150,7 @@ export function TouchEditor({ onClose }: { onClose: () => void }) {
       </button>
       <PadShapes dress={dress} horn />
       <Shifts dress={dress} />
+      <button type="button" {...dress("pack")} className={`${hud.packSlot} ${pack.slot}`}><PackPicture pack="turbo" /></button>
       {round("lookBack", hud.lookBack, <Undo2 size={20} aria-hidden="true" />)}
       {round("radio", hud.radio, <Radio size={20} aria-hidden="true" />)}
       <span className={`${hud.pause} ${styles.fixed}`} data-fixed aria-hidden="true">II</span>

@@ -14,6 +14,7 @@ export type KeyAction =
   | "lookBack"
   | "shiftUp"
   | "shiftDown"
+  | "usePack"
   | "radioNext"
   | "radioPrev"
   | "recover"
@@ -30,6 +31,7 @@ export const KEY_ACTIONS: readonly { id: KeyAction; label: string }[] = [
   { id: "handbrake", label: "Handbrake" },
   { id: "shiftUp", label: "Shift up" },
   { id: "shiftDown", label: "Shift down" },
+  { id: "usePack", label: "Use a pack" },
   { id: "horn", label: "Horn" },
   { id: "highBeam", label: "Lights / flash" },
   { id: "lookBack", label: "Look back" },
@@ -51,6 +53,7 @@ export const DEFAULT_KEY_BINDINGS: KeyBindings = {
   lookBack: "KeyB",
   shiftUp: "KeyX",
   shiftDown: "KeyZ",
+  usePack: "KeyG",
   radioNext: "KeyE",
   radioPrev: "KeyQ",
   recover: "KeyR",
@@ -120,12 +123,19 @@ export function formatKeyCode(code: string): string {
   return named[code] ?? code;
 }
 
-function mergeBindings(saved?: Partial<KeyBindings>): KeyBindings {
+const SPARE_KEYS = [..."GTYUIOPKLMXZEQCVBFHR"].map(letter => `Key${letter}`);
+
+export function mergeBindings(saved?: Partial<KeyBindings>): KeyBindings {
   const merged = { ...DEFAULT_KEY_BINDINGS };
   if (!saved) return merged;
   for (const { id } of KEY_ACTIONS) {
     const code = saved[id];
     if (typeof code === "string" && code && code !== "Escape") merged[id] = code;
+  }
+  // An action newer than what was saved may want a key that the player has given to another one. J and N answer races.
+  for (const { id } of KEY_ACTIONS) {
+    if (saved[id] || !KEY_ACTIONS.some(other => other.id !== id && merged[other.id] === merged[id])) continue;
+    merged[id] = SPARE_KEYS.find(code => !Object.values(merged).includes(code)) ?? merged[id];
   }
   return merged;
 }

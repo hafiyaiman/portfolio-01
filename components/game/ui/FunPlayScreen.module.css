@@ -33,15 +33,6 @@
 .horror .mode svg { color: var(--pick); }
 .card h2 { margin: 0; color: var(--text); font: italic 800 clamp(24px, 3vw, 37px)/1 var(--font-text), Arial, sans-serif; text-transform: uppercase; }
 .card p { margin: 0; color: var(--soft); font-size: var(--size-body); line-height: 1.35; }
-.development {
-  align-self: end;
-  padding: 5px 9px;
-  border: 1px solid var(--control-line);
-  border-radius: 4px;
-  color: var(--soft);
-  font-size: var(--size-note);
-  font-weight: 600;
-}
 .card button { align-self: end; margin-top: 4px; padding-inline: 12px; white-space: normal; }
 @media (max-height: 480px) {
   .card { min-height: 175px; padding: 12px; gap: 6px; }

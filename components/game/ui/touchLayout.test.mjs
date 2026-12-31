@@ -53,3 +53,12 @@ test('look back and the radio stand in one row with pause on every screen', () =
   const css = readFileSync(new URL('./SimpleGameHUD.module.css', import.meta.url), 'utf8');
   for (const name of ['radio', 'lookBack']) for (const [, body] of css.matchAll(new RegExp(`\\.${name} \\{([^}]*)\\}`, 'g'))) assert.doesNotMatch(body, /top:/, name);
 });
+
+test('a layout saved before there were packs is kept, and its pack stands in the usual place', () => {
+  const { pack, ...before } = all({ x: 0.5, y: 0.5, size: 1.2 });
+  assert.ok(pack);
+  const read = readTouchLayout({ layout: before, opacity: 1 });
+  assert.deepEqual(read, { layout: before, opacity: 1 });
+  assert.equal(placeOf('pack', read), undefined);
+  assert.deepEqual(readTouchLayout({ layout: { ...before, pack: { x: 'no' } }, opacity: 1 }), { layout: before, opacity: 1 });
+});

@@ -2,10 +2,11 @@ import { DurableObject } from "cloudflare:workers";
 import { carIn } from "../components/game/garage/buildCode.ts";
 import type { CarId } from "../components/game/garage/catalog.ts";
 import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
-import type { RaceKind, Road, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
+import type { Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
-import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
+import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
+import type { Evening } from "./evening.ts";
 import { RoomRace, viewFor, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
 import { ResultTable, ScoreBook, type RaceResult, type Sql } from "./scoreBook.ts";
@@ -196,7 +197,7 @@ export class Scores extends DurableObject<Env> {
   list(key: string, route: RouteId, car: CarId | undefined, road: Road) { return this.book.list(key, route, car, road); }
   blocked() { return this.book.blockedKeys(); }
   show(key: string, show: boolean) { return this.book.show(key, show); }
-  start(key: string, kind: RaceKind, car: CarId, route: RouteId, road: Road) { return this.book.start(key, kind, car, Date.now(), route, road); }
+  start(key: string, kind: ScoredKind, car: CarId, route: RouteId, road: Road) { return this.book.start(key, kind, car, Date.now(), route, road); }
   progress(key: string, run: string, metres: number, points: number) { this.book.progress(key, run, metres, points, Date.now()); }
   finish(key: string, run: string, name: string, time: number, points: number) { return this.book.finish(key, run, name, time, points, Date.now()); }
   race(result: RaceResult) { return { ...this.book.race(result, Date.now()), away: this.book.blockedKeys() }; }
@@ -208,7 +209,8 @@ export class Room extends DurableObject<Env> {
   private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit; nextEmote: number }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
-  private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"));
+  private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"), this.ctx.storage.kv.get<Evening>("evening"));
+  private eveningKept = this.race.evening;
   private raceTold = -Infinity;
   /** When the room wakes for the race. Unknown after it slept, and then set again. */
   private wakes: number | null = null;
@@ -270,13 +272,26 @@ export class Room extends DurableObject<Env> {
 
   /** The race has changed. */
   private raceChanged() {
-    const { race } = this.race;
+    const race = this.race.saved;
     if (race) this.ctx.storage.kv.put("race", race);
     else this.ctx.storage.kv.delete("race");
+    const { evening } = this.race;
+    if (evening !== this.eveningKept) {
+      if (evening) this.ctx.storage.kv.put("evening", evening);
+      else this.ctx.storage.kv.delete("evening");
+      this.eveningKept = evening;
+    }
     this.raceTold = Date.now();
     const view = this.race.view();
-    for (const { socket, seat } of this.seated()) send(socket, { t: "race", race: viewFor(view, !!seat.wet) });
+    for (const { socket, seat } of this.seated()) send(socket, { t: "race", race: viewFor(view, seat) });
+    this.tellPacks();
     this.wakeForNext();
+  }
+
+  /** Tells what is new about the packs. They are stored with the race, which changes every 2 s while anyone drives. */
+  private tellPacks() {
+    const packs = this.race.packNews(Date.now());
+    if (packs) for (const { socket, seat } of this.seated()) if (seat.packs) send(socket, { t: "packs", packs });
   }
 
   /** When the results of this room are thrown away. Null when there are none. */
@@ -334,7 +349,10 @@ export class Room extends DurableObject<Env> {
       this.ctx.storage.kv.delete("listUntil");
     }
     if (this.race.tick(this.everyone(), Date.now())) this.raceChanged();
-    else this.wakeForNext();
+    else {
+      this.tellPacks();
+      this.wakeForNext();
+    }
   }
 
   /** Messages about another race or at the wrong moment were on their way when it changed, so they are passed over. */
@@ -344,12 +362,23 @@ export class Room extends DurableObject<Env> {
       if (this.race.progress(message.id, token, message.metres, message.points, now) && now - this.raceTold >= PROGRESS_EVERY_MS) this.raceChanged();
       return;
     }
+    if (message.t === "race-pack-claim" || message.t === "race-pack-use" || message.t === "race-pack-touch" || message.t === "race-pack-durian") {
+      if (this.race.pack(message, token, now)) this.tellPacks();
+      return;
+    }
     const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now, message.route, message.road)
       : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now)
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
       : this.race.finish(message.id, token, message.time, message.points, now);
     if (changed) this.raceChanged();
     if (changed && message.t === "race-finish") this.ctx.waitUntil(this.score(socket, seat, message.id));
+  }
+
+  /** The referee of a pack race sees where every racer is. */
+  private watchPacks({ token }: Seat, data: ArrayBuffer) {
+    const place = readPlace(data);
+    if (place) this.race.see(token, place, Date.now());
+    this.tellPacks();
   }
 
   async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer) {
@@ -363,6 +392,7 @@ export class Room extends DurableObject<Env> {
     if (typeof data !== "string") {
       if (data.byteLength !== STATE_BYTES || !seat) return this.refuse(socket, CLOSE.invalid, "invalid");
       new Uint8Array(data)[1] = seat.slot;
+      if (this.race.hasPacks) this.watchPacks(seat, data);
       this.tellOthers(socket, data);
       return;
     }
@@ -393,7 +423,7 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true }) {
+  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -409,11 +439,12 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), !!wet), emotes: true });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true });
+    if (seat.packs && this.race.packs) send(socket, { t: "packs", packs: this.race.packs });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();
     // Nothing else would ever close them, since a sleeping room has no timers.

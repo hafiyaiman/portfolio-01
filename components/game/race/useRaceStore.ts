@@ -8,7 +8,7 @@ import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 /** Races driven alone count down from -1. Rooms count up. */
 export const isSolo = (race: RaceView) => race.id < 0;
 
-type RaceState = {
+export type RaceState = {
   /** The race of the room, or the one driven alone. */
   race: RaceView | null;
   /** This player's `grid`. Null when not in the race. */
@@ -48,7 +48,11 @@ export function racing(state: RaceState): boolean {
 /** The road that everybody in the race has, until this player closes the result or is out. Null: the road of the player's own weather. */
 export const roadInRace = (state: RaceState): Road | null =>
   (racing(state) || (state.resultOpen && state.race && state.race.phase !== "joining" && ownRacer(state)?.outcome !== "out") ? state.race!.road : null);
+/** In a pack race all cars are equally fast, for as long as the road is the race's. */
+export const drivesLevelled = (state: RaceState) => state.race?.kind === "pack" && roadInRace(state) !== null;
 export const isRacing = () => racing(useRaceStore.getState());
+/** Driving in a pack race now. */
+export const inPackRace = () => isRacing() && useRaceStore.getState().race!.kind === "pack";
 export const startable = ({ race }: RaceState) => !race || race.phase === "finished";
 export const canStart = () => startable(useRaceStore.getState());
 

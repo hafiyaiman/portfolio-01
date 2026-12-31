@@ -54,6 +54,10 @@ export function car(world, distance, along = 1, speed = 0, vehicle = new S15Vehi
     body, vehicle, tracker, assist: 'sport',
     /** Set to hold the car as after a spawn. */
     parking: null,
+    /** How many metres ahead the driver looks for bends. */
+    sight: 50,
+    /** Called in every step after the car, for what else pushes it. */
+    push: null,
     /** Seconds until the game would have brought it back to the road. */
     strayedAt: null,
     remove() { if (world.getRigidBody(body.handle)) world.removeRigidBody(body); },
@@ -74,6 +78,7 @@ export function car(world, distance, along = 1, speed = 0, vehicle = new S15Vehi
       vehicle.step(body, world, R, { steer, throttle: drive.throttle, direction: drive.direction,
         braking: state.parking ? state.parking.step(throttle > 0 || brake > 0, own, vehicle.speed) : own,
         handbrake: false, gear, shifting: cooldown > 0.25, assistLevel: state.assist }, dt);
+      state.push?.({ brake });
       world.step();
       if (Math.round(time / dt) % 12 === 0) {
         tracker.follow(state.position, body.linvel(), vehicle.forwardSpeed, 12 * dt);
@@ -95,9 +100,9 @@ export function car(world, distance, along = 1, speed = 0, vehicle = new S15Vehi
 }
 
 /** Speed the bend ahead allows on a road with this share of its dry grip, in m/s. */
-export function paceAt(distance, along, limit, grip = 1) {
+export function paceAt(distance, along, limit, grip = 1, sight = 50) {
   let pace = limit;
-  for (let ahead = 0; ahead <= 50; ahead += 10) {
+  for (let ahead = 0; ahead <= sight; ahead += 10) {
     const [p, q] = [0, 12].map(d => drivingFrame(Math.max(0, distance + along * (ahead + d)), along)), a = p.tangent, b = q.tangent;
     const turn = Math.acos(Math.min(1, (a.x * b.x + a.z * b.z) / (Math.hypot(a.x, a.z) * Math.hypot(b.x, b.z)))) / Math.max(1, p.point.distanceTo(q.point));
     pace = Math.min(pace, Math.sqrt(grip * ((3.2 / Math.max(turn, 1e-4)) + 2 * 3 * ahead)));
@@ -113,7 +118,7 @@ export function follow(driver, along, limit, until, seconds) {
   for (let i = 0; i < seconds / dt; i++) {
     const { distance } = driver.tracker;
     if (until(distance, driver)) { result.time = i * dt; return result; }
-    if (i % 12 === 0) pace = paceAt(distance, along, limit, driver.vehicle.surface);
+    if (i % 12 === 0) pace = paceAt(distance, along, limit, driver.vehicle.surface, driver.sight);
     const reach = 7 + driver.vehicle.speed * 0.45;
     driver.towards(drivingFrame(Math.max(0, distance + along * reach), along).point, pace);
     const { position, up, forward, vehicle } = driver, road = drivingFrame(driver.tracker.distance, along);

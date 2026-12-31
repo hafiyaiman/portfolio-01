@@ -1,3 +1,4 @@
+import { receivePacks } from "../packs/usePackStore.ts";
 import { Quaternion, Vector3 } from "three";
 import { decodeBuild, encodeBuild } from "../garage/buildCode.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
@@ -153,8 +154,9 @@ export function sendEmote(id: EmoteId) {
   showEmote(room.slot, id, "You");
   return true;
 }
-/** The car first, which may have changed just now. */
+/** The car first, which may have changed just now. The server closes a connection that asks before its welcome, also while coming back. */
 export function sendRace(message: RaceRequest) {
+  if (get().status !== "joined") return;
   sendProfile();
   say(message);
 }
@@ -250,6 +252,8 @@ function receive(message: ServerMessage) {
     showIfNew();
   } else if (message.t === "race") {
     receiveRace(message.race);
+  } else if (message.t === "packs") {
+    receivePacks(message.packs);
   } else if (message.t === "scored") {
     hearRoomScore(message.race, message.news);
   } else if (message.t === "emote") {
@@ -333,7 +337,7 @@ function connect() {
   opened.onopen = () => {
     serverClock.reset();
     told = JSON.stringify(profile());
-    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true });
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true, packs: true });
     ping();
     pingBurst();
   };

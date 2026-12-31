@@ -6,6 +6,8 @@ import { isPreparing, useGraphicsStore } from "../graphics/useGraphicsStore.ts";
 import { connectDualSenseHID } from "../physics/useGamepad.ts";
 import { stationOf } from "../radio/stations.ts";
 import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
+import { shiftsByHand } from "../physics/gears.ts";
+import { drivesLevelled, useRaceStore } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
 import { formatKeyCode, useKeyBindings } from "../stores/useKeyBindings.ts";
@@ -59,18 +61,18 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
-  const { manual } = useTransmissionSettings.getState();
+  const levelled = drivesLevelled(useRaceStore.getState()), manual = shiftsByHand();
   const bind = useKeyBindings.getState().bindings;
   const k = (id: keyof typeof bind) => formatKeyCode(bind[id]);
   const shiftHelp = pad.connected ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake."
-    : touch ? "Tap + to shift up and − to shift down." : "X shifts up and Z shifts down.";
+    : touch ? "Tap + to shift up and − to shift down." : `${k("shiftUp")} shifts up and ${k("shiftDown")} shifts down.`;
   const { rows, advanced } = buildGraphicsRows(graphics, graphics, isPreparing(graphics));
   // Before the first drive there is nothing to unlock yet.
   const locked = audio.status === "locked" && road;
   return {
     Driving: { rows: [
-      turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
-      turning("Transmission", manual ? "Manual" : "Automatic", manual
+      levelled ? { label: "Handling", note: "Go-kart", help: "In Kelam Kabut every car steers like a go-kart, the same for everybody.", unavailable: true, run: nothing } : turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
+      levelled ? { label: "Transmission", note: "Automatic", help: "In Kelam Kabut every car changes gear by itself.", unavailable: true, run: nothing } : turning("Transmission", manual ? "Manual" : "Automatic", manual
         ? `${shiftHelp} Lift off in gear for engine braking. Stop and shift down through N to R, then use the gas to reverse.`
         : "The car shifts for you. Hold the brake at a stop to reverse.", () => useTransmissionSettings.setState(state => ({ manual: !state.manual }))),
       turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
@@ -99,7 +101,7 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
     },
     Controls: { rows: [
       ...(touch ? [{ label: "Touch layout", note: "Arrange", run: arrange, help: "Move the buttons, the map and the speedometer, change their size, or make them fainter." }] : []),
-      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "Customise", run: keys, help: `${k("throttle")} gas, ${k("brake")} brake${manual ? `, ${k("shiftUp")} shift up, ${k("shiftDown")} shift down` : " and reverse"}, ${k("left")} and ${k("right")} steer. ${k("handbrake")} handbrake, ${k("horn")} horn (in the police car, tap for roof lights and siren), ${k("highBeam")} lights, ${k("lookBack")} look back, ${k("radioPrev")} and ${k("radioNext")} radio, ${k("recover")} recover, ${k("recenterCamera")}/${k("toggleCamera")} camera, Esc pause.` }]),
+      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "Customise", run: keys, help: `${k("throttle")} gas, ${k("brake")} brake${manual ? `, ${k("shiftUp")} shift up, ${k("shiftDown")} shift down` : " and reverse"}, ${k("left")} and ${k("right")} steer. ${k("handbrake")} handbrake, ${k("horn")} horn (in the police car, tap for roof lights and siren), ${k("highBeam")} lights, ${k("lookBack")} look back, ${k("radioPrev")} and ${k("radioNext")} radio, ${k("recover")} recover, ${k("usePack")} or Enter use a pack in Kelam Kabut, ${k("recenterCamera")}/${k("toggleCamera")} camera, Esc pause. J and N answer when a race asks.` }]),
       {
         label: "Controller", note: hints.status, run: test,
         help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. ${manual ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake. " : ""}Press the right stick to join a race. Press this row to test it.` : hints.help,

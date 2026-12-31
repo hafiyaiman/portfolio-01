@@ -7,6 +7,7 @@ import { lowerWallAt, medianAt, plazaExtra, plazaOpen, SPLIT, splitAt } from "..
 import { LANE_WIDTH, NARROW_LANE, ROAD_LENGTH, ROAD_WIDTH, roadCurve, thirdLaneAt } from "../environment/track.ts";
 import { addLamps, lightByLamps } from "../graphics/nightLights.ts";
 import { allowPlain, PLAIN as PLAIN_SHADING } from "../graphics/plainShading.ts";
+import { edgeFogFragment, thickUniforms } from "../graphics/thickMist.ts";
 import { WET_ROAD, wetUniforms } from "../graphics/wetRoad.ts";
 import { TUNNEL_SURFACE, weather, WEATHERING, type Wear } from "../graphics/weathering.ts";
 
@@ -515,6 +516,11 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
     fragment = inject(fragment, "#include <color_fragment>", FRAGMENT_COLOR);
     fragment = inject(fragment, "#include <roughnessmap_fragment>", "roughnessFactor *= groundSurface.x;");
     shader.fragmentShader = inject(fragment, "#include <normal_fragment_maps>", FRAGMENT_NORMAL);
+    if (name === "Flat" || joined) {
+      // Kerbs, lines and walls lead through the mist of a pack.
+      Object.assign(shader.uniforms, thickUniforms);
+      shader.fragmentShader = inject(shader.fragmentShader, "#include <common>", "uniform float uThick;").replace("#include <fog_fragment>", () => edgeFogFragment(joined ? "(vGroundKind > 2.5)" : "true"));
+    }
     addLamps(shader, WET_SHINE);
     allowPlain(shader);
   };

@@ -1,19 +1,27 @@
 import {
-  COUNTDOWN_MS, HELD_SEAT_MS, inOrder, JOIN_MS, mostPoints,
-  type RaceKind, type RacePhase, type Racer, type RaceView, type Road,
+  COUNTDOWN_MS, HELD_SEAT_MS, inOrder, isScoredKind, JOIN_MS, mostPoints,
+  type HitTotals, type RaceKind, type RacePhase, type Racer, type RaceView, type Road, type ScoredKind,
 } from "../components/game/multiplayer/raceMessages.ts";
-import { finishOf, START_METRES, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
+import { finishOf, isRoute, LOOP_METRES, START_METRES, type RaceRouteId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
+import type { CarPlace } from "../components/game/multiplayer/protocol.ts";
+import type { PackRequest, PackView } from "../components/game/packs/packMessages.ts";
+import { PackGame, type PackSave } from "../components/game/packs/packRules.ts";
+import { addEvening, eveningOf, type Evening } from "./evening.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
 const MINUTE = 60_000;
 /** Without this much new road in this time a racer is out, so nobody blocks the next race. */
 const MOVES_METRES = 50, MOVES_WITHIN_MS = 90_000;
-const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE };
+const AFTER_FIRST_MS: Record<RaceKind, number> = { time: 3 * MINUTE, drift: 5 * MINUTE, pack: 3 * MINUTE };
+/** Nobody laps the loop faster than this all the way, in m/s. */
+const LOOP_PACE = 70;
 const LONGEST_MS = 40 * MINUTE;
 /** A finish told later than this was not watched, such as one from before a lost connection. */
 const FINISH_TOLD_MS = 5000;
 /** Clocks in games run a little ahead or behind. */
 const CLOCK_ERROR_MS = 2000;
+/** Two cars side by side change places many times a second. Nobody needs to hear of it more often than this. */
+const ORDER_EVERY_MS = 250;
 const WRAP = 2 ** 32;
 
 export type Entrant = Racer & {
@@ -28,30 +36,93 @@ export type Entrant = Racer & {
   fair?: boolean;
 };
 /** All moments are Date.now(). */
-export type Race = { id: number; kind: RaceKind; route: RouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[] };
-type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean };
+export type Race = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[]; /** Once a pack race is over. */ hits?: HitTotals[]; /** Only in what is stored. */ packs?: PackSave };
+type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean; /** The page knows pack races. */ packs?: boolean };
+type Knows = Pick<Seated, "wet" | "packs">;
+/** What a page has to know for a race. */
+const canDrive = ({ kind, road }: Pick<Race, "kind" | "road">, { wet, packs }: Knows) => (road !== "wet" || !!wet) && (kind !== "pack" || !!packs);
+/** Milliseconds from Go before which nobody has finished. */
+const quickest = (route: RaceRouteId) => (isRoute(route) ? soonest(finishOf(route), route) : LOOP_METRES / LOOP_PACE * 1000);
 
 /** The race as a page is told of it. The invitation of an older page shows only who asks, so that is where it reads what to do. */
-export const viewFor = (view: RaceView | null, wet: boolean): RaceView | null =>
-  view && !wet && view.road === "wet" && view.phase === "joining" ? { ...view, by: `Reload to join. ${view.by}` } : view;
+export function viewFor(view: RaceView | null, knows: Knows): RaceView | null {
+  if (!view || canDrive(view, knows)) return view;
+  const asked = view.phase === "joining" ? { ...view, by: `Reload to join. ${view.by}` } : null;
+  // A kind of race it does not know it would drop without a word.
+  return view.kind === "pack" ? asked && { ...asked, kind: "time", route: "full", road: "dry" } : asked ?? view;
+}
 
 /** Has not come back in time. */
 const isGone = ({ outcome, lostAt }: Entrant, now: number) => outcome === "racing" && lostAt !== null && now >= lostAt + HELD_SEAT_MS;
 
 /** The race of one room. Every method returns whether something changed. */
 export class RoomRace {
-  private current: Race | null;
+  private current: Race | null = null;
+  /** Knows the rules of the packs. Only while a pack race is racing. */
+  private referee: PackGame | null = null;
+  /** What the pages have not heard about the packs: nothing, only a new order, or more. */
+  private untold: "no" | "order" | "yes" = "no";
+  private orderTold = -Infinity;
+  private score: Evening | null;
 
-  constructor(race: Race | null = null) {
+  constructor(race: Race | null = null, score: Evening | null = null) {
+    this.score = score;
+    if (!race) return;
+    const { packs, ...rest } = race;
     // One that began before there were routes or rain.
-    this.current = race && { ...race, route: race.route ?? "full", road: race.road ?? "dry" };
+    this.current = { ...rest, route: race.route ?? "full", road: race.road ?? "dry" };
+    if (packs) this.callReferee(packs);
   }
 
   get race() { return this.current; }
+  /** The race with its packs, as it is stored. */
+  get saved(): Race | null { return this.current && { ...this.current, ...(this.referee && { packs: this.referee.save() }) }; }
+  /** The pack races of this room so far, as they are stored. */
+  get evening() { return this.score; }
+  get hasPacks() { return this.referee !== null; }
+  get packs(): PackView | null { return this.referee?.view() ?? null; }
 
-  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RouteId = "full", road: Road = "dry"): boolean {
+  /** The packs when the pages have to hear of them. It counts as told. */
+  packNews(now: number): PackView | null {
+    if (!this.referee || this.untold === "no" || (this.untold === "order" && now - this.orderTold < ORDER_EVERY_MS)) return null;
+    this.untold = "no";
+    this.orderTold = now;
+    return this.referee.view();
+  }
+
+  /** From each state of a car. */
+  see(token: string, { status, teleport, position, routeDistance }: CarPlace, now: number): boolean {
+    const entrant = this.referee && this.racing(token);
+    if (!entrant) return false;
+    const over = this.referee!.tick(now), passed = this.referee!.see(entrant.grid, { metres: routeDistance, driving: status === "driving", teleport, position }, now);
+    if (over) this.untold = "yes";
+    else if (passed && this.untold === "no") this.untold = "order";
+    return over || passed;
+  }
+
+  /** What a racer does with packs. */
+  pack(message: PackRequest, token: string, now: number): boolean {
+    const entrant = this.referee && this.racing(token);
+    if (!entrant || message.id !== this.current!.id) return false;
+    const changed = this.referee!.hear(entrant.grid, message, now);
+    if (changed) this.untold = "yes";
+    return changed;
+  }
+
+  private callReferee(saved?: PackSave) {
+    const { id, entrants } = this.current!;
+    this.referee = new PackGame(id, entrants.map(({ grid }) => grid), { saved });
+    this.untold = "yes";
+  }
+
+  /** The referee hears that a racer drives no more, or not now. */
+  private stopped({ grid }: Entrant, why: "lost" | "finished" | "out", now: number) {
+    if (this.referee?.gone(grid, why, now)) this.untold = "yes";
+  }
+
+  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RaceRouteId = "full", road: Road = "dry"): boolean {
     const last = this.current;
-    if ((last && last.phase !== "finished") || (road === "wet" && !by.wet)) return false;
+    if ((last && last.phase !== "finished") || !canDrive({ kind, road }, by)) return false;
     // An emptied room forgets its races, but a page that was away may still remember one.
     const id = last ? last.id + 1 : 1 + Math.floor(now / 1000);
     this.current = { id, kind, route, road, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
@@ -64,7 +135,7 @@ export class RoomRace {
     const race = this.current;
     if (race?.id !== id || race.phase !== "joining") return false;
     // Not an answer yet, so that there is time to reload the page.
-    if (join && race.road === "wet" && !who.wet) return false;
+    if (join && !canDrive(race, who)) return false;
     const entered = race.entrants.some(({ token }) => token === who.token);
     if (join ? entered : !entered && race.declined.includes(who.token)) return false;
     race.declined = race.declined.filter(token => token !== who.token);
@@ -80,7 +151,7 @@ export class RoomRace {
     if (race.phase === "joining") {
       this.decline(race, token);
       if (!race.entrants.length) this.current = null;
-    } else this.out(entrant);
+    } else this.out(entrant, now);
     this.closeRace(now);
     return true;
   }
@@ -91,6 +162,7 @@ export class RoomRace {
     if (metres <= entrant.progress && points <= entrant.points) return false;
     this.watch(entrant, metres, points, now);
     entrant.progress = Math.max(entrant.progress, metres);
+    this.referee?.drove(entrant.grid, metres);
     entrant.points = Math.max(entrant.points, points);
     if (entrant.progress - entrant.mark >= MOVES_METRES) {
       entrant.mark = entrant.progress;
@@ -103,36 +175,39 @@ export class RoomRace {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
     const finish = finishOf(race.route);
-    if (time < soonest(finish, race.route) || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(finish)) return false;
+    if (time < quickest(race.route) || time > now - race.go + CLOCK_ERROR_MS || points > mostPoints(finish)) return false;
     this.watch(entrant, finish, points, now);
     if (now - race.go - time > FINISH_TOLD_MS) entrant.fair = false;
     if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
     Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: finish, outcome: "finished" });
+    this.stopped(entrant, "finished", now);
     this.closeRace(now);
     return true;
   }
 
   /** What a finished racer may put on the leaderboards. */
-  fairResult(token: string): { kind: RaceKind; route: RouteId; road: Road; result: number } | null {
+  fairResult(token: string): { kind: ScoredKind; route: RouteId; road: Road; result: number } | null {
     const race = this.current, entrant = race?.entrants.find(one => one.token === token);
     if (!race || entrant?.outcome !== "finished" || !entrant.fair) return null;
-    const result = race.kind === "time" ? entrant.time! : entrant.points;
-    return result >= 1 ? { kind: race.kind, route: race.route, road: race.road, result } : null;
+    const { kind, route, road } = race, result = kind === "time" ? entrant.time! : entrant.points;
+    return isScoredKind(kind) && isRoute(route) && result >= 1 ? { kind, route, road, result } : null;
   }
 
   private watch(entrant: Entrant, metres: number, points: number, now: number) {
     const { go, route } = this.current!, { progress, points: before, seen } = entrant;
-    if (seen === undefined || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go, route)) entrant.fair = false;
+    if (seen === undefined || !isRoute(route) || !possible({ metres: progress, points: before, at: Math.max(seen, go) }, { metres, points, at: now }, go, route)) entrant.fair = false;
     entrant.seen = now;
   }
 
   /** The connection of someone in the room has closed. `everyone` is who is left. */
   lost(token: string, everyone: Seated[], now: number): boolean {
     const race = this.current;
-    if (!race) return false;
+    if (!race) return this.dropIfEmpty(everyone, now);
     const entrant = race.entrants.find(one => one.token === token);
-    if (entrant?.outcome === "racing") entrant.lostAt = now;
-    else if (entrant) entrant.slot = null;
+    if (entrant?.outcome === "racing") {
+      entrant.lostAt = now;
+      this.stopped(entrant, "lost", now);
+    } else if (entrant) entrant.slot = null;
     this.closeJoining(race, everyone, now);
     this.dropIfEmpty(everyone, now);
     return true;
@@ -144,7 +219,7 @@ export class RoomRace {
     if (!race) return false;
     let changed = false;
     for (const other of race.entrants) {
-      if (isGone(other, now)) this.out(other);
+      if (isGone(other, now)) this.out(other, now);
       // A restarted server has not seen anyone leave.
       else if (other.token !== token && other.slot === slot) other.slot = null;
       else continue;
@@ -162,7 +237,7 @@ export class RoomRace {
     } else if (race.phase === "joining") {
       race.entrants = race.entrants.filter(one => one !== entrant);
       if (!race.entrants.length) this.current = null;
-    } else this.out(entrant);
+    } else this.out(entrant, now);
     this.closeRace(now);
     return true;
   }
@@ -176,10 +251,12 @@ export class RoomRace {
     if (race.phase === "countdown" && now >= race.go) {
       race.phase = "racing";
       for (const entrant of race.entrants) entrant.markAt = race.go;
+      if (race.kind === "pack") this.callReferee();
     }
+    if (this.referee?.tick(now)) this.untold = "yes";
     for (const entrant of race.entrants) {
       if (entrant.outcome !== "racing") continue;
-      if (isGone(entrant, now) || (race.phase === "racing" && now >= entrant.markAt + MOVES_WITHIN_MS)) this.out(entrant);
+      if (isGone(entrant, now) || (race.phase === "racing" && now >= entrant.markAt + MOVES_WITHIN_MS)) this.out(entrant, now);
     }
     this.closeRace(now);
     this.dropIfEmpty(everyone, now);
@@ -204,9 +281,10 @@ export class RoomRace {
 
   view(): RaceView | null {
     if (!this.current) return null;
-    const { id, kind, route, road, phase, by, closes, go, entrants } = this.current;
+    const { id, kind, route, road, phase, by, closes, go, entrants, hits } = this.current;
     const racers = inOrder(kind, entrants).map(({ grid, slot, name, progress, points, time, outcome }): Racer => ({ grid, slot, name, progress, points, time, outcome }));
-    return { id, kind, route, road, phase, by, closes: closes % WRAP, go: go % WRAP, racers };
+    const evening = this.score?.race === id ? eveningOf(this.score, this.current) : null;
+    return { id, kind, route, road, phase, by, closes: closes % WRAP, go: go % WRAP, racers, ...(evening && { evening }), ...(hits && { hits }) };
   }
 
   private racing(token: string) {
@@ -222,8 +300,9 @@ export class RoomRace {
     race.declined.push(token);
   }
 
-  private out(entrant: Entrant) {
+  private out(entrant: Entrant, now: number) {
     entrant.outcome = "out";
+    this.stopped(entrant, "out", now);
     entrant.slot = null;
   }
 
@@ -246,12 +325,22 @@ export class RoomRace {
     if (!race || race.phase === "joining" || race.phase === "finished") return;
     const driving = race.entrants.filter(({ outcome }) => outcome === "racing");
     if (driving.length && now < race.ends) return;
-    for (const entrant of driving) entrant.outcome = "late";
+    for (const entrant of driving) {
+      entrant.outcome = "late";
+      // Their own last report is seconds old, and points hang on the place.
+      if (this.referee) entrant.progress = Math.max(entrant.progress, this.referee.farthest(entrant.grid));
+    }
     race.phase = "finished";
+    if (this.referee) race.hits = this.referee.totals();
+    this.referee = null;
+    if (race.kind === "pack") this.score = addEvening(this.score ?? { race: null, drivers: [] }, race);
   }
 
-  private dropIfEmpty(everyone: Seated[], now: number) {
-    if (!everyone.length && !this.held(now).length) this.current = null;
+  /** Whether there was anything to forget. */
+  private dropIfEmpty(everyone: Seated[], now: number): boolean {
+    if (everyone.length || this.held(now).length || !(this.current || this.score)) return false;
+    this.current = this.referee = this.score = null;
+    return true;
   }
 
   private summary() {

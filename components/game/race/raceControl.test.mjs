@@ -24,6 +24,7 @@ const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
 const { isRacing, ownRacer, useRaceStore } = await import('./useRaceStore.ts');
 const { roadInRace } = await import('./useRaceStore.ts');
 const control = await import('./raceControl.ts');
+const { finishOf } = await import('../multiplayer/raceRoutes.ts');
 const { useScoreStore } = await import('../scores/useScoreStore.ts');
 
 const sockets = [];
@@ -337,4 +338,26 @@ test('in a room the road is asked for, and what the room answers holds', t => {
   assert.equal(roadInRace(state()), null, 'out of the race');
   latest().say({ t: 'race', race: race('countdown', [racer(0, 2)], { id: 9 }) });
   assert.equal(roadInRace(state()), 'dry', 'an older room knows dry roads only');
+});
+
+test('a pack race alone is practice: no best is kept and no leaderboard hears of it', async t => {
+  alone(t);
+  const asked = [], { fetch } = globalThis;
+  globalThis.fetch = async (...call) => { asked.push(call); return { ok: false, json: async () => ({}) }; };
+  t.after(() => { globalThis.fetch = fetch; });
+  // Answers to the tests before this one.
+  await new Promise(done => setImmediate(done));
+  useScoreStore.setState({ news: null, around: null });
+  control.startRace('pack', 'loop', 'dry');
+  control.armSolo();
+  const run = new RaceRun('pack', 'loop');
+  clock += 4000;
+  control.report(run);
+  assert.equal(state().race.phase, 'racing');
+  run.time = 500_000;
+  run.farthest = finishOf('loop');
+  control.report(run);
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual([state().race.phase, state().race.racers[0].outcome, state().resultOpen, state().newBest], ['finished', 'finished', true, false]);
+  assert.deepEqual([asked, useScoreStore.getState().news, [...stored.keys()].filter(key => /best/i.test(key))], [[], null, []]);
 });

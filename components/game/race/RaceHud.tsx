@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { net, serverClock } from "../multiplayer/connection";
 import { useRoomStore } from "../multiplayer/useRoomStore";
-import type { RaceView } from "../multiplayer/raceMessages";
+import { isScoredKind, type EveningRow, type RaceView } from "../multiplayer/raceMessages";
 import { finishOf, RACE_ROUTES, wayOf } from "../multiplayer/raceRoutes";
 import { useGameStore } from "../stores/useGameStore";
 import { resultStanding, scoreLine, showName, type Standings } from "../scores/scoreText";
@@ -17,8 +17,10 @@ import menu from "../ui/menu.module.css";
 import { openRace } from "./raceChoice";
 import * as control from "./raceControl";
 import { activeRun } from "./raceRun";
+import { placeText } from "../packs/packWords";
+import { ownPacks, packsOf, usePackStore } from "../packs/usePackStore";
 import { countdownSign } from "./raceSteps";
-import { clockText, EVENTS, formatPoints, formatTime, listRows, popupText, resultRows, resultTitle } from "./raceText";
+import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, listRows, popupText, resultRows, resultTitle } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
 import { ownRacer, startable, useRaceStore, viewOf } from "./useRaceStore";
 import styles from "./RaceHud.module.css";
@@ -81,6 +83,7 @@ function Waiting({ race }: { race: RaceView }) {
 
 function aim({ kind, route, racers }: RaceView) {
   const { goal } = RACE_ROUTES[route];
+  if (kind === "pack") return racers.length === 1 ? "A practice lap round the resort" : `${racers.length} drivers. First round the resort wins`;
   if (racers.length === 1) return kind === "time" ? `Beat the clock to ${goal}` : `Drift all the way to ${goal}`;
   return `${racers.length} drivers. ${kind === "time" ? `First to ${goal} wins` : "Most drift points wins"}`;
 }
@@ -89,6 +92,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
   const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
   const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race);
+  const order = usePackStore(({ view }) => packsOf(view, race)?.order ?? null);
   useEffect(() => {
     const interval = hudInterval(effects);
     let frame = 0, writtenAt = -Infinity;
@@ -98,20 +102,22 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
       writtenAt = now;
       const elapsed = control.elapsed(), run = activeRun.current;
       const [big, line] = elapsed < 0 ? ["", before] : clockText(kind, { elapsed, time: run?.time ?? null, points: run?.points ?? 0, farthest: run?.farthest ?? 0, finish: finishOf(route) });
+      // With packs the place matters more than the time.
+      const { race: latest } = useRaceStore.getState(), packs = kind === "pack" ? ownPacks() : null, place = packs && latest && elapsed >= 0 ? placeText(packs.order, latest.racers, own) : null;
       writeText(sign.current, countdownSign(elapsed) ?? "");
-      writeText(main.current, big);
-      writeText(detail.current, line);
+      writeText(main.current, place ?? big);
+      writeText(detail.current, place ? `${big}, ${line}` : line);
       setGone(elapsed >= 0);
       setMissed(!!run?.missed);
     };
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
-  }, [before, effects, kind, route]);
+  }, [before, effects, kind, own, route]);
   return <>
     <div className={styles.clock}><strong ref={main} /><span ref={detail} /></div>
     <div ref={sign} className={styles.sign} aria-hidden="true" />
     {gone && race.racers.length > 1 && <ol className={styles.list} aria-label="Drivers in this race">
-      {listRows(race, own, small ? 4 : 8).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
+      {listRows(race, own, small ? 4 : 8, order).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
         <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
       </li>)}
     </ol>}
@@ -134,7 +140,7 @@ function gained({ kind }: RaceView, result: number, before: number | null) {
 
 /** The run alone: its result, and who is next to beat. */
 function Own({ race, result, newBest, standing, score }: { race: RaceView; result: number; newBest: boolean; standing: Standings | null; score: string | null }) {
-  const before = useRaceStore(state => state.before), inWords = (result: number) => (race.kind === "time" ? formatTime(result) : formatPoints(result)), more = newBest ? gained(race, result, before) : null;
+  const before = useRaceStore(state => state.before), inWords = (result: number) => (race.kind === "drift" ? formatPoints(result) : formatTime(result)), more = newBest ? gained(race, result, before) : null;
   return <div className={`${styles.own} ${standing?.rows.length ? styles.among : ""}`}>
     <div>
       <p className={styles.big}>{inWords(result)}{standing?.place && <span> {standing.place}</span>}</p>
@@ -152,23 +158,50 @@ function Own({ race, result, newBest, standing, score }: { race: RaceView; resul
   </div>;
 }
 
+/** One line about the hits, once a race of several drivers is over. */
+const funny = ({ hits, racers }: RaceView) => (hits && racers.length > 1 ? funnyLine(hits, grid => racers.find(racer => racer.grid === grid)?.name ?? "Somebody") : null);
+
+/** The places of a pack race, with the points of the evening once it is over. */
+function PackPlaces({ race, own, evening }: { race: RaceView; own: number; evening: EveningRow[] }) {
+  const leads = eveningLine(evening), list = useRef<HTMLDivElement>(null), mine = useRef<HTMLTableRowElement>(null);
+  // On a phone eight do not fit, and the last would not see themselves.
+  useLayoutEffect(() => {
+    if (list.current && mine.current) list.current.scrollTop += Math.max(0, mine.current.getBoundingClientRect().bottom - list.current.getBoundingClientRect().bottom);
+  }, []);
+  return <>
+    <div ref={list} className={`${styles.places} ${styles.points}`} tabIndex={0} role="region" aria-label="Places and points">
+      <table>
+        <thead><tr><th scope="col"><span className="sr-only">Place</span></th><th scope="col"><span className="sr-only">Driver</span></th><th scope="col"><span className="sr-only">Time</span></th><th scope="col">Points</th><th scope="col">Evening</th></tr></thead>
+        <tbody>{resultRows(race, own).map(({ grid, place, name, detail, you }) => {
+          const row = evening.find(one => one.grid === grid);
+          return <tr key={grid} ref={you ? mine : undefined} className={you ? styles.you : undefined}>
+            <td>{place ?? <span aria-hidden="true">-</span>}</td><th scope="row" className={styles.name}>{you ? "You" : name}</th><td>{detail}</td><td>{row?.added ? `+${row.added}` : 0}</td><td>{row?.points ?? 0}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    {leads && <p className={`${styles.small} ${styles.leads}`}>{leads}</p>}
+  </>;
+}
+
 function Result({ race, own, newBest, standing, score }: { race: RaceView; own: number; newBest: boolean; standing: Standings | null; score: string | null }) {
   const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts, short } = carOf(useGarageStore(state => state.build));
-  const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished";
+  const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished", hits = funny(race);
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
     <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
-    {alone ? <Own race={race} result={race.kind === "time" ? me.time! : me.points} newBest={newBest} standing={standing} score={score} /> : <>
+    {alone ? <Own race={race} result={race.kind === "drift" ? me.points : me.time!} newBest={newBest} standing={standing} score={score} /> : <>
       {score && <p className={styles.score}>{score}</p>}
-      <ol className={styles.places} tabIndex={0} aria-label="Places">
+      {hits && <p className={styles.score}>{hits}</p>}
+      {race.evening ? <PackPlaces race={race} own={own} evening={race.evening} /> : <ol className={styles.places} tabIndex={0} aria-label="Places">
         {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
           <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
         </li>)}
-      </ol>
+      </ol>}
     </>}
     <div className={styles.choices}>
       <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
-      <Choice hint={null} run={() => changeRace(race)}>Change car or route</Choice>
+      <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
     </div>
   </section>;
@@ -179,10 +212,11 @@ export function RaceHud() {
   useRaceKeys();
   const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no] = useKeyHints();
   const { news: scored, around } = useScoreStore(), car = useGarageStore(({ build }) => build.car), me = ownRacer(state);
-  const standing = view === "result" && me?.outcome === "finished" && around ? resultStanding({ news: scored, kind: race!.kind, car, result: race!.kind === "time" ? me.time! : me.points, ...around }) : null;
-  const score = view === "result" && ownRacer(state)?.outcome === "finished" ? scoreLine(scored, race!.kind) : null;
+  const kind = view === "result" && me?.outcome === "finished" && isScoredKind(race!.kind) ? race!.kind : null;
+  const standing = kind && around ? resultStanding({ news: scored, kind, car, result: kind === "time" ? me!.time! : me!.points, ...around }) : null;
+  const score = kind && scoreLine(scored, kind);
   // Said once. The seconds are only shown.
-  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}` : "";
+  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}${funny(race!) ? `. ${funny(race!)}` : ""}` : "";
   return <>
     <p className="sr-only" role="status">{news}</p>
     {view === "asking" && <Popup race={race!} />}

@@ -24,6 +24,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 - Kilometre posts count from 0 at Sempah through the join and round the loop.
 - A car more than 60 m from the road for 2.5 s, or 25 m below it, is put back on its road with the score kept. So is a car lying still for 4 s, outside the barriers. After a start or a recovery the brakes hold until the first input.
 - On Arcade and Sport a car knocked onto two wheels by a wall or kerb comes down again: `sidePoint` in `physics/vehicle.ts` moves the side force of the tires up to the middle of the mass as the inner wheels lift, so that it steers but tips no further. Pro leaves this off, and a hard crash can still turn any car over. `physics/rollover.test.mjs` checks every car.
+- A hit at 120 km/h or more that takes at least 20 km/h off the car breaks the divider, if the ground behind it drops 3 m or more (`breakaway/rule.ts`). The car flies on into the gaung. Tunnels, the middle divider, the resort's hill roads and the car park stay solid, and nothing breaks in a race, tandem, hunt or room. Reset mends the divider and leaves a memorial with the car's name and speed beside the road; the newest five stay until the game is closed. With `?perf`, `__GAME_PERF__.crash(distance, side, kmh)` throws the car at the divider.
 - After an accident the car cannot drive away from (`physics/crashWatch.ts`: a second on the side or roof, or 2.5 s of gas without getting 1 m away) `ui/CrashSign.tsx` tells a joke from `physics/crashJokes.ts` and offers a button that does what R does. It goes when the car is reset or gets 4 m away on its wheels.
 - Which buildings are mapped, interpreted or invented is listed in `public/models/CREDITS.md`.
 
@@ -205,6 +206,21 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 - With `?perf`, `window.__RACE__` starts and inspects races.
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
+
+## Pack races
+
+Kelam Kabut: one lap of the resort loop for up to eight friends, who take packs on the road and use them on each other. It opens from Fun Play (`packs/PackScreen.tsx`), which hosts a room for friends or starts a practice lap alone. For fun only: no leaderboard, no best time.
+
+- **The rules** are all in `PackGame` (`packs/packRules.ts`), which knows neither network nor graphics. The room server runs one for each race and sends its whole state (`PackView`, `packs/packMessages.ts`) after each change, so a lost message does no harm. Alone, the page runs one itself (`packs/packControl.ts`), with a straw dummy ahead to hit (`packs/dummy.ts`).
+- **The numbers** are in the table `PACK` in the same file: how long an umbrella holds, how wide tea spills, how long a driver is safe after a hit. `TABLE` below it says who gets which pack, in percent by place. **Tune there.** The server has its own copy of both, so a change needs the server and the site.
+- **Where packs lie:** `packs/packRows.ts`, in metres after the start line. The line itself is `LOOP_LINE` in `multiplayer/raceRoutes.ts`. **A change of the loop moves both:** set them again and run `packRows.test.mjs` and `raceRoutes.test.mjs`.
+- **What a hit does to a car** happens only in that driver's own game: `packs/packDrive.ts` (Turbo, tailwind, tea, the spin) and `graphics/thickMist.ts`. The driver's game tells the server when it drives into tea or whether a durian met it; without a word within a second the durian hits.
+- **The cars** are equally fast and steer like go-karts in this mode only (`packs/levelled.ts` and its test). They push each other softly (`packs/bump.ts`), each game only its own car.
+- **What is seen:** `packs/PackField.tsx` and `packs/drawThings.ts` draw it, the models and their painted pictures are in `packs/models`. `packs/PackHud.tsx` is the button, the warnings and the news.
+- **The evening's score** (`realtime/evening.ts`) adds up points by place until the room is empty.
+- A page from before pack races stays in its room, is told "Reload to join.", and hears nothing else of them.
+
+`node --experimental-strip-types realtime/smoke-packs.mjs ws://localhost:8787` drives eight in a race on a running server, in about three minutes. A number after the address makes the line that many ms slower each way. **Deploy the room server before the website:** an older server does not know these races.
 
 ## Tandem drift
 

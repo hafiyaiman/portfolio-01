@@ -1,0 +1,39 @@
+/* Part of the driving screen, whose edge around words it uses. Where the slot stands is told in SimpleGameHUD.module.css, beside the pads. */
+.slot { padding: 0; border: 0; border-radius: 50%; background: none; color: #fff; pointer-events: auto; cursor: pointer; touch-action: none; filter: drop-shadow(0 2px 6px #0009); animation: arrive 360ms ease-out; }
+.slot svg { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 4px var(--pick); transition: transform 110ms ease-out; }
+.slot:hover svg { box-shadow: 0 0 0 5px var(--pick); }
+.slot:active svg { transform: scale(.92); }
+.slot:focus-visible { outline: 3px solid #fff; outline-offset: 6px; }
+.key { position: absolute; right: -8px; bottom: -4px; min-width: 14px; padding: 5px 7px; border-radius: 5px; background: #0b2530; color: #fff; font: 700 14px/1 var(--font-text), Arial, sans-serif; text-align: center; text-shadow: none; }
+.words { position: absolute; left: calc(100% + 16px); top: 50%; translate: 0 -50%; display: flex; flex-direction: column; text-align: left; text-shadow: var(--edge); white-space: nowrap; }
+.words b { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.words small { font-size: 14px; font-weight: 600; line-height: 1.3; }
+/* On the right half, where a player may have put it, the words stand on the other side. */
+.slot[data-right] .words { left: auto; right: calc(100% + 16px); text-align: right; }
+.news { position: absolute; top: 96px; left: 50%; translate: -50%; width: max-content; max-width: min(420px, 100% - 24px); text-align: center; text-shadow: var(--edge); text-wrap: balance; }
+.news p { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; }
+.news .working { font-size: 16px; color: var(--pick); }
+/* What is on its way to this driver, above everything else that is said. The line runs out until it is there. */
+.news .warning { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px; width: max-content; max-width: 100%; margin: 0 auto 8px; text-align: left; animation: warn 280ms ease-out; }
+.warning svg { display: block; width: 60px; height: 60px; border-radius: 50%; box-shadow: 0 0 0 4px var(--limit); filter: drop-shadow(0 2px 6px #0009); }
+.warning b { font-size: 28px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.warning i { grid-column: 1 / -1; height: 6px; margin-top: 10px; border-radius: 3px; background: var(--limit); box-shadow: 0 0 0 2px #0b1417; transform-origin: 0 50%; transition: transform 100ms linear; }
+/* A missed part of the road matters more than news. A warning stands under it. */
+[data-race=racing]:has([data-missed]) .news { top: 178px; }
+[data-race=racing]:has([data-missed]) .news p { display: none; }
+@keyframes warn { from { scale: 1.35; opacity: 0; } }
+@keyframes arrive { from { scale: .4; opacity: 0; } 55% { scale: 1.3; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .slot, .news .warning { animation: none; } .slot svg, .warning i { transition: none; } }
+@media (max-height: 480px) and (pointer: coarse) {
+  .news { top: 50px; max-width: 260px; }
+  .news p { font-size: 16px; line-height: 1.2; }
+  .news .working { font-size: 13px; }
+  .news .warning { column-gap: 8px; margin-bottom: 4px; }
+  .warning svg { width: 40px; height: 40px; box-shadow: 0 0 0 3px var(--limit); }
+  .warning b { font-size: 18px; }
+  .warning i { height: 4px; margin-top: 6px; }
+  [data-race=racing]:has([data-missed]) .news { top: 106px; }
+  .words { left: calc(100% + 10px); }
+  .words b { font-size: 15px; }
+  .words small { font-size: 12px; }
+}

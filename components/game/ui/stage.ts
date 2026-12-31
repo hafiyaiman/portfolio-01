@@ -107,6 +107,12 @@ export function hostOnline() {
   drive(true);
 }
 
+/** From Kelam Kabut to a room of its own, with the code to share. Back leads to the race again. */
+export function hostRace() {
+  if (useStage.getState().stage === "drive") { createRoom(); openScreen("friends"); }
+  else hostOnline();
+}
+
 /** A room code however it was typed, or the one in a link. No code has a 1 or an l, so those were meant as an I. */
 export function roomCodeIn(text: string): string | null {
   const code = (/[?&]room=([^&#\s]+)/.exec(text)?.[1] ?? text.replace(/[\s-]/g, "")).toLowerCase().replace(/[1l]/g, "i");

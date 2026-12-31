@@ -1,5 +1,5 @@
-import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
-import { directionOf, finishOf, placeOf, progressAt, START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
+import { isScoredKind, type RaceKind, type Road, type ScoredKind } from "../multiplayer/raceMessages.ts";
+import { directionOf, finishOf, placeOf, progressNear, START_METRES, isRoute, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 /** A place this far beyond the farthest one was not driven to. */
 const SHORT_CUT = 60;
@@ -16,12 +16,12 @@ export class RaceRun {
   /** Milliseconds from Go, once the finish is crossed. */
   time: number | null = null;
   readonly kind: RaceKind;
-  readonly route: RouteId;
+  readonly route: RaceRouteId;
   readonly road: Road;
   private started = false;
   private spare = SPARE;
 
-  constructor(kind: RaceKind, route: RouteId = "full", from = START_METRES, road: Road = "dry") {
+  constructor(kind: RaceKind, route: RaceRouteId = "full", from = START_METRES, road: Road = "dry") {
     this.kind = kind;
     this.route = route;
     this.road = road;
@@ -32,15 +32,18 @@ export class RaceRun {
   get place() { return { distance: placeOf(this.route, this.farthest), direction: directionOf(this.route) }; }
 
   /** Whether a car at this distance from Sempah has left out a part of the road. */
-  leftOut(distance: number) { return progressAt(this.route, distance) > this.farthest + SHORT_CUT; }
+  leftOut(distance: number) {
+    const progress = progressNear(this.route, distance, this.farthest);
+    return progress === null || progress > this.farthest + SHORT_CUT;
+  }
 
   /** After each look at the route. `metres` are from Sempah, `elapsed` is ms from Go, `speed` in m/s. */
   follow(metres: number, speed: number, elapsed: number) {
     if (this.time !== null) return;
-    const distance = progressAt(this.route, metres), finish = finishOf(this.route);
+    const distance = progressNear(this.route, metres, this.farthest), finish = finishOf(this.route);
     this.started = elapsed >= 0;
     this.missed = this.leftOut(metres);
-    if (!this.started || this.missed || distance <= this.farthest) return;
+    if (!this.started || this.missed || distance === null || distance <= this.farthest) return;
     this.spare = Math.min(SPARE, this.spare + (distance - this.farthest) * PER_METRE);
     this.farthest = Math.min(distance, finish);
     if (distance >= finish) this.time = elapsed - (distance - finish) / Math.max(1, speed) * 1000;
@@ -54,6 +57,10 @@ export class RaceRun {
     this.points += points * counted / metres;
   }
 }
+
+/** A run whose result belongs on a list. */
+export type ScoredRun = RaceRun & { kind: ScoredKind; route: RouteId };
+export const isScored = (run: RaceRun): run is ScoredRun => isScoredKind(run.kind) && isRoute(run.route);
 
 /** The run being driven, for the physics step. Null while driving freely. */
 export const activeRun: { current: RaceRun | null } = { current: null };

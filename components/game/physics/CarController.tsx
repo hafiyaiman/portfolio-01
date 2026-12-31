@@ -12,15 +12,18 @@ import {
   type RapierRigidBody,
 } from "@react-three/rapier";
 import { Group, Quaternion, Vector3 } from "three";
+import { breakaway, endBreak, mayBreak, startBreak, stepFall } from "../breakaway/breakControl";
+import { findBreak, throwCar } from "../breakaway/findBreak";
 import type { DrivingRoute } from "../environment/importedWorld";
+import { CLIMB_LENGTH } from "../environment/climb";
 import { areaAt, drivingFrame, startFrame } from "../environment/route";
 import { useGameStore } from "../stores/useGameStore";
-import { useTransmissionSettings } from "../stores/useTransmissionSettings";
 import { worldGround } from "../world/ground";
 import { isHunting } from "../hunt/huntControl";
 import { countJump, honk, localCar, stopLocalCar, turnBeam } from "../multiplayer/localCar";
 import { spotAt, spotFrame } from "../environment/parkingSpot";
 import { carBody, carPlace, movedCar } from "./carBody";
+import { shiftsByHand } from "./gears";
 import { GroundHold } from "./groundHold";
 import { RoadGrip } from "./roadGrip";
 import { ParkingBrake } from "./parkingBrake";
@@ -38,7 +41,12 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
-import { roadInRace, useRaceStore } from "../race/useRaceStore";
+import { levelledCar } from "../packs/levelled";
+import { ownEffect, ownTailwind, packNow } from "../packs/packControl";
+import { bumpCar } from "../packs/bumpControl";
+import { gripUnder, pushCar, SpinOut, strengthOf } from "../packs/packDrive";
+import { safeSpeed } from "../packs/safeSpeed";
+import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
 import { Transmission } from "./transmission";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
@@ -57,6 +65,8 @@ type Props = {
 const ROUTE_STEPS = 12;
 // The brakes let go and grip many times a second; the lamp stays on between.
 const LAMP_TIME = 0.3;
+// Metres that a car may fall into the gaung before it is brought back.
+const DEEPEST = 200;
 
 export function CarController({ route }: Props) {
   const {
@@ -70,7 +80,7 @@ export function CarController({ route }: Props) {
   // Another car comes with a new one of this component.
   const [{ car, first }] = useState(() => {
     const { build } = useGarageStore.getState(), car = carOf(build);
-    return { car, first: car.create(build) };
+    return { car, first: drivesLevelled(useRaceStore.getState()) ? levelledCar(build.car) : car.create(build) };
   });
   const { spec } = first;
   const vehicle = useRef<Vehicle | null>(first);
@@ -95,6 +105,7 @@ export function CarController({ route }: Props) {
   const [stray] = useState(() => new StrayWatch());
   const [crash] = useState(() => new CrashWatch());
   const [startLine] = useState(() => new StartHold());
+  const [spinOut] = useState(() => new SpinOut());
   const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
   // The last place where the car stood on something, for when it has fallen.
   const lastStood = useRef(SPAWN.clone());
@@ -118,12 +129,15 @@ export function CarController({ route }: Props) {
   // The drawn car slides between its last two places, which is wrong in the step of a jump.
   const jumped = useRef<"no" | "stepping" | "drawn">("no");
   const { world, rapier } = useRapier();
+  // The motion that the car went into this step with. Null when it was not driven.
+  const went = useRef<{ speed: { x: number; y: number; z: number }; spin: { x: number; y: number; z: number } } | null>(null);
 
   useEffect(() => {
     const rb = body.current;
     carBody.current = rb;
     carBody.cgHeight = spec.cgHeight;
     carBody.middle = car.middle;
+    carBody.spins = false;
     movedCar.place = null;
     showCrash(false);
     if (rb) {
@@ -136,13 +150,14 @@ export function CarController({ route }: Props) {
     }
     return () => {
       if (carBody.current === rb) carBody.current = null;
+      endBreak(false);
     };
   }, [car, spec]);
 
-  // While falling, the car's own height would pick a leg further down.
+  // While falling, the car's own height would pick a leg further down, and so would the place where it landed.
   const standingAt = useCallback(
     (rb: RapierRigidBody) =>
-      vehicle.current && vehicle.current.grounded >= 2
+      vehicle.current && vehicle.current.grounded >= 2 && !breakaway.current
         ? new Vector3().copy(rb.translation())
         : lastStood.current,
     [],
@@ -198,6 +213,7 @@ export function CarController({ route }: Props) {
     stray.clear();
     forgetCrash();
     lastStood.current.copy(rb.translation());
+    endBreak(true);
     countJump();
     jumped.current = "stepping";
     restCar(useGameStore.getState().score);
@@ -207,6 +223,7 @@ export function CarController({ route }: Props) {
     const v = vehicle.current;
     if (!v) return;
     v.rest();
+    spinOut.stop();
     transmission.rest();
     drivingInput.shift = 0;
     sim.current = {
@@ -221,6 +238,7 @@ export function CarController({ route }: Props) {
   };
 
   useBeforePhysicsStep(() => {
+    went.current = null;
     const rb = body.current;
     const v = vehicle.current;
     if (!rb || !v || useGameStore.getState().paused) return;
@@ -230,11 +248,14 @@ export function CarController({ route }: Props) {
       resetCarInPlace();
       return;
     }
-    const position = rb.translation();
+    const position = rb.translation(), effect = ownEffect(packNow());
+    const spinning = tracker !== null && spinOut.on(rb, effect.spin);
+    carBody.spins = spinning;
     if (movedCar.place) {
       const { distance, direction, jump } = movedCar.place;
       tracker?.place(distance, direction);
       movedCar.place = null;
+      endBreak(false);
       if (jump) {
         restCar(sim.current.score);
         countJump();
@@ -251,7 +272,8 @@ export function CarController({ route }: Props) {
     }
     const measuring = sim.current.routeStep++ % ROUTE_STEPS === 0;
     if (measuring) roadWet.current = skiesNow(position.y, null).wet;
-    if (tracker && measuring) {
+    // A car in the gaung belongs to the place where it left the road.
+    if (tracker && measuring && !breakaway.current) {
       const at = new Vector3().copy(position);
       tracker.follow(
         at,
@@ -260,7 +282,7 @@ export function CarController({ route }: Props) {
         ROUTE_STEPS * PHYSICS_DT,
       );
       const { distance } = tracker;
-      activeRun.current?.follow(distance, v.forwardSpeed, elapsed());
+      activeRun.current?.follow(distance, spinning ? v.speed : v.forwardSpeed, elapsed());
       telemetry.current?.write({
         routeDistance: distance,
         area: areaAt(distance),
@@ -274,8 +296,10 @@ export function CarController({ route }: Props) {
     }
     localCar.held = hold.current?.step(rb, worldGround.ready(position.x, position.z)) ?? false;
     if (localCar.held) return;
-    if (v.grounded >= 2) lastStood.current.copy(position);
-    if (position.y < lastStood.current.y - 25) {
+    const falling = breakaway.current !== null;
+    if (falling) stepFall(position, v.speed, v.grounded, v.upright, PHYSICS_DT);
+    else if (v.grounded >= 2) lastStood.current.copy(position);
+    if (position.y < lastStood.current.y - (falling ? DEEPEST : 25)) {
       // Off the mountain or beyond the built ground.
       store.resetInPlace();
       return;
@@ -316,21 +340,24 @@ export function CarController({ route }: Props) {
     }
 
     if (waiting) rawBrake = 0;
-    const manual = useTransmissionSettings.getState().manual;
+    if (spinning) rawThrottle = rawBrake = 0;
+    const manual = shiftsByHand();
     const drive = transmission.step(v, { throttle: rawThrottle, brake: rawBrake }, manual, drivingInput.shift, waiting, dt);
     drivingInput.shift = 0;
 
-    const steer = steering();
+    const steer = spinning ? 0 : steering();
 
-    const isHandbrake =
-      drivingInput.handbrake || drivingInput.controllerHandbrake;
+    const isHandbrake = !spinning &&
+      (drivingInput.handbrake || drivingInput.controllerHandbrake);
 
     controls.current.throttle = drive.throttle;
     // The handbrake lights no brake lamps.
     controls.current.braking = drive.braking;
     controls.current.handbrake = isHandbrake;
 
-    v.surface = grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState()));
+    const { turbo, slide } = effect;
+    v.surface = gripUnder(grip.follow(roadWet.current, dt, v.speed < 0.5, roadInRace(useRaceStore.getState())), slide);
+    v.strength = strengthOf(ownTailwind());
     const touched = rawThrottle > 0 || rawBrake > 0 || isHandbrake;
     v.step(
       rb,
@@ -340,7 +367,7 @@ export function CarController({ route }: Props) {
         steer,
         throttle: drive.throttle,
         direction: drive.direction,
-        braking: parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
+        braking: spinning ? 0 : parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
         handbrake: isHandbrake,
         gear: transmission.gear,
         shifting: transmission.isShifting(v.shift),
@@ -349,11 +376,16 @@ export function CarController({ route }: Props) {
       },
       dt,
     );
+    if (spinning) spinOut.guide(rb, dt);
+    else if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
+      pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
+    if (tracker) bumpCar(rb, car, spinning, dt);
     stepTandem(rb, spec.mass, v.grounded, dt);
     if (waiting) startLine.step(rb);
     else {
       startLine.release();
-      showCrash(crash.step(rb.translation(), v.upright, isHandbrake ? 0 : drive.throttle, dt));
+      if (falling) forgetCrash();
+      else showCrash(crash.step(rb.translation(), v.upright, isHandbrake ? 0 : drive.throttle, dt));
     }
     state.absLamp = v.aids.abs ? LAMP_TIME : Math.max(0, state.absLamp - dt);
     state.stabilityLamp = v.aids.stability ? LAMP_TIME : Math.max(0, state.stabilityLamp - dt);
@@ -391,13 +423,23 @@ export function CarController({ route }: Props) {
       multiplier: score.multiplier,
       drifting: score.active,
       grounded: v.grounded,
-      grip: v.surface,
+      // Of the road itself: spilled tea does not make it wet.
+      grip: grip.grip,
       abs: state.absLamp > 0,
       stability: state.stabilityLamp > 0,
     });
+    went.current = { speed: rb.linvel(), spin: rb.angvel() };
   });
 
   useAfterPhysicsStep(() => {
+    const rb = body.current, motion = went.current;
+    if (rb && motion && tracker && !breakaway.current) {
+      const gap = findBreak({ world, rapier }, rb, motion.speed);
+      if (gap && mayBreak()) {
+        startBreak(gap, car.name);
+        throwCar(rb, gap, motion.spin);
+      }
+    }
     jumped.current = jumped.current === "stepping" ? "drawn" : "no";
   });
 

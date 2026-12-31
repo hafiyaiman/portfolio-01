@@ -6,6 +6,12 @@ import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { hunt } from "../hunt/huntControl";
 import { HuntSound } from "../hunt/HuntSound";
+import { inPackRace } from "../race/useRaceStore";
+import { packNow } from "../packs/packControl";
+import { PackCues } from "../packs/packCues";
+import { ownWarning, senses } from "../packs/packSenses";
+import { PackSound } from "../packs/PackSound";
+import { BreakSound } from "../breakaway/BreakSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
@@ -21,8 +27,11 @@ export function GameAudio() {
     let sound: VehicleSound | undefined;
     let room: RoomSound | undefined;
     let race: RaceSound | undefined;
+    let packs: PackSound | undefined;
+    const cues = new PackCues();
     let hunted: HuntSound | undefined;
     let doors: TandemSound | undefined;
+    let broken: BreakSound | undefined;
     let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
@@ -37,7 +46,10 @@ export function GameAudio() {
       sound?.setTires(settings.tires * (hunt.hush || hunt.silent ? 0.2 : 1));
       room?.update(id, settings.friends, sound?.tireLoop);
       race?.update();
+      const now = packNow(), waits = useGameStore.getState().paused || document.hidden, news = cues.next(senses(), now);
+      packs?.hear(waits ? [] : news, waits || !inPackRace() ? null : ownWarning(now), now);
       doors?.update(useGameStore.getState().paused || document.hidden);
+      broken?.update(useGameStore.getState().paused || document.hidden);
       hunted?.update(useGameStore.getState().paused || document.hidden);
       weather?.update(useGameStore.getState().speed, settings.weather);
     };
@@ -51,7 +63,9 @@ export function GameAudio() {
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
+          packs = new PackSound(context, sound.output);
           doors = new TandemSound(context, sound.output);
+          broken = new BreakSound(context, sound.output);
           hunted = new HuntSound(context, sound.output);
           weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {

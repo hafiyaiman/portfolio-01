@@ -13,6 +13,8 @@ import { CableCars } from "./environment/CableCars";
 import { RoofCircuit } from "./environment/RoofCircuit";
 import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
+import { Memorials } from "./breakaway/Memorials";
+import { Wreckage } from "./breakaway/Wreckage";
 import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
 import { LocalCarEmote } from "./ui/CarEmotes";
@@ -22,6 +24,7 @@ import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
 import { TandemDirector } from "./tandem/TandemDirector";
 import { HuntDirector } from "./hunt/HuntDirector";
+import { PackField } from "./packs/PackField";
 import { FinishLine } from "./race/FinishLine";
 import { RaceDirector } from "./race/RaceDirector";
 import { useGameStore } from "./stores/useGameStore";
@@ -92,6 +95,9 @@ export default function GameCanvas() {
           <CableCars />
           <RoadBillboards />
           <FinishLine />
+          <PackField />
+          <Memorials />
+          <Wreckage />
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <RaceDirector />

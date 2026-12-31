@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import { CloudRain, Gauge, Play, Sun, Timer, Trophy } from "lucide-react";
 import { CARS, setupOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
@@ -16,8 +15,9 @@ import { openScreen } from "../ui/menuStore";
 import { RowList } from "../ui/RowList";
 import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
+import { LazyRouteMap } from "./LazyRouteMap";
 import { readBests } from "./bests";
-import { shownCar, startChosen, turnCar, useRaceChoice } from "./raceChoice";
+import { listedKind, shownCar, startChosen, turnCar, useRaceChoice } from "./raceChoice";
 import { EVENTS, formatPoints, formatTime } from "./raceText";
 import { chooseRoute, startable, useRaceStore } from "./useRaceStore";
 import styles from "./RaceScreen.module.css";
@@ -26,13 +26,9 @@ const KINDS = [{ id: "time", label: EVENTS.time, icon: Timer }, { id: "drift", l
 
 const ROADS = [{ id: "dry", label: "Dry road", icon: Sun }, { id: "wet", label: "Wet road", icon: CloudRain }] as const;
 
-const NoMap = () => <div className={styles.map} />;
-/** The points of the road stay out of the first page load. A race can be chosen before they are there, and without them. */
-const RouteMap = dynamic<{ route: RouteId }>(() => import("./RouteMap").then(({ RouteMap }) => RouteMap, () => NoMap), { ssr: false, loading: NoMap });
-
 /** Chooses the event, the route and the car. Nothing counts before Start race. */
 export function RaceScreen({ onBack }: { onBack: () => void }) {
-  const choice = useRaceChoice(), { kind, road } = choice, car = shownCar(choice);
+  const chosen = useRaceChoice(), choice = { ...chosen, kind: listedKind(chosen.kind) }, { kind, road } = choice, car = shownCar(choice);
   const route = useRaceStore(state => state.route), free = useRaceStore(startable);
   const room = useRoomStore(({ status, code }) => inRoom(status) ? code : null);
   const saved = useGarageStore(state => state.build);
@@ -91,7 +87,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
         </section>
         <section className={`${styles.panel} ${styles.routePanel}`} aria-labelledby="race-map">
           <h2 id="race-map">Route map <strong>{RACE_ROUTES[route].label}</strong>{record && <small>Record {inWords(record.result)}</small>}</h2>
-          <RouteMap route={route} />
+          <LazyRouteMap route={route} />
         </section>
       </div>
       <section className={`${styles.panel} ${styles.leaderboard}`} aria-labelledby="race-leaders">

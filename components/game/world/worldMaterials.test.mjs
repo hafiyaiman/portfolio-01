@@ -6,6 +6,7 @@ import { DataUtils, DoubleSide, MeshStandardMaterial, NoColorSpace, RepeatWrappi
 import { EDGE_LINE, LANE_WIDTH, nearestLoopPoint, ROAD_LENGTH, ROAD_WIDTH, roadCurve, roadFrame } from '../environment/track.ts';
 import { configureGroundTexture, createWorldMaterials, disposeWorldMaterials, getRoadMap, GRIME, REPAIRS, ROAD_REACH, TRACKS } from './worldMaterials.ts';
 import { bandAt, PLAZA, PLAZA_REACH, SPLIT, TOLL, WALL } from '../environment/toll.ts';
+import { thickUniforms } from '../graphics/thickMist.ts';
 import { CLIMB_LENGTH, climbFrame, TURNAROUND } from '../environment/climb.ts';
 
 const library = () => Object.fromEntries(['Terrain', 'Verge', 'Pavement', 'Flat', 'Roadside'].map(name => [name, new MeshStandardMaterial({ name })]));
@@ -279,4 +280,15 @@ test('the joined ground material holds the paint of every part and nothing the o
   const body = (source, name) => { const at = source.indexOf(`vec4 ${name}(vec3 p`); assert.ok(at > 0, name); return source.slice(at, source.indexOf('\n}\n', at)); };
   assert.equal(body(shader.fragmentShader, 'terrainColor'), body(compile(Terrain).fragmentShader, 'terrainColor'));
   assert.equal(body(shader.fragmentShader, 'roadColor'), body(compile(Pavement).fragmentShader, 'roadColor'));
+});
+
+test('in thick mist kerbs, lines and walls stay clearer than the road between them', () => {
+  const materials = createWorldMaterials(library(), new Texture());
+  for (const [name, edge] of [['Flat', /uThick > 0\.0 && true/], ['Ground', /uThick > 0\.0 && \(vGroundKind > 2\.5\)/]]) {
+    const { uniforms, fragmentShader } = compile(materials[name]);
+    assert.equal(uniforms.uThick, thickUniforms.uThick);
+    assert.match(fragmentShader, edge);
+    assert.ok(!fragmentShader.includes('#include <fog_fragment>'), 'fog falls only once');
+  }
+  for (const name of ['Terrain', 'Pavement', 'Verge']) assert.match(compile(materials[name]).fragmentShader, /#include <fog_fragment>/);
 });

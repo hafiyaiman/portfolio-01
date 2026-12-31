@@ -10,6 +10,8 @@ const KEPT = 12;
 const LONGEST_GUESS = 0.4;
 /** m/s² and rad/s². */
 const STRONGEST_PULL = 15, STRONGEST_TWIST = 12;
+/** Slower than this, in m/s, a car that braked stands. */
+const STANDS = 0.5;
 /** Milliseconds. */
 export const SILENT_AFTER = 3000;
 /** A car this close is drawn where it is now, a far one FAR_DELAY ms late, which is smoother. */
@@ -21,7 +23,8 @@ const from = new Vector3(), to = new Vector3(), pull = new Vector3(), twist = ne
 const turn = new Quaternion(), end = new Quaternion(), still = new Quaternion();
 const old = newPose();
 
-function predict(history: CarState[], time: number, out: Pose) {
+/** `stops`: a car that brakes comes to a stop, and is not guessed to roll back. */
+function predict(history: CarState[], time: number, out: Pose, stops: boolean) {
   let i = history.length - 1;
   while (i >= 0 && since(time, history[i].time) < 0) i--;
   const a = history[Math.max(i, 0)], b = history[i + 1];
@@ -54,17 +57,20 @@ function predict(history: CarState[], time: number, out: Pose) {
     pull.copy(out.velocity).sub(from.fromArray(before.velocity)).divideScalar(span).clampLength(0, STRONGEST_PULL);
     twist.copy(out.spin).sub(from.fromArray(before.spin)).divideScalar(span).clampLength(0, STRONGEST_TWIST);
   }
-  out.position.addScaledVector(out.velocity, t).addScaledVector(pull, t * t / 2);
+  let moves = t;
+  if (stops) {
+    const slows = -pull.dot(out.velocity);
+    if (out.velocity.length() < STANDS && before && pull.dot(from.fromArray(before.velocity)) < 0) moves = 0;
+    else if (slows > 0) moves = Math.min(t, out.velocity.lengthSq() / slows);
+  }
+  out.position.addScaledVector(out.velocity, moves).addScaledVector(pull, moves * moves / 2);
   out.spin.addScaledVector(twist, t / 2);
   const speed = out.spin.length();
   if (speed > 1e-6) out.rotation.premultiply(turn.setFromAxisAngle(axis.copy(out.spin).divideScalar(speed), speed * t));
-  if (silent >= LONGEST_GUESS) {
-    out.velocity.set(0, 0, 0);
-    out.spin.set(0, 0, 0);
-  } else {
-    out.velocity.addScaledVector(pull, t);
-    out.spin.addScaledVector(twist, t / 2);
-  }
+  if (silent >= LONGEST_GUESS) out.spin.set(0, 0, 0);
+  if (silent >= LONGEST_GUESS || moves < t) out.velocity.set(0, 0, 0);
+  else out.velocity.addScaledVector(pull, t);
+  if (silent < LONGEST_GUESS) out.spin.addScaledVector(twist, t / 2);
 }
 
 /** One remote car: keeps its latest packets and says where to draw it. */
@@ -107,20 +113,20 @@ export class RemoteTrack {
   }
 
   /** Call once per frame: it moves the delay and the correction on. False means nothing to draw. */
-  sample(serverNow: number, distance: number, dt: number, out: Pose): boolean {
+  sample(serverNow: number, distance: number, dt: number, out: Pose, stops = false): boolean {
     const latest = this.latest;
     if (!latest) return false;
     const wanted = FAR_DELAY * Math.min(1, Math.max(0, (distance - NEAR) / (FAR - NEAR)));
     this.delay = this.delay === null ? wanted : this.delay + Math.min(50 * dt, Math.max(-50 * dt, wanted - this.delay));
     const time = serverNow - this.delay;
-    predict(this.history, time, out);
+    predict(this.history, time, out, stops);
 
     const left = Math.exp(-dt / CORRECTION_TIME);
     this.offset.multiplyScalar(left);
     this.turned.slerp(still, 1 - left);
     if (this.previous) {
       // What was drawn stays, and its difference to the new prediction fades.
-      predict(this.previous, time, old);
+      predict(this.previous, time, old, stops);
       this.offset.add(old.position).sub(out.position);
       this.turned.multiply(old.rotation).multiply(end.copy(out.rotation).invert());
       if (this.offset.length() > SNAP) {

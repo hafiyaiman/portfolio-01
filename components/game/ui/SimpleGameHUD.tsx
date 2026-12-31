@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
 import { Pause, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
 import { useTouchLayout } from "../stores/useTouchLayout";
-import { useTransmissionSettings } from "../stores/useTransmissionSettings";
+import { useShiftsByHand } from "../physics/gears";
 import { clearDrivingInput, drivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
@@ -26,6 +26,7 @@ import { HuntHud } from "../hunt/HuntHud";
 import { TandemHud } from "../tandem/TandemHud";
 import { useTandemStore } from "../tandem/tandemControl";
 import { useHuntStore } from "../hunt/huntControl";
+import { PackHud } from "../packs/PackHud";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
@@ -301,7 +302,7 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
 
 export function SimpleGameHUD() {
   const paused = useGameStore(state => state.paused), loading = useGameStore(state => state.loading);
-  const manual = useTransmissionSettings(state => state.manual);
+  const manual = useShiftsByHand();
   const touchLayout = useTouchLayout(), touch = useTouch();
   const dress = (id: Control) => ({ style: touch ? placeOf(id, touchLayout) : undefined });
   const audioStatus = useAudioStore(state => state.status);
@@ -333,6 +334,7 @@ export function SimpleGameHUD() {
       <RadioDial />
       <RoomEmotes />
       <RaceHud />
+      <PackHud />
       <HuntHud />
       <TandemHud />
       <CrashSign />

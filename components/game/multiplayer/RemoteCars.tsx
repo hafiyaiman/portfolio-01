@@ -17,6 +17,9 @@ import { isPolice, type CarId } from "../garage/catalog";
 import { LoadBoundary } from "../models/LoadBoundary";
 import { carBody } from "../physics/carBody";
 import { Bots, botPlayers } from "./bots";
+import { packNow, slotShielded, slotTopped } from "../packs/packControl";
+import { meetCars, solidCar } from "../packs/bumpControl";
+import { inPackRace } from "../race/useRaceStore";
 import { buildOf, listener, remotes, serverClock, type Remote } from "./connection";
 import { FriendLights, fogDensity } from "./friendLights";
 import { localCar } from "./localCar";
@@ -51,7 +54,7 @@ function countBots() {
   return query.has("perf") ? Math.min(MAX_PLAYERS - 1, Math.max(0, Number(query.get("bots")) || 0)) : 0;
 }
 
-/** Friends' cars. They have no physics, so they drive on while this player is in the menu. */
+/** Friends' cars. They have no physics of their own, so they drive on while this player is in the menu. */
 export function RemoteCars() {
   const status = useRoomStore(state => state.status);
   const [bots] = useState(countBots);
@@ -193,11 +196,12 @@ function Cars({ bots: botCount }: { bots: number }) {
       // A new car has no drawn place yet, and starting far would show it late for seconds.
       const [x, , z] = remote.pose.position.lengthSq() || !latest ? remote.pose.position : latest.position;
       const distance = Math.hypot(x - own.x, z - own.z);
-      const seen = remote.track.sample(serverNow, distance, dt, remote.pose);
+      const seen = remote.track.sample(serverNow, distance, dt, remote.pose, inPackRace());
       const away = Math.hypot(remote.pose.position.x - own.x, remote.pose.position.z - own.z);
       remote.drawn = seen && shownAt(remote.drawn, away, quality.viewDistance);
       if (remote.drawn) near.push([slot, away]);
     }
+    meetCars(serverNow);
     if (quality.vegetation === "potato" && near.length > POTATO_CARS) {
       const kept = nearest(near, POTATO_CARS);
       for (const [slot] of near) if (!kept.has(slot)) remotes.get(slot)!.drawn = false;
@@ -227,9 +231,12 @@ function Cars({ bots: botCount }: { bots: number }) {
       }
       const tag = tags.current.get(slot), { pose } = remote, state = remote.track.latest;
       const tagged = remote.drawn && pose.position.distanceTo(camera.position) < TAG_DISTANCE;
-      if (tag?.place) tag.place.position.copy(pose.position);
+      // Others have to see an open Payung before they throw something.
+      const payung = tagged && slotShielded(slot, packNow());
+      if (tag?.place) tag.place.position.copy(pose.position).y += tagged && slotTopped(slot, packNow()) ? 0.9 : 0;
       if (tag?.label) {
         tag.label.style.display = tagged ? "" : "none";
+        tag.label.dataset.payung = String(payung);
         tag.label.toggleAttribute("data-car-present", Boolean(car));
         tag.label.dataset.paused = String(state?.status === "paused");
         tag.label.dataset.horn = String(state?.status === "driving" && state.horn);
@@ -247,7 +254,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         addBeacon(pose.position, pose.rotation, model, state.siren);
       }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
-      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, isPartner(slot));
+      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, solidCar(slot), isPartner(slot));
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
       headlights.add(pose, model, lightsOf(state), daylight.night, state.status === "paused" || state.contacts !== 0, ghost ? 0.35 : 1, camera, density);
 

@@ -6,11 +6,17 @@ import { drivingInput, requestShift } from "./useDrivingInput.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { raceKey } from "../race/useRaceKeys.ts";
+import { spendPack } from "../packs/packControl.ts";
+import { inPackRace } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
-import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
+import { shiftsByHand } from "./gears.ts";
 import { closeEmoteWheel, confirmEmote, openEmoteWheel, pointEmoteWheel, useEmoteWheel } from "../ui/emoteWheel.ts";
 import { hunt, isHunting, useHuntStore } from "../hunt/huntControl.ts";
 import { HuntShake } from "../hunt/huntShake.ts";
+import { packNow } from "../packs/packControl.ts";
+import { PackCues } from "../packs/packCues.ts";
+import { ownWarning, senses } from "../packs/packSenses.ts";
+import { PackShake } from "../packs/packShake.ts";
 
 const STICK_DEADZONE = 0.08;
 const TRIGGER_DEADZONE = 0.04;
@@ -168,7 +174,8 @@ export function useGamepad() {
 export function pollGamepad() {
   let lastHapticTime = 0;
   let shake: HuntShake | null = null, shaken = hunt.hunter;
-  const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false };
+  let packs: { cues: PackCues; shake: PackShake } | null = null;
+  const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false, pack: false };
   let previousShift: { up: boolean; down: boolean } | null = null;
   let emoteFaceCaptured = false;
   let animId: number;
@@ -206,7 +213,7 @@ export function pollGamepad() {
     const gp = getActiveGamepad();
 
     if (!gp) {
-      shake = null;
+      shake = packs = null;
       previousShift = null;
       emoteFaceCaptured = false;
       if (useGameStore.getState().controllerConnected) {
@@ -251,7 +258,7 @@ export function pollGamepad() {
     previousShift = shift;
     if (useGameStore.getState().paused) {
       // Nothing overdue follows a pause.
-      shake = null;
+      shake = packs = null;
       closeEmoteWheel();
       drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
       drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
@@ -260,6 +267,7 @@ export function pollGamepad() {
       previous.radio = !!gp.buttons[2]?.pressed;
       previous.yes = !!gp.buttons[11]?.pressed;
       previous.no = !!gp.buttons[10]?.pressed;
+      previous.pack = !!gp.buttons[5]?.pressed;
       animId = requestAnimationFrame(poll);
       return;
     }
@@ -338,9 +346,11 @@ export function pollGamepad() {
       drivingInput.brakeAxis = 0;
     }
 
-    const manual = useTransmissionSettings.getState().manual;
-    // The right bumper is always the handbrake. A/Cross and B/Circle shift in Manual.
-    drivingInput.controllerHandbrake = !!gp.buttons[5]?.pressed || (!emoteFaceCaptured && !manual && (shift.up || shift.down));
+    const packPressed = !!gp.buttons[5]?.pressed, packing = inPackRace(), manual = shiftsByHand();
+    if (packing && packPressed && !previous.pack) spendPack();
+    previous.pack = packPressed;
+    // The right bumper is the handbrake, and uses the pack in a pack race. A/Cross and B/Circle shift in Manual, which a pack race does not have.
+    drivingInput.controllerHandbrake = (packPressed && !packing) || (!emoteFaceCaptured && !manual && (shift.up || shift.down));
     if (!emoteFaceCaptured && manual && !!shiftUp !== !!shiftDown) requestShift(shiftUp ? 1 : -1);
     // Horn: LB (4).
     drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
@@ -385,7 +395,11 @@ export function pollGamepad() {
         shake = null;
       }
       const hunted = isHunting() ? (shake ??= new HuntShake()).step(seconds, { beats: hunt.beats, beat: hunt.beat, knocks: hunt.knocks, caught: useHuntStore.getState().view === "caught" }) : 0;
-      if (settings.vibration) dispatchHaptics(gp, telemetry, hunted);
+      const now = packing ? packNow() : 0;
+      if (!packing) packs = null;
+      else packs ??= { cues: new PackCues(), shake: new PackShake() };
+      const packed = packs ? packs.shake.step(seconds, packs.cues.next(senses(), now), ownWarning(now)) : 0;
+      if (settings.vibration) dispatchHaptics(gp, telemetry, Math.max(hunted, packed));
       else if (dualSenseDevice) void sendDualSenseReport(0, [], 0, []);
     }
 
@@ -410,7 +424,7 @@ export function pollGamepad() {
 /**
  * Calculates adaptive trigger resistance intensities & rumble magnitudes based on car telemetry.
  */
-function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, hunted: number) {
+function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, struck: number) {
   const { rpm, throttle, tireSlip, braking, drifting, angle, speed } =
     telemetry;
 
@@ -460,7 +474,7 @@ function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, hunted: number) {
   // --- Main Motors Rumble (Chassis lateral G & Redline Buzz) ---
   const driftIntensity = clamp(Math.abs(angle) / 50, 0, 1);
   const strongMagnitude = clamp(
-    Math.max(hunted, (drifting ? driftIntensity * 0.45 : 0) + (braking ? 0.35 : 0)),
+    Math.max(struck, (drifting ? driftIntensity * 0.45 : 0) + (braking ? 0.35 : 0)),
     0,
     1,
   );
