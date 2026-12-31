@@ -17,7 +17,7 @@ import { openScreen, useMenu } from "../ui/menuStore";
 import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
 import layout from "../ui/MenuLayout.module.css";
-import { boardEmpty, boardMessage, boardView, firstClass, gapText, rowWords, standingText, type BoardPlace } from "./boardView";
+import { boardEmpty, boardMessage, boardView, firstClass, gapText, justDriven, rowWords, standingText, type BoardPlace } from "./boardView";
 import { listKey, loadScores, showMe } from "./scores";
 import { showName } from "./scoreText";
 import { boardOf, useScoreStore } from "./useScoreStore";
@@ -35,7 +35,7 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
   const roomCode = useRoomStore(({ status, code }) => (inRoom(status) ? code : null)), scores = useScoreStore(), { perCar, roads } = scores;
   const [chosen, setPlace] = useState<BoardPlace>("global"), [oneCar, setOneCar] = useState(false), [all, setAll] = useState(false), [notice, setNotice] = useState("");
   // It opens on the road chosen on the Race screen, or that of the race just driven.
-  const [wanted, setRoad] = useState<Road>(() => { const { race } = useRaceStore.getState(); return fromRace ? choice.road : race?.phase === "finished" ? race.road : "dry"; }), road = roads === false ? "dry" : wanted;
+  const [wanted, setRoad] = useState<Road>(() => { const { race, own } = useRaceStore.getState(); return fromRace ? choice.road : justDriven(race, own)?.road ?? "dry"; }), road = roads === false ? "dry" : wanted;
   const [wantedClass, setClass] = useState<CarClass | null>(() => { const { race, own } = useRaceStore.getState(); return firstClass({ race, own, chosen: shownClass(choice), fromRace }); });
   const classes = kind === "time" && scores.classes !== false, cls = classes ? wantedClass : null;
   // An older server knows no lists of one car, and answers with everyone.

@@ -330,3 +330,15 @@ test('after a run alone the list of its class is asked for, unless the best ther
     assert.equal(state().around?.inClass?.rows[0].name, improved ? 'S' : undefined);
   }
 });
+
+test('the lists of the Race screen count towards the limit too', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 1_800_000 });
+  server({ list: lists });
+  for (let i = 0; i < 20; i++) await fetchList(null, 'full');
+  assert.equal(asked.length, 20);
+  t.mock.timers.tick(1000);
+  loadScores(null, 'half');
+  assert.equal(asked.length, 20, 'not at once');
+  t.mock.timers.tick(1000); await settle();
+  assert.equal(asked.length, 21);
+});

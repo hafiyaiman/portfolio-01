@@ -89,7 +89,7 @@ let loading = 0, turnedAt = -Infinity, askedAt: number[] = [];
 /** What the page looks at now. */
 let looksAt: Parameters<typeof loadScores> = [null, "full"];
 
-/** How long to wait before the next list is asked for. */
+/** How long the leaderboard waits before it asks for its next list. Those of the Race screen and the result card count too. */
 function pause(now: number) {
   const quick = now - turnedAt < SETTLED_MS;
   turnedAt = now;
@@ -98,6 +98,7 @@ function pause(now: number) {
 }
 
 async function askList(room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls?: CarClass | null): Promise<ListReply> {
+  askedAt.push(Date.now());
   const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, road, ...(room && { room }), ...(car && { car }), ...(cls && { cls }) }));
   if (!lists) throw new ScoreError("failed");
   return lists;
@@ -120,7 +121,6 @@ export async function loadScores(room: string | null, route: RouteId, car?: CarI
     await new Promise(done => setTimeout(done, wait));
     if (turn !== loading) return;
   }
-  askedAt.push(Date.now());
   try {
     const lists = await askList(room, route, car, road, cls);
     const known = { perCar: lists.global.time.of !== undefined, roads: lists.road !== undefined, classes: !!lists.classes && (lists.cls ?? null) === cls };

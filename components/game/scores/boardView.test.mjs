@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardEmpty, boardMessage, boardView, firstClass, gapText, rowWords, standingText } from './boardView.ts';
+import { boardEmpty, boardMessage, boardView, firstClass, gapText, justDriven, rowWords, standingText } from './boardView.ts';
 
 const row = (place, you) => ({ place, name: `P${place}`, number: place, car: 's15', result: 480_000 + place * 1000, ...(you && { you: true }) });
 const list = (of, own) => { const rows = Array.from({ length: Math.min(50, of) }, (_, i) => row(i + 1, i + 1 === own)); return { rows, own: own > 50 ? row(own, true) : null, of, ...(own > 50 && { near: [own - 2, own - 1, own, own + 1, own + 2].filter(p => p <= of).map(p => row(p, p === own)) }) }; };
@@ -87,11 +87,24 @@ test('a row says class, setup and mode where they are known, and nothing else', 
 });
 
 test('the leaderboard opens on the class of the race just driven, else on that of the Race screen', () => {
-  const driven = { kind: 'time', phase: 'finished', cls: 'B' }, at = more => firstClass({ race: driven, own: 0, chosen: 'C', fromRace: false, ...more });
+  const driven = { kind: 'time', phase: 'finished', cls: 'B', racers: [{ grid: 0, outcome: 'finished' }] }, at = more => firstClass({ race: driven, own: 0, chosen: 'C', fromRace: false, ...more });
   assert.equal(at(), 'B');
   assert.equal(at({ race: { ...driven, cls: undefined } }), null, 'it was open to all');
-  for (const more of [{ race: null }, { race: { ...driven, kind: 'drift' } }, { race: { ...driven, phase: 'racing' } }, { own: null }]) assert.equal(at(more), 'C', JSON.stringify(more));
+  for (const more of [{ race: null }, { race: { ...driven, kind: 'drift' } }, { race: { ...driven, phase: 'racing', racers: [{ grid: 0, outcome: 'racing' }] } }, { own: null }]) assert.equal(at(more), 'C', JSON.stringify(more));
   assert.equal(at({ fromRace: true }), 'C', 'just chosen on the Race screen');
   assert.equal(at({ fromRace: true, chosen: null }), 'B', 'the Race screen always begins on Open');
   assert.equal(at({ race: null, chosen: null }), null);
+});
+
+test('a race is driven once this player has finished, while others are still on their way', () => {
+  const race = (phase, ...outcomes) => ({ kind: 'time', phase, cls: 'B', road: 'wet', racers: outcomes.map((outcome, grid) => ({ grid, outcome })) });
+  const going = race('racing', 'finished', 'racing', 'out');
+  assert.equal(justDriven(going, 0), going);
+  for (const own of [1, 2, null]) assert.equal(justDriven(going, own), null, `grid ${own}`);
+  const over = race('finished', 'finished', 'late');
+  assert.equal(justDriven(over, 1), over);
+  assert.equal(justDriven(over, null), null, 'only watched');
+  assert.equal(justDriven(null, null), null);
+  assert.equal(firstClass({ race: going, own: 0, chosen: null, fromRace: false }), 'B');
+  assert.equal(firstClass({ race: going, own: 1, chosen: null, fromRace: false }), null);
 });

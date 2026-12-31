@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { rideOf } from "../garage/carClass";
 import { ClassLetter } from "../garage/ClassLetter";
 import { CARS } from "../garage/cars";
@@ -21,6 +21,7 @@ import * as control from "./raceControl";
 import { activeRun } from "./raceRun";
 import { placeText } from "../packs/packWords";
 import { ownPacks, packsOf, usePackStore } from "../packs/usePackStore";
+import { useOwnRow } from "./ownRow";
 import { countdownSign } from "./raceSteps";
 import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, inRide, listRows, MODE_TEXT, popupText, resultRows, resultTitle, startsIn } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
@@ -169,7 +170,7 @@ function Own({ race, result, newBest, standing, score }: { race: RaceView; resul
       {(standing?.line || score) && <p className={styles.score}>{standing ? standing.line : score}</p>}
     </div>
     {!!standing?.rows.length && <div>
-      {standing.heading && <h3>{standing.heading}</h3>}
+      {standing.heading && <h3 data-said={standing.line.startsWith(standing.heading) || undefined}>{standing.heading}</h3>}
       <ol className={styles.places} aria-label="Your place on the leaderboard">
         {standing.rows.map(row => <li key={row.place} value={row.place} className={row.you ? styles.you : undefined} aria-current={row.you || undefined}>
           <span>{row.place}</span><span className={styles.name}>{row.you ? "You" : showName(row, standing.rows)}</span><span>{inWords(row.result)}</span>
@@ -184,11 +185,7 @@ const funny = ({ hits, racers }: RaceView) => (hits && racers.length > 1 ? funny
 
 /** The places of a pack race, with the points of the evening once it is over. */
 function PackPlaces({ race, own, evening }: { race: RaceView; own: number; evening: EveningRow[] }) {
-  const leads = eveningLine(evening), list = useRef<HTMLDivElement>(null), mine = useRef<HTMLTableRowElement>(null);
-  // On a phone eight do not fit, and the last would not see themselves.
-  useLayoutEffect(() => {
-    if (list.current && mine.current) list.current.scrollTop += Math.max(0, mine.current.getBoundingClientRect().bottom - list.current.getBoundingClientRect().bottom);
-  }, []);
+  const leads = eveningLine(evening), { list, row: mine } = useOwnRow<HTMLDivElement, HTMLTableRowElement>();
   return <>
     <div ref={list} className={`${styles.places} ${styles.points}`} tabIndex={0} role="region" aria-label="Places and points">
       <table>
@@ -205,24 +202,30 @@ function PackPlaces({ race, own, evening }: { race: RaceView; own: number; eveni
   </>;
 }
 
+/** The places of any other race. */
+function Places({ race, own }: { race: RaceView; own: number }) {
+  const timed = race.kind === "time", { list, row: mine } = useOwnRow<HTMLOListElement, HTMLLIElement>();
+  return <ol ref={list} className={`${styles.places} ${timed ? styles.classed : ""}`} tabIndex={0} aria-label="Places">
+    {resultRows(race, own).map(({ grid, place, name, detail, you, cls, mode }) => <li key={grid} ref={you ? mine : undefined} className={you ? styles.you : undefined}>
+      <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}{mode && <small>{MODE_TEXT[mode]}</small>}</span>{timed && <ClassLetter cls={cls} />}<span>{detail}</span>
+    </li>)}
+  </ol>;
+}
+
 function Result({ race, own, newBest, standing, score }: { race: RaceView; own: number; newBest: boolean; standing: Standings | null; score: string | null }) {
   const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), build = useGarageStore(state => state.build);
   const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished", hits = funny(race);
-  const rows = resultRows(race, own), mine = rows.find(({ you }) => you), timed = race.kind === "time", { short } = CARS[me?.car ?? build.car];
+  const into = free && connected ? inRide(race.kind, rideOf(build), rideInto(race)) : "", mine = resultRows(race, own).find(({ you }) => you), { short } = CARS[me?.car ?? build.car];
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
     <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{alone && mine?.cls && `, class ${mine.cls}`}{alone && mine?.mode && `, ${MODE_TEXT[mine.mode]}`}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
     {alone ? <Own race={race} result={race.kind === "drift" ? me.points : me.time!} newBest={newBest} standing={standing} score={score} /> : <>
       {score && <p className={styles.score}>{score}</p>}
       {hits && <p className={styles.score}>{hits}</p>}
-      {race.evening ? <PackPlaces race={race} own={own} evening={race.evening} /> : <ol className={`${styles.places} ${timed ? styles.classed : ""}`} tabIndex={0} aria-label="Places">
-        {rows.map(({ grid, place, name, detail, you, cls, mode }) => <li key={grid} className={you ? styles.you : undefined}>
-          <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}{mode && <small>{MODE_TEXT[mode]}</small>}</span>{timed && <ClassLetter cls={cls} />}<span>{detail}</span>
-        </li>)}
-      </ol>}
+      {race.evening ? <PackPlaces race={race} own={own} evening={race.evening} /> : <Places race={race} own={own} />}
     </>}
-    <div className={styles.choices}>
-      <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : `Race again${inRide(race.kind, rideOf(build), rideInto(race))}`}</Choice>
+    <div className={styles.choices} data-long={!!into || undefined}>
+      <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? <span>Waiting<span className={styles.others}> for the others</span></span> : `Race again${into}`}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
       <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
     </div>

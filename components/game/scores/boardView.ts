@@ -1,7 +1,7 @@
 import { classOf, readRide, type CarClass } from "../garage/carClass.ts";
 import { CARS, setupIn } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
-import type { RaceView, ScoredKind, Road } from "../multiplayer/raceMessages.ts";
+import type { Racer, RaceView, ScoredKind, Road } from "../multiplayer/raceMessages.ts";
 import type { ListReply, ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
 import { MODE_TEXT } from "../race/raceText.ts";
 import { aheadBy, everyRow, ordinal, showName } from "./scoreText.ts";
@@ -50,10 +50,15 @@ export function rowWords({ car, setup, mode }: ScoreRow): { cls: CarClass | null
   return { cls: ride && classOf(ride), setup: ride ? setupIn(ride).name : "", mode: mode ? MODE_TEXT[mode] : "" };
 }
 
+/** The race this player has just driven to its end. In a room the others may still be driving. */
+export const justDriven = <R extends Pick<RaceView, "phase"> & { racers: readonly Pick<Racer, "grid" | "outcome">[] }>(race: R | null, own: number | null): R | null =>
+  race && own !== null && (race.phase === "finished" || race.racers.some(({ grid, outcome }) => grid === own && outcome === "finished")) ? race : null;
+
 /** The class the leaderboard opens on: that of the race just driven, else `chosen` on the Race screen. Who comes from there with a class keeps it. */
-export function firstClass({ race, own, chosen, fromRace }: { race: Pick<RaceView, "kind" | "phase" | "cls"> | null; own: number | null; chosen: CarClass | null; fromRace: boolean }): CarClass | null {
+export function firstClass({ race, own, chosen, fromRace }: { race: (Pick<RaceView, "kind" | "phase" | "cls"> & { racers: readonly Pick<Racer, "grid" | "outcome">[] }) | null; own: number | null; chosen: CarClass | null; fromRace: boolean }): CarClass | null {
   if (fromRace && chosen) return chosen;
-  return race?.kind === "time" && race.phase === "finished" && own !== null ? race.cls ?? null : chosen;
+  const driven = justDriven(race, own);
+  return driven?.kind === "time" ? driven.cls ?? null : chosen;
 }
 
 const inTrouble = ({ status }: Now) => status === "failed" || status === "daily";
