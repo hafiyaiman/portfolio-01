@@ -27,14 +27,13 @@ import styles from "./StartScreen.module.css";
 
 const CarStage = dynamic(() => import("../garage/CarStage"), { ssr: false });
 
-/** The player's own car, sliding in as soon as it is there. */
+/** The player's own car, driving in along the road of the photo. */
 function Hero({ raceCar }: { raceCar?: CarId }) {
   const saved = useGarageStore(state => state.build.car);
-  const car = raceCar ?? saved;
-  const [shown, setShown] = useState<string>();
-  return <div key={car} className={`${styles.hero} ${shown === car ? styles.here : ""}`} aria-hidden="true">
-    <LoadBoundary files={[]}><CarStage previewCar={car} onShown={() => setShown(car)} /></LoadBoundary>
-  </div>;
+  return <>
+    <div className={styles.hero} data-car-place />
+    <div className={styles.stage}><LoadBoundary files={[]}><CarStage previewCar={raceCar ?? saved} /></LoadBoundary></div>
+  </>;
 }
 
 /** Home slides in once. Coming back to it must not make anyone wait. */
@@ -90,7 +89,7 @@ export function StartScreen({ onGarage }: { onGarage: () => void }) {
   const racing = screen === "race";
   const car = useRaceChoice(shownCar);
   return <div className={styles.screen}>
-    <div className={`${styles.backdrop} ${screen ? styles.eventBackdrop : ""}`} aria-hidden="true"><Hero raceCar={racing ? car : undefined} /></div>
+    <div className={`${styles.backdrop} ${screen ? styles.eventBackdrop : ""}`} data-home-photo aria-hidden="true"><Hero raceCar={racing ? car : undefined} /></div>
     <MenuScreens root={<Home onGarage={onGarage} />} />
   </div>;
 }

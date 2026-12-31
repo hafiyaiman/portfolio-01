@@ -29,21 +29,24 @@
   background: linear-gradient(107deg, #0c1a24f5 22%, #142a36f5 38%, #1a3443df 38.1%, #132936e8 53%, transparent 53.1%);
 }
 .eventBackdrop::after { background: linear-gradient(0deg, #0717228c, transparent 24%); }
+/* The panel of a menu lies over the cars, not under them. */
+.eventBackdrop::before, .eventBackdrop::after { z-index: 2; }
+/* The cars are drawn over the whole photo, on their way to and from .hero. */
+.stage { position: absolute; z-index: 1; inset: 0; }
+/* A quarter of the way down it is the camera's horizon, which `bottom` keeps on that of the photo: only then is the road where the cars drive. */
 .hero {
   position: absolute;
-  z-index: 1;
   right: -7.5vw;
-  bottom: 1vh;
+  bottom: calc(59.5vh - .75 * min(47vw, 78vh));
   width: min(71vw, 128vh);
   height: min(47vw, 78vh);
 }
 .eventBackdrop .hero {
   right: -9.5vw;
-  bottom: 1vh;
+  bottom: calc(59.5vh - .75 * min(43vw, 75vh));
   width: min(66vw, 124vh);
   height: min(43vw, 75vh);
 }
-.hero:not(.here) { visibility: hidden; }
 .content {
   --gutter: clamp(18px, 4.3vw, 76px);
   position: relative;
@@ -147,7 +150,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .entering .name, .entering .home { animation: arrive 360ms var(--out) backwards; }
   .entering .home { animation-delay: 70ms; }
-  .here { animation: arrive 420ms var(--out) backwards; }
   @keyframes arrive { from { opacity: 0; translate: 0 9px; } }
 }
 
@@ -163,7 +165,7 @@
   .home .go { min-height: 44px; padding-inline: 10px; font-size: 15px; }
   .home .lead { min-height: 47px; font-size: 21px; }
   .lead small { display: none; }
-  .hero { width: 62vw; height: 78vh; right: -4vw; bottom: 5vh; }
+  .hero { width: 62vw; height: 70vh; right: -4vw; bottom: 7vh; }
   .carPlace { bottom: 10px; }
   .content .cars .car { width: clamp(138px, 26vw, 232px); min-height: 44px; padding: 3px 12px; }
   .cars .turn { min-width: 44px; min-height: 44px; }
@@ -181,11 +183,11 @@
   .content .name { width: min(58vw, 400px); }
   .content .name svg:first-of-type { width: 100%; height: auto; }
   .content .name svg:last-of-type { width: 100%; height: auto; }
-  .hero { width: 108vw; height: 60vw; right: -10vw; bottom: auto; top: clamp(100px, 21vh, 290px); }
+  .hero { width: 86vw; height: 48vw; right: -4vw; bottom: auto; top: calc(40.5vh - 12vw); }
   .home { grid-row: 4; width: 100%; }
   .carPlace { grid-row: 5; position: static; width: 100%; margin-top: 12px; }
   .tip { grid-row: 6; }
   .content .cars .car { flex: 1; width: auto; min-width: 0; }
   .footer { max-width: none; margin-top: 8px; }
 }
-@media (max-width: 1040px) { .eventBackdrop .hero { display: none; } }
+@media (max-width: 1040px) { .eventBackdrop :is(.hero, .stage) { display: none; } }
