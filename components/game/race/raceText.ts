@@ -1,5 +1,5 @@
 import { finishOf, FINISH_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes.ts";
-import type { RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
+import type { EveningRow, HitTotals, RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
 
 export const EVENTS = { time: "Time attack", drift: "Drift race", pack: "Kelam Kabut" } as const;
@@ -58,7 +58,7 @@ export function listRows({ kind, racers: told }: RaceView, own: number, most: 4 
 
 export function resultRows({ kind, route, racers }: RaceView, own: number | null): (Row & { place: number | null })[] {
   return racers.map(({ grid, name, outcome, time, points, progress }, i) => {
-    const out = outcome === "out" || (kind !== "drift" && outcome === "late");
+    const out = outcome === "out" || (outcome === "late" && (kind === "time" || (kind === "pack" && racers.length === 1)));
     const detail = out ? "Did not finish"
       : kind === "drift" ? `${formatPoints(points)}${outcome === "late" ? " (did not finish)" : ""}`
       : time !== null ? formatTime(time) : toGo(finishOf(route) - progress);
@@ -70,9 +70,33 @@ const ENDINGS: Record<number, string> = { 2: "2nd", 3: "3rd" };
 
 export function resultTitle({ kind, racers }: RaceView, own: number, newBest = false): string {
   const at = racers.findIndex(({ grid }) => grid === own);
-  if (racers[at]?.outcome !== "finished") return "You did not finish";
+  // In a pack race who still drives at the end has a place, and points for it.
+  const placed = racers[at]?.outcome === "finished" || (kind === "pack" && racers.length > 1 && racers[at]?.outcome === "late");
+  if (!placed) return "You did not finish";
   if (racers.length === 1) return newBest ? `New best ${kind === "drift" ? "score" : "time"}` : "Finished";
   // Whoever is still driving can score more.
   if (kind === "drift" && racers.some(({ outcome }) => outcome === "racing")) return "Finished";
   return at === 0 ? "You won" : `You came ${ENDINGS[at + 1] ?? `${at + 1}th`}`;
+}
+
+const TIMES: Record<number, string> = { 1: "once", 2: "twice" };
+const often = (count: number) => TIMES[count] ?? `${count} times`;
+
+/** One line about the hits of a pack race: who got the most, or who gave the most when that is shared. */
+export function funnyLine(totals: readonly HitTotals[], names: (grid: number) => string): string {
+  const most = (what: "got" | "gave") => {
+    const count = Math.max(0, ...totals.map(row => row[what])), all = totals.filter(row => row[what] === count);
+    return count && all.length === 1 ? { name: names(all[0].grid), count } : null;
+  };
+  const hits = totals.reduce((sum, { got }) => sum + got, 0), got = most("got"), gave = most("gave");
+  if (!hits) return "Nobody was hit. Too polite.";
+  if (got) return `${got.name} was hit ${often(got.count)}. Sorry, ${got.name}.`;
+  return gave ? `${gave.name} hit the others ${often(gave.count)}. Watch out for ${gave.name}.` : `${hits} hits, fairly shared.`;
+}
+
+/** Null after the first race, which says it by itself. */
+export function eveningLine(evening: readonly EveningRow[]): string | null {
+  if (evening.every(({ points, added }) => points === added)) return null;
+  const { points } = evening[0], first = evening.filter(row => row.points === points).map(({ name }) => name);
+  return `${first.length > 2 ? `${first.length} drivers` : first.join(" and ")} ${first.length > 1 ? "lead" : "leads"} the evening with ${points} points.`;
 }

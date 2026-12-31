@@ -5,6 +5,7 @@ import type { Road, RaceRequest, ScoredKind } from "../components/game/multiplay
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
+import type { Evening } from "./evening.ts";
 import { RoomRace, viewFor, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
 import { ResultTable, ScoreBook, type RaceResult, type Sql } from "./scoreBook.ts";
@@ -207,7 +208,8 @@ export class Room extends DurableObject<Env> {
   private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
-  private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"));
+  private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"), this.ctx.storage.kv.get<Evening>("evening"));
+  private eveningKept = this.race.evening;
   private raceTold = -Infinity;
   /** When the room wakes for the race. Unknown after it slept, and then set again. */
   private wakes: number | null = null;
@@ -272,6 +274,12 @@ export class Room extends DurableObject<Env> {
     const race = this.race.saved;
     if (race) this.ctx.storage.kv.put("race", race);
     else this.ctx.storage.kv.delete("race");
+    const { evening } = this.race;
+    if (evening !== this.eveningKept) {
+      if (evening) this.ctx.storage.kv.put("evening", evening);
+      else this.ctx.storage.kv.delete("evening");
+      this.eveningKept = evening;
+    }
     this.raceTold = Date.now();
     const view = this.race.view();
     for (const { socket, seat } of this.seated()) send(socket, { t: "race", race: viewFor(view, seat) });

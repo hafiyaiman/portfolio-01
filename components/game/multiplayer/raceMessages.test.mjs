@@ -67,3 +67,12 @@ test('a pack race is ordered by time, then by how far the others came', () => {
   const racers = [{ ...racer(0), outcome: 'out', time: null }, late(1, 4000), done(2, 420_000), late(3, 9000), done(4, 400_000)];
   assert.deepEqual(inOrder('pack', racers).map(({ grid }) => grid), [4, 2, 3, 1, 0]);
 });
+
+test("the evening's score and the hits are read strictly, and an older server sends neither", () => {
+  const packs = { ...race, kind: 'pack', route: 'loop', phase: 'finished' }, row = { grid: 0, name: 'Aina', points: 34, added: 10 }, hit = { grid: 0, got: 6, gave: 1 };
+  const full = { ...packs, evening: [row, { ...row, grid: null, added: 0 }], hits: [hit] };
+  assert.deepEqual(parseRace(full), full);
+  assert.ok(!('evening' in parseRace(packs)) && !('hits' in parseRace(packs)));
+  const bad = [{ evening: 5 }, { evening: [{ ...row, grid: 8 }] }, { evening: [{ ...row, name: 1 }] }, { evening: [{ ...row, points: -1 }] }, { evening: Array(17).fill(row) }, { hits: [{ ...hit, got: 1.5 }] }, { hits: [null] }, { hits: Array(9).fill(hit) }];
+  bad.forEach((more, i) => assert.equal(parseRace({ ...full, ...more }), null, `${i}`));
+});

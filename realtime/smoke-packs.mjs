@@ -115,7 +115,7 @@ while (all.some(({ race }) => race.phase !== 'finished')) {
   await wait(1000);
   await sameForAll();
   const { packs } = all[0];
-  for (const { packs: { news } } of all) for (const { id: one, what, pack } of news) if (!heard.has(one)) { heard.add(one); const key = `${what} ${pack}`; happened[key] = (happened[key] ?? 0) + 1; if (what === 'late') counts.late++; }
+  for (const { packs: heardBy } of all) for (const { id: one, what, pack } of heardBy?.news ?? []) if (!heard.has(one)) { heard.add(one); const key = `${what} ${pack}`; happened[key] = (happened[key] ?? 0) + 1; if (what === 'late') counts.late++; }
   assert.equal(new Set(packs.flights.map(({ to }) => to).filter(to => to !== null)).size, packs.flights.filter(({ to }) => to !== null).length, 'one on its way to each');
   assert.ok([...packs.held, ...packs.flights.map(({ pack }) => pack)].filter(pack => pack === 'durian').length < 2, 'one durian');
   assert.equal(new Set(packs.taken.map(({ row, box }) => `${row} ${box}`)).size, packs.taken.length, 'a pack is taken once');
@@ -147,5 +147,11 @@ assert.ok(pause?.off, 'a pause puts the hit off');
 if (pause.lands) assert.ok(since(pause.lands, pause.until) >= 800, 'it lands a second after driving on');
 console.log(`a pause put off a ${pause.pack}. What happened: ${JSON.stringify(happened)}`);
 console.log(`all eight finished, first in ${(all[0].race.racers[0].time / 1000).toFixed(1)} s. ${JSON.stringify(counts)}`);
+{
+  const { evening, hits, racers } = all[0].race, seen = Object.entries(happened).reduce((sum, [what, count]) => sum + (what.startsWith('hit') ? count : 0), 0);
+  assert.deepEqual(evening.map(({ grid, points, added }) => [grid, points, added]), [10, 8, 6, 5, 4, 3, 2, 1].map((got, i) => [racers[i].grid, got, got]));
+  assert.ok(hits.reduce((sum, { got }) => sum + got, 0) >= seen, `${JSON.stringify(hits)}, and ${seen} were heard of`);
+  console.log(`the evening's score is there, and ${hits.reduce((sum, { got }) => sum + got, 0)} hits`);
+}
 console.log('all pack checks passed');
 process.exit(0);

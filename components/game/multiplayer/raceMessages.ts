@@ -3,7 +3,7 @@ import { isRaceRoute, type RaceRouteId } from "./raceRoutes.ts";
 
 export { FINISH_METRES, START_METRES } from "./raceRoutes.ts";
 export const JOIN_MS = 15_000, COUNTDOWN_MS = 8000, HELD_SEAT_MS = 60_000;
-const MOST_RACERS = 8, CLOCK_WRAP = 2 ** 32;
+const MOST_RACERS = 8, MOST_ROWS = 16, CLOCK_WRAP = 2 ** 32;
 
 const KINDS = ["time", "drift", "pack"] as const;
 const ROADS = ["dry", "wet"] as const;
@@ -33,8 +33,12 @@ export type Racer = {
   time: number | null;
   outcome: Outcome;
 };
+/** How often a driver was hit, and has hit others. */
+export type HitTotals = { grid: number; got: number; gave: number };
+/** The pack races of this room added up. `grid` is null for who was not in this one. */
+export type EveningRow = { grid: number | null; name: string; points: number; added: number };
 /** `closes` and `go` are server clock in ms, unsigned 32 bit. `racers` are in order, best first. */
-export type RaceView = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[] };
+export type RaceView = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; racers: Racer[]; /** Best first. This and `hits` come with a pack race that is over. */ evening?: EveningRow[]; hits?: HitTotals[] };
 export type RaceRequest =
   | { t: "race-start"; kind: RaceKind; route: RaceRouteId; road: Road }
   | { t: "race-answer"; id: number; join: boolean }
@@ -80,12 +84,18 @@ function readRacer(value: unknown): Racer | null {
   return { grid, slot, name, progress, points, time, outcome };
 }
 
+const areRows = (value: unknown): value is EveningRow[] => Array.isArray(value) && value.length <= MOST_ROWS && value.every(row =>
+  !!row && (row.grid === null || isCount(row.grid, MOST_RACERS)) && typeof row.name === "string" && isCount(row.points) && isCount(row.added));
+const areHits = (value: unknown): value is HitTotals[] => Array.isArray(value) && value.length <= MOST_RACERS && value.every(row =>
+  !!row && isCount(row.grid, MOST_RACERS) && isCount(row.got) && isCount(row.gave));
+
 export function parseRace(value: unknown): RaceView | null {
   if (!value || typeof value !== "object") return null;
   // A server from before the routes knows the full climb only, and one from before the rain only dry roads.
-  const { id, kind, route = "full", road = "dry", phase, by, closes, go, racers } = value as Fields;
+  const { id, kind, route = "full", road = "dry", phase, by, closes, go, racers, evening, hits } = value as Fields;
   if (!isCount(id) || !isOneOf(KINDS, kind) || !isRaceRoute(route) || !fits(kind, route) || !isRoad(road) || !isOneOf(PHASES, phase) || typeof by !== "string") return null;
   if (!isCount(closes, CLOCK_WRAP) || !isCount(go, CLOCK_WRAP) || !Array.isArray(racers) || racers.length > MOST_RACERS) return null;
+  if ((evening !== undefined && !areRows(evening)) || (hits !== undefined && !areHits(hits))) return null;
   const read = racers.map(readRacer);
-  return read.every(racer => racer !== null) ? { id, kind, route, road, phase, by, closes, go, racers: read } : null;
+  return read.every(racer => racer !== null) ? { id, kind, route, road, phase, by, closes, go, racers: read, ...(evening && { evening }), ...(hits && { hits }) } : null;
 }

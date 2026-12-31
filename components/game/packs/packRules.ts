@@ -1,3 +1,4 @@
+import type { HitTotals } from "../multiplayer/raceMessages.ts";
 import { LAP_START, progressNear, START_METRES } from "../multiplayer/raceRoutes.ts";
 import { PACK_IDS, type At, type EffectId, type Flight, type News, type PackId, type PackRequest, type PackView } from "./packMessages.ts";
 import { PACK_ROWS } from "./packRows.ts";
@@ -78,6 +79,9 @@ type Driver = {
   back: number | null;
   /** Nothing hits before this. */
   safe: number;
+  /** How often this driver was hit, and has hit others. */
+  got: number;
+  gave: number;
 };
 /** One on its way, with what only the referee knows. `due` is when it lands without any pause. */
 type Travelling = Flight & { due: number; /** Whether a Payung was open when it landed. Null before. */ covered: boolean | null; /** What the target's game said about the durian. */ word: boolean | null };
@@ -103,7 +107,7 @@ export class PackGame {
     this.practice = practice;
     this.only = only;
     this.state = saved ?? {
-      drivers: grids.map(grid => ({ grid, farthest: START_METRES, at: START_METRES, seen: null, gone: null, held: null, shield: null, position: null, teleport: null, paused: null, put: null, back: null, safe: 0 })),
+      drivers: grids.map(grid => ({ grid, farthest: START_METRES, at: START_METRES, seen: null, gone: null, held: null, shield: null, position: null, teleport: null, paused: null, put: null, back: null, safe: 0, got: 0, gave: 0 })),
       taken: [], effects: [], spills: [], flights: [], aim: grids.map(() => null), news: [], lastId: 0,
     };
   }
@@ -232,6 +236,9 @@ export class PackGame {
     return this.told(now);
   }
 
+  /** The farthest a driver was seen, as progress in the race. */
+  farthest(grid: number) { return this.driver(grid)?.farthest ?? START_METRES; }
+
   /** Grids of those still driving, first to last. */
   order(): number[] {
     return this.state.drivers.filter(({ gone }) => !gone).sort((a, b) => b.farthest - a.farthest || a.grid - b.grid).map(({ grid }) => grid);
@@ -252,6 +259,9 @@ export class PackGame {
       news: news.map(one => ({ ...one, at: clock(one.at) })),
     };
   }
+
+  /** Who was hit how often, and by whom, for the result. */
+  totals(): HitTotals[] { return this.state.drivers.map(({ grid, got, gave }) => ({ grid, got, gave })); }
 
   /** Plain data, for a server that may be started again. */
   save(): PackSave { return structuredClone(this.state); }
@@ -355,6 +365,8 @@ export class PackGame {
     const [what, lasts]: [EffectId, number] = pack === "teh" ? ["slide", PACK.slide] : pack === "kabus" ? ["mist", PACK.mist] : ["spin", PACK.spin], until = at + lasts;
     this.state.effects.push({ grid: target.grid, what, from: at, until });
     target.safe = until + PACK.safe;
+    target.got++;
+    if (by !== target.grid) this.driver(by)!.gave++;
     this.tell({ at, what: "hit", pack, by, to: target.grid });
   }
 

@@ -428,3 +428,24 @@ test('a thousand random races of 2, 3 and 8 drivers', () => {
   }
   for (const wanted of ['hit teh', 'hit kabus', 'hit durian', 'blocked teh', 'blocked kabus', 'blocked monyet', 'blocked durian', 'dodged durian', 'stole payung', 'gone turbo', 'gone kabus', 'nobody kabus', 'late teh']) assert.ok(met.has(wanted), `${wanted} never happened`);
 });
+
+test('the hits of the race are counted, without blocked, missed or stolen packs', () => {
+  const game = race([300, 200, 100], [null, null, 'kabus']);
+  game.use(2, T);
+  game.tick(T + PACK.arrives);
+  assert.deepEqual(game.totals(), [{ grid: 0, got: 0, gave: 0 }, { grid: 1, got: 1, gave: 0 }, { grid: 2, got: 0, gave: 1 }]);
+  give(game, 0, 'payung');
+  game.use(0, T + 2000);
+  give(game, 2, 'kabus');
+  game.use(2, T + 2000);
+  game.tick(T + 2000 + PACK.arrives);
+  assert.equal(last(game)[0], 'blocked');
+  assert.deepEqual(game.totals()[2], { grid: 2, got: 0, gave: 1 });
+});
+
+test('a driver in their own tea was hit, but has hit nobody', () => {
+  const game = race([300, 200], ['teh']);
+  game.use(0, T);
+  assert.ok(game.touch(0, game.view().spills[0].id, T + PACK.spillOwn));
+  assert.deepEqual(game.totals()[0], { grid: 0, got: 1, gave: 0 });
+});
