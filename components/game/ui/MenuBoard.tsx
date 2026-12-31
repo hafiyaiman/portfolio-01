@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import type { ComponentProps } from "react";
 import { Board } from "./Board";
 import { Logo } from "./Logo";
@@ -13,6 +14,14 @@ type Props = Omit<ComponentProps<typeof Board>, "context" | "leave"> & {
 export function MenuBoard({ context, onBack, back = "Back", className = "", ...props }: Props) {
   return <Board {...props} className={`${styles.board} ${className}`}
     context={<p className={styles.context}>{context && <>{context} <span>/</span> </>}Genting Highlands</p>}
-    leave={{ label: back, run: onBack, back: true, art: <Logo className={styles.badge} decorative /> }}
+    leave={{
+      label: back,
+      run: onBack,
+      back: true,
+      art: <span className={styles.backBadge}>
+        <span className={styles.backIcon} aria-hidden="true"><ChevronLeft size={36} strokeWidth={3} /></span>
+        <Logo className={styles.badge} decorative />
+      </span>,
+    }}
   />;
 }

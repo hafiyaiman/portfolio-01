@@ -40,8 +40,8 @@
 }
 .board > header > button {
   align-self: stretch;
-  width: clamp(108px, 12vw, 225px);
-  padding: 0;
+  width: clamp(138px, 15vw, 268px);
+  padding: 0 8px 0 0;
 }
 .board > header > button::before {
   inset: -25% -10% 0 -35%;
@@ -52,7 +52,26 @@
   box-shadow: inset -2px -2px #adcad41c, 0 2px 9px #05131a65;
 }
 .board > header > button:hover::before { border-color: #c4dce7b0; background: linear-gradient(155deg, #3a5668, #192f3e); }
-.badge { display: block; width: 100%; }
+.backBadge {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 0.8vw, 10px);
+  width: 100%;
+}
+.backIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--soft);
+}
+.backIcon svg {
+  width: clamp(28px, 3vw, 42px);
+  height: clamp(28px, 3vw, 42px);
+}
+.board > header > button:hover .backIcon {
+  color: var(--pick);
+}
+.badge { flex: 1; min-width: 0; display: block; width: 100%; }
 .badge svg:first-of-type { display: block; width: 100%; height: auto; }
 .badge svg:last-of-type { display: none; }
 .context { margin: 0 0 7px; color: var(--soft); font-size: clamp(12px, 1.7dvh, 20px); text-transform: uppercase; }
@@ -112,14 +131,14 @@
 @media (max-height: 660px) {
   .board.board { max-height: calc(100% - 16px); gap: 8px; }
   .board > header { min-height: 0; gap: 15px; }
-  .board > header > button { width: 78px; min-height: 36px; }
+  .board > header > button { width: 108px; min-height: 36px; }
   .board > header > button::before { inset: 0; }
-  .badge svg:first-of-type { width: 70px; margin: auto; }
+  .badge svg:first-of-type { width: 64px; margin: auto; }
 }
 @media (max-height: 480px) {
   .board.board { height: calc(100% - 10px); max-height: 100%; gap: 6px; }
-  .board > header > button { width: 66px; }
-  .badge svg:first-of-type { width: 59px; }
+  .board > header > button { width: 92px; }
+  .badge svg:first-of-type { width: 54px; }
   .board.board > header h1 { font-size: 29px; }
   .board > header h1 + p { margin-top: 2px; font-size: 13px; }
   .context { margin-bottom: 3px; font-size: 11px; }
@@ -129,7 +148,7 @@
 @media (max-width: 580px) {
   .board.board { --menu-gutter: 14px; gap: 9px; }
   .board > header { gap: 10px; }
-  .board > header > button { width: 61px; }
+  .board > header > button { width: 88px; }
   .badge svg:first-of-type { width: 100%; }
   .board.board > header h1 { font-size: clamp(26px, 6.9vw, 40px); overflow-wrap: anywhere; }
   .board > header h1::before { inset-inline-end: 2px; width: 4px; }
