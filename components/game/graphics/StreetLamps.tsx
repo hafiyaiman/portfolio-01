@@ -54,12 +54,15 @@ const CAR = 9;
 let reach = AHEAD;
 
 /** The lamps are chosen around a place on the road ahead, because the light behind the camera is not seen. */
-function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number) {
-  camera.getWorldDirection(ahead).setY(0).normalize();
-  const inside = tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
-  // Glides from one to the other, so that no lamp jumps.
-  reach += ((inside ? CAR : AHEAD) - reach) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
-  ahead.multiplyScalar(reach).add(camera.position);
+function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number, anchor?: { x: number; y: number; z: number }) {
+  if (anchor) ahead.set(anchor.x, anchor.y, anchor.z);
+  else {
+    camera.getWorldDirection(ahead).setY(0).normalize();
+    const inside = tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
+    // Glides from one to the other, so that no lamp jumps.
+    reach += ((inside ? CAR : AHEAD) - reach) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
+    ahead.multiplyScalar(reach).add(camera.position);
+  }
   litLamps(heads, ahead.x, ahead.y, ahead.z, found);
   lamps.forEach((lamp, i) => lamp.fromArray(found, i * 4));
 }
@@ -87,7 +90,7 @@ function setTall(material: ShaderMaterial, pixels: number) {
 }
 
 /** The street lamps that burn at night: what they light, and their heads in one draw call. */
-export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
+export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; anchor?: { x: number; y: number; z: number } }) {
   const json = useLoader(FileLoader, LAMPS) as string;
   const { heads, geometry, all, lit } = useMemo(() => {
     const { heads, glows, floods } = JSON.parse(json) as Record<"heads" | "glows" | "floods", number[]>, all = new Float32Array([...glows, ...floods]);
@@ -110,10 +113,10 @@ export function StreetLamps({ uniforms }: { uniforms: SkyUniforms }) {
   // After the follow camera (-2) and the air (-0.5).
   useFrame(({ camera, gl }, dt) => {
     if (daylight.night > 0 !== night) setNight(!night);
-    if (daylight.night > 0) shineBack();
+    if (!anchor && daylight.night > 0) shineBack();
     showGlints(camera.position, daylight.night);
     if (daylight.night === 0) return;
-    shine(camera, heads, nightUniforms.uLamps.value, dt);
+    shine(camera, heads, nightUniforms.uLamps.value, dt, anchor);
     setTall(material, gl.domElement.height);
   }, -0.4);
 

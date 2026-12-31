@@ -33,6 +33,13 @@ test('collision reaches 300 m even with a shorter view distance', () => {
   assert.equal(cell.draw, false);
 });
 
+test('the workshop streams visible cells without requesting collision', () => {
+  const list = selectCells(world, 96, 96, 0, 0, 250, none, false);
+  assert.equal(find(list, '0_0').draw, true);
+  assert.equal(find(list, '2_0'), undefined);
+  assert.ok(list.every(cell => !cell.collide));
+});
+
 test('cells ahead come before cells behind, and collision cells come first', () => {
   const list = selectCells(world, 96, 96, 0, 40, 1100, none);
   const at = key => list.findIndex(w => w.key === key);

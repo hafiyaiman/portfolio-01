@@ -7,6 +7,7 @@ import { CLIMB_LENGTH, outsideClimb } from './climb.ts';
 import { isOffRoute, spotAt, spotFrame } from './parkingSpot.ts';
 import { routeFrame, ROUTE_LENGTH } from './route.ts';
 import { BARRIERS, halfAt, halfOf, HILL_ROADS, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength } from './resortRoads.ts';
+import { outsideRoof, roofLevel } from './roofDeck.ts';
 import { nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from './track.ts';
 import { RouteTracker } from '../physics/routeTracker.ts';
 import { StrayWatch } from '../physics/strayWatch.ts';
@@ -112,7 +113,12 @@ test('on the small roads of the resort, tunnels included, it stands on asphalt a
     const spot = spotAt(on(x, z), { x: f.tx * way + 0.2, z: f.tz * way });
     assert.ok(spot && Math.hypot(spot.x - x, spot.z - z) < 12, `${name} ${s} m`);
     // On a lane too narrow for that room it stands in the middle, and from the first metres beside the car park it may stand there.
-    assert.ok(resortPlaces(spot.x, spot.z).some(p => p.away <= 1 || outsideOf(p) <= -2.3) || outsideYard(spot.x, spot.z) <= -2.3 && outsideYard(x, z) < 12, `${name} ${s} m`);
+    if (spot.roof) {
+      assert.ok(outsideRoof(spot.x, spot.z) <= -2.3);
+      assert.equal(spotFrame(spot).point.y, roofLevel(spot.x, spot.z));
+    } else {
+      assert.ok(resortPlaces(spot.x, spot.z).some(p => p.away <= 1 || outsideOf(p) <= -2.3) || outsideYard(spot.x, spot.z) <= -2.3 && outsideYard(x, z) < 12, `${name} ${s} m`);
+    }
   }
 });
 

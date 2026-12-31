@@ -936,37 +936,85 @@ function putLamps(mesh) {
 }
 
 /** The lower front of Genting Grand along the road: metres outside the asphalt, how far it reaches back, and the heights of its slats, its windows and its top. Its storeys are level, the road is not. */
-const GRAND = { from: 1, to: 83, out: 2.4, deep: 19, sill: 476.3, window: [476.75, 478.9], top: 481 };
+const GRAND = { from: 1, to: 83, out: 2.4, deep: 19, sill: 476.3, window: [478.1, 479.65], top: 481.5 };
 function isGrandFront(p) { const [u, v] = toYard(p); return u > 165 && v > GRAND.from - 3 && v < GRAND.to; }
 /** A footway, a wall of upright grey slats with white concrete and dark windows above, and a flat roof back to the building: they stand before the hillside. */
 function buildGrandFront(mesh, groundAt) {
   const edge = YARD_EDGE.filter(p => { const [u, v] = toYard(p); return u > 165 && v > GRAND.from && v < GRAND.to; }), { out, deep, sill, window: [w0, w1], top } = GRAND, at = ({ x, z, ox, oz }, o, y) => new Vector3(x + ox * o, y, z + oz * o), PALE = [0.8, 0.81, 0.8], GREY = [0.62, 0.64, 0.66];
+  const lobby = edge.reduce((best, p, i) => Math.abs(toYard(p)[1] - 51) < Math.abs(toYard(edge[best])[1] - 51) ? i : best, 0);
   const low = p => Math.min(roadSurfaceHeightAt(p.x, p.z), groundAt(p.x + p.ox * out, p.z + p.oz * out)) - 0.4, walk = (p, o) => at(p, o, roadSurfaceHeightAt(p.x, p.z) + 0.1);
   edge.slice(1).forEach((b, i) => {
     const a = edge[i], u = i % 4 / 4, face = (o, y0, y1, tile, color, part = [u, 0, u + 0.25, 1]) => mesh.quad([at(a, o, y0(a)), at(b, o, y0(b)), at(b, o, y1), at(a, o, y1)], tile, color, part), flat = y => () => y;
+    const entry = Math.abs(i + 0.5 - lobby) < 10;
     mesh.quad([walk(a, 0.35), walk(b, 0.35), walk(b, out), walk(a, out)], 'tollSlab', [0.72, 0.7, 0.62], [i % 2 / 2, 0, i % 2 / 2 + 0.5, 0.85]);
-    face(out, low, sill, 'metal', GREY.map(v => v * 0.3));
-    for (let k = 0; k < 3; k++) {
-      const p = (t, o, y) => { const { x, z } = mixed(at(a, o, 0), at(b, o, 0), t); return new Vector3(x, y ?? low(a), z); }, t0 = (k + 0.2) / 3, t1 = (k + 0.75) / 3, near = out - 0.12;
-      mesh.quad([p(t0, near), p(t1, near), p(t1, near, sill), p(t0, near, sill)], 'metal', GREY, [0, 0, 0.2, 1]);
-      mesh.quad([p(t1, near), p(t1, out), p(t1, out, sill), p(t1, near, sill)], 'metal', GREY.map(v => v * 0.8), [0, 0, 0.1, 1]);
-      mesh.quad([p(t0, out), p(t0, near), p(t0, near, sill), p(t0, out, sill)], 'metal', GREY.map(v => v * 0.8), [0, 0, 0.1, 1]);
+    const slats = sill - 1.15;
+    if (entry) {
+      const lobbyFace = out + 0.85, ground = p => walk(p, lobbyFace).y + 0.08;
+      face(lobbyFace, low, w0, 'plaster', PALE);
+      face(lobbyFace - 0.035, ground, sill + 0.45, 'metal', i % 4 === 0 ? [0.24, 0.29, 0.28] : [0.115, 0.15, 0.15]);
+      if (i % 4 === 0) face(lobbyFace - 0.06, flat(sill + 0.45), sill + 0.65, 'metal', GREY);
+      mesh.quad([walk(a, out), walk(b, out), walk(b, lobbyFace), walk(a, lobbyFace)], 'tollSlab', CONCRETE);
+    } else {
+      face(out, low, slats, 'metal', GREY.map(v => v * 0.34));
     }
-    // A ledge over the slats, windows between white piers, and the wall above.
+    for (let k = 0; !entry && k < 3; k++) {
+      const p = (t, o, y) => { const { x, z } = mixed(at(a, o, 0), at(b, o, 0), t); return new Vector3(x, y ?? low(a), z); }, t0 = (k + 0.2) / 3, t1 = (k + 0.75) / 3, near = out - 0.12;
+      mesh.quad([p(t0, near), p(t1, near), p(t1, near, slats), p(t0, near, slats)], 'metal', GREY, [0, 0, 0.2, 1]);
+      mesh.quad([p(t1, near), p(t1, out), p(t1, out, slats), p(t1, near, slats)], 'metal', GREY.map(v => v * 0.8), [0, 0, 0.1, 1]);
+      mesh.quad([p(t0, out), p(t0, near), p(t0, near, slats), p(t0, out, slats)], 'metal', GREY.map(v => v * 0.8), [0, 0, 0.1, 1]);
+    }
+    // Curtain glass over the grilles and the continuous dark ribbon above the white fascia.
     const LEDGE = out - 0.3;
-    face(LEDGE, flat(sill), w0, 'plaster', PALE, [u, 0, u + 0.25, 0.2]);
+    if (!entry) {
+      face(out + 0.02, flat(slats), sill + 1, 'metal', i % 5 === 0 ? [0.48, 0.51, 0.51] : [0.32, 0.35, 0.36]);
+      face(LEDGE, flat(sill + 1), w0, 'plaster', PALE, [u, 0, u + 0.25, 0.2]);
+    }
     mesh.quad([at(b, LEDGE, sill), at(a, LEDGE, sill), at(a, out, sill), at(b, out, sill)], 'plaster', PALE.map(v => v * 0.7));
     mesh.quad([at(a, LEDGE, w0), at(b, LEDGE, w0), at(b, out, w0), at(a, out, w0)], 'plaster', PALE);
-    const isPier = i % 5 === 0;
-    face(out, flat(w0), w1, isPier ? 'plaster' : 'metal', isPier ? PALE : [0.2, 0.25, 0.28], [u, 0, u + 0.25, 1]);
-    face(LEDGE, flat(w1), top, 'plaster', PALE, [u, 0, u + 0.25, 1]);
+    face(out, flat(w0), w1, 'metal', [0.14, 0.17, 0.18], [u, 0, u + 0.25, 1]);
+    face(LEDGE, flat(w1), w1 + 0.38, 'plaster', PALE);
+    face(LEDGE, flat(w1 + 0.38), top, 'plaster', GREY, [u, 0, u + 0.25, 1]);
     mesh.quad([at(b, LEDGE, w1), at(a, LEDGE, w1), at(a, out, w1), at(b, out, w1)], 'plaster', PALE.map(v => v * 0.6));
-    mesh.quad([at(a, LEDGE, top), at(b, LEDGE, top), at(b, deep, top - 0.3), at(a, deep, top - 0.3)], 'concrete', CONCRETE.map(v => v * 0.8), [u, 0, u + 0.25, 1]);
+    mesh.quad([at(a, LEDGE, top), at(b, LEDGE, top), at(b, deep, top + 0.35), at(a, deep, top + 0.35)], 'concrete', CONCRETE, [u, 0, u + 0.25, 1]);
   });
   // Its two ends, back to the building.
   for (const [p, turned] of [[edge[0], true], [edge.at(-1), false]]) for (let o = out - 0.3; o < deep; o += 3) for (let y = low(p); y < top; y += 3) {
     const far = Math.min(deep, o + 3), high = Math.min(top, y + 3), points = [at(p, o, y), at(p, far, y), at(p, far, high), at(p, o, high)];
     mesh.quad(turned ? points.toReversed() : points, 'plaster', PALE);
+  }
+
+  // The lobby canopy is a row of swept, pointed gables, with dark ribs and a pale underside.
+  const brown = [0.16, 0.115, 0.08], soffit = [0.48, 0.37, 0.25];
+  const canopy = (i, o, y) => {
+    const k = Math.floor(i), t = i - k;
+    return at(edge[k], o, y).lerp(at(edge[k + 1], o, y), t);
+  };
+  const floor = walk(edge[lobby], out).y, eave = floor + 5.4;
+  for (let k = 0; k < 4; k++) {
+    const start = lobby - 10 + k * 5, middle = start + 2.5, end = start + 5;
+    const tips = [canopy(middle, -1.6, eave + (k === 0 ? 3.8 : 6)), canopy(middle, 8, eave + 1.5)];
+    const left = canopy(start, -0.1, eave - 0.1), right = canopy(end, -0.1, eave - 0.1);
+    const peak = tips[0].clone().addScaledVector(UP, -0.36), seam = left.clone().lerp(right, 0.5);
+    for (const end of [left, right]) {
+      const triangle = [end, seam, seam.clone().lerp(peak, 0.6), peak];
+      mesh.quad(triangle, 'plaster', soffit);
+      mesh.quad(triangle.toReversed(), 'plaster', soffit);
+    }
+    for (const side of [start, end]) {
+      const flank = [canopy(side, -0.1, eave), canopy(side, 8, eave - 0.15)];
+      const top = [flank[0], flank[1], tips[1], tips[0]];
+      const upward = top[1].clone().sub(top[0]).cross(top[3].clone().sub(top[0])).y > 0;
+      mesh.quad(upward ? top : top.toReversed(), 'metal', brown);
+      mesh.quad((upward ? top.toReversed() : top).map(p => p.clone().addScaledVector(UP, -0.22)), 'plaster', soffit);
+      for (const [a, b] of [[flank[0], tips[0]], [tips[0], tips[1]]]) {
+        const rib = [a, b, b.clone().addScaledVector(UP, -0.45), a.clone().addScaledVector(UP, -0.45)];
+        mesh.quad(rib, 'metal', brown);
+        mesh.quad(rib.toReversed(), 'metal', brown);
+      }
+    }
+    const post = canopy(start, out + 0.7, 0), here = edge[Math.round(start)];
+    const frame = { origin: post, x: new Vector3(-here.oz, 0, here.ox), z: new Vector3(here.ox, 0, here.oz) };
+    mesh.box(frame, [-0.19, 0.19], [walk(here, out).y - 0.15, eave], [-0.22, 0.22], 'plaster', PALE);
   }
 }
 

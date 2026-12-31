@@ -3,11 +3,12 @@ import { outsideClimb } from "./climb.ts";
 import { outsideYard } from "./hotelDrive.ts";
 import { outsideSolids, sameSide } from "./papanSuhu.ts";
 import { BARRIERS, outsideOf, outsideResort, resortFrame, resortPlaces, type RoadPlace } from "./resortRoads.ts";
+import { outsideRoof, roofLevel } from "./roofDeck.ts";
 import { nearestLoopPoint, ROAD_WIDTH, roadSurfaceHeightAt } from "./track.ts";
 
 type Flat = { x: number; z: number };
 /** A place on a small road or in the car park at the Papan Suhu, which distances along the route cannot name. */
-export type Spot = Flat & { yaw: number };
+export type Spot = Flat & { yaw: number; roof?: true };
 
 /** Room that a car needs round its middle, whichever way it stands: to a kerb, and to another car. */
 const CLEAR = 2.4, APART = 4.8;
@@ -42,9 +43,15 @@ function roomAt({ x, z }: Flat, on?: Paved): RoadPlace | null | undefined {
 }
 
 const isFree = (p: Flat, taken: Flat[]) => outsideSolids(p.x, p.z) >= CLEAR && taken.every(other => Math.hypot(p.x - other.x, p.z - other.z) >= APART);
+function isOnRoof({ x, y, z }: Flat & { y: number }) {
+  if (outsideRoof(x, z) >= 0.5) return false;
+  const distance = Math.abs(y - roofLevel(x, z)), ground = roadSurfaceHeightAt(x, z);
+  return distance < 2.2 && (!Number.isFinite(ground) || distance < Math.abs(y - ground));
+}
 
 /** Whether a car at a place is on one of the small roads or in the car park, or has just slid off them. */
 export function isOffRoute({ x, y, z }: { x: number; y: number; z: number }) {
+  if (isOnRoof({ x, y, z })) return true;
   const loop = nearestLoopPoint(x, z).away;
   if (loop < ROAD_WIDTH / 2) return false;
   const resort = outsideResort(x, z), up = Math.abs(y - roadSurfaceHeightAt(x, z));
@@ -56,6 +63,15 @@ export function isOffRoute({ x, y, z }: { x: number; y: number; z: number }) {
 export function spotAt(position: { x: number; y: number; z: number }, forward: Flat, back = 0, taken: Flat[] = []): Spot | null {
   if (!isOffRoute(position)) return null;
   const long = Math.hypot(forward.x, forward.z) || 1, x = position.x - forward.x / long * back, z = position.z - forward.z / long * back;
+  if (isOnRoof(position)) {
+    for (let away = 0; away <= 30; away++) for (let k = 0, steps = away ? Math.ceil(away * 4) : 1; k < steps; k++) {
+      const angle = k / steps * 2 * Math.PI, px = x + Math.cos(angle) * away, pz = z + Math.sin(angle) * away;
+      if (outsideRoof(px, pz) <= -CLEAR && taken.every(other => Math.hypot(px - other.x, pz - other.z) >= APART)) {
+        return { x: px, z: pz, yaw: Math.atan2(forward.x, forward.z), roof: true };
+      }
+    }
+    return null;
+  }
   // On the same side of the hedges, unless the car stands in one.
   const inHedge = outsideSolids(position.x, position.z) < 0;
   // First on the road or in the car park where the car is: between two lanes side by side it goes back to its own.
@@ -75,4 +91,4 @@ export function spotAt(position: { x: number; y: number; z: number }, forward: F
 }
 
 /** The same as a frame of a road. */
-export const spotFrame = ({ x, z, yaw }: Spot) => ({ point: new Vector3(x, roadSurfaceHeightAt(x, z), z), tangent: new Vector3(Math.sin(yaw), 0, Math.cos(yaw)) });
+export const spotFrame = ({ x, z, yaw, roof }: Spot) => ({ point: new Vector3(x, roof ? roofLevel(x, z) : roadSurfaceHeightAt(x, z), z), tangent: new Vector3(Math.sin(yaw), 0, Math.cos(yaw)) });

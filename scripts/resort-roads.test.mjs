@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { outsideSolids } from '../components/game/environment/papanSuhu.ts';
-import { BARRIERS, halfAt, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { halfAt, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, tunnelAt, tunnelClear, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { outsideRoof, roofLevel } from '../components/game/environment/roofDeck.ts';
 import { nearestLoopPoint, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { cellDistance } from '../components/game/world/cells.ts';
 import { openTunnels, tunnelLamps, tunnelPieces } from './climb/tunnels.mjs';
@@ -32,8 +33,15 @@ function above(x, z) {
   return found;
 }
 const places = function* (step) { for (const name of ALL) for (let s = 0.3; s < roadLength(name); s += step) { const f = resortFrame(name, s), [left, right] = [-1, 1].map(side => halfAt(name, s, side) - 0.25); for (const o of [-left, -left / 2, 0.37, right / 2, right]) yield { name, s, o, x: f.x + f.rx * o, z: f.z + f.rz * o }; } };
-/** Free height over a place: less in the car park under the hotel, where a barrier keeps cars out. */
-const clearOver = (x, z) => resortPlaces(x, z).some(p => p.name === 'passage' && outsideOf(p) < 0.5 && p.s > BARRIERS.passage) ? 3.1 : 4.5;
+/** Minimum free height, allowing the lower portal beams and the transition into open air. */
+const clearOver = (x, z) => {
+  const near = resortPlaces(x, z).find(p => {
+    const span = TUNNELS[p.name];
+    const end = p.name === 'roofLower' ? roadLength(p.name) - 35 : span?.[1];
+    return span && outsideOf(p) < 0.65 && p.s >= span[0] - 1 && p.s <= end + 1;
+  });
+  return near ? Math.min(4.5, tunnelClear(near.name) - 0.22) : 4.5;
+};
 
 test('asphalt lies everywhere on them, the hill below it and nothing over it up to 4.5 m but the islands and barriers cars keep clear of', () => {
   for (const { name, s, o, x, z } of places(1.3)) {
@@ -61,11 +69,26 @@ test('no wall of a building, no post and no sign stands on them', () => {
 });
 
 test('a tunnel has a roof all the way, and light on its road', () => {
-  for (const { name, s, x, z } of places(2)) if (inTunnel(name, s) && inTunnel(name, s + 1)) { const level = roadSurfaceHeightAt(x, z); assert.ok(above(x, z).some(([mesh, y]) => mesh === 'Mat_Tunnel' && Math.abs(y - level - TUNNEL.clear) < 0.09), `${name} ${s} m`); }
+  for (const { name, s, x, z } of places(2)) if (inTunnel(name, s) && inTunnel(name, s + 1)) { const level = roadSurfaceHeightAt(x, z); assert.ok(above(x, z).some(([mesh, y]) => mesh === 'Mat_Tunnel' && Math.abs(y - level - tunnelClear(name)) < 0.09), `${name} ${s} m`); }
   for (const { colors } of drawn.filter(mesh => mesh.name === 'Mat_Tunnel')) assert.ok(colors && Math.max(...colors.slice(0, 4000)) > 0);
   const lamps = tunnelLamps();
   assert.ok(lamps.length > 60);
-  for (const { x, y, z } of lamps) assert.ok(Math.abs(y - roadSurfaceHeightAt(x, z) - TUNNEL.clear) < 0.1);
+  for (const { x, y, z } of lamps) assert.ok(Math.abs(y - roadSurfaceHeightAt(x, z) - tunnelClear(tunnelAt(x, z).name)) < 0.1);
+});
+
+test('the roof deck has pavement above the approach, and the opening leaves headroom', () => {
+  let surface = 0;
+  for (let x = 850; x < 999; x += 3) for (let z = -1670; z < -1550; z += 3) {
+    if (outsideRoof(x, z) > -0.4) continue;
+    assert.ok(above(x, z).some(([mesh, y]) => mesh === 'Pavement' && Math.abs(y - roofLevel(x, z)) < 0.04), `roof at ${x}, ${z}`);
+    surface++;
+  }
+  assert.ok(surface > 600);
+  const end = roadLength('roofLower');
+  for (let s = end - 37; s < end - 1; s += 2) {
+    const { x, z } = resortFrame('roofLower', s), y = roadSurfaceHeightAt(x, z);
+    assert.ok(outsideRoof(x, z) > 0 && !above(x, z).some(([mesh, height]) => mesh === 'Pavement' && height > y + 0.12 && height < y + 3.25), `ramp at ${s} m`);
+  }
 });
 
 test('the opening through a building takes exactly the room of the tunnel', () => {

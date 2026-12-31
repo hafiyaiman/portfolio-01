@@ -37,15 +37,15 @@ export function cellDistance({ bounds: { min, max } }: CellEntry, x: number, z: 
 }
 
 /** Cells wanted around the car, most urgent first. `loaded` holds the current state of every cell being kept. */
-export function selectCells(m: WorldManifest, x: number, z: number, vx: number, vz: number, viewDistance: number, loaded: ReadonlyMap<string, CellState>): Wanted[] {
+export function selectCells(m: WorldManifest, x: number, z: number, vx: number, vz: number, viewDistance: number, loaded: ReadonlyMap<string, CellState>, collisions = true): Wanted[] {
   const aheadX = x + vx * LEAD_SECONDS, aheadZ = z + vz * LEAD_SECONDS;
   const detailDistance = viewDistance > SHORT_VIEW ? DETAIL_DISTANCE : SHORT_DETAIL_DISTANCE;
   const wanted: Wanted[] = [];
   for (const cell of m.cells) {
     const distance = cellDistance(cell, x, z), now = loaded.get(cell.key);
     const within = (limit: number, held: boolean | undefined, margin = KEEP_MARGIN) => distance <= limit + (held ? margin : 0);
-    if (!within(Math.max(viewDistance, COLLIDE_DISTANCE), now !== undefined)) continue;
-    const collide = within(COLLIDE_DISTANCE, now?.collide);
+    if (!within(Math.max(viewDistance, collisions ? COLLIDE_DISTANCE : 0), now !== undefined)) continue;
+    const collide = collisions && within(COLLIDE_DISTANCE, now?.collide);
     wanted.push({
       key: cell.key,
       collide,

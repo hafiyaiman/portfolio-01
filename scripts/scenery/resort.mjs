@@ -2,11 +2,12 @@
 // slabs, Genting Grand's crown and the Chin Swee pagoda, all with one texture atlas.
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
+import { alongRoof as alongDeck, outsideRoof, ROOF_FOLDS, roofLevel as deckLevel } from '../../components/game/environment/roofDeck.ts';
 import { yardAt } from '../../components/game/environment/hotelDrive.ts';
 import { halfAt, resortFrame, roadLength } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
-import { cut, openPieces, openTunnels } from '../climb/tunnels.mjs';
+import { cut, openPieces, openTunnels, openWorkshopRoads } from '../climb/tunnels.mjs';
 
 export const linear = hex => [1, 3, 5].map(i => {
   const s = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -195,7 +196,7 @@ const curtains = random => rect(0, 0, 480, 224, '#7d7f86') + grid(4, 1, 120, 224
 Object.assign(ART, {
   suites: { draw: suites, ledges: [106, 226, 346, 466].map(y => [y, 0.25, 34]) }, hotelGlass: { draw: hotelGlass, ledges: [], clampY: true, mottle: 0.05 }, hotelDoors: { draw: hotelDoors, ledges: [], clampY: true, mottle: 0.1 },
   hotelName: { draw: () => lettering('HIGHLANDS HOTEL', 480, 96, '#f4f4f0', '#b98a2e', 20), ledges: [], clampY: true, mottle: 0.05 },
-  stucco: { draw: stucco, ledges: [[0, 0.22, 120]], clampY: true, mottle: 0.16 }, coffer: { draw: coffer, ledges: [], mottle: 0.06 }, curtains: { draw: curtains, ledges: [], clampY: true, mottle: 0.06 },
+  stucco: { draw: stucco, ledges: [[0, 0.08, 40]], clampY: true, mottle: 0.035 }, coffer: { draw: coffer, ledges: [], mottle: 0.06 }, curtains: { draw: curtains, ledges: [], clampY: true, mottle: 0.06 },
 });
 
 const smooth = t => t * t * (3 - 2 * t);
@@ -632,7 +633,7 @@ export function walls(out, prism, kind, { ground, covered, flush, random, tint, 
  * Places are metres along the car park (`u`, which grows to the left here) and metres `o` out from the wall.
  */
 const FRONT = { from: 161.5, columns: [156, 147, 138.5, 129.8], arch: [129.8, 119.6], porch: [[120.5, -16.2], [99.5, -11.9]], open: [129.8, 99.5], deep: 5, low: -13.5 };
-const HOTEL_WHITE = linear('#f4f4f0'), HOTEL_GREY = linear('#9d9c99'), HOTEL_DARK = linear('#81807d'), HOTEL_FLOOR = linear('#a9a7a0');
+const HOTEL_WHITE = linear('#fffefa'), HOTEL_GREY = linear('#b5b5b3'), HOTEL_DARK = linear('#a2a2a1'), HOTEL_FLOOR = linear('#a9a7a0');
 /** A place of the front, `o` metres out from its wall. */
 export const hotelFrontAt = (() => {
   const line = HOTEL_FRONT.line, normal = line.slice(1).map(([u, v], i) => { const du = u - line[i][0], dv = v - line[i][1], long = Math.hypot(du, dv); return [-dv / long, du / long]; });
@@ -689,8 +690,8 @@ function hotelFront(out, prism) {
   block(...ALL, 0, 0.5, 476.7, 476.95, G);
   strip(...ALL, [0, 476.95], [0, 479.2], W);
   block(...ALL, 0, 0.3, 479.2, 479.5, G);
-  strip(...ALL, [-0.4, 479.5], [-0.4, 483], DARK, { size: 7.4, tile: glassy('hotelGlass', 4) });
-  strip(...ALL, [-0.4, 479.5], [0, 479.5], G, { way: UPWARD }); strip(...ALL, [-0.4, 483], [0, 483], D.map(v => v * 0.6), { way: DOWNWARD });
+  strip(...ALL, [-0.14, 479.5], [-0.14, 483], DARK, { size: 7.4, tile: glassy('hotelGlass', 4) });
+  strip(...ALL, [-0.14, 479.5], [0, 479.5], G, { way: UPWARD }); strip(...ALL, [-0.14, 483], [0, 483], D, { way: DOWNWARD });
   strip(...ALL, [0, 483], [0, 485], G);
   block(...ALL, 0, 0.55, 485, 485.4, D);
   strip(...ALL, [0, 485.4], [0, 487.7], W);
@@ -700,10 +701,8 @@ function hotelFront(out, prism) {
   const piers = [];
   for (let u = 152; u > low; u -= 8.65) piers.push(u);
   for (const u of piers) {
-    block(u + 0.5, u - 0.5, -0.4, 0.22, 476.95, 487.7, G);
-    // Between two of them brackets hang under the ledge, and slim posts part the windows.
-    for (let k = 1; k < 5; k++) if (u - k * 1.73 - 0.2 > low) block(u - k * 1.73 + 0.11, u - k * 1.73 - 0.11, 0, 0.16, 483.3, 485, D);
-    if (u - 8.65 > low) block(u - 4.325 + 0.3, u - 4.325 - 0.3, -0.4, 0.05, 479.5, 483, G);
+    block(u + 0.42, u - 0.42, -0.14, 0.08, 476.95, 487.7, G);
+    if (u - 8.65 > low) block(u - 4.325 + 0.09, u - 4.325 - 0.09, -0.14, 0, 479.5, 483, G);
   }
   // A thin rail along the edge of the roof.
   for (const y of [TOP + 0.7, TOP + 1.05]) strip(...ALL, [0, y], [0, y + 0.06], D);
@@ -743,12 +742,13 @@ function hotelFront(out, prism) {
     for (let k = 0, count = Math.max(1, Math.round((s1 - s0) / 5)); k < count; k++) { const [a, b] = [k, k + 1].map(i => s0 + (s1 - s0) * i / count); face([q(a, o1, y0), q(b, o1, y0), q(b, o1, y1), q(a, o1, y1)], render(b - a, y1 - y0, a), color, N); face([q(a, o0, y1), q(b, o0, y1), q(b, o1, y1), q(a, o1, y1)], render(b - a, o1 - o0, a), color.map(v => v * 0.9), UPWARD); face([q(a, o0, y0), q(b, o0, y0), q(b, o1, y0), q(a, o1, y0)], render(b - a, o1 - o0, a), color.map(v => v * 0.55), DOWNWARD); }
     for (const [s, sign] of [[s0, -1], [s1, 1]]) face([q(s, o0, y0), q(s, o1, y0), q(s, o1, y1), q(s, o0, y1)], render(o1 - o0, y1 - y0, s), color.map(v => v * 0.8), [d[0] * sign, 0, d[1] * sign]);
   };
-  const BACK = -4, stand = [0.8, 2.3, 6.4, 11, 15.6, wide - 2.3, wide - 0.8], under = s => roadSurfaceHeightAt(...push(push(l, d, s), n, 1)) + 0.12;
-  for (const s of stand) { column(push(push(l, d, s), n, -1), under(s) - 0.6, 473.9, 0.46); slab(s - 0.62, s + 0.62, -1.6, -0.35, 473.9, 474.4, G); }
+  const BACK = -4, stand = Array.from({ length: 5 }, (_, i) => 0.8 + (wide - 1.6) * i / 4);
+  const under = s => roadSurfaceHeightAt(...push(push(l, d, s), n, 1)) + 0.12;
+  for (const s of stand) { column(push(push(l, d, s), n, -1), under(s) - 0.6, 473.9, 0.42); slab(s - 0.58, s + 0.58, -1.6, -0.35, 473.9, 474.4, G); }
   for (const s of [0.8, wide - 0.8]) column(push(push(l, d, s), n, -3), under(s) - 0.6, 475, 0.46);
   const STEPS = 10;
   for (let i = 1; i < stand.length; i++) {
-    const [a, b] = [stand[i - 1] + 0.62, stand[i] - 0.62], y = t => 474.4 + 1.05 * Math.sqrt(1 - (t * 2 - 1) ** 2);
+    const [a, b] = [stand[i - 1] + 0.62, stand[i] - 0.62], y = t => 474.4 + 0.72 * (1 - (t * 2 - 1) ** 2);
     if (b - a < 1) { slab(a, b, -1.5, -0.4, 473.9, 475.6, W); continue; }
     for (let k = 0; k < STEPS; k++) { const [s, t] = [k / STEPS, (k + 1) / STEPS], [m0, m1] = [a + (b - a) * s, a + (b - a) * t]; face([q(m0, -0.4, y(s)), q(m1, -0.4, y(t)), q(m1, -0.4, 475.6), q(m0, -0.4, 475.6)], render(m1 - m0, 1, k), W, N); face([q(m0, -1.5, y(s)), q(m1, -1.5, y(t)), q(m1, -0.4, y(t)), q(m0, -0.4, y(s))], render(m1 - m0, 1.1, k), W.map(v => v * 0.65), DOWNWARD); }
   }
@@ -757,7 +757,7 @@ function hotelFront(out, prism) {
   // The name in gold.
   { const long = 11.4, tall = long * 96 / 480; face([q((wide - long) / 2, -0.1, 477.15 - tall / 2), q((wide + long) / 2, -0.1, 477.15 - tall / 2), q((wide + long) / 2, -0.1, 477.15 + tall / 2), q((wide - long) / 2, -0.1, 477.15 + tall / 2)], whole('hotelName'), [1, 1, 1], N); }
   // The gable: white between two thick grey rafters, which hang over it.
-  const eave = 478.9, peak = 487.6, half = wide / 2 + 0.35, rise = (peak - eave) / half, THICK = 1.15, over = (s, more = 0) => eave + (half - Math.abs(s - wide / 2)) * rise + more, PIECES = 8;
+  const eave = 478.9, peak = 484.2, half = wide / 2 + 0.35, rise = (peak - eave) / half, THICK = 0.85, over = (s, more = 0) => eave + (half - Math.abs(s - wide / 2)) * rise + more, PIECES = 8;
   for (let k = 0; k < PIECES; k++) {
     const [a, b] = [k, k + 1].map(i => -0.35 + half * 2 * i / PIECES), way = k < PIECES / 2 ? -1 : 1, slope = [d[0] * way * rise, 1, d[1] * way * rise];
     face([q(a, -0.2, eave), q(b, -0.2, eave), q(b, -0.2, over(b)), q(a, -0.2, over(a))], render(b - a, 5, k), W, N);
@@ -774,6 +774,32 @@ function hotelFront(out, prism) {
   const fence = [start - 2, 1], y0 = u => level(u) - 0.5, y1 = u => level(u) + 1.75;
   for (let u = fence[0]; u > fence[1]; u -= 0.42) block(u, u - 0.2, 1.02, 1.2, y0, y1, G);
   strip(...fence, [1, y0], [1, y1], D.map(v => v * 0.55), { size: 3 });
+}
+
+/** The projecting grey cornice and shallow pediment above the Highlands Hotel window grid. */
+function highlandsTowerTrim(out, prism) {
+  const yard = yardAt(113, 20), edges = edgesOf(prism.loop);
+  const front = edges.filter(({ a, n, length }) => length > 65 && (yard.x - a[0]) * n[0] + (yard.z - a[1]) * n[1] > 0)
+    .sort((a, b) => b.length - a.length)[0];
+  if (!front) return;
+  const { a, d, n, length } = front, { top } = prism;
+  const point = (s, o, y) => at(push(push(a, d, s), n, o), y);
+  const grey = linear('#b4b4b3'), white = HOTEL_WHITE, glass = whole('hotelGlass');
+  for (let i = 0, count = Math.ceil(length / 12); i < count; i++) {
+    const from = length * i / count, to = length * (i + 1) / count;
+    out.quad([point(from, 0.12, top - 1.35), point(to, 0.12, top - 1.35), point(to, 0.12, top - 0.55), point(from, 0.12, top - 0.55)], whole('white'), grey);
+  }
+  const middle = length * 0.52, half = Math.min(12, length / 9), base = top - 3.1;
+  for (const side of [-1, 1]) {
+    const [from, to] = [middle + side * half, middle].sort((a, b) => a - b);
+    const rise = s => top - 0.25 - Math.abs(middle - s) * 2.8 / half;
+    out.quad([point(from, 0.16, base), point(to, 0.16, base), point(to, 0.16, rise(to)), point(from, 0.16, rise(from))], whole('white'), white);
+    out.quad([point(from, 0.32, rise(from) - 0.35), point(to, 0.32, rise(to) - 0.35), point(to, 0.32, rise(to) + 0.2), point(from, 0.32, rise(from) + 0.2)], whole('white'), grey);
+  }
+  for (const share of [0.33, 0.71]) {
+    const [from, to] = [length * share - 1.45, length * share + 1.45];
+    out.quad([point(from, 0.06, top - 12.5), point(to, 0.06, top - 12.5), point(to, 0.06, top - 1.6), point(from, 0.06, top - 1.6)], glass, linear('#c3c6c0'));
+  }
 }
 
 /** Lift cores, water tanks and cooling plant, kept inside the roof edge. */
@@ -839,6 +865,7 @@ export function building(prism, context) {
     }
   }
   if (prism.name === HOTEL_MOUTH.name) hotelMouth(out, prism);
+  if (prism.name === 'building_9b74b550-5be4-4891-9465-810f34c1b566_part_0') highlandsTowerTrim(out, prism);
   return out.data(prism.name);
 }
 
@@ -980,7 +1007,7 @@ function arena(out, prism, { ground }) {
  * `cuts` are the corners that gave way to those roads, in metres of `yardAt`; `slope` is where the deck rises from the one to the other, in metres along the line between them.
  */
 export const CARPARK_DECK = {
-  name: 'building_148', slope: [8, 68],
+  name: 'building_148', slope: ROOF_FOLDS,
   cuts: [
     { gone: [[52.21, 71.75], [44.74, 51.5], [29.56, 56.47], [35.34, 76.71]], come: [[52.9, 74.55], [40, 78.6]] },
     { gone: [[132.78, 119.37], [126.56, 102.91]], come: [[110.5, 131.55], [102.5, 118.75]] },
@@ -988,14 +1015,7 @@ export const CARPARK_DECK = {
 };
 /** Where a way in meets the deck: the last place of its road, the way it runs, the way to its right, and its width to the left and right of that. */
 const deckEnds = ['roofWest', 'roofEast'].map(name => { const s = roadLength(name), { x, z, tx, tz } = resortFrame(name, s); return { p: [x, z], t: [tx, tz], r: [-tz, tx], half: [halfAt(name, s, 1), halfAt(name, s, -1)], y: roadSurfaceHeightAt(x, z) }; });
-const deckWay = (() => { const [{ p }, { p: q }] = deckEnds, long = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[0] - p[0]) / long, (q[1] - p[1]) / long]; })();
-/** Metres along the line from the western way in to the eastern one. */
-const alongDeck = (x, z) => (x - deckEnds[0].p[0]) * deckWay[0] + (z - deckEnds[0].p[1]) * deckWay[1];
-/** Height of the roof deck at a place. */
-export function deckLevel(x, z) {
-  const [from, to] = CARPARK_DECK.slope, [west, east] = deckEnds;
-  return west.y + (east.y - west.y) * clamp((alongDeck(x, z) - from) / (to - from), 0, 1);
-}
+export { deckLevel };
 /** Cuts what was added to `out` since triangle `first` into pieces: `parts` makes of the corners of a face, each with its normal, place in the tile and colour behind its place, any number of polygons. */
 function recutFaces(out, first, parts) {
   const old = out.indices.splice(first), corner = v => [...out.positions.slice(v * 3, v * 3 + 3), ...out.normals.slice(v * 3, v * 3 + 3), ...out.uvs.slice(v * 2, v * 2 + 2), ...out.colors.slice(v * 3, v * 3 + 3)];
@@ -1032,15 +1052,7 @@ function roofCarpark(prism, context) {
   });
 
   // All that lies on the deck is made at one height first, then let down onto its slope.
-  const first = out.indices.length, color = weather(tint, prism.base, top + 40, 1), SLAB = 12, grey = linear(look.roof), xs = loop.map(p => p[0]), zs = loop.map(p => p[1]), [u0, v0, u1, v1] = whole('roof');
-  for (let x = Math.min(...xs); x < Math.max(...xs); x += SLAB) for (let z = Math.min(...zs); z < Math.max(...zs); z += SLAB) for (const triangle of prism.roof) {
-    const slab = [p => p[0] - x, p => x + SLAB - p[0], p => p[1] - z, p => z + SLAB - p[1]].reduce((p, side) => p.length > 2 ? cut(p, side) : [], triangle.map(p => p.slice(0, 2)));
-    if (slab.length < 3) continue;
-    // Turned from slab to slab, or its stains would stand in rows.
-    const start = out.positions.length / 3, turn = [Math.sin(x * 3 + z) > 0, Math.sin(x + z * 5) > 0], share = (v, flip) => flip ? 1 - v / SLAB : v / SLAB;
-    for (const p of slab) { out.positions.push(p[0], top, p[1]); out.normals.push(0, 1, 0); out.uvs.push(u0 + share(p[0] - x, turn[0]) * (u1 - u0), v0 + share(p[1] - z, turn[1]) * (v1 - v0)); out.colors.push(...grey); }
-    for (let i = 2; i < slab.length; i++) out.indices.push(start, start + i - 1, start + i);
-  }
+  const first = out.indices.length, color = weather(tint, prism.base, top + 40, 1);
   parapet(out, loop, top, 0.9, 0, color);
   const POST = 0.5, GAP = 0.25;
   carve(out, deckEnds.map(({ p, t, r, half }) => ({ corners: [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([s, h]) => push(push(p, t, s * 1.2), r, h * (half[(h + 1) / 2] + GAP))), low: top + 0.02, high: top + 3 })));
@@ -1054,72 +1066,37 @@ function roofCarpark(prism, context) {
       out.quad([[a, 0], [b, 0], [b, 0.03], [a, 0.03]].map(([q, y]) => at(push(q, t, -0.3), top + y)), concrete(0.6, 0.1), linear(i % 2 ? '#34363a' : '#e9e8e0'));
     }
   }
-  parkedCars(out, prism, random);
+  deckBays(out, prism);
   recutFaces(out, first, face => pieces(face).map(p => p.map(([x, y, z, ...rest]) => [x, y + deckLevel(x, z) - top, z, ...rest])));
   return out.data(prism.name);
 }
 
-const CAR_COLORS = ['#e8e9e8', '#c9ccce', '#e8e9e8', '#a9adb0', '#2a2d30', '#3b4046', '#a02a28', '#7d8388', '#5c1f22', '#30465c'];
-/** Bays, cars and stair huts on the top deck. */
-function parkedCars(out, prism, random) {
-  const { loop, top } = prism, main = edgesOf(loop).reduce((a, b) => b.length > a.length ? b : a), { a: origin, d } = main, n = [-main.n[0], -main.n[1]], place = (s, t) => push(push(origin, d, s), n, t);
-  const free = (p, r) => Array.from({ length: 8 }, (_, i) => polar(...p, r, i * Math.PI / 4)).every(q => inside(q, loop)) && deckEnds.every(({ p: end, t, r }) => { const s = (p[0] - end[0]) * t[0] + (p[1] - end[1]) * t[1], o = (p[0] - end[0]) * r[0] + (p[1] - end[1]) * r[1]; return s > 26 || Math.abs(o) > 8; }), huts = [], line = linear('#dcdcd4');
-  for (const [s, t] of [[-20, 24], [32, 12], [55, 45], [12, 60], [-35, 50]]) {
-    const p = place(s, t);
-    // Huts stand where the deck is level.
-    if (!free(p, 7) || Array.from({ length: 8 }, (_, i) => polar(...p, 5, i * Math.PI / 4)).some(q => Math.abs(deckLevel(...q) - deckLevel(...p)) > 0.01)) continue;
-    huts.push(p);
-    box(out, p, d, [7, 4.5, 3.2], top, 'white', linear('#f1e6c8'));
-    const corner = (x, y) => push(push(p, d, x * 3.5), n, y * 2.25), four = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
-    hippedRoof(out, areaOf(four) > 0 ? four.reverse() : four, top + 3.2, top + 5.2, 0.7, 'clay', linear('#b4543c'));
-  }
+/** Painted bays on the roof. The pavement itself is built with the roads. */
+function deckBays(out, prism) {
+  const { loop, top } = prism;
+  const { a: origin, d, n: outward } = edgesOf(loop).reduce((a, b) => b.length > a.length ? b : a);
+  const n = outward.map(v => -v), place = (s, t) => push(push(origin, d, s), n, t), line = linear('#dcdcd4');
   for (let row = 0; row < 16; row++) for (const half of [0, 1]) for (let k = -70; k < 70; k++) {
     const p = place(k * 2.6 + 1.3, 4.5 + row * 17 + half * 5);
-    if (!free(p, 3.2) || huts.some(h => Math.hypot(h[0] - p[0], h[1] - p[1]) < 7.5)) continue;
-    const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05), mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.06));
+    if (outsideRoof(...p) > -3.2 || deckEnds.some(({ p: end }) => Math.hypot(p[0] - end[0], p[1] - end[1]) < 13)) continue;
+    const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05);
+    const mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.025));
     out.quad(d[0] * n[1] - d[1] * n[0] > 0 ? mark.reverse() : mark, whole('white'), line);
-    if (random() > 0.72) continue;
-    const color = linear(CAR_COLORS[Math.floor(random() * CAR_COLORS.length)]), nose = random() < 0.5 ? 1 : -1, tall = random() < 0.15 ? 0.35 : 0;
-    box(out, p, n, [4.3, 1.75, 0.72], top + 0.22, 'white', corner => color.map(v => v * (corner[1] < top + 0.5 ? 0.55 : 1)), 'white', color);
-    box(out, push(p, n, nose * -0.2), n, [2.3 + tall * 2, 1.5, 0.5 + tall], top + 0.94, 'white', linear('#20272b'), 'white', color.map(v => v * 0.95));
   }
 }
 
 /**
- * Where the road under the hotels begins, in the block of Genting Grand beside Highlands Hotel. It is parking behind there, so it is a mouth with a dark closed end.
- * `front` is where the road meets the wall and `end` the end of the room, in metres along `passage`; `beside` is the room between its asphalt and the walls.
+ * Where the road under the hotels begins, in the block of Genting Grand beside Highlands Hotel. The road runs through it to Resort Hotel.
+ * `front` is where the road meets the wall, in metres along `passage`; `beside` is the room between its asphalt and the walls.
  */
-export const HOTEL_MOUTH = { name: 'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_2', front: 14.5, end: 22.6, beside: 0.65, high: 3.5 };
+export const HOTEL_MOUTH = { name: 'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_2', front: 14.5, beside: 0.65, high: 3.5 };
 function hotelMouth(out, prism) {
-  const { front, end, beside, high } = HOTEL_MOUTH, f = resortFrame('passage', front), t = [f.tx, f.tz], r = [-f.tz, f.tx], start = [f.x, f.z], half = halfAt('passage', front) + beside, place = (s, o) => push(push(start, t, s), r, o);
+  const { front, beside, high } = HOTEL_MOUTH, f = resortFrame('passage', front), t = [f.tx, f.tz], r = [-f.tz, f.tx], start = [f.x, f.z], half = halfAt('passage', front) + beside, place = (s, o) => push(push(start, t, s), r, o);
   const { a, d, n } = edgesOf(prism.loop).reduce((best, edge) => { const away = ({ a, d, n, length }) => Math.abs((start[0] - a[0]) * n[0] + (start[1] - a[1]) * n[1]) + (Math.abs((start[0] - a[0]) * d[0] + (start[1] - a[1]) * d[1] - length / 2) > length / 2 ? 1e3 : 0); return away(edge) < away(best) ? edge : best; });
   /** Metres along the road to the wall, `o` metres beside its middle. */
   const wall = o => { const p = place(0, o); return -((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]) / (t[0] * n[0] + t[1] * n[1]); };
-  const floor = Math.max(...[0, end - front].flatMap(s => [-half, half].map(o => roadSurfaceHeightAt(...place(s, o))))), roof = floor + high, deep = end - front;
-  carve(out, [{ corners: [place(-2, -half), place(-2, half), place(0.8, half), place(0.8, -half)], low: floor - 1.5, high: roof }]);
-
-  // Daylight fades over the first metres.
-  const light = color => ([x, , z]) => { const s = (x - start[0]) * t[0] + (z - start[1]) * t[1]; return color.map(v => v * (0.05 + 0.8 * Math.exp(-Math.max(0, s) / 2.6))); };
-  const PALE = light(linear('#d9d7cc')), BAND = light(linear('#5d6f6a')), GREY = light(linear('#a7a59b')), STEPS = 6, OLD = linear('#d3d1c6'), WHITE = linear('#f1efe6');
-  const y = (s, o) => roadSurfaceHeightAt(...place(s, o)) - 0.05, spot = (s, o, up) => at(place(s, o), up);
-  for (const h of [-1, 1]) {
-    const from = wall(h * half), side = k => from + (deep - from) * k / STEPS;
-    for (let k = 0; k < STEPS; k++) for (const [low, up, color] of [[floor - 1.5, floor + 1.05, BAND], [floor + 1.05, roof, PALE]]) {
-      const s = [side(k), side(k + 1)], face = [spot(s[0], h * half, low), spot(s[1], h * half, low), spot(s[1], h * half, up), spot(s[0], h * half, up)];
-      out.quad(h > 0 ? face.map((_, i) => face[(5 - i) % 4]) : face, concrete(s[1] - s[0], up - low, 0.2 + k * 1.3), color);
-    }
-  }
-  const s0 = [wall(-half), wall(half)], row = k => [-half, 0, half].map((o, i) => { const from = [s0[0], (s0[0] + s0[1]) / 2, s0[1]][i]; return [from + (deep - from) * k / STEPS, o]; });
-  for (let k = 0; k < STEPS; k++) for (let i = 0; i < 2; i++) {
-    const [p, q] = [row(k), row(k + 1)], face = [p[i], p[i + 1], q[i + 1], q[i]], uv = paving(half, deep / STEPS, 0.2 + k % 3);
-    out.quad(face.map(([s, o]) => spot(s, o, y(s, o))), uv, GREY);
-    out.quad([...face].reverse().map(([s, o]) => spot(s, o, roof)), uv, PALE);
-  }
-  // The end is a closed shutter of grey slats between two piers.
-  const SHUTTER = linear('#8d9393').map(v => v * 0.09), PIER = linear('#d9d7cc').map(v => v * 0.09), pier = half - 1;
-  for (const [o0, o1, uv, color] of [[-half, -pier, concrete(1, high), PIER], [-pier, 0, whole('zinc'), SHUTTER], [0, pier, whole('zinc'), SHUTTER], [pier, half, concrete(1, high), PIER]]) out.quad([spot(deep, o0, floor - 1.5), spot(deep, o1, floor - 1.5), spot(deep, o1, roof), spot(deep, o0, roof)], uv, color);
-  // Beams across the ceiling.
-  for (const s of [2.4, 5.2]) crate(out, place(s, 0), r, [half * 2, 0.4], roof - 0.3, roof, PALE);
+  const floor = Math.max(...[-half, half].map(o => roadSurfaceHeightAt(...place(0, o)))), roof = floor + high;
+  const OLD = linear('#d3d1c6'), WHITE = linear('#f1efe6');
 
   // Round the opening a frame of concrete with a white band above it, and left of it the grey slat gates of the rest of the front.
   const JAMB = 0.5, OUT = 0.3, REACH = 0.55, onWall = (o, more) => push(place(wall(o), o), n, more), [left, right] = [-half, half].map(o => { const p = onWall(o, 0); return (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]; }).sort((p, q) => p - q), at1 = (m, more) => push(push(a, d, m), n, more), { length } = edgesOf(prism.loop).find(e => e.a === a);
@@ -1600,5 +1577,8 @@ export async function buildResort({ gltf, readPrimitive, heightAt }) {
   meshes.push(pagoda('Landmark_ChinSwee_Pagoda', tower.center, tower.min[1], { ground }));
   const radius = (crown.max[0] - crown.min[0]) / 2, height = crown.max[1] - crown.min[1];
   meshes.push(grandCrown('Landmark_GentingGrand_Crown', crown.center, radius, crown.min[1], height, prisms.find(p => p.name === GRAND_DRUM).top), grandSign(sign, crown.center, radius + 1.25, crown.min[1] + 0.6));
-  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(openTunnels) };
+  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(mesh => {
+    const opened = openTunnels(mesh);
+    return mesh.name === CARPARK_DECK.name ? opened : openWorkshopRoads(opened);
+  }) };
 }

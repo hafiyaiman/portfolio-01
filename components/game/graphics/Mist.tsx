@@ -8,7 +8,7 @@ import type { Quality } from "./quality";
 import type { SkyUniforms } from "./Sky";
 import { useReducedMotion } from "./useReducedMotion";
 
-const PLACES = "/maps/genting/scenery/wisps.json?v=10";
+const PLACES = "/maps/genting/scenery/wisps.json?v=11";
 useLoader.preload(FileLoader, PLACES);
 
 const VERTEX = /* glsl */ `

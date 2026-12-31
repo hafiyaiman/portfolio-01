@@ -8,13 +8,24 @@ export const RESORT_HALF = 4.75;
 export type RoadName = ResortRoad | "ring";
 /** The roads between the main road and the car park of the Papan Suhu. */
 export const HILL_ROADS: readonly ResortRoad[] = ["rampIn", "rampOut", "hill", "up", "down", "service"];
+/** Roads added with the hotel passage and the three ways to the roof car park. */
+export const WORKSHOP_ROADS: readonly ResortRoad[] = [
+  "passage", "resortTunnelIn", "resortTunnelOut", "resortTunnelLink", "resortHotel", "resortDriveway", "resortHotelSlip", "roofWest", "roofEast", "roofLower",
+];
 /** Real one-way lanes: that way the arrows on them point, though a car can take them both ways. */
-export const ONE_WAY: ReadonlySet<RoadName> = new Set<RoadName>(["rampIn", "rampOut", "up", "down"]);
-const HALVES: Partial<Record<RoadName, number>> = { rampIn: 3, rampOut: 3, up: 2.75, down: 2.9, service: 4.35, roofEast: 5.5, passage: 3 };
+export const ONE_WAY: ReadonlySet<RoadName> = new Set<RoadName>(["rampIn", "rampOut", "up", "down", "passage", "resortTunnelIn", "resortTunnelOut", "resortTunnelLink", "resortHotel", "resortHotelSlip"]);
+const HALVES: Partial<Record<RoadName, number>> = {
+  rampIn: 3, rampOut: 3, up: 2.75, down: 2.9, service: 4.35, roofEast: 5.5,
+  passage: 3, resortTunnelIn: 2.4, resortTunnelOut: 2.4, resortTunnelLink: 2,
+  resortHotel: 2.8, resortDriveway: 2.55, resortHotelSlip: 2.4, roofLower: 2.75,
+};
 /** Ends of roads that lead nowhere: square, with a kerb across. */
-export const SQUARE_ENDS: Partial<Record<RoadName, 0 | 1>> = { service: 0, roofWest: 1, roofEast: 1, passage: 1 };
+export const SQUARE_ENDS: Partial<Record<RoadName, 0 | 1>> = {
+  service: 0, roofWest: 1, roofEast: 1, roofLower: 1, passage: 1,
+  resortTunnelIn: 0, resortTunnelOut: 1, resortTunnelLink: 1, resortHotel: 0, resortDriveway: 1, resortHotelSlip: 1,
+};
 /** Metres along a road where a barrier stands across it. Behind that nobody drives. */
-export const BARRIERS: Partial<Record<RoadName, number>> = { roofWest: 36, roofEast: 39.2, passage: 13.4 };
+export const BARRIERS: Partial<Record<RoadName, number>> = {};
 /** Metres from the middle of a road to its edge, away from junctions. */
 export const halfOf = (name: RoadName) => HALVES[name] ?? RESORT_HALF;
 
@@ -74,13 +85,26 @@ const HEIGHTS: Record<ResortRoad, readonly number[]> = {
   // Gently up to the roof, on the land and in the plane of the car park.
   roofWest: [469.28, 469.6, 469.98, 470.55, 471.2, 471.7, 471.88, 471.9, 471.9],
   roofEast: [475.53, 475.62, 475.71, 475.80, 475.89, 475.99, 476.08, 476.17, 476.26],
-  passage: [467.09, 466.99, 466.89, 466.79, 466.70],
+  passage: [467.09, 466.55, 464.55, 462.4, 460.3, 458.2, 456.2, 454.55, 453.25, 452.4, 452.05],
+  resortTunnelIn: [452.05, 452.08, 452.2, 452.35, 452.5, 452.65, 452.95],
+  resortTunnelOut: [452.32, 452.63, 452.47, 452.23, 452.12, 452.05],
+  resortTunnelLink: [452.05, 452.17],
+  resortHotel: [452.05, 451.4, 449.6, 447.7, 446, 444.2, 442.6, 441.1, 439.6, 438.3, 437.25, 436.86],
+  resortDriveway: [454.45, 455.45, 456.3, 456.75, 456.85, 456.85],
+  resortHotelSlip: [445.74, 445.5, 445.2, 444.75],
+  roofLower: [447.54, 450.3, 452.4, 454.55, 456.45, 459.5, 462.6, 465.7, 468.8, 471.9, 474.95, 476.26],
 };
 /** The roundabout lies in one plane that falls a little with the land. */
 const ringLevel = (x: number, z: number) => 414 - 0.04 * (x - RING.x) - 0.03 * (z - RING.z);
 
 /** How much wider a road gets on either side where it meets another at a right angle, so that cars can turn in, at its start and at its end. */
-const MOUTHS: Record<ResortRoad, readonly [start: number, end: number]> = { park: [0, 2], link: [2, 0], sky: [0, 2], tunnel: [0, 2], arcade: [2, 3], rampIn: [0, 0], rampOut: [0, 2], hill: [0, 0], up: [1.5, 1.5], down: [0, 2], service: [0, 0], roofWest: [1.5, 0], roofEast: [2, 0], passage: [1.5, 0] };
+const MOUTHS: Record<ResortRoad, readonly [start: number, end: number]> = {
+  park: [0, 2], link: [2, 0], sky: [0, 2], tunnel: [0, 2], arcade: [2, 3],
+  rampIn: [0, 0], rampOut: [0, 2], hill: [0, 0], up: [1.5, 1.5], down: [0, 2], service: [0, 0],
+  roofWest: [1.5, 0], roofEast: [2, 0], roofLower: [0, 0], passage: [1.5, 0],
+  resortTunnelIn: [0, 1], resortTunnelOut: [1, 0], resortTunnelLink: [0, 0],
+  resortHotel: [0, 1], resortDriveway: [1, 0], resortHotelSlip: [0.75, 0],
+};
 const MOUTH_LENGTH = 13, MOUTH_FROM = 2.5;
 type Width = readonly [s: number, right: number, left: number];
 /** Where a road is not as wide as usual, as in the picture from the air: metres from its middle to either edge at metres along it, smooth between them. `right` is the hand of `rx`, `rz`. */
@@ -97,9 +121,12 @@ const WIDTHS: Partial<Record<RoadName, readonly Width[]>> = {
   service: [[0, 4.35, 4.35], [32, 4.35, 4.35], [46, 7, 7], [50, 7, 7], [56, 4, 4], [61, 1, 1]],
 };
 /** Metres along a road between which it runs under the hotels. */
-export const TUNNELS: Partial<Record<RoadName, readonly [from: number, to: number]>> = { tunnel: [300, 627], arcade: [0, 250] };
+export const TUNNELS: Partial<Record<RoadName, readonly [from: number, to: number]>> = {
+  tunnel: [300, 627], arcade: [0, 250], passage: [13, 72], resortTunnelIn: [3, 68], resortTunnelOut: [24.5, 90], roofLower: [72, 178],
+};
 /** Clear height of the tunnels, and metres from the edge of the asphalt to their walls. */
 export const TUNNEL = { clear: 5.2, wall: 0.65 };
+export const tunnelClear = (name: RoadName) => name === "passage" || name === "roofLower" ? 3.5 : name === "resortTunnelIn" || name === "resortTunnelOut" ? 4.1 : TUNNEL.clear;
 
 export const ROAD_NAMES = Object.keys(RESORT_LINES) as ResortRoad[];
 type Road = { length: number; count: number; points: Vector3[]; heights: Float64Array };
@@ -223,15 +250,30 @@ export function weightOf({ name, s, away, side }: RoadPlace) {
 /** Height of the roads at a place on or beside them, or NaN far away. Near the middle of a road only its own height counts; between two they blend. */
 export function resortLevel(x: number, z: number) {
   let sum = 0, weights = 0;
-  for (const place of resortPlaces(x, z)) {
-    const weight = weightOf(place);
+  const places = resortPlaces(x, z);
+  const hillEdge = places.reduce((edge, place) => HILL_ROADS.includes(place.name as ResortRoad) ? Math.min(edge, outsideOf(place)) : edge, Infinity);
+  for (const place of places) {
+    const joinsHill = place.name === "roofLower" && place.s < 18;
+    const weight = weightOf(place) * (joinsHill ? smooth((hillEdge + 0.15) / 4) : 1);
     sum += heightOn(place, x, z) * weight; weights += weight;
   }
-  return sum / weights;
+  let level = sum / weights;
+  // The three legs at the foot of the hairpins share one sloping junction.
+  const dx = x - 784.8, dz = z + 1679.8;
+  const lower = places.find(place => place.name === "roofLower");
+  const branch = lower ? 1 - smooth((lower.away - 1.45) / 2.5) : 0;
+  const junction = (1 - smooth((Math.hypot(dx, dz) - 6) / 9)) * Math.max(branch, smooth((dx - 1.8) / 3));
+  if (junction > 0) level += (447.54 + 0.098 * dx + 0.134 * dz - level) * junction;
+  const arcade = places.find(place => place.name === "arcade" && place.s > 255 && place.s < 298 && place.away < 24);
+  if (!arcade) return level;
+  // Both new tunnel lanes meet the sloping arcade at its existing height, across the full junction.
+  const share = (1 - smooth((arcade.away - RESORT_HALF) / (24 - RESORT_HALF)))
+    * smooth((arcade.s - 255) / 12) * smooth((298 - arcade.s) / 12);
+  return level + (heightOn(arcade, x, z) - level) * share;
 }
 
 /** Whether metres along a road lie in a tunnel. */
-export const inTunnel = (name: RoadName, s: number) => { const part = TUNNELS[name]; return !!part && s >= part[0] && s <= part[1]; };
+export const inTunnel = (name: RoadName, s: number) => { const part = TUNNELS[name]; return !!part && s >= part[0] - 1e-6 && s <= part[1] + 1e-6; };
 /** The road of a tunnel at a place between its walls, or null in the open. */
 export function tunnelAt(x: number, z: number): RoadPlace | null {
   return resortPlaces(x, z).find(place => inTunnel(place.name, place.s) && outsideOf(place) < TUNNEL.wall) ?? null;

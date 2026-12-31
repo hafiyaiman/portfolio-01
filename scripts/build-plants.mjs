@@ -6,7 +6,7 @@ import { HELIPAD, HELIPAD_HOUSE, HELIPAD_RAMP } from './scenery/resort.mjs';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { outsideYard, YARD_EDGE } from '../components/game/environment/hotelDrive.ts';
-import { HILL_ROADS, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength } from '../components/game/environment/resortRoads.ts';
+import { HILL_ROADS, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, WORKSHOP_ROADS } from '../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
 import { PLAZA, SCREEN } from '../components/game/environment/papanSuhu.ts';
 import { papanSuhuPlace, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
@@ -33,10 +33,11 @@ const AROUND_HILL = 55, FAR_FROM_HILL = 150;
 /** Trees leave this much room beside those roads. */
 const ROOM = 5;
 /** Metres outside the asphalt of the roads up to the car park, or Infinity when far away. */
-const outsideHillRoads = (x, z) => resortPlaces(x, z).reduce((best, place) => HILL_ROADS.includes(place.name) ? Math.min(best, outsideOf(place)) : best, Infinity);
+const editedRoads = new Set([...HILL_ROADS, ...WORKSHOP_ROADS]);
+const outsideHillRoads = (x, z) => resortPlaces(x, z).reduce((best, place) => editedRoads.has(place.name) ? Math.min(best, outsideOf(place)) : best, Infinity);
 export const isAroundHill = (x, z) => Math.min(outsideYard(x, z), outsideHillRoads(x, z)) < AROUND_HILL;
 
-const hillPoints = [...YARD_EDGE.filter((_, i) => i % 5 === 0), ...HILL_ROADS.flatMap(name => Array.from({ length: Math.floor(roadLength(name) / 5) }, (_, i) => resortFrame(name, i * 5)))];
+const hillPoints = [...YARD_EDGE.filter((_, i) => i % 5 === 0), ...Array.from(editedRoads).flatMap(name => Array.from({ length: Math.floor(roadLength(name) / 5) }, (_, i) => resortFrame(name, i * 5)))];
 const farFromHill = (x, z) => hillPoints.every(p => Math.hypot(p.x - x, p.z - z) > FAR_FROM_HILL);
 
 /** What stands far from the hill from `old`, and what stands round it from `made`, without crowns that would grow into each other at the seam. */

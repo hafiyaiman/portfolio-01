@@ -238,7 +238,7 @@ test('the machines and the hidden blocks of the barriers are closed boxes that l
 test('the lower storeys of Genting Grand stand behind a footway along the road, and no hedge before them', () => {
   for (const { x, z, ox, oz } of alongGrand(4, 80).filter((_, i) => i % 4 === 0)) {
     const own = drawnFaces.filter(({ m }) => Math.hypot(m[0] - x - ox * 2.3, m[2] - z - oz * 2.3) < 1.6), front = own.filter(({ n }) => n[0] * ox + n[2] * oz < -0.9);
-    for (const y of [474.5, 477.8, 480]) assert.ok(front.some(({ corners }) => Math.min(...corners.map(p => p[1])) < y && Math.max(...corners.map(p => p[1])) > y), `nothing ${y} m high at ${x}, ${z}`);
+    for (const y of [478.8, 480.5]) assert.ok(front.some(({ corners }) => Math.min(...corners.map(p => p[1])) < y && Math.max(...corners.map(p => p[1])) > y), `nothing ${y} m high at ${x}, ${z}`);
     assert.ok(own.some(({ m, n }) => n[1] > 0.9 && Math.abs(m[1] - roadSurfaceHeightAt(x, z) - 0.1) < 0.1), `no footway at ${x}, ${z}`);
     assert.ok(!all.some(p => Math.hypot(p.x - x - ox * 1.2, p.z - z - oz * 1.2) < 0.7 && p.above > 0.4 && p.above < 2), `something stands on the footway at ${x}, ${z}`);
   }

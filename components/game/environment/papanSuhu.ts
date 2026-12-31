@@ -106,7 +106,7 @@ export const WALLS = ([
   { road: "hill", side: -1, from: 30, to: 84, out: BEHIND_KERB, high: 0.6, plants: "bushes" },
   { road: "rampOut", side: 1, from: 6, to: 37, out: BEHIND_KERB, high: 0.45, plants: "conifers" },
   { road: "rampOut", side: 1, from: 38, to: 58, out: 2.1, high: 0.7, plants: "hedge" },
-  { road: "up", side: 1, from: 8, to: 80, out: BEHIND_KERB, high: 0.6, plants: "bushes" },
+  { road: "up", side: 1, from: 9.4, to: 80, out: BEHIND_KERB, high: 0.6, plants: "bushes" },
   { road: "up", side: 1, from: 82, to: 100, out: 2.8, high: 0.7, plants: "hedge" },
   { road: "up", side: 1, from: 100, to: 118, out: 2.8, high: 0.7, plants: "hedge", laid: true },
   { road: "roofWest", side: 1, from: 13, to: 36, out: BEHIND_KERB, high: 0.75, plants: "hedge", white: true },
