@@ -178,7 +178,7 @@ The start screen, settings, pause menu, workshop, controller test and error page
 
 Home (`ui/StartScreen.tsx`) and pause (`ui/PauseMenu.tsx`) are short lists of buttons. Race, Friends, Settings and Leaderboard are screens of their own that open from both. Pause also has Change car (`garage/CarScreen.tsx`): it loads the car while the menu is open, then swaps it on the spot, with the place, the score and the room kept. The workshop opens from there too. Neither is offered in a race, whose result counts for the car it began in. `ui/menuStore.ts` keeps them in a stack, so Back always returns to where the player came from, with the focus on the button that was used. Home keeps the run waiting until the player continues it.
 
-All menus use `ui/menuKeys.ts`: arrows, the D-pad or the left stick move to the nearest `[data-item]`, `[data-first]` has the focus at the start, left and right turn a `[data-stepper]`, Q/E or LB/RB change the page of Settings, Escape or B goes back, and Start drives on. When someone asks for a race, `race/RaceInvitation.tsx` shows a strip on every menu except the workshop: J or R3 joins, N or L3 declines.
+All menus use `ui/menuKeys.ts`: arrows, the D-pad or the left stick move to the nearest `[data-item]`, `[data-first]` has the focus at the start, left and right turn a `[data-stepper]`, Q/E or LB/RB change the page of Settings, Escape or B goes back, and Start drives on. When someone asks for a race, `race/RaceInvitation.tsx` shows a strip on every menu except the workshop: J or R3 joins, K takes another car that fits the class, N or L3 declines.
 
 The start screen and the workshop show the player's own car live (`garage/CarStage.tsx`), so a new car needs no picture. The start screen uses the same model file as the road, which is then already there when the drive begins.
 
@@ -202,7 +202,7 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 - `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car (`race/bests.ts`).
 - `race/FinishLine.tsx` stands at the end of the route only for those in the race. Its shape is in `race/finishShape.ts`; where a wall divides the road it crosses the driver's side only.
 - Only the S15 scores drift points, so the driver of any other car is offered it.
-- J or R3 joins and races again; N or L3 declines and closes the result.
+- J or R3 joins and races again; K takes another car that fits the class; N or L3 declines and closes the result.
 - With `?perf`, `window.__RACE__` starts and inspects races.
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.

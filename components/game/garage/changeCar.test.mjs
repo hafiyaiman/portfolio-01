@@ -14,7 +14,7 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { openScreen, closeScreens, useMenu } = await import('../ui/menuStore.ts');
 const { useStage } = await import('../ui/stageStore.ts');
 const { DEFAULT_BUILD, PAINTS } = await import('./catalog.ts');
-const { changeCar } = await import('./changeCar.ts');
+const { changeCar, saveBuild } = await import('./changeCar.ts');
 const { fitRide } = await import('./fitCar.ts');
 const { useGarageStore } = await import('./useGarageStore.ts');
 const game = useGameStore.getState, build = () => useGarageStore.getState().build;
@@ -63,4 +63,21 @@ test('the same car with another setup is built again once, the same ride not at 
   assert.deepEqual([build().car, build().setups.x50, build().setups.myvi, game().resetId], ['x50', 'stock', 'modded', resetId + 1]);
   assert.equal(fitRide({ car: 'x50', setup: 'stock' }), false);
   assert.equal(game().resetId, resetId + 1);
+});
+
+test('from joining to the finish the workshop saves paint, parts and plate, and no other car or setup', () => {
+  const inRace = { kind: 'time', route: 'full' }, mine = outcome => [{ grid: 0, slot: 0, outcome }];
+  for (const race of [{ id: 4, phase: 'joining' }, { id: 4, phase: 'countdown' }, { id: 4, phase: 'racing' }, { id: -1, phase: 'countdown' }, { id: -1, phase: 'racing' }, { id: 5, phase: 'racing', kind: 'pack', route: 'loop' }]) {
+    useRaceStore.setState({ race: { ...inRace, ...race, racers: mine('racing') }, own: 0 });
+    const before = build(), text = JSON.stringify(race);
+    assert.equal(saveBuild({ ...before, car: 'myvi' }), false, text);
+    assert.equal(saveBuild({ ...before, setups: { ...before.setups, x50: before.setups.x50 === 'stock' ? 'modded' : 'stock' } }), false, text);
+    assert.equal(build(), before, text);
+    assert.equal(saveBuild({ ...before, paint: PAINTS[3].color, plate: `GTG ${race.id + 2}`, parts: { ...before.parts, spoiler: 1 } }), true, text);
+    assert.deepEqual([build().paint, build().plate, build().parts.spoiler], [PAINTS[3].color, `GTG ${race.id + 2}`, 1]);
+  }
+  // Others still drive, and this player has finished.
+  useRaceStore.setState({ race: { ...inRace, id: 4, phase: 'racing', racers: mine('finished') }, own: 0 });
+  assert.equal(saveBuild({ ...build(), car: 'myvi' }), true);
+  assert.equal(build().car, 'myvi');
 });

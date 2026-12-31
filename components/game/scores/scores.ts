@@ -1,4 +1,4 @@
-import type { Ride } from "../garage/carClass.ts";
+import type { CarClass, Ride } from "../garage/carClass.ts";
 import type { CarId } from "../garage/catalog.ts";
 import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
 import { START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
@@ -82,17 +82,17 @@ let loading = 0, loaded = "";
 /** What the page looks at now. */
 let looksAt: { room: string | null; route: RouteId; car?: CarId; road?: Road } = { room: null, route: "full" };
 
-async function askList(room: string | null, route: RouteId, car?: CarId, road: Road = "dry"): Promise<ListReply> {
-  const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, road, ...(room && { room }), ...(car && { car }) }));
+async function askList(room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls?: CarClass | null): Promise<ListReply> {
+  const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, road, ...(room && { room }), ...(car && { car }), ...(cls && { cls }) }));
   if (!lists) throw new ScoreError("failed");
   return lists;
 }
 
-/** An older server answers with the dry lists, whatever was asked. */
-const fits = (lists: ListReply, road: Road) => (lists.road ?? "dry") === road;
+/** An older server answers with the dry lists, or with those open to all, whatever was asked. */
+const fits = (lists: ListReply, road: Road, cls: CarClass | null = null) => (lists.road ?? "dry") === road && (lists.cls ?? null) === cls;
 
 /** Only fetches, for who shows a list of their own. Null when the server cannot be reached or has no such list. */
-export const fetchList = (room: string | null, route: RouteId, car?: CarId, road: Road = "dry"): Promise<ListReply | null> => askList(room, route, car, road).then(lists => (fits(lists, road) ? lists : null), () => null);
+export const fetchList = (room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls: CarClass | null = null): Promise<ListReply | null> => askList(room, route, car, road, cls).then(lists => (fits(lists, road, cls) ? lists : null), () => null);
 
 /** Both leaderboards of a route, or only the global one without a room. With a car, only the results in it. */
 export async function loadScores(room: string | null, route: RouteId, car?: CarId, road: Road = "dry") {

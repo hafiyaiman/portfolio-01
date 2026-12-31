@@ -1,3 +1,5 @@
+import { sameRide, type Ride } from "../garage/carClass.ts";
+import { CARS, setupIn } from "../garage/cars.ts";
 import { finishOf, FINISH_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes.ts";
 import type { EveningRow, HitTotals, RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
@@ -19,13 +21,20 @@ export const toGo = (metres: number) => `${Math.round(metres) < 1000 ? `${Math.r
 const PACK_HELP = "Grab packs, use them on your friends.";
 const EVENT_ASKED = { ...EVENTS, drift: "Drift" };
 
-export function popupText({ kind, route, road, by, closes }: RaceView, now: number, drifts: boolean) {
+/** The car and setup of a button, where they are not the player's own. */
+export const inRide = (kind: RaceKind, own: Ride, ride: Ride) => (sameRide(own, ride) ? "" : ` in the ${CARS[ride.car].short}${kind === "drift" ? "" : ` ${setupIn(ride).name}`}`);
+
+export const startsIn = ({ closes }: RaceView, now: number) => `Starts in ${Math.max(0, Math.ceil(-since(now, closes) / 1000))} s`;
+
+/** `offer` is what the player would join in. */
+export function popupText(race: RaceView, now: number, own: Ride, offer: Ride) {
+  const { kind, route, road, by, cls } = race;
   const wet = road === "wet";
-  const seconds = Math.max(0, Math.ceil(-since(now, closes) / 1000)), needsS15 = kind === "drift" && !drifts;
+  const needsS15 = kind === "drift" && !CARS[own.car].drifts;
   return {
-    title: `${by} wants to race: ${EVENT_ASKED[kind]}`,
-    text: `${needsS15 ? `Your car scores no points.${wet ? " Wet road." : ""}` : `${RACE_ROUTES[route].way}${wet ? ", wet road" : ""}.${kind === "pack" ? ` ${PACK_HELP}` : ""}`} Starts in ${seconds} s`,
-    join: needsS15 ? "Join in the S15" : "Join",
+    title: `${by} wants to race: ${EVENT_ASKED[kind]}${cls ? `, class ${cls}` : ""}`,
+    text: `${needsS15 ? `Your car scores no points.${wet ? " Wet road." : ""}` : `${RACE_ROUTES[route].way}${wet ? ", wet road" : ""}.${kind === "pack" ? ` ${PACK_HELP}` : ""}`} ${startsIn(race, now)}`,
+    join: `Join${inRide(kind, own, offer)}`,
   };
 }
 

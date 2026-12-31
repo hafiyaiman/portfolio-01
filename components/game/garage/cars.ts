@@ -6,6 +6,7 @@ import { AXIA, MYVI, SAGA, X50 } from "../physics/malaysianCars.ts";
 import { CIVIC } from "../physics/civicPhysics.ts";
 import { S70 } from "../physics/s70Physics.ts";
 import type { CarSpec, Vehicle } from "../physics/vehicle.ts";
+import type { Ride } from "./carClass.ts";
 import type { Build, CarId, SetupId } from "./catalog.ts";
 
 type Size = [x: number, y: number, z: number];
@@ -166,4 +167,5 @@ export const CARS: Record<CarId, Car> = {
 };
 export const CAR_IDS = Object.keys(CARS) as CarId[];
 export const carOf = (build: Build) => CARS[build.car];
-export const setupOf = (build: Build) => CARS[build.car].setups.find(({ id }) => id === build.setups[build.car])!;
+export const setupIn = ({ car, setup }: Ride) => CARS[car].setups.find(({ id }) => id === setup)!;
+export const setupOf = ({ car, setups }: Build) => setupIn({ car, setup: setups[car] });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { rideOf } from "../garage/carClass";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useQuality } from "../graphics/useGraphicsStore";
@@ -20,9 +21,9 @@ import { activeRun } from "./raceRun";
 import { placeText } from "../packs/packWords";
 import { ownPacks, packsOf, usePackStore } from "../packs/usePackStore";
 import { countdownSign } from "./raceSteps";
-import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, listRows, popupText, resultRows, resultTitle } from "./raceText";
+import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, inRide, listRows, popupText, resultRows, resultTitle, startsIn } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
-import { ownRacer, startable, useRaceStore, viewOf } from "./useRaceStore";
+import { canTurnOffer, offerIn, ownRacer, rideInto, startable, turnOffer, useRaceStore, viewOf } from "./useRaceStore";
 import styles from "./RaceHud.module.css";
 
 export const MISSED = "Missed a part of the road. Recover the car to go on.";
@@ -59,25 +60,26 @@ function Choice({ yes, unavailable, hint, run, children }: { yes?: boolean; unav
 }
 
 /** What to press, where no finger is meant to. */
-function useKeyHints(): [yes: string | null, no: string | null] {
+function useKeyHints(): [yes: string | null, no: string | null, other: string | null] {
   const touch = useTouch(), controller = useGameStore(state => state.controllerConnected);
-  return controller ? ["R3", "L3"] : touch ? [null, null] : ["J", "N"];
+  return controller ? ["R3", "L3", null] : touch ? [null, null, null] : ["J", "N", "K"];
 }
 
 function Popup({ race }: { race: RaceView }) {
-  const now = useServerNow(), { drifts } = carOf(useGarageStore(state => state.build)), [yes, no] = useKeyHints();
-  const connected = useConnected(), { title, text, join } = popupText(race, now, drifts);
-  return <section className={styles.popup} aria-label="Invitation to race">
+  const now = useServerNow(), own = rideOf(useGarageStore(state => state.build)), [yes, no, other] = useKeyHints();
+  const connected = useConnected(), state = useRaceStore(), more = canTurnOffer(state), { title, text, join } = popupText(race, now, own, offerIn(state));
+  return <section className={`${styles.popup} ${more ? styles.three : ""}`} aria-label="Invitation to race">
     <div className={styles.words}><p className={styles.title}>{title}</p><p className={styles.small}>{connected ? text : "Connection lost. Reconnecting."}</p></div>
     <div className={styles.choices}>
       <Choice yes unavailable={!connected} hint={yes} run={joinRace}>{join}</Choice>
+      {more && <Choice unavailable={!connected} hint={other} run={() => connected && turnOffer(1)}>Other car</Choice>}
       <Choice hint={no} run={() => control.answerRace(false)}>Not now</Choice>
     </div>
   </section>;
 }
 
 function Waiting({ race }: { race: RaceView }) {
-  const seconds = popupText(race, useServerNow(), true).text.match(/Starts.*/)![0];
+  const seconds = startsIn(race, useServerNow());
   return <div className={styles.clock}><span>{EVENTS[race.kind]}</span><span>{seconds}</span></div>;
 }
 
@@ -126,10 +128,10 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
 }
 
 /** Pauses, because the Race screen is a menu. */
-function changeRace({ kind, route, road }: RaceView) {
+function changeRace({ kind, route, road, cls }: RaceView) {
   control.closeResult();
   useGameStore.getState().setPaused(true);
-  openRace({ kind, route, road });
+  openRace({ kind, route, road, cls });
 }
 
 /** How much better a new best is than the one before it. */
@@ -185,7 +187,7 @@ function PackPlaces({ race, own, evening }: { race: RaceView; own: number; eveni
 }
 
 function Result({ race, own, newBest, standing, score }: { race: RaceView; own: number; newBest: boolean; standing: Standings | null; score: string | null }) {
-  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), { drifts, short } = carOf(useGarageStore(state => state.build));
+  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), build = useGarageStore(state => state.build), { short } = carOf(build);
   const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished", hits = funny(race);
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
@@ -200,7 +202,7 @@ function Result({ race, own, newBest, standing, score }: { race: RaceView; own: 
       </ol>}
     </>}
     <div className={styles.choices}>
-      <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : race.kind === "drift" && !drifts ? "Race again in the S15" : "Race again"}</Choice>
+      <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : `Race again${inRide(race.kind, rideOf(build), rideInto(race))}`}</Choice>
       <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
     </div>
@@ -210,13 +212,17 @@ function Result({ race, own, newBest, standing, score }: { race: RaceView; own: 
 /** Everything of a race on the driving screen: the invitation, the countdown, the clock and the result. */
 export function RaceHud() {
   useRaceKeys();
-  const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no] = useKeyHints();
-  const { news: scored, around } = useScoreStore(), car = useGarageStore(({ build }) => build.car), me = ownRacer(state);
+  const state = useRaceStore(), { race, own, newBest } = state, view = viewOf(state), [yes, no, other] = useKeyHints();
+  const { news: scored, around } = useScoreStore(), build = useGarageStore(({ build }) => build), { car } = build, me = ownRacer(state);
   const kind = view === "result" && me?.outcome === "finished" && isScoredKind(race!.kind) ? race!.kind : null;
   const standing = kind && around ? resultStanding({ news: scored, kind, car, result: kind === "time" ? me!.time! : me!.points, ...around }) : null;
   const score = kind && scoreLine(scored, kind);
+  const asked = () => {
+    const { title, join } = popupText(race!, 0, rideOf(build), offerIn(state));
+    return `${title}.${yes ? ` Press ${yes} to ${join.replace("Join", "join")}, ${other && canTurnOffer(state) ? `${other} for another car, ` : ""}${no} for not now.` : join === "Join" ? "" : ` ${join}.`}`;
+  };
   // Said once. The seconds are only shown.
-  const news = view === "asking" ? `${popupText(race!, 0, true).title}.${yes ? ` Press ${yes} to join, ${no} for not now.` : ""}` : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}${funny(race!) ? `. ${funny(race!)}` : ""}` : "";
+  const news = view === "asking" ? asked() : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}${funny(race!) ? `. ${funny(race!)}` : ""}` : "";
   return <>
     <p className="sr-only" role="status">{news}</p>
     {view === "asking" && <Popup race={race!} />}

@@ -21,10 +21,12 @@ const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts'
 const { readBests } = await import('./bests.ts');
 const { RaceRun } = await import('./raceRun.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
-const { isRacing, ownRacer, useRaceStore } = await import('./useRaceStore.ts');
+const { isRacing, offerIn, ownRacer, turnOffer, useRaceStore } = await import('./useRaceStore.ts');
 const { roadInRace } = await import('./useRaceStore.ts');
 const control = await import('./raceControl.ts');
 const { finishOf } = await import('../multiplayer/raceRoutes.ts');
+const { useRoomStore } = await import('../multiplayer/useRoomStore.ts');
+const { ridesIn } = await import('../garage/carClass.ts');
 const { useScoreStore } = await import('../scores/useScoreStore.ts');
 
 const sockets = [];
@@ -37,9 +39,9 @@ class FakeSocket {
   say(message) { this.onmessage?.({ data: JSON.stringify(message) }); }
   of(type) { return this.sent.filter(({ t }) => t === type); }
   /** Opened, welcomed to seat 2 and with a clock that is 1000 ms ahead of this one. */
-  welcome(race) {
+  welcome(race, more) {
     this.readyState = 1; this.onopen();
-    this.say({ t: 'welcome', slot: 2, players: [], race });
+    this.say({ t: 'welcome', slot: 2, players: [], race, ...more });
     this.pong();
   }
   pong() { this.say({ t: 'pong', at: clock, server: clock + 1000 }); }
@@ -176,7 +178,7 @@ test('joining with the S15 changes the car and keeps its parts', t => {
   inRoom(t, race('joining', [racer(0, 0)], { kind: 'drift' }));
   const build = { ...DEFAULT_BUILD, car: 's70', paint: DEFAULT_BUILD.paint }, { resetId } = useGameStore.getState();
   useGarageStore.setState({ build });
-  control.answerRace(true, true);
+  control.answerRace(true);
   assert.equal(useGarageStore.getState().build.car, 's15');
   assert.equal(useGameStore.getState().resetId, resetId + 1);
   assert.equal(latest().of('race-answer')[0].join, true);
@@ -401,4 +403,157 @@ test('in a room the finish carries the mode, and the best is of the car and setu
   control.report(run);
   assert.deepEqual(latest().of('race-finish').map(({ mode }) => mode), ['arcade']);
   assert.deepEqual([readBests('s15', 'full', 'dry', DEFAULT_BUILD.setups.s15).time, readBests('myvi', 'full', 'dry').time], [500_000, undefined]);
+});
+
+const knows = { classes: true };
+const drive = (car, setup) => useGarageStore.setState({ build: { ...DEFAULT_BUILD, car, setups: { ...DEFAULT_BUILD.setups, [car]: setup } } });
+const driven = () => { const { build } = useGarageStore.getState(); return { car: build.car, setup: build.setups[build.car] }; };
+/** In a room that knows classes, in this car. */
+function inClassRoom(t, car, setup) {
+  inRoom(t);
+  latest().onclose({ code: 1006 });
+  t.mock.timers.tick(1500);
+  latest().welcome(null, knows);
+  drive(car, setup);
+}
+const invite = (more, id = 7) => latest().say({ t: 'race', race: race('joining', [racer(0, 0)], { id, ...more }) });
+
+test('a race for one class starts in a car of that class only, and says which', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  assert.equal(latest().of('hello')[0].classes, true);
+  assert.equal(control.startRace('time', 'full', 'dry', 'B'), 'needs-class');
+  assert.deepEqual(latest().of('race-start'), []);
+  assert.equal(control.startRace('time', 'full', 'dry', 'C'), 'started');
+  assert.equal(control.startRace('time', 'full', 'dry'), 'started');
+  drive('s15', 'drift');
+  assert.equal(control.startRace('drift', 'full', 'dry', 'S'), 'started', 'a drift race has no class');
+  assert.equal(control.startRace('pack', 'loop', 'dry'), 'started');
+  assert.deepEqual(latest().of('race-start').map(({ kind, cls, car, setup }) => [kind, cls, car, setup]),
+    [['time', 'C', 'myvi', 'stock'], ['time', undefined, 'myvi', 'stock'], ['drift', undefined, 's15', 'drift'], ['pack', undefined, undefined, undefined]]);
+});
+
+test('a room without classes hears of neither class nor car', t => {
+  inRoom(t);
+  drive('myvi', 'stock');
+  assert.equal(useRoomStore.getState().classes, false);
+  assert.equal(control.startRace('time', 'full', 'dry', 'S'), 'started');
+  invite();
+  control.answerRace(true);
+  assert.deepEqual([latest().of('race-start'), latest().of('race-answer')], [[{ t: 'race-start', kind: 'time', route: 'full', road: 'dry' }], [{ t: 'race-answer', id: 7, join: true }]]);
+});
+
+test('the room says whether it knows classes, until the connection ends', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  assert.equal(useRoomStore.getState().classes, true);
+  latest().onclose({ code: 1006 });
+  assert.equal(useRoomStore.getState().classes, false);
+  t.mock.timers.tick(1500);
+  latest().welcome(null, knows);
+  leaveRoom();
+  assert.equal(useRoomStore.getState().classes, false);
+});
+
+test('an invitation offers the own car where it fits, else the nearest', t => {
+  inClassRoom(t, 'myvi', 'modded');
+  const offer = (more, id) => { invite(more, id); return state().offer; };
+  assert.deepEqual(offer({ cls: 'B' }, 7), { car: 'myvi', setup: 'modded' });
+  assert.deepEqual(offer({ cls: 'C' }, 8), { car: 'myvi', setup: 'stock' });
+  assert.deepEqual(offer({ cls: 'S' }, 9), ridesIn('S')[0]);
+  assert.deepEqual(offer({}, 10), { car: 'myvi', setup: 'modded' });
+  assert.deepEqual(offer({ kind: 'drift' }, 11), { car: 's15', setup: 'drift' });
+});
+
+test('the offer turns through the class and round, and stays when others answer', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  invite({ cls: 'B' });
+  const rides = ridesIn('B'), first = state().offer, seen = [];
+  for (const _ of rides) { seen.push(state().offer); turnOffer(1); }
+  assert.deepEqual(state().offer, first);
+  assert.deepEqual(new Set(seen.map(ride => JSON.stringify(ride))), new Set(rides.map(ride => JSON.stringify(ride))));
+  turnOffer(-1);
+  const { offer } = state();
+  assert.notDeepEqual(offer, first);
+  latest().say({ t: 'race', race: race('joining', [racer(0, 0), racer(1, 1)], { cls: 'B' }) });
+  assert.deepEqual(state().offer, offer);
+});
+
+test('a car fitted while the question stands is the one to join in', t => {
+  inClassRoom(t, 'myvi', 'modded');
+  invite();
+  drive('saga', 'stock');
+  assert.deepEqual(offerIn(state()), { car: 'saga', setup: 'stock' });
+  control.answerRace(true);
+  assert.deepEqual(driven(), { car: 'saga', setup: 'stock' });
+});
+
+test('Join fits the car that is offered and sends it in the same press', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  const { resetId } = useGameStore.getState();
+  invite({ cls: 'B' });
+  control.answerRace(true);
+  assert.deepEqual([driven(), useGameStore.getState().resetId], [{ car: 'myvi', setup: 'modded' }, resetId + 1]);
+  assert.deepEqual(latest().of('race-answer'), [{ t: 'race-answer', id: 7, join: true, car: 'myvi', setup: 'modded' }]);
+  latest().say({ t: 'race', race: race('joining', [racer(0, 0), racer(1, 2, { car: 'myvi', setup: 'modded' })], { cls: 'B' }) });
+  latest().say({ t: 'race', race: race('countdown', [racer(0, 0), racer(1, 2, { car: 'myvi', setup: 'modded' })], { cls: 'B' }) });
+  assert.deepEqual([driven(), useGameStore.getState().resetId], [{ car: 'myvi', setup: 'modded' }, resetId + 1], 'it stays');
+});
+
+test('a ride that does not fit is never sent', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  invite({ cls: 'A' });
+  control.answerRace(true, { car: 'myvi', setup: 'stock' });
+  const [{ car, setup }] = latest().of('race-answer');
+  assert.ok(ridesIn('A').some(ride => ride.car === car && ride.setup === setup));
+  assert.deepEqual(driven(), { car, setup });
+});
+
+test('a yes that came too late: the old car is back, with all its setups, and it is said', t => {
+  inClassRoom(t, 's70', 'modded');
+  useGarageStore.setState(({ build }) => ({ build: { ...build, setups: { ...build.setups, s15: 'stock' } } }));
+  const { setups } = useGarageStore.getState().build;
+  invite({ cls: 'S' });
+  control.answerRace(true);
+  assert.deepEqual(driven(), { car: 's15', setup: 'modded' });
+  latest().say({ t: 'race', race: race('joining', [racer(0, 0), racer(1, 1)], { cls: 'S' }) });
+  assert.equal(driven().car, 's15', 'still open');
+  latest().say({ t: 'race', race: race('countdown', [racer(0, 0), racer(1, 1)], { cls: 'S' }) });
+  assert.deepEqual([driven(), useGarageStore.getState().build.setups], [{ car: 's70', setup: 'modded' }, setups]);
+  assert.equal(useRoomStore.getState().news, 'The race began without you.');
+});
+
+test('a race called off before the answer arrived gives the car back without a word', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  invite({ cls: 'B' });
+  control.answerRace(true);
+  latest().say({ t: 'race', race: null });
+  assert.equal(driven().setup, 'stock');
+  assert.notEqual(useRoomStore.getState().news, 'The race began without you.');
+});
+
+test('asked again after a lost connection, a no gives the first car back', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  invite({ cls: 'B' });
+  control.answerRace(true);
+  latest().onclose({ code: 1006 });
+  t.mock.timers.tick(1500);
+  latest().welcome(race('joining', [racer(0, 0)], { cls: 'B' }), knows);
+  assert.deepEqual([state().answered, driven().setup], [false, 'modded']);
+  control.answerRace(false);
+  assert.equal(driven().setup, 'stock');
+});
+
+test('a car changed while the entry was on its way is changed back to the one entered', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  control.startRace('time', 'full', 'dry', 'C');
+  drive('civic', 'modded');
+  latest().say({ t: 'race', race: race('joining', [racer(0, 2, { car: 'myvi', setup: 'stock' })], { cls: 'C' }) });
+  assert.deepEqual(driven(), { car: 'myvi', setup: 'stock' });
+});
+
+test('alone every class can be raced, without a server', t => {
+  alone(t);
+  drive('myvi', 'stock');
+  assert.equal(control.startRace('time', 'full', 'dry', 'B'), 'needs-class');
+  assert.equal(control.startFitted('time', 'full', 'dry', 'B'), 'started');
+  assert.deepEqual([state().race.cls, driven()], ['B', { car: 'myvi', setup: 'modded' }]);
 });

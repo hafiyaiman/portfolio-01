@@ -261,3 +261,13 @@ test('the finish tells the easiest mode of the run', async () => {
   await drive({ kind: 'time', route: 'half', mode: 'arcade', farthest: 60, points: 0, time: null });
   assert.deepEqual(asked.filter(({ t }) => t !== 'list').map(({ t, setup, mode }) => [t, setup, mode]), [['start', 'drift', undefined], ['progress', undefined, undefined], ['finish', undefined, 'arcade']]);
 });
+
+test('a list of one class is asked for, and another answer is not taken for it', async () => {
+  server({ list: ({ cls }) => ({ global: lists, shown: true, road: 'dry', ...(cls && { classes: true, cls }) }) });
+  assert.equal((await fetchList(null, 'half', undefined, 'dry', 'B')).cls, 'B');
+  assert.equal(asked.at(-1).cls, 'B');
+  assert.ok(await fetchList(null, 'half', undefined, 'dry', null));
+  assert.equal('cls' in asked.at(-1), false);
+  server({ list: { global: lists, shown: true, road: 'dry' } });
+  assert.equal(await fetchList(null, 'half', undefined, 'dry', 'B'), null);
+});

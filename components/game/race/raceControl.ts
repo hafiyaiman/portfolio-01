@@ -1,18 +1,19 @@
-import { rideOf, type Ride } from "../garage/carClass.ts";
+import { classOf, nearestRide, readRide, rideOf, sameRide, type CarClass, type Ride } from "../garage/carClass.ts";
 import { carOf } from "../garage/cars.ts";
-import { fitCar } from "../garage/fitCar.ts";
+import type { Build } from "../garage/catalog.ts";
+import { fitCar, fitRide } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
 import { finishOf, START_METRES, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
-import { useRoomStore } from "../multiplayer/useRoomStore.ts";
+import { knowsClasses, useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
 import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest, readBests } from "./bests.ts";
 import { isScored, type RaceRun } from "./raceRun.ts";
-import { canStart, isRacing, isSolo, useRaceStore } from "./useRaceStore.ts";
+import { canStart, isRacing, isSolo, offerIn, ownRacer, rideInto, useRaceStore } from "./useRaceStore.ts";
 
 const REPORT_EVERY_MS = 2000;
 const SOLO_COUNTDOWN_MS = 3000;
@@ -30,12 +31,12 @@ function endSolo() {
   solo.since = null;
 }
 
-function startSolo(kind: RaceKind, route: RaceRouteId, road: Road) {
+function startSolo(kind: RaceKind, route: RaceRouteId, road: Road, cls: CarClass | null) {
   endSolo();
   solo.gone = -SOLO_COUNTDOWN_MS - 1;
   const { name } = useRoomStore.getState();
   set({
-    race: { id: --lastSolo, kind, route, road, phase: "countdown", by: name, closes: 0, go: 0, racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
+    race: { id: --lastSolo, kind, route, road, phase: "countdown", by: name, closes: 0, go: 0, ...(cls && { cls }), racers: [{ grid: 0, slot: null, name, progress: START_METRES, points: 0, time: null, outcome: "racing" }] },
     own: 0, answered: true, resultOpen: false, newBest: false,
   });
 }
@@ -75,15 +76,28 @@ export function elapsed(): number {
   return since(now + ahead, race.go);
 }
 
-/** "needs-s15": the car on the road cannot score drift points. */
-export function startRace(kind: RaceKind, route: RaceRouteId, road: Road): "started" | "needs-s15" | "busy" | "offline" {
-  const { status } = useRoomStore.getState();
+/** Car and setup, for a server that asks for them. In a pack race all cars are alike. */
+const told = (kind: RaceKind, ride: Ride) => (kind !== "pack" && useRoomStore.getState().classes ? ride : {});
+
+/** "needs-s15": the car on the road cannot score drift points. "needs-class": it is not in the class. A class counts for a time attack only, and where the room knows it. */
+export function startRace(kind: RaceKind, route: RaceRouteId, road: Road, wanted: CarClass | null = null): "started" | "needs-s15" | "needs-class" | "busy" | "offline" {
+  const room = useRoomStore.getState(), { status } = room, ride = rideOf(useGarageStore.getState().build);
+  const cls = kind === "time" && knowsClasses(room) ? wanted : null;
   if (status === "connecting" || status === "reconnecting") return "offline";
   if (!canStart()) return "busy";
   if (kind === "drift" && !carOf(useGarageStore.getState().build).drifts) return "needs-s15";
-  if (status === "joined") sendRace({ t: "race-start", kind, route, road });
-  else startSolo(kind, route, road);
+  if (cls && classOf(ride) !== cls) return "needs-class";
+  if (status === "joined") sendRace({ t: "race-start", kind, route, road, ...(cls && { cls }), ...told(kind, ride) });
+  else startSolo(kind, route, road, cls);
   return "started";
+}
+
+/** The same, in a car that fits where the own one does not. Nothing is fitted for a race that cannot start. */
+export function startFitted(kind: RaceKind, route: RaceRouteId, road: Road, cls: CarClass | null = null) {
+  const answer = startRace(kind, route, road, cls);
+  if (answer !== "needs-s15" && answer !== "needs-class") return answer;
+  fitRide(rideInto({ kind, cls }));
+  return startRace(kind, route, road, cls);
 }
 
 /** Puts the player in the S15 they last built, at the same place. */
@@ -91,16 +105,52 @@ export function switchToS15() {
   fitCar("s15");
 }
 
-export function answerRace(join: boolean, switchCar = false) {
+/** A yes that the room has not confirmed: it may come too late. */
+let entering: { id: number; before: Build; fitted: Ride } | null = null;
+
+/** The car from before the yes, unless the player has fitted another one meanwhile. */
+function putBack() {
+  if (!entering) return;
+  const { before, fitted } = entering, garage = useGarageStore.getState;
+  entering = null;
+  if (!sameRide(rideOf(garage().build), fitted)) return;
+  fitRide(rideOf(before));
+  // The car that was lent keeps its own setup too.
+  garage().save({ ...garage().build, setups: before.setups });
+}
+
+useRaceStore.subscribe((now, was) => {
+  const { race, own } = now;
+  if (race === was.race) return;
+  if (race && !isSolo(race) && own !== null && (was.own === null || was.race?.id !== race.id)) {
+    entering = null;
+    const me = ownRacer(now), entered = readRide(me?.car, me?.setup);
+    // Changed while the message was on its way: the race counts for the car that was entered.
+    if (entered) fitRide(entered);
+  } else if (entering && !(race?.id === entering.id && race.phase === "joining")) {
+    const missed = race?.id === entering.id;
+    putBack();
+    if (missed) useRoomStore.setState({ news: "The race began without you." });
+  }
+});
+
+/** Joins in the ride that is offered, or in this one. */
+export function answerRace(join: boolean, wanted?: Ride) {
   const { race } = get();
   if (race?.phase !== "joining" || useRoomStore.getState().status !== "joined") return;
   if (join) {
     // The race begins at its own start line, whatever start was chosen in the menu.
     useGameStore.getState().keepRun();
-    if (switchCar) switchToS15();
+    // The server says nothing about a car that does not fit, so none is sent.
+    const ride = nearestRide(wanted ?? offerIn(get()), race.cls ?? null);
+    entering = { id: race.id, before: entering?.id === race.id ? entering.before : useGarageStore.getState().build, fitted: ride };
+    fitRide(ride);
+    sendRace({ t: "race-answer", id: race.id, join, ...told(race.kind, ride) });
+  } else {
+    putBack();
+    sendRace({ t: "race-answer", id: race.id, join });
   }
-  sendRace({ t: "race-answer", id: race.id, join });
-  set({ answered: true });
+  set({ answered: true, offer: null });
 }
 
 export function leaveRace() {

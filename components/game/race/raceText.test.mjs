@@ -7,6 +7,8 @@ import { EVENTS, formatTime, listRows, popupText, clockText, eveningLine, funnyL
 const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
 const race = (racers, more = {}) => ({ id: 7, kind: 'time', route: 'full', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
 
+const s15 = { car: 's15', setup: 'drift' }, myvi = { car: 'myvi', setup: 'stock' };
+
 test('times are cut off, not rounded', () => {
   assert.deepEqual([0, 59_999, 252_690, 3_600_000].map(formatTime), ['00:00.0', '00:59.9', '04:12.6', '60:00.0']);
 });
@@ -14,12 +16,12 @@ test('times are cut off, not rounded', () => {
 test('the way to go', () => assert.deepEqual([7400, 1000, 999.6, 850.4, 0].map(toGo), ['7.4 km to go', '1.0 km to go', '1.0 km to go', '850 m to go', '0 m to go']));
 
 test('the popup says who, what, where and when', () => {
-  assert.deepEqual(popupText(race([]), 0, true), { title: 'Ali wants to race: Time attack', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
-  assert.equal(popupText(race([], { kind: 'drift' }), 500, true).title, 'Ali wants to race: Drift');
-  assert.deepEqual(popupText(race([], { kind: 'drift' }), 0, false), { title: 'Ali wants to race: Drift', text: 'Your car scores no points. Starts in 12 s', join: 'Join in the S15' });
-  assert.equal(popupText(race([]), 0, false).join, 'Join', 'any car can race the clock');
-  assert.match(popupText(race([]), 13_000, true).text, /Starts in 0 s$/);
-  assert.match(popupText(race([], { closes: 2000 }), 2 ** 32 - 3000, true).text, /Starts in 5 s$/, 'the clock starts again at 0');
+  assert.deepEqual(popupText(race([]), 0, s15, s15), { title: 'Ali wants to race: Time attack', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(race([], { kind: 'drift' }), 500, s15, s15).title, 'Ali wants to race: Drift');
+  assert.deepEqual(popupText(race([], { kind: 'drift' }), 0, myvi, s15), { title: 'Ali wants to race: Drift', text: 'Your car scores no points. Starts in 12 s', join: 'Join in the S15' });
+  assert.equal(popupText(race([]), 0, myvi, myvi).join, 'Join', 'any car can race the clock');
+  assert.match(popupText(race([]), 13_000, s15, s15).text, /Starts in 0 s$/);
+  assert.match(popupText(race([], { closes: 2000 }), 2 ** 32 - 3000, s15, s15).text, /Starts in 5 s$/, 'the clock starts again at 0');
 });
 
 test('the list says how far the others are', () => {
@@ -69,8 +71,8 @@ test('the clock stops at the finish line, before the room has heard of it', () =
 test('a pack race reads as what it is, in every car', () => {
   const pack = (racers, more) => race(racers, { kind: 'pack', route: 'loop', ...more });
   assert.equal(EVENTS.pack, 'Kelam Kabut');
-  assert.deepEqual(popupText(pack([]), 0, false), { title: 'Ali wants to race: Kelam Kabut', text: 'Once round the resort. Grab packs, use them on your friends. Starts in 12 s', join: 'Join' });
-  assert.equal(popupText(pack([], { road: 'wet' }), 0, true).text, 'Once round the resort, wet road. Grab packs, use them on your friends. Starts in 12 s');
+  assert.deepEqual(popupText(pack([]), 0, myvi, myvi), { title: 'Ali wants to race: Kelam Kabut', text: 'Once round the resort. Grab packs, use them on your friends. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(pack([], { road: 'wet' }), 0, s15, s15).text, 'Once round the resort, wet road. Grab packs, use them on your friends. Starts in 12 s');
   assert.deepEqual(clockText('pack', { elapsed: 65_000, time: null, points: 0, farthest: finishOf('loop') - 1200, finish: finishOf('loop') }), ['01:05.0', '1.2 km to go']);
   const racers = [racer(0, { outcome: 'finished', time: 521_200 }), racer(1, { outcome: 'late' })];
   assert.deepEqual(resultRows(pack(racers), 0).map(row => [row.place, row.detail]), [[1, '08:41.2'], [2, toGo(finishOf('loop') - 5000)]], 'who is still driving has a place');
@@ -85,8 +87,8 @@ test('in a pack race the referee says who is where, and no old distances are sho
 });
 
 test('an invitation to a wet race says so', () => {
-  assert.equal(popupText(race([], { road: 'wet' }), 0, true).text, 'Sempah to the resort, wet road. Starts in 12 s');
-  assert.equal(popupText(race([], { road: 'wet', kind: 'drift' }), 0, false).text, 'Your car scores no points. Wet road. Starts in 12 s');
+  assert.equal(popupText(race([], { road: 'wet' }), 0, s15, s15).text, 'Sempah to the resort, wet road. Starts in 12 s');
+  assert.equal(popupText(race([], { road: 'wet', kind: 'drift' }), 0, myvi, s15).text, 'Your car scores no points. Wet road. Starts in 12 s');
 });
 
 test('who still drives at the end of a pack race has a place, who is out has none', () => {
@@ -112,4 +114,11 @@ test('who leads the evening, from the second race on', () => {
   assert.equal(eveningLine([row('Aina', 18, 8), row('Ben', 14, 6)]), 'Aina leads the evening with 18 points.');
   assert.equal(eveningLine([row('Aina', 18, 8), row('Ben', 18, 10), row('Citra', 5, 0)]), 'Aina and Ben lead the evening with 18 points.');
   assert.equal(eveningLine([row('A', 9, 0), row('B', 9, 5), row('C', 9, 5)]), '3 drivers lead the evening with 9 points.');
+});
+
+test('an invitation names the class, and the car where it is not the own one', () => {
+  const asked = race([], { cls: 'B' }), modded = { car: 'myvi', setup: 'modded' };
+  assert.deepEqual(popupText(asked, 0, modded, modded), { title: 'Ali wants to race: Time attack, class B', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
+  assert.equal(popupText(asked, 0, myvi, modded).join, 'Join in the Myvi Modded');
+  assert.equal(popupText(asked, 0, s15, { car: 'x50', setup: 'stock' }).join, 'Join in the X50 Stock');
 });

@@ -34,13 +34,17 @@ export type RoomState = {
   /** The latest join or leave, for screen readers and the menu. */
   news: string;
   emotes: boolean;
+  /** The room's server knows classes. */
+  classes: boolean;
   nextEmote: number;
   carEmotes: Partial<Record<number, RoomEmote>>;
 };
 
 export const useRoomStore = create<RoomState>(() => ({
   status: "solo", code: null, slot: null, name: "", pingMs: null, players: [], news: "",
-  emotes: false, nextEmote: 0, carEmotes: {},
+  emotes: false, classes: false, nextEmote: 0, carEmotes: {},
 }));
 
+/** Alone no server decides about classes, so only a room can be without them. */
+export const knowsClasses = ({ status, classes }: Pick<RoomState, "status" | "classes">) => status !== "joined" || classes;
 export const inRoom = (status: RoomStatus) => status === "joined" || status === "reconnecting";

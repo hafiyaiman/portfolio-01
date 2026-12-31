@@ -39,5 +39,5 @@ export function restartRace() {
   const { race } = useRaceStore.getState();
   if (!race) return;
   leaveRace();
-  startRace(race.kind, race.route, race.road);
+  startRace(race.kind, race.route, race.road, race.cls);
 }

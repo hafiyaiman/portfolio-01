@@ -34,4 +34,5 @@ export function nearestRide(ride: Ride, cls: CarClass | null) {
   return fitting.find(({ car }) => car === ride.car) ?? fitting[0];
 }
 export const rideOf = ({ car, setups }: Build): Ride => ({ car, setup: setups[car] });
+export const sameRide = (a: Ride, b: Ride) => a.car === b.car && a.setup === b.setup;
 export const rideText = (ride: Ride) => `${classOf(ride)} ${pointsOf(ride)}`;

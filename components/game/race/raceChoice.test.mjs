@@ -14,13 +14,13 @@ const { useStage } = await import('../ui/stageStore.ts');
 const { backScreen, closeScreens, openScreen, useMenu } = await import('../ui/menuStore.ts');
 const { useRaceStore } = await import('./useRaceStore.ts');
 const { useWeatherStore } = await import('../weather/useWeatherStore.ts');
-const { openRace, shownCar, startChosen, turnCar, useRaceChoice } = await import('./raceChoice.ts');
+const { chooseClass, openRace, setupsShown, shownCar, shownClass, shownRide, startChosen, turnCar, turnSetup, useRaceChoice } = await import('./raceChoice.ts');
 
 const choice = () => useRaceChoice.getState(), build = () => useGarageStore.getState().build, race = () => useRaceStore.getState().race;
 const mine = { ...DEFAULT_BUILD, car: 'myvi', paint: '#123456', setups: { ...DEFAULT_BUILD.setups, s15: 'stock' } };
 test.beforeEach(() => {
   useGarageStore.setState({ build: mine });
-  useRoomStore.setState({ status: 'solo' });
+  useRoomStore.setState({ status: 'solo', classes: false });
   useRaceStore.setState({ race: null, own: null, resultOpen: false });
   useStage.setState({ stage: 'drive', wish: null });
   useGameStore.setState({ paused: true });
@@ -83,16 +83,16 @@ test('the same car is not built again', () => {
 
 test('from Home the road comes first', () => {
   useStage.setState({ stage: 'start' });
-  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'sprint'), 'started');
+  assert.equal(startChosen({ kind: 'time', car: 'saga', setup: 'modded', cls: null }, 'sprint'), 'started');
   assert.deepEqual([useStage.getState().stage, build().car, race().route, useMenu.getState().stack], ['drive', 'saga', 'sprint', []]);
 });
 
 test('a race that cannot start changes nothing', () => {
   useRoomStore.setState({ status: 'reconnecting' });
-  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'full'), 'offline');
+  assert.equal(startChosen({ kind: 'time', car: 'saga', setup: 'modded', cls: null }, 'full'), 'offline');
   useRoomStore.setState({ status: 'joined' });
   useRaceStore.setState({ race: { id: 3, kind: 'time', route: 'full', phase: 'racing', racers: [] } });
-  assert.equal(startChosen({ kind: 'time', car: 'saga' }, 'full'), 'busy');
+  assert.equal(startChosen({ kind: 'time', car: 'saga', setup: 'modded', cls: null }, 'full'), 'busy');
   assert.deepEqual([build(), useGameStore.getState().paused, useMenu.getState().stack], [mine, true, ['race']]);
 });
 
@@ -123,11 +123,11 @@ test('real rain makes it wet too, for as long as the road is', () => {
 });
 
 test('the chosen road goes along, from the road and from Home', () => {
-  startChosen({ kind: 'time', car: 'myvi', road: 'wet' }, 'full');
+  startChosen({ kind: 'time', car: 'myvi', setup: 'modded', road: 'wet', cls: null }, 'full');
   assert.equal(race().road, 'wet');
   useRaceStore.setState({ race: null, own: null });
   useStage.setState({ stage: 'start' });
-  startChosen({ kind: 'time', car: 'myvi', road: 'wet' }, 'half');
+  startChosen({ kind: 'time', car: 'myvi', setup: 'modded', road: 'wet', cls: null }, 'half');
   assert.deepEqual([race().route, race().road], ['half', 'wet']);
 });
 
@@ -142,4 +142,100 @@ test('Kelam Kabut opens on its own screen in Fun Play, and Race never on it', ()
   useRaceChoice.setState({ kind: 'drift' });
   openRace();
   assert.equal(choice().kind, 'drift', 'the event last driven');
+});
+
+const ride = () => { const { car, setup } = choice(); return [car, setup]; };
+
+test('a class brings the nearest car that fits, and Open brings back the own one', () => {
+  assert.deepEqual([ride(), choice().cls], [['myvi', 'modded'], null]);
+  chooseClass('C');
+  assert.deepEqual([ride(), choice().cls], [['myvi', 'stock'], 'C']);
+  chooseClass(null);
+  assert.deepEqual([ride(), choice().cls], [['myvi', 'modded'], null]);
+  assert.equal(build(), mine, 'nothing counts before Start race');
+});
+
+test('a look at the other classes does not lose the car', () => {
+  const seen = ['S', 'A', 'B', 'C', 'B'].map(cls => { chooseClass(cls); return ride().join(' '); });
+  assert.deepEqual(seen, ['s15 modded', 's15 drift', 'myvi modded', 'myvi stock', 'myvi modded']);
+  while (choice().car !== 'saga') turnCar(1);
+  chooseClass('A');
+  chooseClass('B');
+  assert.deepEqual(ride(), ['saga', 'modded'], 'the one chosen last');
+  chooseClass('S');
+  chooseClass(null);
+  assert.deepEqual(ride(), ['saga', 'modded'], 'open to all brings it back too');
+});
+
+test('cars and setups turn through those of the class only', () => {
+  chooseClass('S');
+  const seen = Array.from({ length: 4 }, () => { const now = ride(); turnCar(1); return now.join(' '); });
+  assert.deepEqual([...new Set(seen)].sort(), ['civic modded', 's15 modded']);
+  assert.deepEqual(setupsShown(choice()), ['modded']);
+  turnSetup(1);
+  assert.equal(choice().setup, 'modded');
+  turnCar(-1);
+  assert.deepEqual([...new Set(seen)].includes(ride().join(' ')), true);
+});
+
+test('in Open each car comes with its own setup, and every setup can be chosen', () => {
+  while (choice().car !== 's15') turnCar(1);
+  assert.equal(choice().setup, 'stock', 'as it was last built');
+  const seen = Array.from({ length: 3 }, () => { turnSetup(1); return choice().setup; });
+  assert.deepEqual(seen, ['modded', 'drift', 'stock']);
+  turnSetup(-1);
+  assert.equal(choice().setup, 'drift');
+});
+
+test('a drift race has no class and its own choice of setup', () => {
+  chooseClass('C');
+  useRaceChoice.setState({ kind: 'drift' });
+  assert.deepEqual([shownClass(choice()), shownRide(choice())], [null, { car: 's15', setup: 'stock' }]);
+  turnSetup(1);
+  assert.deepEqual(shownRide(choice()), { car: 's15', setup: 'modded' });
+  useRaceChoice.setState({ kind: 'time' });
+  assert.deepEqual([shownClass(choice()), ride()], ['C', ['myvi', 'stock']]);
+  useRaceChoice.setState({ kind: 'drift' });
+  startChosen(choice(), 'full');
+  assert.deepEqual([build().car, build().setups.s15, race().cls], ['s15', 'modded', undefined]);
+});
+
+test('car, setup and class go along, from the road and from Home', () => {
+  chooseClass('C');
+  const { resetId } = useGameStore.getState();
+  assert.equal(startChosen(choice(), 'full'), 'started');
+  assert.deepEqual([build().car, build().setups.myvi, race().cls, useGameStore.getState().resetId], ['myvi', 'stock', 'C', resetId + 1]);
+  useRaceStore.setState({ race: null, own: null });
+  useGarageStore.setState({ build: mine });
+  useStage.setState({ stage: 'start' });
+  assert.equal(startChosen(choice(), 'half'), 'started');
+  assert.deepEqual([build().car, build().setups.myvi, race().cls, race().route], ['myvi', 'stock', 'C', 'half']);
+});
+
+test('in a room the class waits with the race until the road is there', () => {
+  useRoomStore.setState({ status: 'joined', classes: true });
+  useStage.setState({ stage: 'start' });
+  chooseClass('A');
+  startChosen(choice(), 'half');
+  assert.equal(useStage.getState().wish.cls, 'A');
+});
+
+test('a room that knows no classes has open races only', () => {
+  chooseClass('C');
+  useRoomStore.setState({ status: 'joined', classes: false });
+  assert.equal(shownClass(choice()), null);
+  startChosen(choice(), 'half');
+  useStage.setState({ stage: 'start' });
+  startChosen(choice(), 'half');
+  assert.equal('cls' in useStage.getState().wish, false);
+});
+
+test('Race opens for all, or for the class of the race just driven', () => {
+  chooseClass('B');
+  openRace();
+  assert.equal(choice().cls, null);
+  openRace({ cls: 'C' });
+  assert.deepEqual([choice().cls, ride()], ['C', ['myvi', 'stock']]);
+  openRace({ kind: 'drift', cls: 'C' });
+  assert.equal(choice().cls, null);
 });

@@ -10,6 +10,7 @@ import { useMenuKeys } from "../ui/useMenuKeys";
 import menu from "../ui/menu.module.css";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, LIVERIES, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
+import { FIXED, saveBuild } from "./changeCar";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { WorkshopScene } from "./WorkshopScene";
@@ -50,7 +51,7 @@ type Page = Category | "car" | "setup" | "paint" | "livery" | "plate";
 export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => void; onDrive: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
-  const [page, setPage] = useState<Page>("car");
+  const [page, setPage] = useState<Page>("car"), [notice, setNotice] = useState("");
   // The player's own colour stays here while another paint is looked at.
   const [mixing, setMixing] = useState(() => !PAINTS.some(({ color }) => color === build.paint));
   const [mix, setMix] = useState<Mix | null>(() => mixing ? mixOf(build.paint) : null);
@@ -86,7 +87,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }));
   };
   const save = () => {
-    useGarageStore.getState().save(build);
+    if (!saveBuild(build)) return setNotice(FIXED);
     (driving ? onDrive : onLeave)();
   };
   return <section ref={root} role="dialog" aria-modal="true" aria-label="Workshop" className={`${menu.theme} ${styles.shop}`}>
@@ -105,6 +106,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
+        {notice && <p role="alert" className={`${menu.note} ${styles.refused}`}>{notice}</p>}
         <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={defaults}>Original build</button>
         <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={save}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>
