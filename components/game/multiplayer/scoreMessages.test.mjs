@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseClientMessage, parseServerMessage, PROTOCOL } from './protocol.ts';
-import { parseListReply, parseScoreNews, parseScoreRequest } from './scoreMessages.ts';
+import { parseAwasReply, parseListReply, parseScoreNews, parseScoreRequest } from './scoreMessages.ts';
 
 const key = 'k'.repeat(24), run = 'abcdefghjkmn';
 const read = value => parseScoreRequest(JSON.stringify(value));
@@ -73,4 +73,13 @@ test('the road is dry unless a page says wet', () => {
   assert.equal(parseListReply({ global: lists, shown: true, road: 'wet' }).road, 'wet');
   assert.equal('road' in parseListReply({ global: lists, shown: true }), false, 'an older server');
   assert.equal(parseListReply({ global: lists, shown: true, road: 'snow' }), null);
+});
+
+test('a speed at an AWAS camera, and the list of them', () => {
+  assert.deepEqual(read({ t: 'awas', key, name: ' Ali ', car: 'myvi', kmh: 142.3 }), { t: 'awas', key, name: 'Ali', car: 'myvi', kmh: 142.3 });
+  for (const bad of [{ kmh: -5 }, { kmh: '142' }, { kmh: null }, { car: 'tank' }, { name: '' }, { key: 'x' }]) assert.equal(read({ t: 'awas', key, name: 'Ali', car: 'myvi', kmh: 142.3, ...bad }), null, JSON.stringify(bad));
+  assert.deepEqual(read({ t: 'awas-list', key }), { t: 'awas-list', key });
+  const reply = { speeds: { rows: [], own: null, of: 0 }, shown: true };
+  assert.deepEqual(parseAwasReply(reply), reply);
+  for (const bad of [null, {}, { shown: true }, { speeds: { rows: [{}], own: null }, shown: true }]) assert.equal(parseAwasReply(bad), null);
 });

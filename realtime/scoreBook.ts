@@ -2,7 +2,8 @@ import type { CarId } from "../components/game/garage/catalog.ts";
 import { newId } from "../components/game/multiplayer/protocol.ts";
 import type { ScoredKind, Road } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, BOARDS, finishOf, kindOf, roadOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
-import type { ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
+import type { AwasReply, ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
+import { believable } from "../components/game/awas/awasRule.ts";
 import { possible, soonest } from "./scoreRules.ts";
 
 /** Runs one statement and returns its rows. */
@@ -29,6 +30,15 @@ type Kept = Result & { kind: BoardId };
 
 const emptyBoards = () => Object.fromEntries(BOARDS.map(board => [board, [] as Result[]])) as Record<BoardId, Result[]>;
 const isBetter = (board: BoardId, a: number, b: number) => (kindOf(board) === "time" ? a < b : a > b);
+
+const rowOf = ({ key, number, name, car, result }: Result, i: number, viewer: string): ScoreRow => ({ place: i + 1, name, number, car, result, ...(key === viewer && { you: true as const }) });
+
+/** The first rows of a list that is in order, and those around the viewer. */
+function listFor(viewer: string, seen: Result[], shown: number): ScoreList {
+  const at = seen.findIndex(({ key }) => key === viewer);
+  const from = at - AROUND, near = at >= shown && { near: seen.slice(from, at + AROUND + 1).map((entry, i) => rowOf(entry, from + i, viewer)) };
+  return { rows: seen.slice(0, shown).map((entry, i) => rowOf(entry, i, viewer)), own: at >= shown ? rowOf(seen[at], at, viewer) : null, of: seen.length, ...near };
+}
 
 /** The best result of each player, over all cars and in each car, for both kinds of race on every route. The column `kind` holds the BoardId. The order is kept in memory, so looking costs no storage. */
 export class ResultTable {
@@ -102,10 +112,7 @@ export class ResultTable {
   lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId, road: Road = "dry"): ScoreLists {
     const list = (kind: BoardId): ScoreList => {
       const all = inCar ? this.inCars[kind].filter(({ car }) => car === inCar) : this.order[kind], seen = hidden ? all.filter(({ key }) => !hidden(key)) : all;
-      const row = ({ key, number, name, car, result }: Result, i: number): ScoreRow => ({ place: i + 1, name, number, car, result, ...(key === viewer && { you: true as const }) });
-      const at = seen.findIndex(({ key }) => key === viewer);
-      const from = at - AROUND, near = at >= shown && { near: seen.slice(from, at + AROUND + 1).map((entry, i) => row(entry, from + i)) };
-      return { rows: seen.slice(0, shown).map(row), own: at >= shown ? row(seen[at], at) : null, of: seen.length, ...near };
+      return listFor(viewer, seen, shown);
     };
     return { time: list(boardOf("time", route, road)), drift: list(boardOf("drift", route, road)) };
   }
@@ -143,6 +150,34 @@ export class ResultTable {
   }
 }
 
+type Speed = Pick<Result, "key" | "car" | "result" | "at">;
+/** The top speed of each player at the AWAS cameras, the fastest first. Names are those of the players and so never old. */
+class SpeedTable {
+  private readonly sql: Sql;
+  private order: Speed[];
+
+  constructor(sql: Sql) {
+    this.sql = sql;
+    sql("CREATE TABLE IF NOT EXISTS speeds (key TEXT PRIMARY KEY, car TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID");
+    this.order = sql<Speed>("SELECT key, car, result, at FROM speeds ORDER BY result DESC, at");
+  }
+
+  put(next: Speed): { best: number; improved: boolean } {
+    const old = this.order.find(({ key }) => key === next.key);
+    if (old && old.result >= next.result) return { best: old.result, improved: false };
+    this.order = [...this.order.filter(entry => entry !== old), next].sort((a, b) => b.result - a.result || a.at - b.at);
+    this.sql("INSERT OR REPLACE INTO speeds (key, car, result, at) VALUES (?, ?, ?, ?)", next.key, next.car, next.result, next.at);
+    return { best: next.result, improved: true };
+  }
+
+  all(): readonly Speed[] { return this.order; }
+
+  remove(key: string) {
+    this.order = this.order.filter(entry => entry.key !== key);
+    this.sql("DELETE FROM speeds WHERE key = ?", key);
+  }
+}
+
 type Player = { key: string; number: number; name: string; hidden: number; blocked: number };
 type Run = { key: string; id: string; kind: BoardId; car: CarId; began: number; metres: number; points: number; at: number; fair: number };
 type OwnerReply = { done: boolean; time: ScoreRow[]; drift: ScoreRow[]; blocked: { number: number; name: string }[] };
@@ -152,6 +187,7 @@ export class ScoreBook {
   private readonly sql: Sql;
   private readonly random: () => number;
   private readonly results: ResultTable;
+  private readonly speeds: SpeedTable;
   private readonly players = new Map<string, Player>();
   private swept = -Infinity;
   private readonly hidden = (key: string) => !!this.players.get(key)?.hidden;
@@ -163,6 +199,7 @@ export class ScoreBook {
     sql("CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, car TEXT NOT NULL, began INTEGER NOT NULL, metres REAL NOT NULL, points REAL NOT NULL, at INTEGER NOT NULL, fair INTEGER NOT NULL) WITHOUT ROWID");
     for (const player of sql<Player>("SELECT key, number, name, hidden, blocked FROM players")) this.players.set(player.key, player);
     this.results = new ResultTable(sql);
+    this.speeds = new SpeedTable(sql);
   }
 
   list(key: string, route: RouteId = "full", car?: CarId, road: Road = "dry"): ListReply {
@@ -224,11 +261,30 @@ export class ScoreBook {
     return { number, blocked: false, standing: player.hidden ? null : { ...standing, place: this.results.placeOf(board, key, this.hidden) } };
   }
 
+  private fastest(): Result[] {
+    return this.speeds.all().filter(({ key }) => !this.hidden(key)).map(speed => { const { name, number } = this.playerOf(speed.key); return { ...speed, name, number }; });
+  }
+
+  awasList(key: string): AwasReply {
+    return { speeds: listFor(key, this.fastest(), SHOWN), shown: !this.hidden(key) };
+  }
+
+  /** A speed that a camera has caught. The server cannot see the car, so it only refuses what no car can do. */
+  awas(key: string, name: string, car: CarId, kmh: number, now: number): ScoreNews {
+    if (!believable(car, kmh)) return { counted: false, why: "unchecked" };
+    const player = { ...this.playerOf(key), name };
+    if (player.blocked) return { counted: false, why: "blocked" };
+    this.change(player);
+    const kept = this.speeds.put({ key, car, result: Math.round(kmh * 10) / 10, at: now });
+    return { counted: true, global: player.hidden ? null : { ...kept, place: this.fastest().findIndex(entry => entry.key === key) + 1 }, room: null };
+  }
+
   owner({ route = "full", road = "dry", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: ScoredKind; route?: RouteId; road?: Road }): OwnerReply {
     const player = [...this.players.values()].find(({ number }) => number === request.number);
     if (player) {
       if (request.act === "block" || request.act === "unblock") this.change({ ...player, blocked: request.act === "block" ? 1 : 0 });
       if (request.act === "block" || request.act === "remove") this.results.remove(player.key, request.act === "remove" && request.kind ? boardOf(request.kind, route, road) : undefined);
+      if (request.act === "block" || (request.act === "remove" && !request.kind)) this.speeds.remove(player.key);
     }
     const { time, drift } = this.results.lists("", undefined, Infinity, route, undefined, road);
     return {

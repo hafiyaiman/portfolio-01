@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { SamanScreen } from "../awas/SamanScreen";
 import { CarScreen } from "../garage/CarScreen";
 import { HuntScreen } from "../hunt/HuntScreen";
 import { PackScreen } from "../packs/PackScreen";
@@ -27,6 +28,7 @@ export function MenuScreens({ root }: { root: ReactNode }) {
     case "friends": return <FriendsScreen onBack={backScreen} />;
     case "settings": return <SettingsScreen onBack={backScreen} />;
     case "leaderboard": return <LeaderboardScreen onBack={backScreen} />;
+    case "saman": return <SamanScreen onBack={backScreen} />;
     case "restart": return <RestartSign onBack={backScreen} />;
     case "leave": return <LeaveSign onBack={backScreen} />;
     default: return root;

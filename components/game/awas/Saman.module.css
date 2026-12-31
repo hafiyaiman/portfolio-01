@@ -1,0 +1,32 @@
+/* One flash of the camera, once, and none for who wants less motion. */
+.flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; animation: flash 260ms ease-out; }
+@keyframes flash { from { opacity: .55; } }
+
+/* While driving: under the drift points, where the toll is named. */
+.notice { position: absolute; top: 128px; left: 50%; translate: -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: min(460px, 100% - 24px); text-align: center; }
+.notice p { margin: 0; text-shadow: var(--edge); }
+.caught { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; font-size: 24px; font-weight: 700; font-style: italic; line-height: 1.2; color: var(--pick); }
+.caught b { color: #fff; font-variant-numeric: tabular-nums; }
+.line { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.notice .see { pointer-events: auto; text-shadow: none; touch-action: manipulation; }
+
+/* The screen */
+.screen { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; gap: 14px; }
+.frame { display: grid; place-items: center; min-width: 0; min-height: 200px; border: 1px solid var(--line); border-radius: 7px; background: var(--ink-deep); }
+.frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(66dvh, 720px); border-radius: 6px; -webkit-touch-callout: default; }
+.frame p { margin: 0; padding: 20px; font-size: var(--size-body); color: var(--soft); text-align: center; text-wrap: balance; }
+.speed { margin: 0 0 6px; font: 400 clamp(46px, 8dvh, 76px)/1 var(--display); color: var(--pick); font-variant-numeric: tabular-nums; }
+.speed small { font: 700 .34em/1 var(--font-text), Arial, sans-serif; color: var(--text); }
+.actions { display: grid; gap: 9px; margin: 14px 0 8px; }
+.actions a { text-decoration: none; }
+
+@media (max-width: 720px) and (orientation: portrait) { .screen { grid-template-columns: minmax(0, 1fr); } }
+@media (max-height: 480px) {
+  .notice { top: 64px; max-width: 300px; gap: 5px; }
+  .notice .hint { display: none; }
+  .caught { font-size: 17px; }
+  .line { font-size: 13px; }
+  .notice .see { min-height: 44px; padding: 6px 16px; font-size: 15px; }
+}
+@media (max-height: 480px) { .frame { min-height: 120px; } .frame img { max-height: 62dvh; } .actions { gap: 6px; margin-top: 8px; } }
+@media (prefers-reduced-motion: reduce) { .flash { display: none; } }

@@ -8,6 +8,7 @@ import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
 import { carOf } from "./garage/cars";
 import { useGarageStore } from "./garage/useGarageStore";
+import { AwasCameras } from "./awas/AwasCameras";
 import { RoadBillboards } from "./environment/RoadBillboards";
 import { CableCars } from "./environment/CableCars";
 import { RoofCircuit } from "./environment/RoofCircuit";
@@ -94,6 +95,7 @@ export default function GameCanvas() {
           <RoofCircuit />
           <CableCars />
           <RoadBillboards />
+          <AwasCameras />
           <FinishLine />
           <PackField />
           <Memorials />
