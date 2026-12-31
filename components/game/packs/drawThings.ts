@@ -145,7 +145,7 @@ export function createThings(ground: Texture) {
   glasses.renderOrder = 1;
   glasses.castShadow = monkeys.castShadow = true;
   return {
-    spills, glasses, monkeys, durians, dummy, wheels, mark, bank, shiny: [wet, clear],
+    spills, glasses, monkeys, durians, dummy, wheels, mark, bank, shiny: [wet, clear], simple: { wet, clear, fur, thorny, painted, worn },
     dispose() {
       for (const mesh of [spills, glasses, monkeys, dummy, wheels]) { mesh.geometry.dispose(); mesh.dispose(); }
       durians.geometry.dispose(); durians.dispose(); mark.geometry.dispose();
@@ -165,6 +165,19 @@ function shown(...meshes: Instances[]) {
   }
 }
 
+/** How each spill lies on the road, by its number. It never moves, so the road is asked once. */
+const beds = new Map<number, { x: number; z: number; at: Vector3; turn: Quaternion }>();
+function bedOf(id: number, x: number, z: number) {
+  let bed = beds.get(id);
+  // Numbers begin again with each race.
+  if (bed?.x !== x || bed.z !== z) {
+    if (beds.size >= 2 * MOST_SPILLS) beds.clear();
+    turn.setFromUnitVectors(UP, upFrom(x, z, 1.4)).multiply(yaw.setFromAxisAngle(UP, id * 2.4));
+    beds.set(id, (bed = { x, z, at: new Vector3(x, height(x, z), z).addScaledVector(up, 0.012), turn: turn.clone() }));
+  }
+  return bed;
+}
+
 /** Spilled tea on the road, each with its glass. */
 export function drawSpills({ spills, glasses }: Things, eye: Vector3) {
   const now = packNow();
@@ -174,8 +187,9 @@ export function drawSpills({ spills, glasses }: Things, eye: Vector3) {
     if (left <= 0 || spills.count === MOST_SPILLS || Math.hypot(x - eye.x, z - eye.z) > SEEN) continue;
     const share = spring(Math.min(1, Math.max(0, age) / RUNS_OUT)) * Math.min(1, left / DRIES);
     if (share < 0.01) continue;
-    turn.setFromUnitVectors(UP, upFrom(x, z, 1.4)).multiply(yaw.setFromAxisAngle(UP, id * 2.4));
-    place.set(x, height(x, z), z).addScaledVector(up, 0.012);
+    const bed = bedOf(id, x, z);
+    turn.copy(bed.turn);
+    place.copy(bed.at);
     spills.setMatrixAt(spills.count++, matrix.compose(place, turn, size.set(share, 1, share)));
     place.add(ahead.set(0.45, 0, 0.35).applyQuaternion(turn));
     glasses.setMatrixAt(glasses.count++, matrix.compose(place, turn, size.setScalar(Math.max(0.01, share) * 1.3)));
@@ -257,18 +271,37 @@ export function drawMist({ bank }: Things, air: Color | null, seconds: number, s
   bank.end(air);
 }
 
+/** Metres between two rows of the mark. They stay on the road while it moves on, so each is laid once. */
+const MARK_STEP = (MARK.behind + MARK.before) / (MARK.along - 1);
+const rows = new Map<number, { aside: number; at: Vector3 }[]>();
+let rowsAcross = NaN;
+function rowOf(row: number, across: number) {
+  if (rowsAcross !== across || rows.size > 4 * MARK.along) rows.clear();
+  rowsAcross = across;
+  let laid = rows.get(row);
+  if (!laid) {
+    const { point, tangent } = spotOf({ metres: row * MARK_STEP, across });
+    side.set(tangent.z, 0, -tangent.x).normalize();
+    laid = Array.from({ length: MARK.across + 1 }, (_, k) => {
+      const aside = Math.min(EDGE, Math.max(-EDGE, across + (k / MARK.across * 2 - 1) * PACK.durianReach)) - across, x = point.x + side.x * aside, z = point.z + side.z * aside;
+      return { aside, at: new Vector3(x, height(x, z) + 0.015, z) };
+    });
+    rows.set(row, laid);
+  }
+  return laid;
+}
+
 /** Lays the mark on the road round the target, as wide as the durian reaches. Its paint stays where it is while the car drives over it. */
 function layMark(mark: Mesh, { metres, across }: RoadPlace, share: number) {
   const { position, uv, color } = mark.geometry.attributes, long = MARK.behind + MARK.before, first = Math.floor((metres - MARK.behind) / MARK_LONG) * MARK_LONG;
+  const from = Math.floor((metres - MARK.behind) / MARK_STEP);
   for (let i = 0, at = 0; i <= MARK.along; i++) {
-    const along = i / MARK.along * long, where = metres - MARK.behind + along, { point, tangent } = spotOf({ metres: where, across });
-    side.set(tangent.z, 0, -tangent.x).normalize();
-    const seen = share * Math.min(1, along / MARK_FADES, (long - along) / MARK_FADES);
-    for (let k = 0; k <= MARK.across; k++, at++) {
-      const aside = Math.min(EDGE, Math.max(-EDGE, across + (k / MARK.across * 2 - 1) * PACK.durianReach)) - across, x = point.x + side.x * aside, z = point.z + side.z * aside;
-      position.setXYZ(at, x, height(x, z) + 0.015, z);
+    const where = (from + i) * MARK_STEP, along = where - metres + MARK.behind;
+    const seen = share * Math.max(0, Math.min(1, along / MARK_FADES, (long - along) / MARK_FADES));
+    for (const { aside, at: spot } of rowOf(from + i, across)) {
+      position.setXYZ(at, spot.x, spot.y, spot.z);
       uv.setXY(at, (aside / PACK.durianReach + 1) / 2, (where - first) / MARK_LONG);
-      color.setW(at, seen);
+      color.setW(at++, seen);
     }
   }
   position.needsUpdate = uv.needsUpdate = color.needsUpdate = true;

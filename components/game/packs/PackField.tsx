@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { Color, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, TextureLoader, Vector3, type BufferGeometry, type Camera, type Material, type Scene, type Texture } from "three";
 import { routeFrame } from "../environment/route";
 import { roadSurfaceHeightAt } from "../environment/track";
 import { borrowSky, returnSky, useDaylightStep } from "../graphics/Lighting";
+import { isPlain, setPlain } from "../graphics/plainShading";
+import { useQuality } from "../graphics/useGraphicsStore";
 import { useReducedMotion } from "../graphics/useReducedMotion";
 import { weatherLit } from "../graphics/weathering";
 import { MAX_PLAYERS } from "../multiplayer/protocol";
@@ -58,6 +60,8 @@ function createParts(ground: Texture) {
   tins.name = "Packs"; umbrellas.name = "Umbrellas";
   return {
     tins, umbrellas, halo, pool, shiny: [tin, frame],
+    // Not the metal, which is black without the sky in it.
+    simple: { cloth },
     dispose() {
       for (const mesh of [tins, umbrellas, halo, pool]) { mesh.geometry.dispose(); mesh.dispose(); }
       for (const one of [tin, frame, cloth, map, surface, batik, light, halo.material as Material, pool.material as Material]) one.dispose();
@@ -104,13 +108,13 @@ function makeRoom(mesh: InstancedMesh) {
 type Parts = ReturnType<typeof createParts>;
 type Box = ReturnType<typeof placesOfPacks>[number];
 
-function drawPacks({ tins, halo, pool }: Parts, boxes: Box[], { position: eye, quaternion: facing }: Camera, seconds: number, dt: number) {
+function drawPacks({ tins, halo, pool }: Parts, boxes: Box[], { position: eye, quaternion: facing }: Camera, seconds: number, dt: number, far: number) {
   const view = ownPacks(), now = packNow();
   tins.count = halo.count = pool.count = 0;
   turn.setFromAxisAngle(UP, seconds / TURN_SECONDS * Math.PI * 2);
   for (const box of boxes) {
     const away = box.place.distanceTo(eye);
-    if (away > SEEN) continue;
+    if (away > far) continue;
     const phase = boxPhase(view?.taken.find(taken => taken.row === box.row && taken.box === box.box) ?? null, openedAt(box.row, box.box), now);
     box.grown = phase === 1 ? 0 : phase > 0 ? 1 : Math.min(1, box.grown + dt / GROWS);
     if (box.grown === 0) continue;
@@ -172,8 +176,10 @@ function reflect({ shiny }: { shiny: MeshStandardMaterial[] }, sky: Texture) {
 /** The packs on the road and what comes out of them. Nothing collides with them. */
 function Field() {
   const ground = useLoader(TextureLoader, GROUND_TEXTURE), three = useThree(state => state.get), step = useDaylightStep();
-  const still = useReducedMotion(), things = useMemo(() => createThings(ground), [ground]);
+  const still = useReducedMotion(), quality = useQuality(), plain = isPlain(quality), far = Math.min(SEEN, quality.viewDistance), things = useMemo(() => createThings(ground), [ground]);
   const parts = useMemo(() => createParts(ground), [ground]), boxes = useMemo(() => placesOfPacks(), []), open = useRef(new Map<number, number>());
+  // Before they are made ready below.
+  useLayoutEffect(() => setPlain({ ...parts.simple, ...things.simple }, plain), [parts, things, plain]);
   useEffect(() => {
     const sky = borrowSky(three().gl, step);
     reflect(parts, sky.target.texture);
@@ -188,7 +194,7 @@ function Field() {
     return () => { parts.dispose(); things.dispose(); };
   }, [parts, things, three]);
   useFrame(({ camera, clock, scene }, dt) => {
-    drawPacks(parts, boxes, camera, clock.elapsedTime, dt);
+    drawPacks(parts, boxes, camera, clock.elapsedTime, dt, far);
     drawUmbrellas(parts.umbrellas, open.current, dt);
     drawThings(things, parts, camera, scene, clock.elapsedTime, still);
     // After the cars have their places (-2.6 and -2.5), before the camera (-2).

@@ -1,5 +1,5 @@
-import { routeFrame } from "../environment/route.ts";
 import { FINISH_METRES, LAP_START, LOOP_METRES, progressNear } from "../multiplayer/raceRoutes.ts";
+import { frameAt } from "./loopPlace.ts";
 
 type Point = { x: number; z: number };
 
@@ -8,7 +8,7 @@ export function packPlace(distance: number, { x, z }: Point, farthest: number): 
   if (distance < FINISH_METRES) return null;
   let at = distance, across = 0;
   for (let i = 0; i < 3; i++) {
-    const { point, tangent: t, right } = routeFrame(at), dx = x - point.x, dz = z - point.z;
+    const { point, tangent: t, right } = frameAt(at - FINISH_METRES), dx = x - point.x, dz = z - point.z;
     at += (dx * t.x + dz * t.z) / Math.hypot(t.x, t.z);
     // Back over the place where the loop closes.
     if (at < FINISH_METRES) at += LOOP_METRES;
