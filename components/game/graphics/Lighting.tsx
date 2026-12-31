@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import {
   Color,
   CubeCamera,
+  CubeUVReflectionMapping,
   DataTexture,
   DirectionalLight,
   EquirectangularReflectionMapping,
@@ -21,11 +22,11 @@ import {
   PMREMGenerator,
   RepeatWrapping,
   SRGBColorSpace,
+  Texture,
   Vector3,
   WebGLCubeRenderTarget,
   type Camera,
   type Scene as ThreeScene,
-  type Texture,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from "three";
@@ -51,6 +52,7 @@ import {
   GROUND_LIGHT,
   pavementHeightAt,
   placeBlob,
+  REFLECTION_LAYER,
   REFLECTIONS,
   SHADOWS,
   SKY,
@@ -63,11 +65,12 @@ import {
 import { Mist } from "./Mist";
 import { daylight, daylightStep, nightUniforms } from "./nightLights";
 import { StreetLamps } from "./StreetLamps";
+import { useRehearsal, type Part } from "./rehearsal";
 import { Rain } from "./Rain";
 import { sunlight, turnSun } from "./sunlight";
 import { wetAir, wetUniforms } from "./wetRoad";
-import { createSkyUniforms, REFLECTION_LAYER, Ridges, Sky, type SkyUniforms } from "./Sky";
-import { useQuality } from "./useGraphicsStore";
+import { createSkyUniforms, Ridges, Sky, type SkyUniforms } from "./Sky";
+import { useGraphicsStore, useQuality } from "./useGraphicsStore";
 import { useReducedMotion } from "./useReducedMotion";
 
 // The haze fills what lies beyond; on curved paint the difference does not show.
@@ -237,6 +240,13 @@ function Sun({ light: ref, shadow, anchor }: { light: RefObject<DirectionalLight
   const [target] = useState(() => new Object3D());
   const scratch = useRef(new Vector3());
   const invalidate = useThree(state => state.invalidate);
+  // Every lit shader depends on whether the sun has a shadow map.
+  const rehearse = useCallback<Part>(({ shadows }) => {
+    const light = ref.current, cast = light?.castShadow ?? false;
+    if (light) light.castShadow = SHADOWS[shadows].method === "sun";
+    return () => { if (light) light.castShadow = cast; };
+  }, [ref]);
+  useRehearsal(rehearse);
 
   useLayoutEffect(() => {
     const light = ref.current;
@@ -341,13 +351,18 @@ function publish(texture: Texture | null) {
 class LiveReflection {
   private readonly cube: WebGLCubeRenderTarget;
   private readonly camera: CubeCamera;
-  private readonly next: ReturnType<typeof createFaceSchedule>;
+  private next: ReturnType<typeof createFaceSchedule>;
   private filtered: WebGLRenderTarget | null = null;
 
-  constructor(size: number, everyFrames: number) {
+  constructor(size: number) {
     this.cube = new WebGLCubeRenderTarget(size, { type: HalfFloatType });
     this.camera = new CubeCamera(0.1, REFLECTION_FAR, this.cube);
     this.camera.layers.set(REFLECTION_LAYER);
+    this.next = createFaceSchedule(1);
+  }
+
+  /** Starts a new cube. The last complete one stays meanwhile. */
+  pace(everyFrames: number) {
     this.next = createFaceSchedule(everyFrames);
   }
 
@@ -407,7 +422,7 @@ export function useDaylightStep() {
 }
 
 function filteredSky(generator: PMREMGenerator) {
-  const sky = new DataTexture(skyPixels(256, 128, daylight, sunlight.direction), 256, 128);
+  const sky = new DataTexture(skyPixels(4 * SKY_SIZE, 2 * SKY_SIZE, daylight, sunlight.direction), 4 * SKY_SIZE, 2 * SKY_SIZE);
   sky.mapping = EquirectangularReflectionMapping;
   sky.colorSpace = SRGBColorSpace;
   sky.wrapS = RepeatWrapping;
@@ -442,6 +457,23 @@ export function returnSky(sky: ReturnType<typeof borrowSky>) {
   shared.target = null;
 }
 
+/** Shaders depend on the height of a filtered picture, not on what is in it. */
+function pictureOf(size: number) {
+  const picture = new Texture({ width: 3 * size, height: 4 * size });
+  picture.mapping = CubeUVReflectionMapping;
+  return picture;
+}
+const heightOf = ({ image }: Texture) => (image as { height: number }).height;
+const SKY_SIZE = 64;
+const fixedSky = pictureOf(SKY_SIZE);
+/** The cars will reflect the fixed sky where there is no live reflection. */
+const rehearseSky: Part = ({ reflections }) => {
+  const { texture } = carEnvironment;
+  if (REFLECTIONS[reflections] || !texture || heightOf(texture) === heightOf(fixedSky)) return () => {};
+  publish(fixedSky);
+  return () => publish(texture);
+};
+
 function Reflections({ sun, option, anchor, waiting }: {
   sun: RefObject<DirectionalLight | null>;
   option: keyof typeof REFLECTIONS;
@@ -451,13 +483,18 @@ function Reflections({ sun, option, anchor, waiting }: {
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
   // A live reflection sees the night by itself.
-  const step = useDaylightStep(), skyStep = REFLECTIONS[option] ? 0 : step;
+  const step = useDaylightStep(), settings = REFLECTIONS[option], skyStep = settings ? 0 : step;
+  // Another size needs other shaders for the car. So when Auto changes the level during a drive, only the pace follows, and the size at the next load.
+  const auto = useGraphicsStore(state => state.settings.preset === "auto");
+  const [firstSize] = useState(settings?.size ?? SKY_SIZE);
+  const size = settings && (auto ? firstSize : settings.size), everyFrames = settings?.everyFrames ?? 1;
+  useRehearsal(rehearseSky);
   const live = useRef<{ reflection: LiveReflection; generator: PMREMGenerator } | null>(null);
 
   useEffect(() => {
     // Also stands in until the first live cube is complete.
-    const sky = borrowSky(gl, daylightStep()), settings = REFLECTIONS[option];
-    const generator = settings && new PMREMGenerator(gl);
+    const sky = borrowSky(gl, daylightStep());
+    const generator = size ? new PMREMGenerator(gl) : null;
     if (generator) {
       // Otherwise built when the first reflection is complete, in the middle of a drive. Asked for as it is used: for a texture, not for the screen.
       const target = gl.getRenderTarget();
@@ -466,7 +503,7 @@ function Reflections({ sun, option, anchor, waiting }: {
       gl.setRenderTarget(target);
     }
     publish(sky.target.texture);
-    const reflection = settings && new LiveReflection(settings.size, settings.everyFrames);
+    const reflection = size ? new LiveReflection(size) : null;
     live.current = reflection && generator && { reflection, generator };
     invalidate();
     return () => {
@@ -476,7 +513,8 @@ function Reflections({ sun, option, anchor, waiting }: {
       returnSky(sky);
       generator?.dispose();
     };
-  }, [gl, option, skyStep, invalidate]);
+  }, [gl, size, skyStep, invalidate]);
+  useEffect(() => live.current?.reflection.pace(everyFrames), [gl, size, skyStep, everyFrames]);
 
   useFrame(({ scene }) => {
     const point = anchor ?? carBody.current?.translation();

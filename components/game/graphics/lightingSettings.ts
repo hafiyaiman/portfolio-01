@@ -27,6 +27,9 @@ export const SHADOWS: Record<Quality["shadows"], { method: "none" } | { method: 
   ultra: { method: "sun", mapSize: 4096, radius: 120 },
 };
 
+/** What the live reflection sees. */
+export const REFLECTION_LAYER = 1;
+
 /** Live cube size and pace, or null for the fixed sky. */
 export const REFLECTIONS: Record<Quality["reflections"], { size: number; everyFrames: number } | null> = {
   static: null,

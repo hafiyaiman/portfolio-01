@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { useGLTF } from "@react-three/drei";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
@@ -9,6 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { isPlain, setPlain } from "../graphics/plainShading";
+import { useRehearsal, type Part } from "../graphics/rehearsal";
 import type { Quality } from "../graphics/quality";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
@@ -131,6 +132,11 @@ export function WorldCells({ children, start, onReadyChange, onComplete, world, 
   const occlusion = useMemo(() => new TerrainOcclusion(), []);
   // Before the first of them is drawn.
   useLayoutEffect(() => setPlain(materials, plain), [materials, plain]);
+  const rehearse = useCallback<Part>(next => {
+    setPlain(materials, isPlain(next));
+    return () => setPlain(materials, plain);
+  }, [materials, plain]);
+  useRehearsal(rehearse);
   const group = useRef<Group>(null);
   const live = useRef(new Map<string, LiveCell>());
   const streamer = useRef<CellStreamer | null>(null);

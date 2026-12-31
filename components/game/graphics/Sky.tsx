@@ -16,11 +16,10 @@ import {
   type Texture,
 } from "three";
 import { BytesLoader } from "../world/BytesLoader";
-import { createRidgeCull, createRidgeOrder, decodeRidges, noisePixels, RIDGE_MOVE, RIDGE_RISE, SKY } from "./lightingSettings";
+import { createRidgeCull, createRidgeOrder, decodeRidges, noisePixels, REFLECTION_LAYER, RIDGE_MOVE, RIDGE_RISE, SKY } from "./lightingSettings";
 import { decodeSkyline, joinSkyline } from "./skyline";
 import { sunlight } from "./sunlight";
 
-export const REFLECTION_LAYER = 1;
 export const RIDGES = "/maps/genting/scenery/ridges.bin?v=12";
 export const SKYLINE = "/maps/genting/scenery/skyline.bin?v=10";
 // Preloads start every scenery file at once instead of one after another.
