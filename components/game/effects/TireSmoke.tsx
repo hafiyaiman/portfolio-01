@@ -39,7 +39,7 @@ type Particle = {
   opacity: number;
 };
 
-function makeSmokeTexture(): CanvasTexture {
+export function makeSmokeTexture(): CanvasTexture {
   if (typeof document === "undefined") {
     return new CanvasTexture(undefined as unknown as HTMLCanvasElement);
   }

@@ -15,13 +15,18 @@ export const JOKES = [
 ];
 
 /** The joke on the screen, or null while all is well. */
-export const useCrash = create<{ joke: string | null }>(() => ({ joke: null }));
+export const useCrash = create<{ joke: string | null; fell: boolean }>(() => ({ joke: null, fell: false }));
 let last: string | null = null;
 
 /** `random` is from 0 up to 1. */
 export function nextJoke(told: string | null, random: number): string {
   const others = JOKES.filter(joke => joke !== told);
   return others[Math.floor(random * others.length)];
+}
+
+/** After a fall through a divider: the way back without a joke. */
+export function showFall(fell: boolean) {
+  if (fell !== useCrash.getState().fell) useCrash.setState({ fell });
 }
 
 export function showCrash(crashed: boolean) {

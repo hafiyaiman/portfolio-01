@@ -14,7 +14,7 @@ const MOST = 90, GRAVITY = 9.8;
 type Spark = { life: number; long: number; at: Vector3; speed: Vector3 };
 
 /** A hot head with a tail that cools down. */
-function sparkTexture() {
+export function sparkTexture() {
   const canvas = document.createElement("canvas");
   canvas.width = 128; canvas.height = 32;
   const draw = canvas.getContext("2d")!, tail = draw.createLinearGradient(0, 0, 128, 0);
