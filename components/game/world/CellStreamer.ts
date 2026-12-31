@@ -19,6 +19,7 @@ type Slot = {
 };
 type Options = {
   manifest: WorldManifest;
+  visualOnly?: boolean;
   /** The signal fires when the cell is no longer wanted. */
   load: (entry: CellEntry, signal: AbortSignal) => Promise<CellData>;
   /** Brings a cell to the wanted state. Return false to continue in the next update. */
@@ -57,7 +58,10 @@ export class CellStreamer {
   /** Call once per frame. Activates at most one cell's drawing or collision. */
   update(x: number, z: number, vx: number, vz: number, viewDistance: number) {
     const states = new Map(Array.from(this.slots, ([key, slot]) => [key, slot.state]));
-    const wanted = selectCells(this.options.manifest, x, z, vx, vz, viewDistance, states);
+    const nearby = selectCells(this.options.manifest, x, z, vx, vz, viewDistance, states);
+    const wanted = this.options.visualOnly
+      ? nearby.filter(cell => cell.draw).map(cell => ({ ...cell, collide: false }))
+      : nearby;
     const keep = new Set(wanted.map(w => w.key));
     for (const key of this.slots.keys()) if (!keep.has(key)) this.release(key);
 
@@ -89,8 +93,9 @@ export class CellStreamer {
     // Physics asks on every step, and the mountain has hundreds of cells.
     if (!this.nearby || Math.hypot(x - this.nearby.x, z - this.nearby.z) > NEARBY_REACH)
       this.nearby = { x, z, cells: this.options.manifest.cells.filter(cell => cellDistance(cell, x, z) <= GROUND_DISTANCE + NEARBY_REACH) };
+    const ready = this.options.visualOnly ? "draw" : "collide";
     return this.nearby.cells.every(cell =>
-      cellDistance(cell, x, z) > GROUND_DISTANCE || this.slots.get(cell.key)?.state.collide === true);
+      cellDistance(cell, x, z) > GROUND_DISTANCE || this.slots.get(cell.key)?.state[ready] === true);
   }
 
   dispose() {

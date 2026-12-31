@@ -1,4 +1,4 @@
-.invitation { position: relative; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: min(640px, calc(100% - 24px)); margin: 0 auto; padding: 8px 14px 8px 18px; background: var(--ink); border-left: 6px solid var(--pick); }
+.invitation { position: relative; z-index: 2; box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: min(640px, calc(100% - 24px)); margin: 0 auto; padding: 8px 14px 8px 18px; background: var(--panel-surface); border: 1px solid var(--control-line); border-left: 4px solid var(--pick); border-radius: 6px; box-shadow: 0 6px 16px #050c1150; }
 .invitation > div { flex: 1; min-width: 0; }
 .invitation p { margin: 0; }
 .title { font-size: var(--size-body); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }

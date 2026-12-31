@@ -17,9 +17,10 @@ function Plate({ d }: { d: string }) {
 const Badge = () => BADGE_ART.map(({ d, fill, stroke, width }, i) => <path key={i} d={d} fill={fill} stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />);
 
 /** The club badge with the name across it. A low screen has no room for it and gets the same parts side by side. */
-export function Logo({ className = "" }: { className?: string }) {
-  return <h1 className={`${styles.logo} ${className}`}>
-    <span className="sr-only">Puncak Racing</span>
+export function Logo({ className = "", decorative = false }: { className?: string; decorative?: boolean }) {
+  const Tag = decorative ? "span" : "h1";
+  return <Tag className={`${styles.logo} ${className}`} aria-hidden={decorative || undefined}>
+    {!decorative && <span className="sr-only">Puncak Racing</span>}
     <svg viewBox="34 -4 540 304" className={styles.round} aria-hidden="true">
       <Badge />
       <g transform="rotate(-5 300 190)">
@@ -36,5 +37,5 @@ export function Logo({ className = "" }: { className?: string }) {
         <Word word="RACING" x={457} y={77} size={35} length={150} plain />
       </g>
     </svg>
-  </h1>;
+  </Tag>;
 }

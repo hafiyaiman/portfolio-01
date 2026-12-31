@@ -1,26 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Html, useGLTF } from "@react-three/drei";
+import { useGLTF } from "@react-three/drei";
 import { Check } from "lucide-react";
 import { carDetail } from "../models/mergeCar";
 import { useQuality } from "../graphics/useGraphicsStore";
-import CarStage from "./CarStage";
+import { Board } from "../ui/Board";
+import { useMenuKeys } from "../ui/useMenuKeys";
+import menu from "../ui/menu.module.css";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, PAINTS, validateBuild, type Category } from "./catalog";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
-import { Board } from "../ui/Board";
-import { useMenuKeys } from "../ui/useMenuKeys";
-import menu from "../ui/menu.module.css";
+import { WorkshopStage } from "./WorkshopStage";
 import styles from "./Garage.module.css";
 
-const Message = ({ children }: { children: string }) => <Html center><p role="status" className={`${menu.strip} ${styles.message}`}>{children}</p></Html>;
-
 function Option({ name, detail, fitted, swatch, choose }: { name: string; detail?: ReactNode; fitted: boolean; swatch?: string; choose: () => void }) {
-  return <button type="button" data-item data-first={fitted || undefined} aria-pressed={fitted} className={`${menu.row} ${styles.option} ${swatch ? styles.paint : ""} ${fitted ? menu.picked : ""}`} style={swatch ? { "--paint": swatch } as CSSProperties : undefined} onClick={choose}>
+  return <button type="button" data-item data-first={fitted || undefined} aria-pressed={fitted}
+    className={`${menu.row} ${styles.option} ${swatch ? styles.paint : ""} ${fitted ? menu.picked : ""}`}
+    style={swatch ? { "--paint": swatch } as CSSProperties : undefined} onClick={choose}>
     <span><strong>{name}</strong>{detail && <small>{detail}</small>}</span>
-    {fitted && <Check size={22} aria-hidden="true" />}
+    {fitted && <Check size={20} aria-hidden="true" />}
   </button>;
 }
 
@@ -48,7 +48,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
-  const pages = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, { id: "paint", label: "Paint" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, { id: "paint", label: "Paint" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
   const options = page === "car"
     ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"
@@ -59,24 +59,32 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
         <Option key="own" name="Your own colour" swatch={mix ? paintOf(mix) : RAINBOW} fitted={mixing} choose={mixOwn} />,
       ]
       : CATALOG[page].options.map(({ name }, index) => <Option key={`${page}-${index}`} name={name} fitted={build.parts[page] === index} choose={() => setBuild(now => ({ ...now, parts: { ...now.parts, [page]: index } }))} />);
-  return <section ref={root} aria-label="Workshop" className={styles.shop}>
-    <div className={styles.sun} />
+  const defaults = () => {
+    setMixing(false);
+    setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }));
+  };
+  const save = () => {
+    useGarageStore.getState().save(build);
+    (driving ? onDrive : onLeave)();
+  };
+  return <section ref={root} role="dialog" aria-modal="true" aria-label="Workshop" className={`${menu.theme} ${styles.shop}`}>
     <div className={styles.stage}>
-      <h2 key={car.id} className={styles.name}>{car.name.split(" ").map(word => <span key={word}>{word} </span>)}</h2>
-      <div className={styles.shade} />
-      <CarStage build={build} turn loading={<Message>Loading the car...</Message>} failed={<Message>This car could not load. Trying again...</Message>} />
-      <dl className={styles.facts}>
-        <div><dt>Maker</dt><dd>{car.maker}</dd></div>
-        <div><dt>Engine</dt><dd>{engine.name}</dd></div>
-        <div><dt>Drive</dt><dd>{car.drive}</dd></div>
-      </dl>
-      <p className={styles.hint}>Drag to turn the car.</p>
+      <WorkshopStage build={build} />
+      <div className={styles.overlay}>
+        <dl className={styles.facts}>
+          <div><dt>Car</dt><dd>{car.name}</dd></div>
+          <div><dt>Maker</dt><dd>{car.maker}</dd></div>
+          <div><dt>Engine</dt><dd>{engine.name}</dd></div>
+          <div><dt>Drive</dt><dd>{car.drive}</dd></div>
+        </dl>
+        <p className={styles.hint}>Drag to orbit the car.</p>
+      </div>
     </div>
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
-        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={() => { setMixing(false); setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts })); }}>Original build</button>
-        <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={() => { useGarageStore.getState().save(build); (driving ? onDrive : onLeave)(); }}>{driving ? "Fit & drive" : "Save car"}</button>
+        <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={defaults}>Original build</button>
+        <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={save}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>
       <div key={page} className={menu.scroll}>
         <div className={`${menu.rows} ${page === "paint" ? styles.paints : ""}`} role="group" aria-label={pages.find(({ id }) => id === page)?.label}>{options}</div>

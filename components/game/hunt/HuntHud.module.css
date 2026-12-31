@@ -12,9 +12,9 @@
 .danger[data-front] { top: auto; bottom: 88px; }
 .danger[data-calm] { font: 600 22px/1.2 var(--font-text), Arial, sans-serif; color: #fff; }
 .danger kbd, .read kbd, .choices kbd { font: 700 .72em/1 var(--font-text), Arial, sans-serif; padding: 3px 7px; border: 1px solid currentColor; border-radius: 4px; }
-.read, .card { background: #0b2530f2; border-radius: 10px; text-shadow: none; animation: appear 150ms ease-out; }
+.read, .card { background: var(--panel-surface); border: 1px solid var(--control-line); border-top-color: #ffc35499; border-radius: 8px; box-shadow: 0 6px 20px #050c1159; text-shadow: none; animation: appear 150ms ease-out; }
 .read { position: absolute; top: 46%; left: 50%; translate: -50% -50%; width: min(440px, 100% - 24px); box-sizing: border-box; padding: 18px 24px; }
-.read h2, .card h2 { margin: 0 0 6px; font: 400 40px/1.1 var(--display); color: var(--pick); }
+.read h2, .card h2 { margin: 0 0 6px; font: italic 800 40px/1.1 var(--font-text), Arial, sans-serif; color: var(--pick); text-transform: uppercase; }
 .read p, .card p { margin: 6px 0 0; font-size: 17px; line-height: 1.4; }
 .over { position: absolute; inset: 0; display: grid; place-items: center; }
 /* The lights go out first, and the words come after. */

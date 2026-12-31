@@ -77,21 +77,23 @@ const LIT_LAYERS = 1 | (1 << REFLECTION_LAYER);
 const PRIORITY = -0.5;
 
 /** Must be mounted inside Physics. */
-export function Lighting() {
-  const { viewDistance, shadows, reflections, effects } = useQuality();
+export function Lighting({ workshopHeight }: { workshopHeight?: number } = {}) {
+  const quality = useQuality();
+  const { shadows, reflections, effects } = quality, workshop = workshopHeight !== undefined;
+  const viewDistance = workshop ? Math.min(quality.viewDistance, 400) : quality.viewDistance;
   const shadow = SHADOWS[shadows];
   const sun = useRef<DirectionalLight>(null);
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} />
-    <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} />
-    {shadow.method === "blob" && <BlobShadow />}
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} workshopHeight={workshopHeight} />
+    <Sun light={sun} shadow={!workshop && shadow.method === "sun" ? shadow : null} />
+    {!workshop && shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
-    <Reflections sun={sun} option={reflections} />
+    {!workshop && <Reflections sun={sun} option={reflections} />}
     <Sky uniforms={uniforms} />
     <Rain uniforms={uniforms} effects={effects} />
-    {effects !== "low" && <Spray uniforms={uniforms} />}
+    {!workshop && effects !== "low" && <Spray uniforms={uniforms} />}
     <Suspense fallback={null}>
       <Ridges uniforms={uniforms} viewDistance={viewDistance} />
       <Mist uniforms={uniforms} effects={effects} />
@@ -159,12 +161,13 @@ function showNight(uniforms: SkyUniforms, stars: boolean) {
 }
 
 /** Fog, sky and light follow the car's altitude and the weather. */
-function Air({ sun, uniforms, viewDistance, fine }: {
+function Air({ sun, uniforms, viewDistance, fine, workshopHeight }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
   /** Stars, and rings of drops in puddles. */
   fine: boolean;
+  workshopHeight?: number;
 }) {
   const air = useRef(createAir());
   const background = useRef<Color>(null);
@@ -179,14 +182,14 @@ function Air({ sun, uniforms, viewDistance, fine }: {
   useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
 
   useFrame((_, seconds) => {
-    const y = carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
+    const y = workshopHeight ?? carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
     if (pretend) scene.current = null;
-    const race = roadInRace(useRaceStore.getState());
+    const race = workshopHeight === undefined ? roadInRace(useRaceStore.getState()) : null;
     // The first answer of the server counts at once too: until then the weather was a guess.
     const known = useWeatherStore.getState().weather !== null;
     (scene.current ??= new Scene()).follow(height => skiesNow(height, race), performance.now(), `${choice} ${race} ${known}`);
     // The chosen afternoon keeps the light that it always had.
-    const skies = scene.current.at(y), day = sunAt(gentingNow());
+    const skies = workshopHeight === undefined ? scene.current.at(y) : skiesNow(y, null), day = sunAt(gentingNow());
     turnSun(time === "afternoon" ? null : day, turned.current !== time);
     turned.current = time;
     airAt(y, viewDistance, air.current, skies, day);

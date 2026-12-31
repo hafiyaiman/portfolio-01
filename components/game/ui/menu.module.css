@@ -1,14 +1,18 @@
-/* The one look of every menu: a racing poster. Night ink, vermilion sky, cream paper and lamp yellow, cut at a slant.
-   Cream: the page you are on. Yellow: what is chosen, or what the main button does. */
+/* The menu palette is shared by Home, Race and the other screens. */
 .theme {
-  --ink: #0b2530; --ink-deep: #061820; --ink-raised: #17404e; --ink-veil: #0b2530e0;
-  --sun: #ff4b2b; --paper: #fff1dc; --board: var(--ink); --board-deep: var(--ink-deep); --board-raised: var(--ink-raised);
-  --night: #0b2530; --night-veil: var(--ink-veil);
-  --text: #fff1dc; --soft: #c9d6d4; --line: #fff1dc40; --control-line: #fff1dcb3;
-  --pick: #ffcf33; --pick-hover: #ffdf73; --pick-press: #ecb600; --on-pick: #0b2530;
+  --ink: #111d25; --ink-deep: #0b151e; --ink-raised: #273946; --ink-veil: #111d25e8;
+  --sun: #ff7459; --paper: #fff7e6; --board: var(--ink); --board-deep: var(--ink-deep); --board-raised: var(--ink-raised);
+  --night: #0b151e; --night-veil: var(--ink-veil);
+  --text: #f3f5f5; --soft: #c4ced3; --line: #d6e4ee37; --control-line: #abc3cb6b;
+  --pick: #ffc354; --pick-hover: #ffda87; --pick-press: #e9a631; --on-pick: #231908;
+  --menu-photo: url("/img/game/genting-menu-highlands.webp");
+  --panel-surface: linear-gradient(145deg, #293c48f2, #12212cf5 70%, #172a35f0);
+  --control-surface: linear-gradient(151deg, #304752e8, #192d38eb 62%, #293f46c9);
+  --active-surface: linear-gradient(115deg, #5b4527, #3a342a);
+  --primary-surface: repeating-linear-gradient(128deg, #ffe6a037 0 2px, transparent 2px 5px), linear-gradient(105deg, #ffb02f, #ffce68 76%, #eca736 76.5%, #ffbf4e);
   --warn: #ffb4a3;
   --size-note: 15px; --size-body: 18px; --size-lead: 24px; --size-name: 38px;
-  --slant: -9deg; --tap: 44px; --quick: 140ms; --out: cubic-bezier(.2, .9, .25, 1);
+  --slant: -7deg; --tap: 44px; --quick: 140ms; --out: cubic-bezier(.2, .9, .25, 1);
   --display: var(--font-display), Impact, sans-serif;
   color: var(--text); font-family: var(--font-text), "Arial Narrow", Arial, sans-serif; font-weight: 500;
 }
@@ -27,65 +31,63 @@
 .board {
   box-sizing: border-box; display: grid; min-width: 0; min-height: 0; text-align: left;
   grid-template: "head" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
-  gap: 16px; padding: 0 28px 22px;
+  gap: 16px; padding: 20px 26px 18px;
 }
 .board * { box-sizing: border-box; }
-.board::before { inset: 24px 0 0; transform: none; background: var(--ink); clip-path: polygon(0 18px, 100% 0, calc(100% - 14px) 100%, 10px calc(100% - 10px)); }
-/* A second sheet shows from behind. */
-.board::after { content: ""; position: absolute; z-index: -2; inset: 14px -14px -10px 16px; background: var(--back, var(--paper)); clip-path: polygon(0 0, 100% 12px, calc(100% - 26px) 100%, 8px calc(100% - 4px)); pointer-events: none; }
+.board::before { transform: none; border: 1px solid var(--control-line); border-radius: 10px; background: var(--panel-surface); box-shadow: inset 0 1px #edf8ff22, 0 10px 30px #050c1160; }
 .withRail { grid-template: "head head" auto "rail main" minmax(0, 1fr) "foot foot" auto / 156px minmax(0, 1fr); column-gap: 20px; }
 .head { grid-area: head; display: flex; align-items: center; gap: 16px; }
 .head > div { flex: 1; min-width: 0; }
-/* The title is a paper label stuck over the edge. */
-.board .title { display: inline-block; max-width: 100%; margin: 0 0 0 -8px; padding: 8px 24px 10px 20px; color: var(--ink); font: 400 var(--size-name)/1.1 var(--display); letter-spacing: -.01em; text-wrap: balance; rotate: -1.5deg; }
-.title::before { background: var(--paper); box-shadow: 6px 6px 0 var(--sun); }
-.about { margin: 12px 0 0; font-size: var(--size-note); line-height: 1.4; color: var(--soft); font-variant-numeric: tabular-nums; }
+.board .title { display: inline-block; max-width: 100%; margin: 0; padding: 0 16px 0 0; color: var(--text); font: italic 800 var(--size-name)/1 var(--font-text), Arial, sans-serif; letter-spacing: -.014em; text-transform: uppercase; }
+.title::before { inset: 2px 0 2px auto; width: 4px; background: var(--pick); box-shadow: 0 0 12px #ffc35469; }
+.about { margin: 6px 0 0; font-size: var(--size-note); line-height: 1.4; color: var(--soft); font-variant-numeric: tabular-nums; }
 .main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 /* Without a foot nothing is left open below. */
 .main:last-child { grid-row-end: -1; }
-.foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 10px; border-top: 1px solid var(--line); }
 
 /* Things that scroll keep room for the focus ring and the slant. */
-.scroll { min-height: 0; margin: -8px; padding: 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sun) transparent; }
+.scroll { min-height: 0; margin: -8px; padding: 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c4a6709c transparent; }
 
 /* Sections */
 .rail { grid-area: rail; display: flex; flex-direction: column; gap: 6px; }
 .section { display: flex; align-items: center; flex-shrink: 0; gap: 10px; min-height: var(--tap); padding: 6px 14px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--size-body); font-weight: 700; line-height: 1.15; text-align: left; cursor: pointer; }
+.section::before { transform: none; border: 1px solid var(--line); border-radius: 5px; background: var(--control-surface); }
 .section:hover::before { background: var(--ink-raised); }
 .section:active::before { background: var(--ink-deep); }
-.section[aria-pressed=true] { color: var(--ink); }
-.section[aria-pressed=true]::before { background: var(--paper); box-shadow: -6px 0 0 var(--sun); }
+.section[aria-pressed=true] { color: #ffe5aa; }
+.section[aria-pressed=true]::before { border-color: var(--pick); background: var(--active-surface); box-shadow: inset 0 0 0 1px #ffc35438, 0 0 8px #ffc35435; }
 
 /* Rows */
 .rows { display: flex; flex-direction: column; gap: 4px; }
 .row { display: flex; align-items: center; flex-shrink: 0; width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--size-body); line-height: 1.25; text-align: left; }
 button.row { gap: 12px; padding: 8px 16px; cursor: pointer; }
-.row::before { border-bottom: 1px solid var(--line); }
+.row::before { transform: none; border: 1px solid var(--line); border-radius: 5px; background: #17273396; }
 .row:hover::before { background: var(--ink-raised); }
 button.row:active::before { background: var(--ink-deep); }
 .row strong { display: block; font-weight: 700; }
 .row small { display: block; margin-top: 2px; font-size: var(--size-note); color: var(--soft); }
 .row > svg:last-child { flex-shrink: 0; margin-left: auto; }
-.picked { color: var(--on-pick); }
-.picked::before, .picked:hover::before, button.picked:active::before { border-color: transparent; background: var(--pick); box-shadow: 5px 5px 0 var(--sun); }
-.picked small { color: inherit; }
+.picked { color: #ffe5aa; }
+.picked::before, .picked:hover::before, button.picked:active::before { border-color: #ffc354ba; background: var(--active-surface); box-shadow: inset 0 0 0 1px #ffc35430; }
+.picked small { color: var(--soft); }
 
 /* Buttons */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 20px; border: 0; background: none; color: var(--text); font: 700 var(--size-body)/1.2 var(--font-text), Arial, sans-serif; text-decoration: none; cursor: pointer; }
-.button::before { border: 2px solid var(--control-line); background: var(--ink); }
+.button::before { border: 1px solid var(--control-line); border-radius: 5px; background: var(--control-surface); box-shadow: inset 0 1px #ecf4ff1f, 0 3px 8px #02070c48; }
 .button:hover::before { border-color: var(--paper); background: var(--ink-raised); }
 .button:active::before { background: var(--ink-deep); }
 .primary { color: var(--on-pick); font-weight: 800; }
-.primary::before { border-color: var(--pick); background: var(--pick); box-shadow: 5px 5px 0 var(--sun); }
+.primary::before { border-color: #ffdf91; background: var(--primary-surface); box-shadow: inset 0 0 0 1px #fff0b1ad, 0 0 12px #ffbb4552; }
 .primary:hover::before { border-color: var(--pick-hover); background: var(--pick-hover); }
-.primary:active::before { border-color: var(--pick-press); background: var(--pick-press); box-shadow: 2px 2px 0 var(--sun); }
+.primary:active::before { border-color: var(--pick-press); background: var(--pick-press); box-shadow: 0 0 6px #ffbb4552; }
 .icon { width: 48px; flex-shrink: 0; padding: 0; }
 .link { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--text); font: 600 var(--size-note)/1.3 var(--font-text), Arial, sans-serif; text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 4px; cursor: pointer; }
 .link:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
 
 /* Fields */
 .label { display: block; font-size: var(--size-note); font-weight: 600; line-height: 1.4; color: var(--soft); }
-.field { display: block; width: 100%; min-width: 0; height: 48px; padding: 0 14px; border: 2px solid var(--control-line); border-radius: 0; background: var(--ink-deep); color: var(--text); font: 600 var(--size-body)/1.2 var(--font-text), Arial, sans-serif; }
+.field { display: block; width: 100%; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid var(--control-line); border-radius: 5px; background: var(--ink-deep); color: var(--text); font: 600 var(--size-body)/1.2 var(--font-text), Arial, sans-serif; }
 .field::placeholder { color: var(--soft); font-weight: 500; opacity: 1; }
 .field[aria-invalid=true] { border-color: var(--warn); }
 .problem { margin: 6px 0 0; font-size: var(--size-note); line-height: 1.4; color: var(--warn); }
@@ -97,7 +99,7 @@ button.row:active::before { background: var(--ink-deep); }
 .theme :is(.button, .section, .row):focus-visible { outline: none; }
 /* Inside a list the ring stays inside the slab, where white is too faint on yellow and on paper. */
 .theme .section:focus-visible::before, .theme .row:focus-visible::before { outline-offset: -5px; }
-.theme :is(.picked, .section[aria-pressed=true]):focus-visible::before { outline-color: var(--on-pick); }
+.theme :is(.picked, .section[aria-pressed=true]):focus-visible::before { outline-color: #fff2cd; }
 
 /* Short text over a picture, such as the credits. */
 .strip { color: var(--text); }
@@ -109,16 +111,12 @@ button.row:active::before { background: var(--ink-deep); }
 @media (prefers-reduced-motion: no-preference) {
   :is(.button, .row, .section)::before { transition: background-color var(--quick) ease-out, box-shadow var(--quick) ease-out; }
   .button:active { translate: 2px 2px; }
-  /* The sheets are dealt onto the screen, the title last. Everything can be used from the first moment. */
-  .board { animation: deal 260ms var(--out); }
-  .board::after { animation: deal 380ms var(--out); }
-  .title { animation: stick 320ms var(--out); }
-  @keyframes deal { from { opacity: 0; transform: translateX(-48px) rotate(-1.5deg); } }
-  @keyframes stick { from { transform: translateX(-60px) scale(1.15); } }
+  .board { animation: arrive 220ms var(--out); }
+  @keyframes arrive { from { opacity: 0; translate: 0 6px; } }
 }
 @media (forced-colors: active) {
   .picked, .section[aria-pressed=true] { outline: 2px solid Highlight; }
-  .board::before { border: 2px solid; clip-path: none; }
+  .board::before { border: 2px solid; }
 }
 
 /* A large screen is read from farther away. */
@@ -129,11 +127,8 @@ button.row:active::before { background: var(--ink-deep); }
 @media (max-width: 480px) { .theme { --size-name: 30px; } }
 @media (max-height: 480px) {
   .theme { --size-name: 24px; --size-body: 16px; --size-note: 14px; }
-  .board { gap: 8px; padding: 0 18px 12px; }
-  .board::before { inset: 12px 0 0; }
-  .board::after { inset: 6px -8px -5px 10px; }
-  .board .title { padding: 5px 18px 6px 14px; }
-  .title::before, .picked::before, .primary::before { box-shadow: 4px 4px 0 var(--sun); }
+  .board { gap: 8px; padding: 10px 16px 12px; }
+  .foot { padding-top: 6px; }
   .withRail { grid-template-columns: 128px minmax(0, 1fr); }
   .about { margin-top: 4px; }
 }

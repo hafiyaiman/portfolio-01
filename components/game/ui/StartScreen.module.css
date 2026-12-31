@@ -1,101 +1,191 @@
-.screen { position: absolute; inset: 0; z-index: 20; overflow-y: auto; padding: var(--safe); background: #ff5a36; }
-.backdrop { position: fixed; inset: 0; overflow: hidden; }
-/* The road the car stands on: a sheet of ink with a painted edge. */
-.ground { position: absolute; right: -10%; bottom: -14%; width: 130%; height: 40%; rotate: -6deg; background: linear-gradient(var(--paper) 0 7px, var(--ink) 7px 18px, var(--pick) 18px 25px, var(--ink) 25px); }
-
-/* The car */
-.hero { position: absolute; right: -3vw; bottom: 1.5vh; width: min(72vw, 136vh); height: min(43vw, 80vh); }
-.hero > div:last-child { position: relative; }
-.smoke { position: absolute; left: -46%; bottom: 14%; width: 92%; overflow: visible; }
-.shade { position: absolute; left: 14%; right: 14%; bottom: 16%; height: 17%; rotate: 2deg; background: radial-gradient(closest-side, #020b0f 45%, #020b0f00); }
+.screen {
+  --on-pick: #17150e;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow-y: auto;
+  padding: var(--safe);
+  background: #101b23;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #192831 var(--menu-photo) center / cover no-repeat;
+}
+.backdrop::before, .backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.backdrop::before {
+  background: linear-gradient(102deg, #091b28f2 0%, #112b38db 22%, #142c3875 39%, transparent 61%);
+}
+.backdrop::after {
+  background: linear-gradient(0deg, #081724c7, transparent 28%);
+}
+.eventBackdrop::before {
+  background: linear-gradient(107deg, #0c1a24f5 22%, #142a36f5 38%, #1a3443df 38.1%, #132936e8 53%, transparent 53.1%);
+}
+.eventBackdrop::after { background: linear-gradient(0deg, #0717228c, transparent 24%); }
+.hero {
+  position: absolute;
+  z-index: 1;
+  right: -7.5vw;
+  bottom: 1vh;
+  width: min(71vw, 128vh);
+  height: min(47vw, 78vh);
+}
+.eventBackdrop .hero {
+  right: -9.5vw;
+  bottom: 1vh;
+  width: min(66vw, 124vh);
+  height: min(43vw, 75vh);
+}
 .hero:not(.here) { visibility: hidden; }
+.content {
+  --gutter: clamp(18px, 4.3vw, 76px);
+  position: relative;
+  isolation: isolate;
+  min-height: 100%;
+  display: grid;
+  grid-template: auto auto auto 1fr auto / minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  padding: clamp(18px, 4.4vh, 58px) var(--gutter) 16px;
+}
+.content .name { margin: clamp(20px, 5.5vh, 73px) 0 clamp(14px, 3vh, 42px); }
+.content .name svg:first-of-type { max-width: 100%; height: min(31vh, 17.5vw, 450px); }
 
-.content { position: relative; isolation: isolate; overflow: clip; box-sizing: border-box; min-height: 100%; display: grid; grid-template: auto auto 1fr auto / minmax(0, 1fr); align-content: start; justify-items: start; padding: clamp(12px, 5vh, 48px) clamp(16px, 4.5vw, 72px) 8px; }
-.name { margin: 0 0 clamp(10px, 2.6vh, 28px); }
-
-/* What to do. Every line is a big target. Two classes, so that they win over menu.module.css in whatever order the files load. */
-.home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(480px, 100%); }
+.home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(7px, 1.25vh, 18px) clamp(9px, .95vw, 18px); width: min(36.2vw, 67vh, 790px); }
 .home > :is(.lead, .room) { grid-column: 1 / -1; }
-.home .go { justify-content: space-between; width: 100%; min-height: 56px; padding: 6px 18px 6px 24px; text-align: left; font-size: 22px; line-height: 1.05; }
-.home .go::before { border: 0; }
-.go small { display: block; margin-top: 3px; font-size: var(--size-note); font-weight: 600; line-height: 1.2; color: var(--soft); }
-.go svg { flex-shrink: 0; opacity: 0; }
-.home .lead { min-height: 76px; font: 400 30px/1.05 var(--display); }
-.lead small { font-family: var(--font-text), Arial, sans-serif; }
-/* The one that Enter opens, or else the first. */
-.go:focus, .go:active, .home:not(:has(.go:focus)) .lead { color: var(--on-pick); }
-:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead)::before { background: var(--pick); box-shadow: 6px 6px 0 var(--ink-deep); }
-:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead) small { color: inherit; }
-:is(.go:focus, .go:active, .home:not(:has(.go:focus)) .lead) svg { opacity: 1; }
+.home .go {
+  justify-content: start;
+  gap: 11px;
+  width: 100%;
+  min-height: clamp(44px, 6.9dvh, 82px);
+  padding: 7px clamp(14px, 1.38vw, 31px);
+  text-align: left;
+  text-transform: uppercase;
+  font-size: clamp(16px, 2.44dvh, 29px);
+  line-height: 1.12;
+  letter-spacing: .012em;
+}
+.home .go::before, .content .cars :is(.car, .turn)::before {
+  border: 1px solid #abc3cb6b;
+  border-radius: 6px;
+  background: linear-gradient(151deg, #304752e8, #192d38eb 62%, #293f46c9);
+  box-shadow: inset 0 1px #e6f4ff2a, inset 0 -1px #0006, 0 4px 13px #02070c55;
+}
+.home .go:not(.lead)::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  width: 29%;
+  height: 4px;
+  pointer-events: none;
+  transform: skewX(-30deg);
+  background: linear-gradient(90deg, #a9bdca16 0 12%, transparent 12% 16%, #a9bdca24 16% 30%, transparent 30% 35%, #a9bdca36 35% 55%, transparent 55% 61%, #b2c8d35c 61%);
+}
+.home .go svg { flex-shrink: 0; color: #b9cbd3; }
+.home .go:focus::before, .content .cars .turn:focus::before {
+  border-color: var(--pick);
+  background: linear-gradient(145deg, #3f4646, #28343b);
+}
+.home .go:focus svg { color: var(--pick); }
+.home .lead {
+  min-height: clamp(58px, 10.6dvh, 126px);
+  gap: 13px;
+  padding-inline: 22px;
+  color: var(--on-pick);
+  font-size: clamp(24px, 4dvh, 48px);
+  font-weight: 800;
+  font-style: italic;
+}
+.home .lead::before, .home .lead:focus::before {
+  border-color: #ffe5a0;
+  background: repeating-radial-gradient(circle at 0 0, #62400718 0 .6px, transparent .8px 3px) 0 0 / 4px 4px, linear-gradient(110deg, #ffa92c, #ffcb53 80%, #d9901c 80.4%, #f8b737);
+  box-shadow: inset 0 0 0 2px #fff0b19e, inset 0 0 13px #ffdd659c, 0 0 0 4px #e3a63035, 0 0 20px #ffa72377;
+}
+.home .lead:focus::before, .home .lead:hover::before { filter: brightness(1.09); }
+.screen .home .lead:focus-visible::before { outline: 2px solid #ffebae; outline-offset: 2px; }
+.home .lead svg, .home .lead:focus svg { color: inherit; }
+.home .lead svg:last-child { margin-left: auto; }
+.lead small {
+  display: block;
+  margin-top: 3px;
+  font-size: clamp(14px, 1.95dvh, 23px);
+  font-style: normal;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
 
 .cars { display: flex; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.carPlace { position: absolute; right: clamp(16px, 4vw, 64px); bottom: 20px; }
-.cars .car { display: grid; align-content: center; width: 268px; min-height: 60px; margin: 0; padding: 6px 20px; color: var(--ink); font-weight: 700; line-height: 1.15; }
-.cars .car::before { border: 2px solid var(--paper); background: var(--paper); box-shadow: 0 6px 0 var(--sun); }
-.car small { margin-top: 2px; font-size: var(--size-note); font-weight: 600; }
+.cars .car { display: grid; align-content: center; width: 268px; min-height: 60px; margin: 0; padding: 6px 20px; color: var(--text); font-weight: 700; line-height: 1.15; }
+.cars .car::before { border: 1px solid var(--control-line); border-top-color: #ffca6aab; border-radius: 5px; background: var(--control-surface); box-shadow: inset 0 1px #e6f4ff17; }
+.car small { margin-top: 2px; color: var(--soft); font-size: var(--size-note); font-weight: 600; }
 .cars .turn { min-width: 52px; padding-inline: 10px; }
+.carPlace { position: absolute; right: var(--gutter); bottom: clamp(18px, 3.55dvh, 48px); }
+.content .cars .car { width: clamp(210px, 19.5vw, 405px); min-height: clamp(52px, 7.75dvh, 93px); color: var(--text); font-size: clamp(15px, 2.2dvh, 26px); }
+.content .cars .turn { width: clamp(44px, 3.7vw, 75px); }
+.content .cars .car::before {
+  border-top-color: #ffca6aab;
+  background: linear-gradient(155deg, #17232de6 56%, #3c362bee), #17232d;
+}
+.content .cars small { color: var(--soft); font-size: clamp(13px, 1.75dvh, 21px); }
 
-.room { display: flex; align-items: center; gap: 8px; justify-self: start; margin: 4px 0 0; padding: 6px 18px; font-size: var(--size-note); font-weight: 600; line-height: 1.3; }
-/* Somebody asks for a race: beside the name, over the sky. */
-.invitation { position: absolute; z-index: 2; top: 12px; right: clamp(12px, 4vw, 64px); left: 12px; pointer-events: none; }
+.room { display: flex; align-items: center; gap: 8px; justify-self: start; margin: 3px 0 0; padding: 5px 12px; font-size: var(--size-note); }
+.invitation { position: absolute; z-index: 2; top: 12px; right: var(--gutter); left: var(--gutter); pointer-events: none; }
 .invitation > * { width: min(520px, 100%); margin: 0 0 0 auto; pointer-events: auto; }
-.tip { max-width: 440px; margin: 12px 0; padding: 10px 18px; font-size: var(--size-note); line-height: 1.4; }
-/* It ends where the car picker begins. */
-.footer { grid-row: -2; position: relative; max-width: calc(100% - 420px); display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
+.tip { grid-row: 4; align-self: start; max-width: 420px; margin: 12px 0; padding: 8px 12px; font-size: var(--size-note); }
+.footer { grid-row: -2; max-width: calc(100% - 400px); display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; }
+.footer p { flex-basis: 100%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .go { transition: translate 160ms var(--out); }
-  .home .go:focus { translate: 6px 0; }
-  .entering .name { animation: slam 380ms var(--out) backwards; }
-  .entering .home .go { animation: slam 320ms var(--out) backwards; animation-delay: calc(60ms + var(--at, 0) * 45ms); }
-  .home .go:nth-child(2) { --at: 1; } .home .go:nth-child(3) { --at: 2; } .home .go:nth-child(4) { --at: 3; } .home .go:nth-child(5) { --at: 4; }
-  @keyframes slam { from { opacity: 0; transform: translateX(-30vw); } }
-  /* It slides in tail out and stops on the brakes. */
-  .here > div:last-child { animation: slide 720ms cubic-bezier(.12, .8, .2, 1); }
-  .here .shade { animation: slide 720ms cubic-bezier(.12, .8, .2, 1); }
-  .here .smoke { animation: puff 900ms var(--out); transform-origin: 80% 90%; }
-  @keyframes slide { from { transform: translateX(70vw) rotate(3deg); } 70% { transform: translateX(-1.6vw) rotate(-.6deg); } }
-  @keyframes puff { from { opacity: 0; transform: translateX(30vw) scale(.3); } }
+  .entering .name, .entering .home { animation: arrive 360ms var(--out) backwards; }
+  .entering .home { animation-delay: 70ms; }
+  .here { animation: arrive 420ms var(--out) backwards; }
+  @keyframes arrive { from { opacity: 0; translate: 0 9px; } }
 }
 
-@media (min-width: 1600px) and (min-height: 880px) { .home, .carPlace, .footer { zoom: 1.3; } }
-
-/* A phone on its side */
+@media (max-height: 660px) {
+  .content .name { margin: 14px 0; }
+  .content .name svg:first-of-type { height: auto; }
+}
 @media (max-height: 480px) {
-  .content { padding-top: 10px; padding-bottom: 2px; }
-  .name { margin: 0 0 6px; }
-  .home { gap: 6px; width: min(340px, 50%); }
-  .home .go { min-height: 44px; padding-block: 2px; font-size: 19px; }
-  .home .lead { min-height: 54px; font-size: 22px; }
-  .home small { display: none; }
-  .room { margin: 0; padding: 3px 14px; }
-  .hero { width: 66vw; height: 72vh; right: -4vw; bottom: 3vh; }
-  .carPlace { bottom: 8px; right: 14px; }
-  .cars .car { width: 232px; min-height: 46px; padding: 3px 14px; }
-  .cars .turn { min-width: 46px; min-height: 46px; }
-  .footer a { min-height: 28px; }
+  .content { padding-block: 10px 6px; }
+  .content .name { margin: 7px 0; }
+  .content .name svg:last-of-type { height: clamp(32px, 15vh, 66px); }
+  .home { gap: 5px 8px; width: min(365px, 53%); }
+  .home .go { min-height: 44px; padding-inline: 10px; font-size: 15px; }
+  .home .lead { min-height: 47px; font-size: 21px; }
+  .lead small { display: none; }
+  .hero { width: 62vw; height: 78vh; right: -4vw; bottom: 5vh; }
+  .carPlace { bottom: 10px; }
+  .content .cars .car { width: clamp(138px, 26vw, 232px); min-height: 44px; padding: 3px 12px; }
+  .cars .turn { min-width: 44px; min-height: 44px; }
+  .footer a { min-height: 36px; }
   .footer p { display: none; }
 }
-/* Upright: the car stands between the name and the choices. */
+@media (max-width: 720px) and (orientation: landscape) {
+  .carPlace { right: max(12px, env(safe-area-inset-right)); }
+  .footer { max-width: 53%; }
+}
 @media (orientation: portrait) {
-  .content { grid-template-rows: auto minmax(30vh, 1fr) auto auto auto; }
-  .home { grid-row: 3; width: 100%; }
-  .footer { max-width: none; }
-  .carPlace { grid-row: 4; position: static; width: 100%; margin: 14px 0 6px; }
-  .cars .car { flex: 1; width: auto; min-width: 0; }
-  .hero { width: 118vw; height: 62vw; right: -14vw; bottom: auto; top: 26vh; }
-  .ground { bottom: 0; height: 52%; }
-  .home .go:focus { translate: none; }
-  .home .go:not(:focus, :active, .lead)::before { background: var(--ink-raised); }
+  .backdrop { background-position: 72% center; }
+  .backdrop::before { background: linear-gradient(180deg, #0b1928bf, #0b19281a 23%, #0b192833 45%, #0b1928f2 73%); }
+  .content { grid-template-rows: auto auto minmax(23vh, 1fr) auto auto auto auto; }
+  .content .name { width: min(58vw, 400px); }
+  .content .name svg:first-of-type { width: 100%; height: auto; }
+  .content .name svg:last-of-type { width: 100%; height: auto; }
+  .hero { width: 108vw; height: 60vw; right: -10vw; bottom: auto; top: clamp(100px, 21vh, 290px); }
+  .home { grid-row: 4; width: 100%; }
+  .carPlace { grid-row: 5; position: static; width: 100%; margin-top: 12px; }
+  .tip { grid-row: 6; }
+  .content .cars .car { flex: 1; width: auto; min-width: 0; }
+  .footer { max-width: none; margin-top: 8px; }
 }
-@media (max-width: 480px) and (orientation: portrait) { .cars { gap: 4px; } .cars .car { font-size: 16px; padding-inline: 8px; } .home .go { min-height: 48px; } .home .lead { min-height: 60px; } .home .go:not(.lead) small { display: none; } }
-@media (max-height: 345px) {
-  .content { padding-top: 4px; padding-bottom: 0; }
-  .name { margin-bottom: 2px; }
-  .home { gap: 2px; }
-  .home .lead { min-height: 46px; }
-}
-@media (forced-colors: active) {
-  .car[aria-pressed=true] { outline: 2px solid Highlight; }
-  .car[aria-pressed=true]:focus-visible { outline-width: 4px; }
-}
+@media (max-width: 1040px) { .eventBackdrop .hero { display: none; } }

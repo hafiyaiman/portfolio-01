@@ -14,6 +14,7 @@ import { MenuScreen } from "../ui/MenuScreen";
 import { openScreen, useMenu } from "../ui/menuStore";
 import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
+import layout from "../ui/MenuLayout.module.css";
 import { boardEmpty, boardMessage, boardView, gapText, standingText, type BoardPlace } from "./boardView";
 import { loadScores, showMe } from "./scores";
 import { showName } from "./scoreText";
@@ -22,7 +23,7 @@ import styles from "./LeaderboardScreen.module.css";
 
 const KINDS = [{ id: "time", label: "Time" }, { id: "drift", label: "Drift" }] as const;
 const ROADS = [{ id: "dry", label: "Dry" }, { id: "wet", label: "Wet" }] as const;
-const PLACES = [{ id: "global", label: "Everyone" }, { id: "room", label: "This room" }] as const;
+const PLACES = [{ id: "global", label: "Global" }, { id: "room", label: "Room" }] as const;
 
 /** The best results of one route. The left side chooses, the right side shows. */
 export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
@@ -40,9 +41,10 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
   const rows = list && !trouble ? boardView(list, all) : [], named = rows.filter(row => row !== "gap"), more = !!list && (list.of ?? list.rows.length) > boardView(list, false).filter(row => row !== "gap").length;
   const turnRoute = (by: 1 | -1) => { setAll(false); chooseRoute(ROUTE_IDS[(ROUTE_IDS.indexOf(route) + by + ROUTE_IDS.length) % ROUTE_IDS.length]); };
   const show = async () => setNotice(await showMe(!lists?.shown) ? "" : "Nothing has changed. Check your connection, or finish a race first.");
-  return <MenuScreen size="wide" title="Leaderboard" onBack={onBack}>
+  return <MenuScreen split title="Leaderboard" onBack={onBack}>
     <div className={styles.board}>
-      <div className={styles.choose}>
+      <section className={`${layout.panel} ${styles.choose}`} aria-labelledby="board-filters">
+        <h2 id="board-filters">Event filters</h2>
         <div data-stepper className={styles.route}>
           <button type="button" data-turn="-1" aria-label="Previous route" onClick={() => turnRoute(-1)}><ChevronLeft size={20} aria-hidden="true" /></button>
           <button type="button" data-item data-first className={styles.name} aria-label={`Route: ${RACE_ROUTES[route].label}`} onClick={() => turnRoute(1)}>{RACE_ROUTES[route].label}</button>
@@ -52,8 +54,9 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
         {roads && <Switch label="Road" options={ROADS} at={road} choose={road => { setAll(false); setRoad(road); }} />}
         {cars && <Switch label="Cars" options={[{ id: "all", label: "All cars" }, { id: "one", label: CARS[thisCar].short }]} at={car ? "one" : "all"} choose={id => { setAll(false); setOneCar(id === "one"); }} />}
         {roomCode && <Switch label="Drivers" options={PLACES} at={place} choose={id => { setAll(false); setPlace(id); }} />}
-      </div>
-      <div className={styles.results}>
+      </section>
+      <section className={`${layout.panel} ${styles.results}`} aria-labelledby="board-results">
+        <h2 id="board-results">Standings</h2>
         <p className="sr-only" role="status">{message || empty || `${RACE_ROUTES[route].label}, from ${wayOf(route)}${road === "wet" ? ", wet road" : ""}. ${list ? standingText(list, kind) : ""}`}</p>
         {(message || empty) && <p className={message ? styles.message : styles.empty} aria-hidden="true">{message || empty}</p>}
         {rows.length > 0 && <ol className={styles.list} aria-label={`${RACE_ROUTES[route].label}, ${road === "wet" ? "wet road, " : ""}${kind === "time" ? "best times" : "most drift points"}`} data-scroll={all || undefined} data-item={all || undefined} tabIndex={all ? 0 : undefined}>
@@ -74,7 +77,7 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
           {place === "global" && lists && !trouble && <button type="button" data-item className={menu.link} aria-pressed={lists.shown} onClick={show}>Show my results: {lists.shown ? "On" : "Off"}</button>}
         </div>
         {notice && <p className={styles.notice} role="status">{notice}</p>}
-      </div>
+      </section>
     </div>
   </MenuScreen>;
 }

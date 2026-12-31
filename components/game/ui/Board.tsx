@@ -4,20 +4,21 @@ import styles from "./menu.module.css";
 
 export type Section = { id: string; label: string };
 type Props = {
-  title: string; titleId?: string; about?: ReactNode;
-  leave?: { label: string; run: () => void; back?: boolean };
+  title: string; titleId?: string; about?: ReactNode; context?: ReactNode;
+  leave?: { label: string; run: () => void; back?: boolean; art?: ReactNode };
   sections?: { label: string; list: readonly Section[]; at: string; go: (id: string) => void };
   foot?: ReactNode; className?: string; children: ReactNode;
 };
 
 /** The sign that every menu is written on. */
-export function Board({ title, titleId, about, leave, sections, foot, className = "", children }: Props) {
+export function Board({ title, titleId, about, context, leave, sections, foot, className = "", children }: Props) {
   const Leave = leave?.back ? ArrowLeft : X;
-  const button = leave && <button type="button" data-item className={`${styles.button} ${styles.icon}`} onClick={leave.run} aria-label={leave.label} title={leave.label}><Leave size={22} aria-hidden="true" /></button>;
+  const button = leave && <button type="button" data-item className={`${styles.button} ${styles.icon}`} onClick={leave.run} aria-label={leave.label} title={leave.label}>{leave.art ?? <Leave size={22} aria-hidden="true" />}</button>;
   return <div className={`${styles.board} ${sections ? styles.withRail : ""} ${className}`}>
     <header className={styles.head}>
       {leave?.back && button}
       <div>
+        {context}
         <h1 id={titleId} className={styles.title}>{title}</h1>
         {about && <p className={styles.about}>{about}</p>}
       </div>

@@ -104,7 +104,7 @@ export function friendsRows(room: RoomState, copied: boolean, actions: FriendsAc
     default: return [
       {
         id: "copy", label: copied ? "Code copied" : "Copy room code", note: room.code ? showCode(room.code) : undefined,
-        help: "Friends open Friends in the game and enter this code.", run: actions.copy,
+        help: "Share this code. Other drivers can enter it in Online Room.", run: actions.copy,
       },
       name,
       ...room.players.map(player => friendRow(player, places[player.slot] ?? { reason: "unknown" }, actions.teleport, locked, onRoad)),

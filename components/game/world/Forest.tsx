@@ -203,8 +203,9 @@ class ForestRenderer {
   }
 }
 
-export function Forest() {
-  const quality = useQuality();
+export function Forest({ viewLimit }: { viewLimit?: 400 } = {}) {
+  const settings = useQuality();
+  const quality = useMemo(() => viewLimit && settings.viewDistance > viewLimit ? { ...settings, viewDistance: viewLimit } : settings, [settings, viewLimit]);
   const fullTextures = worldPerfFlag("fullTextures");
   const { scene } = useGLTF(MODELS);
   const json = useLoader(FileLoader, TREES);

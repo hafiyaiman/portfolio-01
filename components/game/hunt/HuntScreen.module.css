@@ -1,26 +1,29 @@
-.hunt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 372px); align-items: start; gap: 24px; padding: 4px 8px 8px; }
-.nights { grid-column: 1 / -1; display: grid; gap: 12px; }
-.nights .night { justify-content: space-between; gap: 6px 20px; min-height: 64px; padding: 8px 24px; text-align: left; }
+.hunt { display: grid; grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr); align-items: start; gap: 12px; }
+.nights { display: grid; gap: 8px; }
+.nights .night { justify-content: space-between; gap: 6px 12px; min-height: 58px; padding: 7px 12px; text-align: left; }
 .night strong { display: block; font-weight: 700; }
 .night small { display: block; margin-top: 3px; font-size: var(--size-note); font-weight: 500; color: var(--soft); }
 .state { display: flex; flex-shrink: 0; align-items: center; gap: 8px; max-width: 50%; font-size: var(--size-note); font-weight: 600; font-variant-numeric: tabular-nums; }
 .state svg { flex-shrink: 0; }
 /* The furthest open night */
-.nights .lead { min-height: 92px; }
-.lead strong { font: 400 30px/1.05 var(--display); }
+.nights .lead { min-height: 76px; }
+.lead strong { font: italic 800 24px/1.05 var(--font-text), Arial, sans-serif; text-transform: uppercase; }
 .lead small { color: inherit; font-weight: 600; }
 /* It can be read, but not started. */
 .nights .locked { color: var(--soft); cursor: default; }
 .nights .night.locked::before { border-style: dashed; background: var(--ink); }
 .nights .night.locked:active { translate: none; }
 .scares { display: grid; gap: 10px; }
-.scares p { padding: 0 14px; text-wrap: balance; }
+.scares > p { text-wrap: pretty; }
 .hunt .car > p { flex: 1; width: auto; min-width: 0; }
+.hunt .car button { min-width: 34px; padding-inline: 4px; }
+.hunt .car p { padding-inline: 8px; }
+.room { grid-column: 1 / -1; justify-self: start; }
 
 /* A phone on its side: the nights on the left, the rest beside them. */
 @media (max-height: 480px) {
-  .hunt { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 10px 20px; padding-block: 0 4px; }
-  .nights { grid-column: 1; grid-row: 1 / -1; gap: 8px; }
+  .hunt { gap: 9px; }
+  .nights { gap: 6px; }
   /* What was done stands beside the name, so that the line below has the whole width. */
   .nights .night { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 1px 14px; min-height: 52px; padding: 5px 18px; }
   .words { display: contents; }

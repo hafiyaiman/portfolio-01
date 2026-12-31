@@ -1,0 +1,34 @@
+"use client";
+
+import { ChevronRight, Flag, Ghost } from "lucide-react";
+import { MenuScreen } from "./MenuScreen";
+import { openScreen } from "./menuStore";
+import menu from "./menu.module.css";
+import styles from "./FunPlayScreen.module.css";
+
+export function FunPlayScreen({ onBack }: { onBack: () => void }) {
+  return <MenuScreen split title="Fun Play" onBack={onBack}>
+    <div className={styles.modes}>
+      <section className={`${styles.card} ${styles.kart}`} aria-labelledby="kelam-kabut">
+        <div className={styles.mode}>
+          <Flag size={20} aria-hidden="true" />
+          <span>Go-kart-style racing</span>
+        </div>
+        <h2 id="kelam-kabut">Kelam Kabut</h2>
+        <p>Race the resort loop and pick up item packs like Turbo, Payung, and Durian.</p>
+        <span className={styles.development}>In development</span>
+      </section>
+      <section className={`${styles.card} ${styles.horror}`} aria-labelledby="yellow-car">
+        <div className={styles.mode}>
+          <Ghost size={20} aria-hidden="true" />
+          <span>Solo horror</span>
+        </div>
+        <h2 id="yellow-car">Yellow Car Horror</h2>
+        <p>Three nights on the Genting climb. Reach the resort before the Yellow Car catches you.</p>
+        <button type="button" data-item data-first className={`${menu.button} ${menu.primary}`} onClick={() => openScreen("hunt")}>
+          Choose a night <ChevronRight size={18} aria-hidden="true" />
+        </button>
+      </section>
+    </div>
+  </MenuScreen>;
+}

@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getSelectedGamepadSlot, setSelectedGamepadSlot } from "../physics/useGamepad";
-import { Board } from "./Board";
+import { MenuBoard } from "./MenuBoard";
+import { MenuStatus } from "./MenuStatus";
 import { useMenuKeys } from "./useMenuKeys";
 import menu from "./menu.module.css";
+import layout from "./MenuLayout.module.css";
 import styles from "./ControllerTest.module.css";
 
 type Pad = { index: number; id: string; axes: number[]; pressed: number[] };
@@ -38,20 +40,23 @@ export function ControllerTest({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!root.current?.contains(document.activeElement)) (root.current?.querySelector<HTMLElement>("section button") ?? root.current?.querySelector<HTMLElement>("button"))?.focus();
   }, [pads.length]);
-  return <div ref={root} className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="controller-title">
-    <Board className={styles.sign} title="Controller test" titleId="controller-title" leave={{ label: "Close the controller test", run: onClose }}>
+  return <div ref={root} className={layout.overlay} role="dialog" aria-modal="true" aria-labelledby="controller-title">
+    <MenuStatus compact />
+    <MenuBoard title="Controller test" titleId="controller-title" context="Settings" onBack={onClose} back="Close the controller test">
       <div className={menu.scroll}>
-        {!pads.length && <p className={styles.empty}>No controller found. Connect one and press any button on it.</p>}
-        {pads.map(pad => <section key={pad.index} className={styles.pad}>
-          <h2>{pad.id}</h2>
-          <p>Buttons pressed: {pad.pressed.length ? pad.pressed.join(", ") : "none"}</p>
-          <p>Sticks: {pad.axes.join(", ")}</p>
-          <div className={styles.actions}>
-            <button type="button" data-item data-first className={menu.button} onClick={() => shake(pad.index)}>Test vibration</button>
-            <button type="button" data-item className={`${menu.button} ${chosen === pad.index ? styles.chosen : ""}`} aria-pressed={chosen === pad.index} onClick={() => setSelectedGamepadSlot(pad.index)}>{chosen === pad.index ? "Used for driving" : "Drive with this one"}</button>
-          </div>
-        </section>)}
+        <div className={layout.panel}>
+          {!pads.length && <p className={styles.empty}>No controller found. Connect one and press any button on it.</p>}
+          {pads.map(pad => <section key={pad.index} className={styles.pad}>
+            <h2>{pad.id}</h2>
+            <p>Buttons pressed: {pad.pressed.length ? pad.pressed.join(", ") : "none"}</p>
+            <p>Sticks: {pad.axes.join(", ")}</p>
+            <div className={styles.actions}>
+              <button type="button" data-item data-first className={menu.button} onClick={() => shake(pad.index)}>Test vibration</button>
+              <button type="button" data-item className={`${menu.button} ${chosen === pad.index ? styles.chosen : ""}`} aria-pressed={chosen === pad.index} onClick={() => setSelectedGamepadSlot(pad.index)}>{chosen === pad.index ? "Used for driving" : "Drive with this one"}</button>
+            </div>
+          </section>)}
+        </div>
       </div>
-    </Board>
+    </MenuBoard>
   </div>;
 }

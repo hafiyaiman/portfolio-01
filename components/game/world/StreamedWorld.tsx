@@ -30,7 +30,7 @@ type LiveCell = { data: CellData; meshes: Map<string, Mesh>; colliders: Collider
 
 const nextTask = () => new Promise<void>(resolve => setTimeout(resolve));
 
-async function parseCell(key: string, bytes: ArrayBuffer): Promise<CellData> {
+async function parseCell(key: string, bytes: ArrayBuffer, visualOnly: boolean): Promise<CellData> {
   const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, "");
   const cell: CellData = { key, drawn: [], colliders: [] };
   for (const object of scene.children) {
@@ -38,6 +38,7 @@ async function parseCell(key: string, bytes: ArrayBuffer): Promise<CellData> {
     const name: string = object.userData.name;
     const geometry = (object as Mesh).geometry;
     if (!name.startsWith("Col_")) cell.drawn.push({ name, geometry });
+    else if (visualOnly) geometry.dispose();
     else cell.colliders.push({
       name,
       vertices: geometry.attributes.position.array as Float32Array,
@@ -77,12 +78,15 @@ type Props = {
   children?: ReactNode;
   /** Where the car will appear. The course loads around it until the car exists. */
   start: { x: number; z: number };
+  /** Fixed workshop camera, with scenery but no driving collision or shared ground state. */
+  visualOnly?: boolean;
+  viewLimit?: number;
   /** Called when the ground under the car becomes ready to drive on, or stops being so. */
   onReadyChange?: (ready: boolean) => void;
 };
 
 /** Loads the course around the car, for drawing and collision. Mount inside <Physics>. */
-export function StreamedWorld({ children, start, onReadyChange }: Props) {
+export function StreamedWorld({ children, start, onReadyChange, visualOnly = false, viewLimit = Infinity }: Props) {
   const json = useLoader(FileLoader, `${ROOT}manifest.json`) as string;
   const manifest = useMemo(() => JSON.parse(json) as WorldManifest, [json]);
   const { materials: library } = useGLTF(`${ROOT}materials.glb?v=${manifest.revision}`);
@@ -113,7 +117,8 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   }, [materials, ground, atlases]);
   const warm = useRef<WarmMaterials | null>(null);
   const { world, rapier } = useRapier();
-  const quality = useQuality(), { viewDistance, shadows } = quality, plain = isPlain(quality);
+  const quality = useQuality(), { shadows } = quality, plain = isPlain(quality);
+  const viewDistance = Math.min(quality.viewDistance, viewLimit);
   const fullTextures = worldPerfFlag("fullTextures"), noOcclusion = worldPerfFlag("noOcclusion");
   const occlusion = useMemo(() => new TerrainOcclusion(), []);
   // Before the first of them is drawn.
@@ -134,7 +139,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
       // One cell per task, so downloads that finish together do not decode in one long frame.
       const parsed = parsing.then(nextTask).then(() => {
         signal.throwIfAborted();
-        return parseCell(entry.key, bytes);
+        return parseCell(entry.key, bytes, visualOnly);
       });
       parsing = parsed.catch(() => {});
       return parsed;
@@ -185,17 +190,17 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
       for (const { geometry } of cell.meshes.values()) geometry.dispose();
     };
 
-    const current = new CellStreamer({ manifest, load, activate, deactivate });
+    const current = new CellStreamer({ manifest, load, activate, deactivate, visualOnly });
     const ready = (x: number, z: number) => current.groundReady(x, z);
     streamer.current = current;
-    worldGround.ready = ready;
+    if (!visualOnly) worldGround.ready = ready;
     invalidate();
     return () => {
       current.dispose();
       streamer.current = null;
       if (worldGround.ready === ready) worldGround.ready = groundNotReady;
     };
-  }, [manifest, materials, world, rapier, invalidate]);
+  }, [manifest, materials, world, rapier, invalidate, visualOnly]);
 
   useEffect(() => {
     const root = group.current!;
@@ -223,8 +228,9 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   useFrame(() => {
     const current = streamer.current;
     if (!current) return;
-    const { x, z } = carBody.current?.translation() ?? start;
-    const velocity = carBody.current?.linvel();
+    const car = visualOnly ? null : carBody.current;
+    const { x, z } = car?.translation() ?? start;
+    const velocity = car?.linvel();
     current.update(x, z, velocity?.x ?? 0, velocity?.z ?? 0, viewDistance);
     const now = performance.now(), aheadX = x + (velocity?.x ?? 0) * 1.5, aheadZ = z + (velocity?.z ?? 0) * 1.5;
     ground.update(fullTextures || viewDistance >= 650);
