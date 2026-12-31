@@ -7,9 +7,11 @@ import { useGraphicsStore } from "../graphics/useGraphicsStore";
 import { useRadioStore } from "../radio/useRadioStore";
 import { useControllerSettings } from "../stores/useControllerSettings";
 import { useGameStore } from "../stores/useGameStore";
+import { useKeyBindings } from "../stores/useKeyBindings";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings";
 import { useWeatherStore } from "../weather/useWeatherStore";
 import { ControllerTest } from "./ControllerTest";
+import { KeyBindingsScreen } from "./KeyBindingsScreen";
 import { MenuScreen } from "./MenuScreen";
 import { RowList } from "./RowList";
 import { SETTINGS_PAGES, settingsRows, type SettingsPage } from "./settingsRows";
@@ -29,6 +31,7 @@ function useSettings() {
   useGraphicsStore();
   useRadioStore();
   useControllerSettings();
+  useKeyBindings();
   useTransmissionSettings();
   useWeatherStore();
   useGameStore(state => state.assistLevel);
@@ -38,8 +41,8 @@ function useSettings() {
 /** All settings of the game, from Home and from pause. */
 export function SettingsScreen({ onBack }: { onBack: () => void }) {
   useSettings();
-  const [page, setPage] = useState(last), [deeper, setDeeper] = useState(false), [testing, setTesting] = useState(false), [arranging, setArranging] = useState(false), [notice, setNotice] = useState(""), [from, setFrom] = useState<string>();
-  const { rows, more } = settingsRows({ touch: useTouch(), pad: usePad(), road: useStage(state => state.stage === "drive"), test: () => { setFrom("Controller"); setTesting(true); }, arrange: () => { setFrom("Touch layout"); setArranging(true); }, say: setNotice })[page];
+  const [page, setPage] = useState(last), [deeper, setDeeper] = useState(false), [testing, setTesting] = useState(false), [arranging, setArranging] = useState(false), [binding, setBinding] = useState(false), [notice, setNotice] = useState(""), [from, setFrom] = useState<string>();
+  const { rows, more } = settingsRows({ touch: useTouch(), pad: usePad(), road: useStage(state => state.stage === "drive"), test: () => { setFrom("Controller"); setTesting(true); }, arrange: () => { setFrom("Touch layout"); setArranging(true); }, keys: () => { setFrom("Keyboard"); setBinding(true); }, say: setNotice })[page];
   const go = (id: string) => {
     last = id as SettingsPage;
     setPage(last);
@@ -49,6 +52,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   };
   if (testing) return <ControllerTest onClose={() => setTesting(false)} />;
   if (arranging) return <TouchEditor onClose={() => setArranging(false)} />;
+  if (binding) return <KeyBindingsScreen onClose={() => setBinding(false)} />;
   const shown = deeper && more ? more.rows : more ? [...rows, { label: more.label, note: `${more.rows.length} settings`, help: `Less often needed: ${more.rows.slice(0, 3).map(({ label }) => label.toLowerCase()).join(", ")}${more.rows.length > 3 ? " and others" : ""}.`, run: () => setDeeper(true) }] : rows;
   return <MenuScreen title="Settings" about={deeper && more && `${page}, ${more.label.toLowerCase()}`} onBack={deeper ? () => { setFrom(more?.label); setDeeper(false); } : onBack} sections={{ label: "Settings pages", list: LIST, at: page, go }}>
     <RowList key={`${page} ${deeper}`} rows={shown} label={deeper && more ? `${page}, ${more.label}` : page} notice={notice} turned={() => setNotice("")} from={deeper ? undefined : from} />

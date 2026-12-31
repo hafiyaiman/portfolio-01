@@ -10,6 +10,7 @@ import { keepInTunnel } from "./tunnelView";
 import { useCameraStore } from "./useCameraStore";
 import { isHunting } from "../hunt/huntControl";
 import { useGameStore } from "../stores/useGameStore";
+import { actionForCode, useKeyBindings } from "../stores/useKeyBindings";
 import { drivingInput } from "../physics/useDrivingInput";
 
 type OrbitControlsRef = ComponentRef<typeof OrbitControls>;
@@ -55,8 +56,9 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
         /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)
       )
         return;
-      if (event.code === "KeyC" && !event.repeat) recenter();
-      if (event.code === "KeyV" && !event.repeat)
+      const action = actionForCode(useKeyBindings.getState().bindings, event.code);
+      if (action === "recenterCamera" && !event.repeat) recenter();
+      if (action === "toggleCamera" && !event.repeat)
         useCameraStore.getState().toggleMode();
     };
     window.addEventListener("keydown", key);

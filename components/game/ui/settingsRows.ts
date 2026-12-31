@@ -8,6 +8,7 @@ import { stationOf } from "../radio/stations.ts";
 import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
+import { formatKeyCode, useKeyBindings } from "../stores/useKeyBindings.ts";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
 import { useWeatherStore } from "../weather/useWeatherStore.ts";
 import { buildGraphicsRows, timeRow, weatherRow } from "./graphicsRows.ts";
@@ -46,17 +47,21 @@ type Around = {
   test: () => void;
   /** Opens the editor of the buttons on a touch screen. */
   arrange: () => void;
+  /** Opens custom keyboard bindings. */
+  keys?: () => void;
   /** Tells how it went, in the line under the rows. */
   say: (text: string) => void;
 };
 
 /** Every setting of the game as it is now. They count at once. */
-export function settingsRows({ touch, pad, road, test, arrange, say }: Around): SettingsRows {
+export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, say }: Around): SettingsRows {
   const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode: camera, toggleMode } = useCameraStore.getState();
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
   const { manual } = useTransmissionSettings.getState();
+  const bind = useKeyBindings.getState().bindings;
+  const k = (id: keyof typeof bind) => formatKeyCode(bind[id]);
   const shiftHelp = pad.connected ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake."
     : touch ? "Tap + to shift up and − to shift down." : "X shifts up and Z shifts down.";
   const { rows, advanced } = buildGraphicsRows(graphics, graphics);
@@ -93,7 +98,7 @@ export function settingsRows({ touch, pad, road, test, arrange, say }: Around): 
     },
     Controls: { rows: [
       ...(touch ? [{ label: "Touch layout", note: "Arrange", run: arrange, help: "Move the buttons, the map and the speedometer, change their size, or make them fainter." }] : []),
-      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: `W gas, S brake${manual ? ", X shift up, Z shift down" : " and reverse"}, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, Esc pause. J and N answer when a race asks.` }]),
+      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "Customise", run: keys, help: `${k("throttle")} gas, ${k("brake")} brake${manual ? `, ${k("shiftUp")} shift up, ${k("shiftDown")} shift down` : " and reverse"}, ${k("left")} and ${k("right")} steer. ${k("handbrake")} handbrake, ${k("horn")} horn, ${k("highBeam")} lights, ${k("lookBack")} look back, ${k("radioPrev")} and ${k("radioNext")} radio, ${k("recover")} recover, ${k("recenterCamera")}/${k("toggleCamera")} camera, Esc pause.` }]),
       {
         label: "Controller", note: hints.status, run: test,
         help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. ${manual ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake. " : ""}Press the right stick to join a race. Press this row to test it.` : hints.help,

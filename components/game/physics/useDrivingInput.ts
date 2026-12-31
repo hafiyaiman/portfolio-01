@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
+import { actionForCode, codesForAction, useKeyBindings } from "../stores/useKeyBindings.ts";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
 import type { GearShift } from "./transmission.ts";
 
@@ -74,20 +75,16 @@ export function steering(): number {
   return alone || (Math.abs(steerAxis) > 0.02 ? steerAxis : 0);
 }
 
-const bindings: Record<string, DrivingAction> = {
-  KeyW: "throttle",
-  ArrowUp: "throttle",
-  KeyS: "brake",
-  ArrowDown: "brake",
-  KeyA: "left",
-  ArrowLeft: "left",
-  KeyD: "right",
-  ArrowRight: "right",
-  Space: "handbrake",
-  KeyH: "horn",
-  KeyF: "highBeam",
-  KeyB: "lookBack",
-};
+const HELD_ACTIONS: ReadonlySet<string> = new Set<DrivingAction>([
+  "throttle",
+  "brake",
+  "left",
+  "right",
+  "handbrake",
+  "horn",
+  "highBeam",
+  "lookBack",
+]);
 
 export function useDrivingInput() {
   useEffect(listenToKeys, []);
@@ -114,30 +111,32 @@ export function listenToKeys() {
       clear();
       return;
     }
-    if (bindings[event.code]) {
-      if (down && event.code === "KeyB" && (event.repeat || event.ctrlKey || event.metaKey || event.altKey)) return;
+    const bindings = useKeyBindings.getState().bindings;
+    const action = actionForCode(bindings, event.code);
+    if (action && HELD_ACTIONS.has(action)) {
+      const heldAction = action as DrivingAction;
+      if (down && heldAction === "lookBack" && (event.repeat || event.ctrlKey || event.metaKey || event.altKey)) return;
       // Space presses a button that has the focus. Let go there, it still lets go of the handbrake.
       const pressesButton = event.target instanceof HTMLButtonElement && event.code === "Space";
       if (pressesButton && down) return;
       if (!pressesButton) event.preventDefault();
       if (down) held.add(event.code);
       else held.delete(event.code);
-      const action = bindings[event.code];
-      drivingInput[action] = Object.keys(bindings).some(
-        (code) => bindings[code] === action && held.has(code),
-      );
+      drivingInput[heldAction] = codesForAction(bindings, heldAction).some((code) => held.has(code));
     }
     if (down && !event.repeat && event.code === "Escape") {
       useGameStore.getState().setPaused(!useGameStore.getState().paused);
       clear();
     }
-    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyE" || event.code === "KeyQ"))
-      turnRadio(event.code === "KeyE" ? 1 : -1);
-    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && (event.code === "KeyX" || event.code === "KeyZ"))
-      requestShift(event.code === "KeyX" ? 1 : -1);
-    if (down && !event.repeat && event.code === "KeyR") {
-      clear();
-      useGameStore.getState().resetInPlace();
+    if (down && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (action === "radioNext") turnRadio(1);
+      else if (action === "radioPrev") turnRadio(-1);
+      else if (action === "shiftUp") requestShift(1);
+      else if (action === "shiftDown") requestShift(-1);
+      else if (action === "recover") {
+        clear();
+        useGameStore.getState().resetInPlace();
+      }
     }
   };
   const pause = () => {
