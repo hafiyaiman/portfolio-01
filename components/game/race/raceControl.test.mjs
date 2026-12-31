@@ -361,3 +361,44 @@ test('a pack race alone is practice: no best is kept and no leaderboard hears of
   assert.deepEqual([state().race.phase, state().race.racers[0].outcome, state().resultOpen, state().newBest], ['finished', 'finished', true, false]);
   assert.deepEqual([asked, useScoreStore.getState().news, [...stored.keys()].filter(key => /best/i.test(key))], [[], null, []]);
 });
+
+test('the car and setup at Go hold to the end of a run, for the server and for both bests', async t => {
+  const asked = [], { fetch } = globalThis;
+  globalThis.fetch = async (_, { body }) => {
+    asked.push(JSON.parse(body));
+    return Response.json(asked.at(-1).t === 'start' ? { run: 'abcdefghjkmn' } : { counted: false, why: 'paused' });
+  };
+  t.after(() => { globalThis.fetch = fetch; });
+  alone(t);
+  useGarageStore.setState({ build: { ...DEFAULT_BUILD, car: 'myvi', setups: { ...DEFAULT_BUILD.setups, myvi: 'stock' } } });
+  control.startRace('time', 'full');
+  control.armSolo();
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5);
+  control.report(run);
+  clock = 4000;
+  run.follow(FINISH_METRES - 4, 30, 1);
+  run.noteMode('sport');
+  control.report(run);
+  useGarageStore.setState({ build: DEFAULT_BUILD });
+  run.follow(FINISH_METRES, 30, 400_000);
+  control.report(run);
+  await new Promise(done => setImmediate(done));
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(asked.filter(({ t }) => t !== 'progress').map(({ t, car, setup, mode }) => [t, car, setup, mode]), [['start', 'myvi', 'stock', undefined], ['finish', undefined, undefined, 'sport']]);
+  assert.deepEqual([readBests('myvi', 'full', 'dry').time, readBests('myvi', 'full', 'dry', 'stock').time, readBests('s15', 'full', 'dry').time], [400_000, 400_000, undefined]);
+});
+
+test('in a room the finish carries the mode, and the best is of the car and setup at Go', t => {
+  inRoom(t, race('racing', [racer(0, 2)]));
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5);
+  clock = 10_000;
+  run.follow(FINISH_METRES - 4, 30, 1);
+  run.noteMode('arcade');
+  control.report(run);
+  useGarageStore.setState({ build: { ...DEFAULT_BUILD, car: 'myvi' } });
+  run.follow(FINISH_METRES, 30, 500_000);
+  clock = 501_000;
+  control.report(run);
+  assert.deepEqual(latest().of('race-finish').map(({ mode }) => mode), ['arcade']);
+  assert.deepEqual([readBests('s15', 'full', 'dry', DEFAULT_BUILD.setups.s15).time, readBests('myvi', 'full', 'dry').time], [500_000, undefined]);
+});

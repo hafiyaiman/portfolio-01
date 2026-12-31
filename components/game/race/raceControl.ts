@@ -1,3 +1,4 @@
+import { rideOf, type Ride } from "../garage/carClass.ts";
 import { carOf } from "../garage/cars.ts";
 import { fitCar } from "../garage/fitCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
@@ -116,21 +117,24 @@ export function leaveRace() {
 
 export const closeResult = () => set({ resultOpen: false });
 
-let reported: { run: RaceRun; at: number; sent: string; kept: boolean } | null = null;
+let reported: { run: RaceRun; at: number; sent: string; kept: boolean; /** The car and setup at Go. */ ride: Ride | null } | null = null;
 
 /** Tells how far this player is. Called often, and sends now and then. */
 export function report(run: RaceRun) {
   const { race } = get();
   if (!race || !isRacing()) return;
-  if (reported?.run !== run) reported = { run, at: -Infinity, sent: "", kept: false };
+  if (reported?.run !== run) reported = { run, at: -Infinity, sent: "", kept: false, ride: null };
+  // Held from Go on: whatever is fitted later, the result is of this one.
+  const gone = run.time !== null || elapsed() >= 0;
+  if (gone) reported.ride ??= rideOf(useGarageStore.getState().build);
   const points = Math.round(run.points), metres = Math.round(run.farthest * 10) / 10;
   if (run.time !== null && !reported.kept) {
     reported.kept = true;
     reported.at = -Infinity;
-    const { id } = carOf(useGarageStore.getState().build);
+    const { car, setup } = reported.ride!;
     if (isScored(run)) {
-      set({ before: readBests(id, run.route, run.road)[run.kind] ?? null });
-      set({ newBest: keepBest(id, run.kind, run.route, run.road, run.kind === "time" ? Math.round(run.time!) : points) });
+      set({ before: readBests(car, run.route, run.road)[run.kind] ?? null });
+      set({ newBest: keepBest(car, run.kind, run.route, run.road, run.kind === "time" ? Math.round(run.time!) : points, setup) });
     }
     if (!isSolo(race)) {
       endSoloScore();
@@ -138,12 +142,12 @@ export function report(run: RaceRun) {
     }
   }
   if (isSolo(race)) {
-    if (elapsed() >= 0 && isScored(run)) followSolo(run, carOf(useGarageStore.getState().build).id, useRoomStore.getState().name);
+    if (gone && isScored(run)) followSolo(run, reported.ride!, useRoomStore.getState().name);
     return reportSolo(run, points, metres);
   }
   // Not stored as told while there is no connection, so it goes out with the next one.
   if (net.now() - reported.at < REPORT_EVERY_MS || useRoomStore.getState().status !== "joined") return;
-  if (run.time !== null) sendRace({ t: "race-finish", id: race.id, time: Math.round(run.time), points });
+  if (run.time !== null) sendRace({ t: "race-finish", id: race.id, time: Math.round(run.time), points, ...(run.mode && { mode: run.mode }) });
   else {
     const news = `${metres} ${points}`;
     if (elapsed() < 0 || news === reported.sent) return;

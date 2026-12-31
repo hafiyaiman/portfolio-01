@@ -1,3 +1,4 @@
+import type { Ride } from "../garage/carClass.ts";
 import type { CarId } from "../garage/catalog.ts";
 import { ownKey, scoresUrl } from "../multiplayer/connection.ts";
 import { START_METRES, type RouteId } from "../multiplayer/raceRoutes.ts";
@@ -31,17 +32,17 @@ async function ask(message: ScoreRequest): Promise<unknown> {
 /** The run driven alone. The server times it too, so it hears of the start, of every kilometre and of the finish. */
 let solo: { run: ScoredRun; /** Null: the server cannot count it. */ id: Promise<string | null>; told: number; finished: boolean } | null = null;
 
-async function begin(run: ScoredRun, car: CarId): Promise<string | null> {
-  const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, route: run.route, road: run.road, car }) as { run?: unknown; road?: unknown } | null;
+async function begin(run: ScoredRun, { car, setup }: Ride): Promise<string | null> {
+  const answer = await ask({ t: "start", key: ownKey(), kind: run.kind, route: run.route, road: run.road, car, setup }) as { run?: unknown; road?: unknown } | null;
   if (typeof answer?.run !== "string") throw new ScoreError("failed");
   // An older server would put it among the dry ones.
   return run.road === "wet" && answer.road !== "wet" ? null : answer.run;
 }
 
 /** Called often from Go on, and asks the server now and then. */
-export function followSolo(run: ScoredRun, car: CarId, name: string) {
+export function followSolo(run: ScoredRun, ride: Ride, name: string) {
   if (solo?.run !== run) {
-    solo = { run, id: begin(run, car), told: START_METRES, finished: false };
+    solo = { run, id: begin(run, ride), told: START_METRES, finished: false };
     // It is told on the result card, not while driving.
     solo.id.catch(() => {});
     forgetRoomScore();
@@ -60,14 +61,14 @@ export function followSolo(run: ScoredRun, car: CarId, name: string) {
   const time = Math.round(run.time);
   set({ news: "sending" });
   mine.id.then(
-    (id): News | Promise<News> => id === null ? { counted: false, why: "unchecked" } : ask({ t: "finish", key, run: id, name, time, points }).then(answer => parseScoreNews(answer) ?? "failed", error => (troubleOf(error) === "daily" ? "daily" : "unanswered")),
+    (id): News | Promise<News> => id === null ? { counted: false, why: "unchecked" } : ask({ t: "finish", key, run: id, name, time, points, ...(run.mode && { mode: run.mode }) }).then(answer => parseScoreNews(answer) ?? "failed", error => (troubleOf(error) === "daily" ? "daily" : "unanswered")),
     troubleOf,
   )
     .then(async news => {
       if (solo !== mine) return;
       set({ news });
       if (!news || typeof news === "string" || !news.counted || !news.global) return;
-      const { improved } = news.global, lists = await fetchList(null, run.route, improved ? undefined : car, run.road);
+      const { improved } = news.global, lists = await fetchList(null, run.route, improved ? undefined : ride.car, run.road);
       if (solo !== mine || !lists) return;
       const list = lists.global[run.kind];
       set({ around: { all: improved ? list : null, inCar: improved ? null : list } });
