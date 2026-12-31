@@ -1,6 +1,7 @@
-import type { CarId } from "../components/game/garage/catalog.ts";
+import { classOf, readRide, type CarClass, type Ride } from "../components/game/garage/carClass.ts";
+import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
 import { newId } from "../components/game/multiplayer/protocol.ts";
-import type { ScoredKind, Road } from "../components/game/multiplayer/raceMessages.ts";
+import type { Mode, ScoredKind, Road } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, BOARDS, finishOf, kindOf, roadOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
 import { possible, soonest } from "./scoreRules.ts";
@@ -19,40 +20,72 @@ const LATE_MS = 10_000;
 /** Players who asked to be hidden and have not driven. Real ones are few, invented ones without end. */
 const MOST_UNKNOWN = 1000;
 
-export type Result = { key: string; number: number | null; name: string; car: CarId; result: number; at: number };
-export type RaceResult = { key: string; name: string; kind: ScoredKind; /** Without one it is of the full climb. */ route?: RouteId; /** Without one it is dry. */ road?: Road; car: CarId; result: number };
+export type Result = { key: string; number: number | null; name: string; car: CarId; /** This and `mode` are not known of results from before the classes and from older pages. */ setup?: SetupId | null; mode?: Mode | null; result: number; at: number };
+export type RaceResult = { key: string; name: string; kind: ScoredKind; /** Without one it is of the full climb. */ route?: RouteId; /** Without one it is dry. */ road?: Road; car: CarId; setup?: SetupId | null; mode?: Mode | null; result: number };
 
 /** Dry results of the full climb stay in the table they were always in. The other lists share one, so that a server from before them can still open the first. */
 const tableOf = (board: BoardId) => (routeOf(board) === "full" && roadOf(board) === "dry" ? "results" : "route_results");
 const TABLES = ["results", "route_results"] as const;
 type Kept = Result & { kind: BoardId };
 
+/** Only adds, so that a server from before the columns still runs on the same tables. */
+function addColumns(sql: Sql, table: string, ...columns: string[]) {
+  const known = sql<{ name: string }>(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => name);
+  for (const column of columns) if (!known.includes(column)) sql(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+}
+
 const emptyBoards = () => Object.fromEntries(BOARDS.map(board => [board, [] as Result[]])) as Record<BoardId, Result[]>;
 const isBetter = (board: BoardId, a: number, b: number) => (kindOf(board) === "time" ? a < b : a > b);
 
-/** The best result of each player, over all cars and in each car, for both kinds of race on every route. The column `kind` holds the BoardId. The order is kept in memory, so looking costs no storage. */
+/** Who is not to be seen takes no place. */
+function placeIn(list: Result[], key: string, hidden?: (key: string) => boolean) {
+  let place = 1;
+  for (const entry of list) {
+    if (entry.key === key) break;
+    if (!hidden?.(entry.key)) place++;
+  }
+  return place;
+}
+
+/** The best result of each player, over all cars, in each car and in each setup of a car, for both kinds of race on every route. The column `kind` holds the BoardId. The order is kept in memory, so looking costs no storage. */
 export class ResultTable {
   private readonly sql: Sql;
+  private readonly classRule: (ride: Ride) => CarClass;
   private readonly order = emptyBoards();
   /** The best in each car, all cars in one list. Whoever is here is in `order` too. */
   private readonly inCars = emptyBoards();
+  /** The best in each car and setup, for time only. The class lists are worked out from it, so a car may change its class. */
+  private readonly inSetups = emptyBoards();
+  /** What the last result has changed in `inSetups`, if anything. */
+  private latest: Result | null = null;
   /** Known only from the results over all cars. Written with the next result, since looking must not write. */
   private unsaved: Kept[] = [];
 
-  constructor(sql: Sql) {
+  constructor(sql: Sql, classRule = classOf) {
     this.sql = sql;
+    this.classRule = classRule;
     for (const table of TABLES) {
       sql(`CREATE TABLE IF NOT EXISTS ${table} (kind TEXT NOT NULL, key TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, car TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key)) WITHOUT ROWID`);
-      for (const { kind, ...result } of sql<Result & { kind: BoardId }>(`SELECT kind, key, number, name, car, result, at FROM ${table}`)) this.order[kind]?.push(result);
+      addColumns(sql, table, "setup", "mode");
+      for (const { kind, ...result } of sql<Result & { kind: BoardId }>(`SELECT kind, key, number, name, car, setup, mode, result, at FROM ${table}`)) this.order[kind]?.push(result);
     }
     sql("CREATE TABLE IF NOT EXISTS car_results (kind TEXT NOT NULL, key TEXT NOT NULL, car TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key, car)) WITHOUT ROWID");
-    const cars = sql<Kept>("SELECT kind, key, number, name, car, result, at FROM car_results");
+    addColumns(sql, "car_results", "setup", "mode");
+    sql("CREATE TABLE IF NOT EXISTS setup_results (kind TEXT NOT NULL, key TEXT NOT NULL, car TEXT NOT NULL, setup TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, mode TEXT, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key, car, setup)) WITHOUT ROWID");
+    const cars = sql<Kept>("SELECT kind, key, number, name, car, setup, mode, result, at FROM car_results");
+    // A later server may have stored cars and setups that this one does not know.
+    const setups = sql<Kept>("SELECT kind, key, number, name, car, setup, mode, result, at FROM setup_results").filter(({ car, setup }) => readRide(car, setup));
     for (const kind of BOARDS) {
       const best = new Map(this.order[kind].map(entry => [entry.key, entry]));
       // An older server may have been at work since: it renames and removes in the other tables only.
       for (const { kind: board, ...result } of cars) {
         const known = board === kind && best.get(result.key);
         if (known) this.inCars[kind].push({ ...result, name: known.name, number: known.number });
+      }
+      for (const { kind: board, ...result } of setups) {
+        const known = board === kind && best.get(result.key);
+        // Better than the best over all cars: an older server has removed it there.
+        if (known && !isBetter(kind, result.result, known.result)) this.inSetups[kind].push({ ...result, name: known.name, number: known.number });
       }
       const kept = new Map(this.inCars[kind].map(entry => [`${entry.key} ${entry.car}`, entry]));
       for (const entry of this.order[kind]) {
@@ -66,7 +99,9 @@ export class ResultTable {
     }
   }
 
-  put(kind: BoardId, next: Result): Standing {
+  put(kind: BoardId, result: Result): Standing {
+    // Without a setup or mode, none may stay from the result before.
+    const next = { ...result, setup: result.setup ?? null, mode: result.mode ?? null };
     for (const entry of this.unsaved) this.saveInCar(entry);
     this.unsaved = [];
     const list = this.order[kind], old = list.find(({ key }) => key === next.key), improved = !old || isBetter(kind, next.result, old.result);
@@ -75,11 +110,14 @@ export class ResultTable {
       entry.number = next.number ?? entry.number;
       this.sql(`UPDATE ${tableOf(other)} SET name = ?, number = ? WHERE kind = ? AND key = ?`, entry.name, entry.number, other, entry.key);
     }
-    for (const other of BOARDS) for (const entry of this.inCars[other]) if (entry.key === next.key && (entry.name !== next.name || entry.number !== (next.number ?? entry.number))) {
+    for (const other of BOARDS) for (const boards of [this.inCars, this.inSetups]) for (const entry of boards[other]) if (entry.key === next.key && (entry.name !== next.name || entry.number !== (next.number ?? entry.number))) {
       entry.name = next.name;
       entry.number = next.number ?? entry.number;
-      this.saveInCar({ ...entry, kind: other });
+      if (boards === this.inCars) this.saveInCar({ ...entry, kind: other });
+      else this.saveInSetup({ ...entry, kind: other });
     }
+    // Only an older server leaves these behind, when it removes a player. They must not come back with this result.
+    if (improved) this.sql("DELETE FROM setup_results WHERE kind = ? AND key = ? AND result < ?", kind, next.key, old?.result ?? Number.MAX_VALUE);
     const inCar = this.inCars[kind].find(({ key, car }) => key === next.key && car === next.car);
     if (!inCar || isBetter(kind, next.result, inCar.result)) {
       const entry = { ...next, number: next.number ?? old?.number ?? null };
@@ -88,21 +126,48 @@ export class ResultTable {
       this.saveInCar({ ...entry, kind });
       this.sort(kind);
     }
+    this.latest = null;
+    if (kindOf(kind) === "time" && next.setup) {
+      const inSetup = this.inSetups[kind].find(({ key, car, setup }) => key === next.key && car === next.car && setup === next.setup);
+      if (!inSetup || isBetter(kind, next.result, inSetup.result)) {
+        this.latest = Object.assign(inSetup ?? {}, next, { number: next.number ?? old?.number ?? null });
+        if (!inSetup) this.inSetups[kind].push(this.latest);
+        this.saveInSetup({ ...this.latest, kind });
+        this.sort(kind);
+      }
+    }
     if (improved) {
       if (old) Object.assign(old, next, { number: next.number ?? old.number });
       else list.push({ ...next });
       this.sort(kind);
-      const { key, number, name, car, result, at } = old ?? next;
-      this.sql(`INSERT OR REPLACE INTO ${tableOf(kind)} (kind, key, number, name, car, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)`, kind, key, number, name, car, result, at);
+      const { key, number, name, car, setup, mode, result, at } = old ?? next;
+      this.sql(`INSERT OR REPLACE INTO ${tableOf(kind)} (kind, key, number, name, car, setup, mode, result, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, kind, key, number, name, car, setup ?? null, mode ?? null, result, at);
     }
     return { place: this.placeOf(kind, next.key), best: improved ? next.result : old!.result, improved };
   }
 
-  /** Without the players who are not to be seen. With a car, the best of each player in that car. */
-  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId, road: Road = "dry"): ScoreLists {
+  /** The class whose list a result belongs to. Null for drift, and when the setup is not known. */
+  classFor(kind: BoardId, car: CarId, setup?: SetupId | null): CarClass | null {
+    return kindOf(kind) === "time" && setup ? this.classRule({ car, setup }) : null;
+  }
+
+  /** The best of each player in the cars of a class, best first. */
+  private inClass(kind: BoardId, cls: CarClass): Result[] {
+    const seen = new Set<string>();
+    return this.inSetups[kind].filter(({ key, car, setup }) => this.classFor(kind, car, setup) === cls && !seen.has(key) && seen.add(key));
+  }
+
+  /** Where the result that was put last leaves its player among the cars of its class. */
+  classStanding(board: BoardId, key: string, cls: CarClass, result: number, hidden?: (key: string) => boolean): Standing {
+    const list = this.inClass(board, cls), own = list.find(entry => entry.key === key);
+    return { place: placeIn(list, key, hidden), best: own?.result ?? result, improved: !!own && own === this.latest };
+  }
+
+  /** Without the players who are not to be seen. With a car, the best of each player in that car, and with a class in the cars of that class. */
+  lists(viewer: string, hidden?: (key: string) => boolean, shown = SHOWN, route: RouteId = "full", inCar?: CarId, road: Road = "dry", cls?: CarClass): ScoreLists {
     const list = (kind: BoardId): ScoreList => {
-      const all = inCar ? this.inCars[kind].filter(({ car }) => car === inCar) : this.order[kind], seen = hidden ? all.filter(({ key }) => !hidden(key)) : all;
-      const row = ({ key, number, name, car, result }: Result, i: number): ScoreRow => ({ place: i + 1, name, number, car, result, ...(key === viewer && { you: true as const }) });
+      const all = cls ? this.inClass(kind, cls) : inCar ? this.inCars[kind].filter(({ car }) => car === inCar) : this.order[kind], seen = hidden ? all.filter(({ key }) => !hidden(key)) : all;
+      const row = ({ key, number, name, car, setup, mode, result }: Result, i: number): ScoreRow => ({ place: i + 1, name, number, car, ...(setup && { setup }), ...(mode && { mode }), result, ...(key === viewer && { you: true as const }) });
       const at = seen.findIndex(({ key }) => key === viewer);
       const from = at - AROUND, near = at >= shown && { near: seen.slice(from, at + AROUND + 1).map((entry, i) => row(entry, from + i)) };
       return { rows: seen.slice(0, shown).map(row), own: at >= shown ? row(seen[at], at) : null, of: seen.length, ...near };
@@ -111,40 +176,39 @@ export class ResultTable {
   }
 
   placeOf(kind: BoardId, key: string, hidden?: (key: string) => boolean) {
-    let place = 1;
-    for (const entry of this.order[kind]) {
-      if (entry.key === key) break;
-      if (!hidden?.(entry.key)) place++;
-    }
-    return place;
+    return placeIn(this.order[kind], key, hidden);
   }
 
   remove(key: string, only?: BoardId) {
     for (const kind of BOARDS) {
       if (only && only !== kind) continue;
-      for (const boards of [this.order, this.inCars]) boards[kind] = boards[kind].filter(entry => entry.key !== key);
-      for (const table of [tableOf(kind), "car_results"]) this.sql(`DELETE FROM ${table} WHERE kind = ? AND key = ?`, kind, key);
+      for (const boards of [this.order, this.inCars, this.inSetups]) boards[kind] = boards[kind].filter(entry => entry.key !== key);
+      for (const table of [tableOf(kind), "car_results", "setup_results"]) this.sql(`DELETE FROM ${table} WHERE kind = ? AND key = ?`, kind, key);
     }
     this.unsaved = this.unsaved.filter(entry => entry.key !== key || (only && only !== entry.kind));
   }
 
   clear() {
-    for (const kind of BOARDS) { this.order[kind] = []; this.inCars[kind] = []; }
+    for (const kind of BOARDS) { this.order[kind] = []; this.inCars[kind] = []; this.inSetups[kind] = []; }
     this.unsaved = [];
-    for (const table of [...TABLES, "car_results"]) this.sql(`DELETE FROM ${table}`);
+    for (const table of [...TABLES, "car_results", "setup_results"]) this.sql(`DELETE FROM ${table}`);
   }
 
-  private saveInCar({ kind, key, car, number, name, result, at }: Kept) {
-    this.sql("INSERT OR REPLACE INTO car_results (kind, key, car, number, name, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)", kind, key, car, number, name, result, at);
+  private saveInCar({ kind, key, car, number, name, setup, mode, result, at }: Kept) {
+    this.sql("INSERT OR REPLACE INTO car_results (kind, key, car, number, name, setup, mode, result, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", kind, key, car, number, name, setup ?? null, mode ?? null, result, at);
+  }
+
+  private saveInSetup({ kind, key, car, setup, number, name, mode, result, at }: Kept) {
+    this.sql("INSERT OR REPLACE INTO setup_results (kind, key, car, setup, number, name, mode, result, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", kind, key, car, setup ?? null, number, name, mode ?? null, result, at);
   }
 
   private sort(kind: BoardId) {
-    for (const boards of [this.order, this.inCars]) boards[kind].sort((a, b) => (kindOf(kind) === "time" ? a.result - b.result : b.result - a.result) || a.at - b.at);
+    for (const boards of [this.order, this.inCars, this.inSetups]) boards[kind].sort((a, b) => (kindOf(kind) === "time" ? a.result - b.result : b.result - a.result) || a.at - b.at);
   }
 }
 
 type Player = { key: string; number: number; name: string; hidden: number; blocked: number };
-type Run = { key: string; id: string; kind: BoardId; car: CarId; began: number; metres: number; points: number; at: number; fair: number };
+type Run = { key: string; id: string; kind: BoardId; car: CarId; setup: SetupId | null; began: number; metres: number; points: number; at: number; fair: number };
 type OwnerReply = { done: boolean; time: ScoreRow[]; drift: ScoreRow[]; blocked: { number: number; name: string }[] };
 
 /** Everyone's results, who they belong to, and the runs being driven alone. */
@@ -161,12 +225,13 @@ export class ScoreBook {
     this.random = random;
     sql("CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, hidden INTEGER NOT NULL, blocked INTEGER NOT NULL) WITHOUT ROWID");
     sql("CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, car TEXT NOT NULL, began INTEGER NOT NULL, metres REAL NOT NULL, points REAL NOT NULL, at INTEGER NOT NULL, fair INTEGER NOT NULL) WITHOUT ROWID");
+    addColumns(sql, "runs", "setup");
     for (const player of sql<Player>("SELECT key, number, name, hidden, blocked FROM players")) this.players.set(player.key, player);
     this.results = new ResultTable(sql);
   }
 
-  list(key: string, route: RouteId = "full", car?: CarId, road: Road = "dry"): ListReply {
-    return { global: this.results.lists(key, this.hidden, SHOWN, route, car, road), shown: !this.hidden(key), road };
+  list(key: string, route: RouteId = "full", car?: CarId, road: Road = "dry", cls?: CarClass): ListReply {
+    return { global: this.results.lists(key, this.hidden, SHOWN, route, car, road, cls), shown: !this.hidden(key), road, classes: true, ...(cls && { cls }) };
   }
 
   /** Who the owner has blocked. Only for the server itself: these are the players' secrets. */
@@ -184,14 +249,14 @@ export class ScoreBook {
     return true;
   }
 
-  start(key: string, kind: ScoredKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry"): string {
+  start(key: string, kind: ScoredKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry", setup?: SetupId): string {
     const id = newId();
     // This reads every run, so not each time.
     if (now - this.swept >= SWEEP_EVERY_MS) {
       this.swept = now;
       this.sql("DELETE FROM runs WHERE began < ?", now - RUN_FORGOTTEN_MS);
     }
-    this.sql("INSERT OR REPLACE INTO runs (key, id, kind, car, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)", key, id, boardOf(kind, route, road), car, now, START_METRES, now);
+    this.sql("INSERT OR REPLACE INTO runs (key, id, kind, car, setup, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 1)", key, id, boardOf(kind, route, road), car, setup ?? null, now, START_METRES, now);
     return id;
   }
 
@@ -202,26 +267,32 @@ export class ScoreBook {
     this.sql("UPDATE runs SET metres = ?, points = ?, at = ?, fair = ? WHERE key = ?", metres, points, now, fair, key);
   }
 
-  finish(key: string, id: string, name: string, time: number, points: number, now: number): ScoreNews {
+  finish(key: string, id: string, name: string, time: number, points: number, now: number, mode?: Mode): ScoreNews {
     const run = this.runOf(key, id);
     if (!run) return { counted: false, why: "unchecked" };
     this.sql("DELETE FROM runs WHERE key = ?", key);
-    const { car, began, fair } = run, kind = kindOf(run.kind), route = routeOf(run.kind), finish = finishOf(route), passed = now - began;
+    const { car, setup, began, fair } = run, kind = kindOf(run.kind), route = routeOf(run.kind), finish = finishOf(route), passed = now - began;
     if (!fair || time < soonest(finish, route) || time > passed + LATE_MS || !possible(run, { metres: finish, points, at: now }, began, route)) return { counted: false, why: "unchecked" };
     // The game's clock stands still in the menu, and this one does not.
     if (time < passed - LATE_MS) return { counted: false, why: "paused" };
     if (kind === "drift" && points < 1) return { counted: false, why: "points" };
-    const { blocked, standing } = this.race({ key, name, kind, route, road: roadOf(run.kind), car, result: kind === "time" ? time : points }, now);
-    return blocked ? { counted: false, why: "blocked" } : { counted: true, global: standing, room: null };
+    const { blocked, standing, inClass } = this.race({ key, name, kind, route, road: roadOf(run.kind), car, setup, mode, result: kind === "time" ? time : points }, now);
+    if (blocked) return { counted: false, why: "blocked" };
+    const cls = this.results.classFor(run.kind, car, setup);
+    return { counted: true, global: standing, room: null, ...(cls && { inClass: { cls, global: inClass, room: null } }) };
   }
 
-  /** A result that has been checked. `standing` is null for who does not want to be shown. */
-  race({ key, name, kind, route = "full", road = "dry", car, result }: RaceResult, now: number): { number: number; blocked: boolean; standing: Standing | null } {
+  /** A result that has been checked. `standing` is null for who does not want to be shown, and `inClass` also when the result has no class. */
+  race({ key, name, kind, route = "full", road = "dry", car, setup, mode, result }: RaceResult, now: number): { number: number; blocked: boolean; standing: Standing | null; inClass: Standing | null } {
     const player = { ...this.playerOf(key), name }, { number } = player, board = boardOf(kind, route, road);
-    if (player.blocked) return { number, blocked: true, standing: null };
+    if (player.blocked) return { number, blocked: true, standing: null, inClass: null };
     this.change(player);
-    const standing = this.results.put(board, { key, number, name, car, result, at: now });
-    return { number, blocked: false, standing: player.hidden ? null : { ...standing, place: this.results.placeOf(board, key, this.hidden) } };
+    const standing = this.results.put(board, { key, number, name, car, setup, mode, result, at: now }), cls = this.results.classFor(board, car, setup);
+    if (player.hidden) return { number, blocked: false, standing: null, inClass: null };
+    return {
+      number, blocked: false, standing: { ...standing, place: this.results.placeOf(board, key, this.hidden) },
+      inClass: cls && this.results.classStanding(board, key, cls, result, this.hidden),
+    };
   }
 
   owner({ route = "full", road = "dry", ...request }: Pick<OwnerRequest, "act"> & { number?: number; kind?: ScoredKind; route?: RouteId; road?: Road }): OwnerReply {

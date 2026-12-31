@@ -699,3 +699,28 @@ test('a race saved before the classes is open', () => {
   assert.equal(again.answer(id, all[1], true, all, 1000, AXIA), true);
   assert.deepEqual(ridesOf(again), [undefined, 'axia stock']);
 });
+
+test('who leaves or reloads during the entry needs a car that fits again, and the next race may be open', () => {
+  const all = classSeats(3), { room, id } = classRace(all), [, second] = all;
+  room.answer(id, second, true, all, 1000, CIVIC);
+  assert.equal(room.leave(id, 't1', 2000), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded']);
+  assert.equal(room.answer(id, second, true, all, 3000, AXIA), false);
+  assert.equal(room.answer(id, second, true, all, 3000), false);
+  assert.equal(room.answer(id, second, true, all, 4000, MODDED), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 's70 modded']);
+  // A reloaded page knows of no race.
+  room.lost('t1', [all[0], all[2]], 5000);
+  assert.equal(room.back('t1', null, 6000, 1), true);
+  assert.deepEqual([room.race.phase, ridesOf(room)], ['joining', ['s70 modded']]);
+  assert.equal(room.answer(id, second, true, all, 7000, AXIA), false);
+  assert.equal(room.answer(id, second, true, all, 7000, CIVIC), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 'civic stock']);
+  room.tick(all, 15_000);
+  for (const token of ['t0', 't1']) room.leave(id, token, 16_000);
+  assert.equal(room.race.phase, 'finished');
+  assert.equal(room.start('time', second, all, 17_000, 'full', 'dry', { ride: AXIA }), true);
+  assert.equal('cls' in room.view(), false);
+  assert.equal(room.answer(id + 1, all[0], true, all, 18_000, MODDED), true);
+  assert.deepEqual(ridesOf(room), ['axia stock', 's70 modded']);
+});
