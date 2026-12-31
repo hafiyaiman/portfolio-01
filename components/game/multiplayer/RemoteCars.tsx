@@ -27,6 +27,7 @@ import { buildRemoteBody, createRemoteParts, wheelMatrix, type RemoteBody, type 
 import { WarmCars } from "./WarmCars";
 import { ghosted, nearest, shownAt } from "./remoteView";
 import { inRoom, useRoomStore } from "./useRoomStore";
+import { isComputer, isPartner, useTandemStore } from "../tandem/tandemControl";
 import { CarEmote } from "../ui/CarEmotes";
 import styles from "./RemoteCars.module.css";
 
@@ -55,7 +56,8 @@ export function RemoteCars() {
   const status = useRoomStore(state => state.status);
   const [bots] = useState(countBots);
   const testing = bots > 0 && status === "solo";
-  if (!inRoom(status) && !testing) return null;
+  const computer = useTandemStore(({ partner }) => partner?.kind === "computer");
+  if (!inRoom(status) && !testing && !computer) return null;
   return <Cars bots={testing ? bots : 0} />;
 }
 
@@ -245,7 +247,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         addBeacon(pose.position, pose.rotation, model, state.siren);
       }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
-      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position);
+      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, isPartner(slot));
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
       headlights.add(pose, model, lightsOf(state), daylight.night, state.status === "paused" || state.contacts !== 0, ghost ? 0.35 : 1, camera, density);
 
@@ -303,7 +305,7 @@ function Cars({ bots: botCount }: { bots: number }) {
           const tag = tags.current.get(slot) ?? { place: null, label: null };
           tags.current.set(slot, { ...tag, label });
         }} className={styles.tag} style={{ display: "none" }} aria-hidden="true">
-          {numberedName({ slot, ...player })}<span className={styles.paused}> paused</span><span className={styles.horn}> horn</span>
+          {isComputer(slot) ? player.name : numberedName({ slot, ...player })}<span className={styles.paused}> paused</span><span className={styles.horn}> horn</span>
           <CarEmote slot={slot} />
         </div>
       </Html>
