@@ -132,6 +132,7 @@ export function CarController({ route }: Props) {
     carBody.current = rb;
     carBody.cgHeight = spec.cgHeight;
     carBody.middle = car.middle;
+    carBody.spins = false;
     movedCar.place = null;
     showCrash(false);
     if (rb) {
@@ -242,6 +243,7 @@ export function CarController({ route }: Props) {
     }
     const position = rb.translation(), effect = ownEffect(packNow());
     const spinning = tracker !== null && spinOut.on(rb, effect.spin);
+    carBody.spins = spinning;
     if (movedCar.place) {
       const { distance, direction, jump } = movedCar.place;
       tracker?.place(distance, direction);

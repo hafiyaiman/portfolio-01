@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aimText, newsText, PACK_NAMES, placeText } from './packWords.ts';
+import { aimText, newsText, PACK_NAMES, placeText, warningText } from './packWords.ts';
 import { PACK_IDS } from './packMessages.ts';
 
 const NAMES = ['Aina', 'Ben', 'Chong'], names = grid => NAMES[grid];
@@ -38,4 +38,8 @@ test('the place is that of the referee, behind those who have finished', () => {
   assert.equal(placeText([1, 0], racers, 2), null, 'finished: the result says it');
   assert.equal(placeText([], racers, 0), null);
   assert.equal(placeText([0], [racer(0, 'racing')], 0), null, 'alone');
+});
+
+test('a warning names the pack and who sent it', () => {
+  assert.deepEqual(['kabus', 'monyet', 'durian'].map(pack => warningText({ pack, by: 1 }, names)), ['Kabus from Ben', 'Monyet from Ben', 'Durian from Ben']);
 });

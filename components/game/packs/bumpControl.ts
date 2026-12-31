@@ -50,3 +50,6 @@ export function bumpCar(body: Pick<RapierRigidBody, "translation" | "rotation" |
 
 /** Whether the car of the player in a seat bumps into this player's now, instead of passing through. */
 export const solidCar = (slot: number) => bumps.solid(slot);
+
+/** How often this car was hit, and how hard the last time. */
+export const lastBump = () => bumps.last;

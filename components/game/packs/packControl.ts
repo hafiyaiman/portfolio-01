@@ -50,6 +50,8 @@ function ask(request: PackRequest) {
 
 /** Packs this player has touched, which open at once: "row box" to the moment. */
 const opened = new Map<string, number>();
+/** How many this player has opened, for the sound of the lid. */
+export const openings = { count: 0 };
 export const openedAt = (row: number, box: number) => opened.get(`${row} ${box}`) ?? null;
 
 let last: { race: number; metres: number; across: number } | null = null, claimedAt: number | null = null;
@@ -71,6 +73,7 @@ export function followPacks(metres: number, across: number, now: number) {
   if (box < 0 || view.taken.some(taken => taken.row === row && taken.box === box && since(taken.back, now) > 0)) return;
   claimedAt = now;
   opened.set(`${row} ${box}`, now);
+  openings.count++;
   ask({ t: "race-pack-claim", id: race.id, row, box });
 }
 

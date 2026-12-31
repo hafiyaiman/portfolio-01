@@ -1,5 +1,5 @@
 import { BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Color, type Texture, type Vector3 } from "three";
-import { MAX_PLAYERS } from "../multiplayer/protocol";
+import { MAX_PLAYERS } from "../multiplayer/protocol.ts";
 
 const PUFFS = 34, MOST = PUFFS * MAX_PLAYERS, WHITE = new Color("#e9eeef"), DARK = new Color("#39434c");
 
@@ -55,13 +55,13 @@ export class MistBank {
 
   begin() { this.count = 0; }
 
-  /** `at` is the middle of the car and `road` the height of the road there. Without motion the puffs stay in their places. */
+  /** `at` is the middle of the car and `road` the height of the road there. Without motion the puffs stay as they are, and only fade. */
   wrap(at: Vector3, road: number, share: number, seconds: number, still: boolean) {
     const { puff, look } = this.mesh.geometry.attributes as Record<string, InstancedBufferAttribute>, time = still ? 0 : seconds;
     for (let i = 0; i < PUFFS && this.count < MOST; i++, this.count++) {
       const chance = (i * 0.618034) % 1, ring = Math.sqrt((i + 0.5) / PUFFS), way = i % 2 ? 1 : -1;
       const angle = i * 2.39996 + time * way * (0.35 + 0.3 * chance), away = 0.5 + 2.9 * ring, high = 0.35 + 0.95 * chance * (1.2 - 0.5 * ring) + 0.12 * Math.sin(time * 1.1 + i);
-      puff.setXYZW(this.count, at.x + Math.cos(angle) * away, road + high, at.z + Math.sin(angle) * away, (2.8 + 1.6 * chance) * (0.7 + 0.3 * share));
+      puff.setXYZW(this.count, at.x + Math.cos(angle) * away, road + high, at.z + Math.sin(angle) * away, (2.8 + 1.6 * chance) * (still ? 1 : 0.7 + 0.3 * share));
       look.setXYZ(this.count, 0.55 * share, i + time * way * 0.25, road);
     }
   }

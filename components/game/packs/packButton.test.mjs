@@ -16,7 +16,7 @@ const pad = { id: 'Xbox', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [pad] } });
 
 process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
-const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts');
+const { joinRoom, leaveRoom, net, serverClock } = await import('../multiplayer/connection.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const { drivingInput, listenToKeys } = await import('../physics/useDrivingInput.ts');
@@ -87,4 +87,31 @@ test('RB uses a pack in a pack race and is the handbrake otherwise', () => {
   pad.buttons[0].pressed = true;
   step();
   assert.equal(drivingInput.controllerHandbrake, true, 'A still is the handbrake');
+});
+
+test('the controller shakes for a warning and harder for a hit, and nothing overdue follows a pause', () => {
+  const sent = [], strongest = seconds => {
+    sent.length = 0;
+    for (const until = time + seconds * 1000; time < until;) frame(time += 40);
+    return Math.max(0, ...sent);
+  };
+  pad.vibrationActuator = { effects: ['trigger-rumble'], playEffect: (_, { strongMagnitude }) => { sent.push(strongMagnitude); } };
+  racing();
+  const view = { race: 7, order: [0, 1], held: [null, null], aim: [null, null], taken: [], shields: [], spills: [], flights: [], effects: [], news: [] };
+  const clock = serverClock.now(0), hit = id => [{ id, at: clock, what: 'hit', pack: 'durian', by: 1, to: 0 }];
+  receivePacks(view);
+  assert.equal(strongest(1), 0);
+  receivePacks({ ...view, flights: [{ id: 1, pack: 'durian', by: 1, to: 0, used: clock, lands: clock + 2500, mark: null }] });
+  const warned = strongest(1);
+  assert.ok(warned > 0.4, `${warned}`);
+  receivePacks({ ...view, news: hit(2) });
+  assert.ok(strongest(1) > warned);
+  assert.equal(strongest(1), 0);
+  useGameStore.setState({ paused: true });
+  receivePacks({ ...view, news: hit(3) });
+  strongest(1);
+  assert.equal(sent.length, 0);
+  useGameStore.setState({ paused: false });
+  assert.equal(strongest(1), 0);
+  delete pad.vibrationActuator;
 });

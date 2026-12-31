@@ -11,6 +11,10 @@ import { inPackRace } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { hunt, isHunting, useHuntStore } from "../hunt/huntControl.ts";
 import { HuntShake } from "../hunt/huntShake.ts";
+import { packNow } from "../packs/packControl.ts";
+import { PackCues } from "../packs/packCues.ts";
+import { ownWarning, senses } from "../packs/packSenses.ts";
+import { PackShake } from "../packs/packShake.ts";
 
 const STICK_DEADZONE = 0.08;
 const TRIGGER_DEADZONE = 0.04;
@@ -168,6 +172,7 @@ export function useGamepad() {
 export function pollGamepad() {
   let lastHapticTime = 0;
   let shake: HuntShake | null = null, shaken = hunt.hunter;
+  let packs: { cues: PackCues; shake: PackShake } | null = null;
   const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false, pack: false };
   let animId: number;
 
@@ -204,7 +209,7 @@ export function pollGamepad() {
     const gp = getActiveGamepad();
 
     if (!gp) {
-      shake = null;
+      shake = packs = null;
       if (useGameStore.getState().controllerConnected) {
         useGameStore.setState({
           controllerConnected: false,
@@ -243,7 +248,7 @@ export function pollGamepad() {
     previous.pause = pausePressed;
     if (useGameStore.getState().paused) {
       // Nothing overdue follows a pause.
-      shake = null;
+      shake = packs = null;
       drivingInput.steerAxis = drivingInput.throttleAxis = drivingInput.brakeAxis = 0;
       drivingInput.controllerHandbrake = drivingInput.controllerHorn = drivingInput.controllerHighBeam = false;
       previous.reset = !!gp.buttons[8]?.pressed;
@@ -367,7 +372,11 @@ export function pollGamepad() {
         shake = null;
       }
       const hunted = isHunting() ? (shake ??= new HuntShake()).step(seconds, { beats: hunt.beats, beat: hunt.beat, knocks: hunt.knocks, caught: useHuntStore.getState().view === "caught" }) : 0;
-      if (settings.vibration) dispatchHaptics(gp, telemetry, hunted);
+      const now = packing ? packNow() : 0;
+      if (!packing) packs = null;
+      else packs ??= { cues: new PackCues(), shake: new PackShake() };
+      const packed = packs ? packs.shake.step(seconds, packs.cues.next(senses(), now), ownWarning(now)) : 0;
+      if (settings.vibration) dispatchHaptics(gp, telemetry, Math.max(hunted, packed));
       else if (dualSenseDevice) void sendDualSenseReport(0, [], 0, []);
     }
 
@@ -391,7 +400,7 @@ export function pollGamepad() {
 /**
  * Calculates adaptive trigger resistance intensities & rumble magnitudes based on car telemetry.
  */
-function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, hunted: number) {
+function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, struck: number) {
   const { rpm, throttle, tireSlip, braking, drifting, angle, speed } =
     telemetry;
 
@@ -441,7 +450,7 @@ function dispatchHaptics(gp: Gamepad, telemetry: Telemetry, hunted: number) {
   // --- Main Motors Rumble (Chassis lateral G & Redline Buzz) ---
   const driftIntensity = clamp(Math.abs(angle) / 50, 0, 1);
   const strongMagnitude = clamp(
-    Math.max(hunted, (drifting ? driftIntensity * 0.45 : 0) + (braking ? 0.35 : 0)),
+    Math.max(struck, (drifting ? driftIntensity * 0.45 : 0) + (braking ? 0.35 : 0)),
     0,
     1,
   );

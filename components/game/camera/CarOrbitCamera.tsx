@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ComponentRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Group, Quaternion, Vector3 } from "three";
+import { useReducedMotion } from "../graphics/useReducedMotion";
+import { carBody } from "../physics/carBody";
+import { CalmView } from "./calmView";
 import { liftOverRoad } from "./roadClearance";
 import { mayLook, swingBack } from "./lookAround";
 import { keepInTunnel } from "./tunnelView";
@@ -31,6 +34,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   /** 0 is the usual place, 1 the lower one of a hunt. */
   const low = useRef(0);
   const mode = useCameraStore((state) => state.mode);
+  const still = useReducedMotion(), [calm] = useState(() => new CalmView());
   const scratch = useRef({
     position: new Vector3(),
     delta: new Vector3(),
@@ -74,6 +78,11 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     s.forward.set(0, 0, 1).applyQuaternion(s.rotation);
     s.forward.y = 0;
     s.forward.normalize();
+    if (reset.current && !carBody.spins) calm.clear();
+    if (still) {
+      const heading = calm.step(Math.atan2(s.forward.x, s.forward.z), carBody.spins, dt);
+      s.forward.set(Math.sin(heading), 0, Math.cos(heading));
+    }
     const { speed, paused } = useGameStore.getState(), around = view.current === "around";
     const looks = mode === "follow" && !paused && mayLook(speed, around);
     orbit.enabled = mode === "free" || looks;

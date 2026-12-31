@@ -9,7 +9,9 @@ export const carBody: {
   cgHeight: number;
   /** Middle of its length, from the middle of its mass. */
   middle: number;
-} = { current: null, cgHeight: S15.cgHeight, middle: 0 };
+  /** Whether a pack turns it round now. */
+  spins: boolean;
+} = { current: null, cgHeight: S15.cgHeight, middle: 0, spins: false };
 
 /** Set when something outside CarController puts the car on the route, so a large
  * move downhill is not mistaken for falling off the mountain. Distance is from Sempah.

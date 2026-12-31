@@ -54,6 +54,8 @@ type Pair = { jumps: number; /** They were apart once, so they hit each other. *
 /** The bumps of this player's car. Every game pushes only its own car, and the friend's game pushes the other. */
 export class Bumps {
   private pairs = new Map<number, Pair>();
+  /** Hits so far, and how hard the last one was, 0 to 1. */
+  readonly last = { count: 0, hard: 0 };
 
   /** Whether a car can be hit now, instead of passed through. */
   solid(slot: number) { return this.pairs.get(slot)?.solid ?? false; }
@@ -89,6 +91,10 @@ export class Bumps {
       const { way } = pair, leaving = (own.vx - box.vx) * way.x + (own.vz - box.vz) * way.z;
       pair.since = begins ? 0 : pair.since + dt;
       if (begins) pair.owed = Math.min(HARDEST, Math.max(0, -leaving * BOUNCE));
+      if (begins && pair.owed) {
+        this.last.count++;
+        this.last.hard = pair.owed / HARDEST;
+      }
       const hit = Math.min(pair.owed, SUDDEN * dt), past = (own.x - box.x) * way.x + (own.z - box.z) * way.z < 0;
       pair.owed -= hit;
       if (past || (deep && !pair.owed && leaving < -RUSHES)) pair.solid = false;

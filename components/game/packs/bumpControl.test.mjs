@@ -18,7 +18,7 @@ const { useRaceStore } = await import('../race/useRaceStore.ts');
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useStage } = await import('../ui/stageStore.ts');
 const { receivePacks } = await import('./usePackStore.ts');
-const { bumpCar, meetCars, solidCar } = await import('./bumpControl.ts');
+const { bumpCar, lastBump, meetCars, solidCar } = await import('./bumpControl.ts');
 
 const T = 5000, dt = 1 / 120, { point, tangent, right } = routeFrame(FINISH_METRES + 1000), yaw = Math.atan2(tangent.x, tangent.z);
 const turned = { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
@@ -125,4 +125,18 @@ test('a friend whose room ended is not in the way of a later race', t => {
   for (let i = 0; i < 5; i++) bumpCar(body, CARS.s15, false, dt);
   assert.equal(pushes.length, 0);
   assert.equal(solidCar(3), false);
+});
+
+test('a hit is counted once, with how hard it was, for the sound and the controller', t => {
+  const { at, latest } = scene(t), pose = remotes.get(3).pose;
+  const hitAt = speed => {
+    const before = lastBump().count;
+    pose.velocity.copy(right).multiplyScalar(-speed);
+    latest.velocity = pose.velocity.toArray();
+    at(5); at(1.6); at(1.55); at(1.5);
+    assert.equal(lastBump().count, before + 1, `${speed} m/s`);
+    return lastBump().hard;
+  };
+  const soft = hitAt(2), hard = hitAt(6);
+  assert.ok(soft > 0 && soft < hard && hard <= 1, `${soft}, ${hard}`);
 });

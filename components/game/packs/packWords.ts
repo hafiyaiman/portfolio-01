@@ -1,5 +1,6 @@
 import type { Racer } from "../multiplayer/raceMessages.ts";
 import type { News, PackId } from "./packMessages.ts";
+import type { Warning } from "./warning.ts";
 
 export const PACK_NAMES: Record<PackId, string> = { turbo: "Turbo", payung: "Payung", teh: "Teh tarik", kabus: "Kabus", monyet: "Monyet", durian: "Durian" };
 export const TAILWIND = "Tailwind";
@@ -23,6 +24,9 @@ export function newsText({ what, pack, by, to }: News, own: number, names: Names
     case "nobody": return sent ? NOBODY : null;
   }
 }
+
+/** What is on its way to this driver. */
+export const warningText = ({ pack, by }: Pick<Warning, "pack" | "by">, names: Names) => `${PACK_NAMES[pack]} from ${names(by)}`;
 
 /** Beside the pack that is held: who would be hit. */
 export const aimText = (pack: PackId, aim: number | null, names: Names) => (!AIMED.includes(pack) ? null : aim === null ? (pack === "monyet" ? "brings a Turbo" : NOBODY) : `to ${names(aim)}`);
