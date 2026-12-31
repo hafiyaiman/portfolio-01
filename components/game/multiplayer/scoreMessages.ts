@@ -10,16 +10,22 @@ export type ScoreRequest =
   | { t: "progress"; key: string; run: string; metres: number; points: number }
   | { t: "finish"; key: string; run: string; name: string; time: number; points: number }
   | { t: "show"; key: string; show: boolean }
+  /** The list of the AWAS cameras, and a speed that one of them has caught. */
+  | { t: "awas-list"; key: string }
+  | { t: "awas"; key: string; name: string; car: CarId; kmh: number }
   | OwnerRequest;
 export type OwnerRequest = { t: "owner"; owner: string; /** Whose lists are shown, and where `remove` with a kind takes a result from. */ route: RouteId; road: Road } & ({ act: "list" } | { act: "block" | "unblock" | "remove"; number: number; kind?: ScoredKind });
 
-/** `result` is ms or points. */
+/** `result` is ms or points, and on the list of the cameras km/h. */
 export type ScoreRow = { place: number; name: string; number: number | null; car: CarId; result: number; you?: true };
 /** `own` is the player's row when it is too far down for `rows`, and `near` is that row among its neighbours. `of`: how many there are. An older server leaves out `of` and `near`. */
 export type ScoreList = { rows: ScoreRow[]; own: ScoreRow | null; of?: number; near?: ScoreRow[] };
 /** Of one route. */
 export type ScoreLists = Record<ScoredKind, ScoreList>;
 export type ListReply = { global: ScoreLists; room?: ScoreLists; /** The player wants to be on the global list. */ shown: boolean; /** Which road the lists are of. An older server knows dry ones only and leaves it out. */ road?: Road };
+
+/** The fastest at the AWAS cameras. */
+export type AwasReply = { speeds: ScoreList; shown: boolean };
 
 /** `improved`: the run was the player's best on this list. */
 export type Standing = { place: number; best: number; improved: boolean };
@@ -58,6 +64,11 @@ export function parseScoreRequest(text: string): ScoreRequest | null {
     return { t, key, route, road, ...(room !== undefined && { room }), ...(car !== undefined && { car }) };
   }
   if (t === "show") return typeof show === "boolean" ? { t, key, show } : null;
+  if (t === "awas-list") return { t, key };
+  if (t === "awas") {
+    const { kmh } = value, driver = typeof value.name === "string" ? cleanName(value.name) : "";
+    return driver && isCar(car) && isPositive(kmh) ? { t, key, name: driver, car, kmh } : null;
+  }
   // Only the S15 scores drift points.
   if (t === "start") return isKind(kind) && isCar(car) && !(kind === "drift" && car !== "s15") ? { t, key, kind, route, road, car } : null;
   if (!isId(run) || !isPositive(points)) return null;
@@ -74,17 +85,18 @@ function readRow(value: unknown): ScoreRow | null {
   return { place, name, number, car, result, ...(you === true && { you }) };
 }
 
+function readList(value: unknown): ScoreList | null {
+  const list = object(value);
+  if (!list || !Array.isArray(list.rows)) return null;
+  const rows = list.rows.map(readRow), own = list.own === null ? null : readRow(list.own);
+  const { of, near: around } = list, near = Array.isArray(around) ? around.map(readRow) : [];
+  if (!rows.every(row => row !== null) || !near.every(row => row !== null) || (!own && list.own !== null)) return null;
+  if ((of !== undefined && of !== 0 && !isCount(of)) || (around !== undefined && !Array.isArray(around))) return null;
+  return { rows, own, ...(of !== undefined && { of }), ...(around !== undefined && { near }) };
+}
+
 function readLists(value: unknown): ScoreLists | null {
-  const fields = object(value);
-  const [time, drift] = [fields?.time, fields?.drift].map(entry => {
-    const list = object(entry);
-    if (!list || !Array.isArray(list.rows)) return null;
-    const rows = list.rows.map(readRow), own = list.own === null ? null : readRow(list.own);
-    const { of, near: around } = list, near = Array.isArray(around) ? around.map(readRow) : [];
-    if (!rows.every(row => row !== null) || !near.every(row => row !== null) || (!own && list.own !== null)) return null;
-    if ((of !== undefined && of !== 0 && !isCount(of)) || (around !== undefined && !Array.isArray(around))) return null;
-    return { rows, own, ...(of !== undefined && { of }), ...(around !== undefined && { near }) };
-  });
+  const fields = object(value), [time, drift] = [readList(fields?.time), readList(fields?.drift)];
   return time && drift ? { time, drift } : null;
 }
 
@@ -95,6 +107,11 @@ export function parseListReply(value: unknown): ListReply | null {
   if (road !== undefined && !isRoad(road)) return null;
   const room = readLists(fields.room);
   return { global, ...(room && { room }), shown: fields.shown, ...(road && { road }) };
+}
+
+export function parseAwasReply(value: unknown): AwasReply | null {
+  const fields = object(value), speeds = readList(fields?.speeds);
+  return speeds && typeof fields?.shown === "boolean" ? { speeds, shown: fields.shown } : null;
 }
 
 export function parseScoreNews(value: unknown): ScoreNews | null {

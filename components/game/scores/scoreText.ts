@@ -45,6 +45,9 @@ export function everyRow({ rows, own, near }: ScoreList): ScoreRow[] {
   return [...rows, ...(near ?? (own ? [own] : [])).filter(({ place }) => place > last)];
 }
 
+/** Between two speeds, in km/h. */
+export const aheadText = (better: ScoreRow, worse: ScoreRow) => (better.result - worse.result).toFixed(1);
+
 /** The distance between two rows. Times are cut off as on the screen, so that it agrees with them. */
 export function aheadBy(kind: ScoredKind, better: ScoreRow, worse: ScoreRow): string {
   if (kind === "drift") return formatPoints(better.result - worse.result);

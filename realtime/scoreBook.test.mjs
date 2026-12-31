@@ -345,3 +345,30 @@ test('a run alone counts on the road it was started on', () => {
   assert.equal(book.finish(key, run, 'Ali', 500_000, 0, 500_000).global.place, 1);
   assert.deepEqual([names(book), book.list(key, 'full', undefined, 'wet').global.time.rows[0].result], [[], 500_000]);
 });
+
+test('the fastest at the AWAS cameras is first, each player once, and no impossible speed counts', () => {
+  const { sql, book } = open(), speeds = (from = book, viewer = 'nobody') => from.awasList(keyOf(viewer)).speeds.rows.map(({ place, name, car, result }) => `${place} ${name} ${car} ${result}`);
+  assert.deepEqual(book.awas(keyOf('Ali'), 'Ali', 'myvi', 150.26, 1), { counted: true, global: { best: 150.3, improved: true, place: 1 }, room: null });
+  assert.deepEqual(book.awas(keyOf('Mei'), 'Mei', 'civic', 201, 2).global, { best: 201, improved: true, place: 1 });
+  assert.deepEqual(book.awas(keyOf('Ali'), 'Ali', 's15', 120, 3).global, { best: 150.3, improved: false, place: 2 });
+  for (const [car, kmh] of [['axia', 260], ['civic', 5000], ['s15', 60]]) assert.deepEqual(book.awas(keyOf('Cheat'), 'Cheat', car, kmh, 4), { counted: false, why: 'unchecked' });
+  assert.deepEqual(speeds(), ['1 Mei civic 201', '2 Ali myvi 150.3']);
+  assert.equal(book.awasList(keyOf('Ali')).speeds.rows[1].you, true);
+  // After a restart, under a new name, and hidden.
+  book.awas(keyOf('Ali'), 'Ali Baba', 'myvi', 100, 5);
+  assert.deepEqual(speeds(new ScoreBook(sql)), ['1 Mei civic 201', '2 Ali Baba myvi 150.3']);
+  book.show(keyOf('Mei'), false);
+  assert.deepEqual(speeds(), ['1 Ali Baba myvi 150.3']);
+  assert.equal(book.awas(keyOf('Mei'), 'Mei', 'civic', 220, 6).global, null);
+  assert.deepEqual(names(book), [], 'no race result comes of it');
+});
+
+test('the owner takes a speed away with the player, and a blocked one sets no other', () => {
+  const { book } = open();
+  for (const name of ['Ali', 'Mei']) book.awas(keyOf(name), name, 's15', 130, 1);
+  const number = name => book.awasList('x').speeds.rows.find(row => row.name === name).number;
+  book.owner({ act: 'remove', number: number('Ali') });
+  book.owner({ act: 'block', number: number('Mei') });
+  assert.deepEqual(book.awasList('x').speeds, { rows: [], own: null, of: 0 });
+  assert.deepEqual(book.awas(keyOf('Mei'), 'Mei', 's15', 140, 2), { counted: false, why: 'blocked' });
+});

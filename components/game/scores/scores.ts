@@ -18,10 +18,10 @@ class ScoreError extends Error {
     this.trouble = trouble;
   }
 }
-const troubleOf = (error: unknown): Trouble => (error instanceof ScoreError ? error.trouble : "failed");
+export const troubleOf = (error: unknown): Trouble => (error instanceof ScoreError ? error.trouble : "failed");
 
 /** Plain text, so that the browser need not ask the server for permission first. */
-async function ask(message: ScoreRequest): Promise<unknown> {
+export async function ask(message: ScoreRequest): Promise<unknown> {
   const response = await fetch(scoresUrl(), { method: "POST", body: JSON.stringify(message), signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
   const answer: unknown = await response.json().catch(() => null);
   if (!response.ok) throw new ScoreError((answer as { error?: unknown } | null)?.error === "daily" ? "daily" : "failed");

@@ -234,6 +234,15 @@ Two cars slide door to door on the roof circuit (Fun Play, Tandem drift). A pair
 - Changing the layout: raise `LAYOUT_VERSION` in `tandemLine.ts`. Old points are dropped and pages of different versions do not pair up.
 - Beaten drivers and best points are in `localStorage` (`genting_tandem`). With `?perf`, `window.__TANDEM__` starts and inspects runs.
 
+## AWAS cameras
+
+Two speed cameras stand on the straight at Gohtong Jaya, the longest of the route, one for each way (`awas/awasRule.ts`). They work in a free drive only, alone or with friends: every race and mode puts them to sleep (`mayCatch` in `awas/awasControl.ts`).
+
+- `AwasWatch` keeps the top speed from the sign to the camera. Above 60 km/h the camera flashes and the player gets a summons. Turning round or being put elsewhere starts again.
+- `awas/samanPhoto.ts` draws the scene once more from the pole, in the way the present quality draws, and `awas/samanImage.ts` adds the black strip of a real AWAS picture and a bar with the name and link of the game. That bar also says that it is no real summons, and the serial number begins with PR. Keep both: the picture is made to be shared.
+- The player shares or saves it from the notice while driving, or from pause as long as the page is open. It is made on the device and sent nowhere.
+- The list "AWAS" of the leaderboard has the fastest speed of each player. The server cannot see the car, so it only refuses speeds above `MOST_KMH`. A new car or a stronger part needs a look at that table; `awas/awasRule.test.mjs` compares it with the engines.
+
 ## Leaderboards
 
 A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, all cars or one car, and everyone or this room. The result card says where a run stands and who is next to beat.

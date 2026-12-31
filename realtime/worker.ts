@@ -47,6 +47,8 @@ async function answer(request: ScoreRequest, env: Env): Promise<Response> {
     const [list, blocked] = await Promise.all([scores.list(request.key, route, car, road), scores.blocked()]);
     return Response.json({ ...list, room: await env.ROOMS.get(env.ROOMS.idFromName(room), NEAR_PLAYERS).scores(request.key, blocked, route, car, road) } satisfies ListReply);
   }
+  if (request.t === "awas-list") return Response.json(await scores.awasList(request.key));
+  if (request.t === "awas") return Response.json(await scores.awas(request.key, request.name, request.car, request.kmh));
   if (request.t === "start") return Response.json({ run: await scores.start(request.key, request.kind, request.car, request.route, request.road), road: request.road });
   if (request.t === "progress") await scores.progress(request.key, request.run, request.metres, request.points);
   else if (request.t === "show") {
@@ -200,6 +202,8 @@ export class Scores extends DurableObject<Env> {
   start(key: string, kind: ScoredKind, car: CarId, route: RouteId, road: Road) { return this.book.start(key, kind, car, Date.now(), route, road); }
   progress(key: string, run: string, metres: number, points: number) { this.book.progress(key, run, metres, points, Date.now()); }
   finish(key: string, run: string, name: string, time: number, points: number) { return this.book.finish(key, run, name, time, points, Date.now()); }
+  awasList(key: string) { return this.book.awasList(key); }
+  awas(key: string, name: string, car: CarId, kmh: number) { return this.book.awas(key, name, car, kmh, Date.now()); }
   race(result: RaceResult) { return { ...this.book.race(result, Date.now()), away: this.book.blockedKeys() }; }
   owner(request: OwnerRequest) { return this.book.owner(request); }
 }
