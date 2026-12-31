@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
+import { drawPicture } from "./picture";
 import { compileAhead, shadersReady } from "./compileAhead";
 
 /** Frames drawn behind the loading picture: the textures go to the graphics card, and the car gets its first reflection, of which "basic" draws one of six sides every fourth frame. */
@@ -11,7 +12,7 @@ const HIDDEN_FRAMES = 26;
 export function Curtain({ loaded, onDraw, onOpen }: { loaded: boolean; onDraw: () => void; onOpen: () => void }) {
   const drawn = useRef(-1), fence = useRef<WebGLSync | null>(null);
   // A frame with a priority above zero draws instead of React Three Fiber.
-  useFrame(({ gl, scene, camera, invalidate }) => {
+  useFrame(({ gl, scene, camera, invalidate }, dt) => {
     // A paused canvas only goes on when asked.
     invalidate();
     // Also between the hidden frames: the car's first live reflection changes its shaders.
@@ -28,7 +29,7 @@ export function Curtain({ loaded, onDraw, onOpen }: { loaded: boolean; onDraw: (
     context.deleteSync(fence.current);
     fence.current = null;
     if (drawn.current === HIDDEN_FRAMES) return onOpen();
-    gl.render(scene, camera);
+    drawPicture(gl, scene, camera, dt);
     drawn.current++;
     fence.current = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0);
     context.flush();

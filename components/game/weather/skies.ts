@@ -9,6 +9,8 @@ export type Skies = {
   wet: number;
   /** Kabus. `null` is the light haze of a fine day. */
   mist: number | null;
+  /** Only while a fine day comes or goes: its share, 0 to 1. */
+  fine?: number;
 };
 
 type Chosen = Omit<Skies, "mist"> & { mist: [foot: number, top: number] | null };
@@ -18,6 +20,8 @@ const CHOSEN = {
   cloudy: chosen(1, 0, 0, 0, 0, [0.1, 0.1]),
   kabus: chosen(0.6, 0, 0, 0, 0, [0.45, 0.9]),
   drizzle: chosen(0.9, 0.3, 0.5, 0, 0, [0.35, 0.35]),
+  sunshower: chosen(0.55, 0.4, 0.85, 0, 0, [0.12, 0.2]),
+  wetkabus: chosen(1, 0.35, 0.85, 0, 0, [0.55, 0.85]),
   heavy: chosen(1, 0.85, 1, 0, 0, [0.45, 0.45]),
   storm: chosen(1, 1, 1, 1, 0, [0.5, 0.5]),
   haze: chosen(0.2, 0, 0, 0, 0.85, [0, 0]),

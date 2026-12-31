@@ -5,6 +5,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { selectedParts, type Build } from "../garage/catalog.ts";
 import type { Car } from "../garage/cars.ts";
+import { finishCar } from "../graphics/carFinish.ts";
 import { wetCar } from "../graphics/wetCar.ts";
 import { BEACON_LIGHT, beaconLight, type BeaconRole, type Siren } from "../models/beacons.ts";
 import { HEAD_LIGHT, LAMP_LIGHT } from "../models/carFit.ts";
@@ -65,6 +66,8 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   });
   const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
   const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
+  finishCar(paint, "paint");
+  for (const material of [parts.glass, parts.glassGhost]) finishCar(material, "glass");
   for (const material of lit) wetCar(material);
   const painted = new Set<MeshStandardMaterial>();
   return {

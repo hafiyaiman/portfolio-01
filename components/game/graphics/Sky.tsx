@@ -16,6 +16,8 @@ import {
   type Texture,
 } from "three";
 import { BytesLoader } from "../world/BytesLoader";
+import { air } from "./airFog";
+import { AS_SEEN, pictureUniforms } from "./film";
 import { createRidgeCull, createRidgeOrder, decodeRidges, noisePixels, REFLECTION_LAYER, RIDGE_MOVE, RIDGE_RISE, SKY } from "./lightingSettings";
 import { decodeSkyline, joinSkyline } from "./skyline";
 import { sunlight } from "./sunlight";
@@ -37,8 +39,14 @@ export function createSkyUniforms() {
   noise.anisotropy = 4;
   noise.needsUpdate = true;
   return {
+    ...pictureUniforms,
+    /** The same air that all materials have; its clouds drift. */
+    uAir: { value: air },
     uNoise: { value: noise },
     uHaze: { value: new Color(SKY.hazeLow) },
+    /** The haze with the sun behind one and against the sun. */
+    uAway: { value: new Color(SKY.hazeLow) },
+    uToward: { value: new Color(SKY.hazeLow) },
     uHorizon: { value: new Color(SKY.horizon) },
     uZenith: { value: new Color(SKY.zenith) },
     uGlow: { value: new Color(SKY.sunGlow) },
@@ -70,8 +78,17 @@ export type SkyUniforms = ReturnType<typeof createSkyUniforms>;
 
 const SHARED = /* glsl */ `
 uniform sampler2D uNoise;
-uniform vec3 uHaze, uHorizon, uZenith, uGlow, uSun, uGlowAt, uCloud, uLand;
+uniform vec3 uHaze, uHorizon, uZenith, uGlow, uSun, uGlowAt, uCloud, uLand, uAway, uToward;
+uniform vec4 uAir[5];
 uniform float uDensity, uClarity, uSea, uView, uKabus, uNight, uStars, uShine, uCover;
+
+${AS_SEEN}
+/** How much a direction has of the light of a low sun. airColor() in airFog.ts does the same. */
+float sunward(vec3 dir) {
+  float toward = clamp(dot(dir, uGlowAt), 0.0, 1.0), wide = 0.5 + 0.5 * dot(dir.xz, uGlowAt.xz);
+  return clamp(0.62 * wide * wide + 0.6 * toward * toward * toward * toward, 0.0, 1.25);
+}
+vec3 hazeTo(vec3 dir) { return uAsLight > 0.5 ? mix(uAway, uToward, sunward(dir)) : uHaze; }
 
 // The cloud sea fills the valleys as one level sheet, whatever ground is under it.
 vec3 cloudSea(vec3 dir) {
@@ -84,7 +101,7 @@ vec3 cloudSea(vec3 dir) {
   float bright = clamp(0.55 + lit * 1.5 + (body - 0.5) * 0.55 + (fine - 0.5) * 0.45 * exp(-t / 9000.0), 0.0, 1.0);
   vec3 color = mix(vec3(0.44, 0.58, 0.65), vec3(0.88, 0.92, 0.92), bright) * uCloud;
   float far = 1.0 - exp(-t / 16000.0);
-  return mix(color, uHaze, 1.0 - (1.0 - far) * uClarity * 0.85);
+  return mix(color, hazeTo(dir), 1.0 - (1.0 - far) * uClarity * 0.85);
 }
 `;
 
@@ -116,13 +133,29 @@ float stars(vec3 dir) {
 void main() {
   vec3 dir = normalize(vRay);
   float up = max(dir.y, 0.0);
-  vec3 color = mix(uHaze, uHorizon, smoothstep(0.02, 0.14, up));
-  color = mix(color, uZenith, 1.0 - exp(-4.8 * max(up - 0.05, 0.0)));
+  vec3 haze = hazeTo(dir), horizon = uHorizon;
+  float climb = 4.8, side = 0.0;
+  if (uAsLight > 0.5) {
+    // Light that has come a long way through the air: warm low down towards the sun, blue behind one and above.
+    side = sunward(dir);
+    horizon = mix(mix(uHorizon, uAway, 0.55), mix(uHorizon, uToward, 0.6), side);
+    climb = mix(5.6, 3.4, side);
+  }
+  vec3 color = mix(haze, horizon, smoothstep(0.02, 0.14, up));
+  color = mix(color, uZenith, 1.0 - exp(-climb * max(up - 0.05, 0.0)));
 
   if (uStars > 0.0) color += uStars * stars(dir) * smoothstep(0.05, 0.4, up) * vec3(0.8, 0.88, 1.0);
 
   // Broken cumulus on a level sheet, which rain clouds close, lit from the sun's side.
-  vec2 p = dir.xz / (up + 0.22) * 0.26 + cameraPosition.xz / 60000.0;
+  vec2 p = dir.xz / (up + 0.22) * 0.26 + cameraPosition.xz / 60000.0 + uAir[3].w * vec2(0.00006, 0.000024);
+  float veil = 0.0;
+  if (uAsLight > 0.5) {
+    // Thin ice clouds, far above the others and drawn out by the wind.
+    vec2 q = dir.xz / (up + 0.3) * vec2(0.16, 0.55);
+    q = vec2(q.x + 0.25 * q.y, q.y);
+    veil = smoothstep(0.5, 0.95, texture2D(uNoise, q).g * 0.6 + texture2D(uNoise, q * vec2(2.7, 4.3)).r * 0.4) * smoothstep(0.06, 0.3, up) * (1.0 - uCover) * 0.5;
+    color = mix(color, mix(vec3(0.9, 0.93, 0.96), uToward * 1.15, 0.5 * side) * uCloud, veil);
+  }
   vec2 toSun = normalize(uSun.xz) * 0.03;
   float edge = (texture2D(uNoise, p * 3.1).g - 0.5) * 0.26 + (texture2D(uNoise, p * 9.0).r - 0.5) * 0.09;
   float body = texture2D(uNoise, p).r + edge;
@@ -132,7 +165,14 @@ void main() {
   // From below a closed sheet is grey, darker where it is thicker.
   float under = clamp(0.62 - (body - 0.5) * 1.1 + (body - behind) * 1.2, 0.0, 1.0);
   vec3 sheet = mix(mix(vec3(0.42, 0.53, 0.62), vec3(0.98, 0.97, 0.94), bright), mix(vec3(0.3, 0.35, 0.4), vec3(0.62, 0.67, 0.71), under), uCover);
-  color = mix(color, sheet * uCloud, cover * mix(0.94, 0.8, uCover));
+  vec3 lit = sheet * uCloud;
+  if (uAsLight > 0.5) {
+    // Edges that the sun shines through are the brightest, and undersides take the colour of the air below them.
+    float through = pow(max(dot(dir, uGlowAt), 0.0), 7.0) * uShine * (1.0 - 0.8 * uCover);
+    lit = mix(lit, lit * mix(vec3(0.8), uAway * 1.25, 0.6), (1.0 - bright) * 0.6 * (1.0 - uCover));
+    lit += uGlow * through * (0.55 * (1.0 - smoothstep(0.25, 1.0, cover)) + 0.16 * bright);
+  }
+  color = mix(color, lit, cover * mix(0.94, 0.8, uCover));
 
   // Lightning glows inside the clouds: thin places let more of it through.
   if (uFlash > 0.0) {
@@ -141,13 +181,15 @@ void main() {
   }
 
   float toward = max(dot(dir, uGlowAt), 0.0);
-  color = mix(color, uHaze, uKabus);
+  color = mix(color, haze, uKabus);
   float shine = uShine * (1.0 - 0.9 * uKabus);
   color = mix(color, uGlow, shine * 0.22 * pow(toward, 5.0) + shine * shine * 0.6 * pow(toward, 90.0));
 
   color = mix(color, cloudSea(dir), smoothstep(-0.004, -0.05, dir.y));
+  color = asSeen(color);
+  // The sun itself is far brighter than anything a screen can show, so it glows.
+  if (uAsLight > 0.5) color += uGlow * uGlow * shine * shine * (1.0 - 0.96 * cover) * smoothstep(0.0, 0.03, dir.y + 0.02) * (26.0 * smoothstep(0.99986, 0.99993, toward) + 0.9 * pow(toward, 900.0)) * (1.0 - uNight * 0.85);
   gl_FragColor = vec4(color, 1.0);
-  #include <colorspace_fragment>
 }
 `;
 
@@ -177,9 +219,7 @@ float rooms(vec3 p) {
   vec3 room = floor(p / vec3(5.0, 3.4, 5.0));
   return step(0.68, fract(sin(dot(room, vec3(12.9898, 78.233, 37.719))) * 43758.5453));
 }
-vec3 shown(vec3 color) {
-  return linearToOutputTexel(vec4(color, 1.0)).rgb;
-}
+vec3 shown(vec3 color) { return asSeen(color); }
 
 void main() {
   vec3 offset = vWorld - cameraPosition;
@@ -204,12 +244,18 @@ void main() {
   float air = mix(0.0, 0.74, smoothstep(6.0, 10.7, log(d)));
   // Far ridges stand clear above the mist of the course.
   float ridgeHaze = max(0.0, 1.0 - (1.0 - air) * uClarity);
-  vec3 distant = shown(mix(color, uHaze, ridgeHaze));
+  vec3 haze = hazeTo(dir);
+  if (uAsLight > 0.5) {
+    // Mist lies between the ranges, so that each stands out against the next.
+    float layer = texture2D(uNoise, vWorld.xz / 5200.0 + uAir[3].w * 0.00003).g, foot = exp(-max(vWorld.y - uSea - 120.0, 0.0) / 260.0);
+    ridgeHaze = clamp(ridgeHaze + (1.0 - ridgeHaze) * foot * (0.25 + 0.6 * layer) * smoothstep(900.0, 5000.0, d), 0.0, 1.0);
+  }
+  vec3 distant = shown(mix(color, haze, ridgeHaze));
 
   // Close by, the canopy and the fog of the streamed ground, so that its edge does not show. Fog blends in display colours there.
   vec3 forest = mix(vec3(0.044, 0.099, 0.014), vec3(0.075, 0.152, 0.022), lit) * (1.0 + canopy * 0.9) * uLand;
-  float fog = 1.0 - exp(-uDensity * uDensity * d * d);
-  vec3 near = mix(built ? (uNight + uLand.r == 1.0 ? vPaint.rgb : shown(color)) : shown(forest), shown(uHaze), fog);
+  float fog = 1.0 - exp(-uDensity * uDensity * d * d * (uAsLight > 0.5 ? 0.74 : 1.0));
+  vec3 near = mix(built ? (uNight + uLand.r == 1.0 && uAsLight < 0.5 ? vPaint.rgb : shown(color)) : shown(forest), shown(haze), fog);
 
   float billow = (texture2D(uNoise, vWorld.xz / 2600.0).r - 0.5) * 190.0;
   float sea = smoothstep(70.0, -60.0, vWorld.y - uSea + billow);

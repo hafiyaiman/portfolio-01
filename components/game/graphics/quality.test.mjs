@@ -93,6 +93,38 @@ test('blocked storage keeps the game on Auto and still allows changes', async t 
   store.getState().setPreset('low');
   assert.equal(store.getState().settings.preset, 'low');
 });
+test('a chosen level waits for its shaders while the picture is held, and the settings do not', async t => {
+  const { useGraphicsStore: store, holdPicture, isPreparing } = await openStore(t, { value: memory().value });
+  const shown = () => store.getState().shown;
+  store.getState().setPreset('low');
+  assert.deepEqual(shown(), { quality: PRESETS.low, auto: false }, 'nothing holds it');
+  holdPicture(true);
+  store.getState().setPreset('ultra');
+  assert.equal(store.getState().settings.preset, 'ultra');
+  assert.equal(store.getState().renderScale, 100);
+  assert.equal(shown().quality, PRESETS.low);
+  assert.ok(isPreparing(store.getState()));
+  store.getState().setPreset('low');
+  assert.ok(!isPreparing(store.getState()), 'back at what is drawn');
+  store.getState().setPreset('high');
+  store.getState().showChosen();
+  assert.equal(shown().quality, PRESETS.high);
+  store.getState().setQuality({ resolutionScale: 80 });
+  assert.ok(!isPreparing(store.getState()), 'the resolution needs no shaders');
+  store.getState().setQuality({ shadows: 'off' });
+  assert.ok(isPreparing(store.getState()));
+  holdPicture(false);
+  assert.equal(shown().quality.shadows, 'off', 'whoever lets go shows it');
+});
+test('Auto and the same level by hand are two looks, and a level of Auto is shown at once', async t => {
+  const { useGraphicsStore: store, holdPicture, isPreparing } = await openStore(t, { value: memory().value });
+  holdPicture(true);
+  store.getState().setPreset('medium');
+  assert.ok(isPreparing(store.getState()));
+  store.getState().setPreset('auto');
+  store.getState().setAutoLevel('high');
+  assert.deepEqual(store.getState().shown, { quality: PRESETS.high, auto: true });
+});
 test('live scale restarts when its maximum changes, and is kept otherwise', async t => {
   const storage = memory({ [KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, preset: 'potato' }) });
   const { useGraphicsStore: store, loadGraphicsSettings } = await openStore(t, { value: storage.value });

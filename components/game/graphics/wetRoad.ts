@@ -1,6 +1,7 @@
-import { Color, MathUtils, Vector2, Vector3, Vector4, type Quaternion } from "three";
+import { Color, MathUtils, Matrix4, Vector2, Vector3, Vector4, type Quaternion, type Texture } from "three";
 import { SCREEN, SCREEN_AT } from "../environment/papanSuhu.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
+import { pictureUniforms, unfilm } from "./film.ts";
 import type { Air } from "./lightingSettings.ts";
 import { BEACONS, LIT, TOLL_ROOF } from "./nightLights.ts";
 import { PLAIN } from "./plainShading.ts";
@@ -21,6 +22,12 @@ export const wetUniforms = {
   /** Roughness of the film and of puddles. Under closed clouds there is no sun to glitter in them. */
   uWetRough: { value: new Vector2(0.3, 0.05) },
   uGlints: { value: Array.from({ length: GLINTS }, () => new Vector4()) },
+  /** The picture before this one, half the size: its light, and in alpha how many metres ahead everything is. How it was seen,
+   * and how many places on the way of a mirrored ray are looked up in it. With 0 the road mirrors only the sky. picture.ts writes them. */
+  uSeen: { value: null as Texture | null },
+  uSeenView: { value: new Matrix4() },
+  uSeenEye: { value: new Vector3() },
+  uSeenSteps: { value: 0 },
 };
 
 const SHEET = new Color(0.46, 0.51, 0.55), sheet = new Color();
@@ -29,6 +36,7 @@ const SHEET = new Color(0.46, 0.51, 0.55), sheet = new Color();
 export function wetAir({ horizon, haze, zenith, cloud, cover }: Air) {
   wetUniforms.uWetHorizon.value.copy(horizon).lerp(haze, 0.5);
   wetUniforms.uWetSky.value.copy(zenith).lerp(sheet.copy(SHEET).multiply(cloud), cover);
+  if (pictureUniforms.uAsLight.value) for (const { value } of [wetUniforms.uWetHorizon, wetUniforms.uWetSky]) unfilm(value, value);
   wetUniforms.uWetRough.value.set(0.3 + 0.4 * cover, 0.05 + 0.5 * cover);
 }
 
@@ -66,6 +74,10 @@ uniform float uWet, uRain, uRings, uRainTime;
 uniform vec2 uWetRough;
 uniform vec3 uWetSky, uWetHorizon;
 uniform vec4 uGlints[${GLINTS}];
+uniform sampler2D uSeen;
+uniform mat4 uSeenView;
+uniform vec3 uSeenEye;
+uniform int uSeenSteps;
 float groundPool = -1.0;
 
 float wetHash(vec2 cell) { return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -84,7 +96,7 @@ vec2 wetSurface(vec3 p, vec3 n, inout vec3 color, inout vec2 surface) {
   float pool = 0.0;
 #ifndef ${PLAIN}
   if (film > 0.6) {
-    float low = mix(1.1, 0.67, smoothstep(0.6, 1.0, film));
+    float low = mix(1.1, uSeenSteps > 0 ? 0.62 : 0.67, smoothstep(0.6, 1.0, film));
     pool = smoothstep(low, low + 0.13, groundPool) * level;
     color *= 1.0 - 0.25 * pool;
     surface = mix(surface, vec2(uWetRough.y, 0.0), pool);
@@ -106,6 +118,41 @@ vec2 rainRings(vec2 p) {
   }
   return slope;
 }
+
+#ifndef ${PLAIN}
+/** Follows a mirrored ray through the picture before this one. Returns the light it meets, and in w how sure that is. */
+vec4 wetSeen(vec3 p, vec3 ray, vec2 water, float away) {
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float last = 0.0, reach = 0.35 + 0.02 * away, grow = uSeenSteps > 20 ? 1.27 : uSeenSteps > 12 ? 1.42 : 1.8;
+  ivec2 size = textureSize(uSeen, 0);
+  for (int i = 0; i < 24; i++) {
+    if (i >= uSeenSteps) break;
+    float t = last + reach * (i == 0 ? 0.4 + 0.6 * grain : 1.0);
+    vec4 at = uSeenView * vec4(p + ray * t, 1.0);
+    if (at.w < 0.3) return vec4(0.0);
+    vec2 uv = at.xy / at.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+    float there = texelFetch(uSeen, ivec2(uv * vec2(size)), 0).a, behind = at.w - there;
+    if (behind > 0.0 && behind < 0.6 + 1.3 * reach) {
+      float from = last, to = t;
+      for (int k = 0; k < 4; k++) {
+        float mid = 0.5 * (from + to);
+        at = uSeenView * vec4(p + ray * mid, 1.0);
+        uv = at.xy / at.w * 0.5 + 0.5;
+        if (at.w > texelFetch(uSeen, ivec2(clamp(uv, 0.0, 0.999) * vec2(size)), 0).a) to = mid; else from = mid;
+      }
+      // Rough wet asphalt draws the picture out towards the eye, the more the farther away the thing is.
+      float soft = mix(0.075, 0.006, water.y) * to / (to + away), blur = soft * float(size.y);
+      float lod = clamp(log2(max(blur, 1.0)), 0.0, 5.0), edge = min(min(uv.x, 1.0 - uv.x) * 9.0, min(uv.y, 1.0 - uv.y) * 7.0);
+      vec3 light = textureLod(uSeen, uv, lod).rgb * 0.4 + textureLod(uSeen, uv + vec2(0.0, soft * 1.3), lod).rgb * 0.3 + textureLod(uSeen, uv - vec2(0.0, soft * 1.3), lod).rgb * 0.3;
+      return vec4(min(light, vec3(12.0)), clamp(edge, 0.0, 1.0));
+    }
+    last = t;
+    reach *= grow;
+  }
+  return vec4(0.0);
+}
+#endif
 
 /** What a wet place shows of the sky, and at night of the lights around it. */
 vec3 wetMirror(vec3 p, vec3 face, vec3 even, vec2 water) {
@@ -136,11 +183,20 @@ vec3 wetMirror(vec3 p, vec3 face, vec3 even, vec2 water) {
     sky = mix(sky, mix(uWetSky * vec3(0.16, 0.21, 0.15), uWetSky * 1.15, smoothstep(crowns - 0.1, crowns + 0.1, up)), 0.85 * water.y);
   }
 #endif
-  vec3 shine = sky * (mix(0.035, 0.09, water.y) + 0.9 * pow(glance, 4.0));
+#ifndef ${PLAIN}
+  if (uSeenSteps > 0) {
+    // Ripples and grain lean the mirror a little, but no ray goes into the road.
+    vec3 low = normalize(vec3(ray.x, max(ray.y, 0.012), ray.z));
+    vec4 seen = wetSeen(p + even * 0.02, low, water, away);
+    sky = mix(sky, seen.rgb, seen.w);
+  }
+#endif
+  // Seen from behind a car, a road under a film of water shows most of what stands at its far end.
+  vec3 shine = sky * (uSeenSteps > 0 ? mix(0.07, 0.17, water.y) + 0.93 * pow(glance, 3.0) : mix(0.035, 0.09, water.y) + 0.9 * pow(glance, 4.0));
 #ifndef ${PLAIN}
   if (uNight > 0.0) {
     // Narrow in still water, a long soft streak towards the eye on rough wet asphalt.
-    float tight = 1.0 / mix(0.012, 0.0012, water.y);
+    float tight = 1.0 / mix(uSeenSteps > 0 ? 0.022 : 0.012, 0.0012, water.y);
     vec3 lights = vec3(0.0);
     for (int i = 0; i < ${LIT + GLINTS}; i++) {
       bool lamp = i < ${LIT};
@@ -157,7 +213,7 @@ vec3 wetMirror(vec3 p, vec3 face, vec3 even, vec2 water) {
     }
     vec4 ceiling = tollLight(p);
     lights += ceiling.w * 240.0 * pow(max(dot(reflect(look, face), ceiling.xyz), 0.0), 24.0) * vec3(0.9, 0.97, 1.0);
-    shine += lights * mix(0.35, 1.0, water.y) * uNight;
+    shine += lights * mix(uSeenSteps > 0 ? 0.6 : 0.35, 1.0, water.y) * uNight;
   }
   // The roof lights of police cars draw long blue streaks.
   for (int i = 0; i < ${BEACONS}; i++) {

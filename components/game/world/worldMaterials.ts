@@ -19,7 +19,8 @@ export function configureGroundTexture(texture: Texture) {
   texture.minFilter = LinearMipmapLinearFilter;
   texture.magFilter = LinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = 4;
+  // The road is seen at the flattest angle of all.
+  texture.anisotropy = 8;
   texture.needsUpdate = true;
   return texture;
 }

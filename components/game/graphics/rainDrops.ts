@@ -5,7 +5,7 @@ export const BOX = { x: 30, y: 18, z: 30 };
 /** Seconds after which every drop is back where it began. */
 export const LOOP = 60;
 /** Seconds that a drop smears while the eye sees one picture, and the metres that it looks long at least and at most. */
-export const STREAK = { exposure: 0.04, shortest: 0.18, longest: 2.2 };
+export const STREAK = { exposure: 0.062, shortest: 0.24, longest: 2.4 };
 
 /** Numbers from 0 to 1 without any order, the same each time. */
 function chance(seed: number) {

@@ -27,7 +27,7 @@ export const nightUniforms = {
 };
 
 /** The light of now. Lighting.tsx writes it every frame. */
-export const daylight = { night: 0, dusk: 0, cover: 0, gloom: 0, haze: 0, storm: 0 };
+export const daylight = { night: 0, dusk: 0, dawn: 0, cover: 0, gloom: 0, haze: 0, storm: 0 };
 /** A number that changes in steps while night falls, clouds gather or the sun moves on, for what is too slow to follow it. */
 export const daylightStep = () => [daylight.night * 8, daylight.dusk * 8, daylight.cover * 5, daylight.gloom * 5, daylight.haze * 5]
   .reduce((sum, part) => sum * 9 + Math.round(part), sunlight.step);

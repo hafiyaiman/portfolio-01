@@ -15,6 +15,7 @@ import { isPolice } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { fogDensity } from "../multiplayer/friendLights";
 import { streetLamps } from "../hunt/darkLamps";
+import { AS_SEEN, pictureUniforms } from "./film";
 import type { SkyUniforms } from "./Sky";
 
 useLoader.preload(FileLoader, LAMPS);
@@ -45,12 +46,13 @@ uniform vec3 uLampColor;
 varying float vStrength;
 varying float vCore;
 varying float vWhite;
+${AS_SEEN}
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
   if (r > 1.0) discard;
   float halo = (1.0 - r) * (1.0 - r) * (1.0 - r) * 0.42, core = smoothstep(vCore * 1.5, vCore * 0.6, r);
   gl_FragColor = vec4((mix(uLampColor, vec3(0.8, 0.92, 1.0), vWhite) * halo + mix(vec3(1.0, 0.9, 0.72), vec3(1.0), vWhite) * core) * vStrength, 1.0);
-  #include <colorspace_fragment>
+  gl_FragColor.rgb = uAsLight > 0.5 ? unfilm(min(gl_FragColor.rgb, 0.97)) * (1.0 + 2.5 * core * vStrength) : linearToOutputTexel(gl_FragColor).rgb;
 }
 `;
 
@@ -93,7 +95,7 @@ function flashRoof() {
 function createGlow(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
-    uniforms: { uNight: nightUniforms.uNight, uLampColor: nightUniforms.uLampColor, uDensity: uniforms.uDensity, uKabus: uniforms.uKabus, uTall: { value: 800 } },
+    uniforms: { ...pictureUniforms, uNight: nightUniforms.uNight, uLampColor: nightUniforms.uLampColor, uDensity: uniforms.uDensity, uKabus: uniforms.uKabus, uTall: { value: 800 } },
   });
 }
 

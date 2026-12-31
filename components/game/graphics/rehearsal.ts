@@ -2,10 +2,11 @@ import { useEffect } from "react";
 import { BackSide, DoubleSide, FrontSide, HalfFloatType, MeshDepthMaterial, Object3D, Scene, WebGLRenderTarget, type Camera, type Material, type Mesh, type MeshLambertMaterial, type MeshStandardMaterial, type WebGLRenderer } from "three";
 import { compileAhead, shadersReady } from "./compileAhead.ts";
 import { REFLECTION_LAYER, SHADOWS } from "./lightingSettings.ts";
+import { isLight, preparePicture } from "./picture.ts";
 import type { Quality } from "./quality.ts";
 
-/** Makes the scene look to the renderer as it will at another quality, where that needs other shaders. Returns what puts it back. */
-export type Part = (quality: Quality) => () => void;
+/** Makes the scene look to the renderer as it will at another quality, where that needs other shaders. `auto` says that Auto chooses it. Returns what puts it back. */
+export type Part = (quality: Quality, auto: boolean) => () => void;
 const parts = new Set<Part>();
 
 /** Takes part in every rehearsal while mounted. `part` must stay the same function. */
@@ -16,10 +17,10 @@ export function useRehearsal(part: Part) {
   }, [part]);
 }
 
-export function pretendQuality(quality: Quality, look: () => void) {
+export function pretendQuality(quality: Quality, auto: boolean, look: () => void) {
   const undo: (() => void)[] = [];
   try {
-    for (const part of parts) undo.push(part(quality));
+    for (const part of parts) undo.push(part(quality, auto));
     look();
   } finally {
     undo.reverse().forEach(back => back());
@@ -55,9 +56,12 @@ function askShadows(gl: WebGLRenderer, scene: Scene, camera: Camera) {
   gl.compile(casters, camera, clear);
 }
 
-function ask(gl: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality) {
-  pretendQuality(quality, () => {
-    compileAhead(gl, scene, camera);
+function ask(gl: WebGLRenderer, scene: Scene, camera: Camera, quality: Quality, auto: boolean) {
+  preparePicture(gl, quality);
+  // The fixed sky stands in until the first live reflection is complete.
+  if (quality.reflections !== "static") pretendQuality({ ...quality, reflections: "static" }, auto, () => compileAhead(gl, scene, camera, isLight(quality)));
+  pretendQuality(quality, auto, () => {
+    compileAhead(gl, scene, camera, isLight(quality));
     const live = quality.reflections !== "static", shadows = SHADOWS[quality.shadows].method === "sun";
     if (!live && !shadows) return;
     // Shaders for a texture differ from those for the screen.
@@ -83,17 +87,19 @@ type Program = { getUniforms(): unknown };
 /** Builds the shaders of another quality while the present one is still drawn. Call `step` once per frame until it returns true. */
 export class Rehearsal {
   readonly quality: Quality;
+  private readonly auto: boolean;
   private asked = false;
   private readonly used = new Set<Program>();
 
-  constructor(quality: Quality) {
+  constructor(quality: Quality, auto = false) {
     this.quality = quality;
+    this.auto = auto;
   }
 
   step(gl: WebGLRenderer, scene: Scene, camera: Camera): boolean {
     if (!this.asked) {
       this.asked = true;
-      ask(gl, scene, camera, this.quality);
+      ask(gl, scene, camera, this.quality, this.auto);
       return false;
     }
     if (!shadersReady(gl)) return false;

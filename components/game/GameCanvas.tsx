@@ -28,6 +28,7 @@ import { Curtain } from "./graphics/Curtain";
 import { FrameDriver } from "./graphics/FrameDriver";
 import { Lighting } from "./graphics/Lighting";
 import { PerfProbe } from "./graphics/PerfProbe";
+import { Picture } from "./graphics/PictureView";
 import { Forest } from "./world/Forest";
 import { StreamedWorld } from "./world/StreamedWorld";
 
@@ -75,6 +76,7 @@ export default function GameCanvas() {
   // React Three Fiber from resetting that resolution on each render.
   return <><Canvas dpr={0} shadows="percentage" frameloop={live || hidden ? "never" : "demand"} camera={{ fov: 58, near: 0.1, far: 750 }} gl={{ antialias: false, powerPreference: "high-performance" }} fallback={<div className="p-12 text-white">WebGL is unavailable. Enable hardware acceleration and reload.</div>}>
     <FrameDriver driving={live} />
+    <Picture waiting={!seen} />
     {!seen && <Curtain loaded={groundReady && viewReady} onDraw={lift.draw} onOpen={lift.open} />}
     <Suspense fallback={null}>
       {/* Physics/interpolation must finish before the follow camera (-2) and controls (-1). */}

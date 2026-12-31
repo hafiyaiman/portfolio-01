@@ -1,5 +1,6 @@
 "use client";
 
+import { forPicture } from "../graphics/picture";
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
@@ -130,7 +131,7 @@ function KindOfCar({ id, blobs, kinds, shown, warming }: {
   // Other shadows need other shaders.
   useEffect(() => {
     const { gl, camera, scene: world } = three(), all = warming.current;
-    const warm = new WarmCars(kind.parts, kind.wheels, kind.ghostWheels, blobs, group => gl.compile(group, camera, world));
+    const warm = new WarmCars(kind.parts, kind.wheels, kind.ghostWheels, blobs, group => forPicture(gl, () => gl.compile(group, camera, world)));
     all.set(id, warm);
     return () => {
       all.delete(id);

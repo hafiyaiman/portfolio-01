@@ -5,6 +5,7 @@ import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { BufferGeometry, DataTexture, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, Texture, TextureLoader, Vector3 } from "three";
 import { GROUND_TEXTURE } from "../world/worldMaterials";
 import { signsLit } from "../hunt/gloom";
+import { keepSeen } from "../graphics/film";
 import { daylight, lightByLamps } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { weatherLit } from "../graphics/weathering";
@@ -49,6 +50,13 @@ async function loadPicture(name: string, sharpness: number) {
   return picture;
 }
 
+/** A display shines by itself, in just the colours of its picture. */
+function screenMaterial(map: Texture | null = null) {
+  const material = new MeshBasicMaterial({ map, toneMapped: false });
+  material.onBeforeCompile = keepSeen;
+  return material;
+}
+
 type Pictures = { wanted: boolean; textures: Texture[] };
 
 /** The billboards along the road, with their lamps and pictures. They stand behind the rail, so nothing collides with them. */
@@ -58,13 +66,13 @@ export function RoadBillboards() {
   const parts = useMemo(() => {
     const blank = blankTexture(), nothing = () => new Float32BufferAttribute(new Float32Array(9), 3);
     return {
-      blank, steel: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), ground, "steel"), glass: new MeshBasicMaterial({ toneMapped: false }),
+      blank, steel: weatherLit(new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), ground, "steel"), glass: screenMaterial(),
       // One triangle of no size: it has the shader of the pictures built before the first board comes into view.
       first: vinyl(blank), point: new BufferGeometry().setAttribute("position", nothing()).setAttribute("normal", nothing()).setAttribute("uv", new Float32BufferAttribute(new Float32Array(6), 2)),
       boards: BILLBOARDS.map((plan, i) => ({
         plan, place: billboardPlaces[i], at: new Vector3(billboardPlaces[i].x, billboardPlaces[i].y, billboardPlaces[i].z),
         frame: billboardGeometry(plan, billboardPlaces[i]), lamps: lampGeometry(plan), middles: postersAt(plan), wide: pictureWidth(plan),
-        materials: plan.posters.map((): Poster => plan.kind === "screen" ? new MeshBasicMaterial({ map: blank, toneMapped: false }) : vinyl(blank)),
+        materials: plan.posters.map((): Poster => plan.kind === "screen" ? screenMaterial(blank) : vinyl(blank)),
       })),
     };
   }, [ground]);

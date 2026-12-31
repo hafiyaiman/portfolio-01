@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { DoubleSide, Mesh, ShaderMaterial, Vector3, type InstancedBufferGeometry } from "three";
+import { BackSide, CylinderGeometry, DoubleSide, type Group, Mesh, ShaderMaterial, Vector3, type InstancedBufferGeometry } from "three";
 import { underRoof } from "../environment/roofs";
 import { localCar } from "../multiplayer/localCar";
 import { carBody } from "../physics/carBody";
+import { AS_SEEN, pictureUniforms } from "./film";
+import { forPicture } from "./picture";
 import { EFFECTS } from "./lightingSettings";
 import { BEACONS_AT, LAMPS_AT, nightUniforms, TOLL_ROOF } from "./nightLights";
 import type { Quality } from "./quality";
@@ -22,7 +24,7 @@ const JUMP = 120;
 const VERTEX = /* glsl */ `
 attribute vec4 drop;
 attribute vec3 falls;
-uniform vec3 uPass, uBeamAt, uBeamWay;
+uniform vec3 uPass, uBeamAt, uBeamWay, uWind, uBlown;
 uniform float uLoop, uOpen, uPixel, uBeam;
 varying float vStrength;
 varying float vLit;
@@ -34,7 +36,9 @@ void main() {
   vec3 low = cameraPosition - box * 0.5, way = vec3(falls.y, -falls.x, falls.z), place = (drop.xyz + way * uLoop) * box;
   // Each time it comes in again from above, a drop falls somewhere else.
   float turn = floor(mod(floor((place.y - low.y) / box.y), falls.x) + 0.5);
-  place.xz += fract(turn * vec2(0.7548777, 0.5698403)) * box.xz;
+  // Fine drops go with the gusts, heavy ones less.
+  float light = 1.25 - 0.6 * drop.w;
+  place.xz += fract(turn * vec2(0.7548777, 0.5698403)) * box.xz + uBlown.xz * floor(light * 8.0) / 8.0;
   place = low + mod(place - low, box);
   float d = distance(place, cameraPosition);
   vec3 toll = abs(tollPlace(place));
@@ -46,14 +50,16 @@ void main() {
     return;
   }
   // Its way through the air as the eye sees it: it falls, the wind takes it, and the car drives into it.
-  way = uPass - way * box / ${LOOP.toFixed(1)};
+  way = uPass - way * box / ${LOOP.toFixed(1)} - uWind * light;
   float speed = length(way);
   way *= clamp(speed * ${STREAK.exposure}, ${STREAK.shortest}, ${STREAK.longest}) / max(speed, 0.001);
   vec3 eye = place - cameraPosition;
   vec3 aside = cross(way, eye);
   // Never thinner than a pixel, only fainter.
-  float real = 0.0035 + 0.0075 * drop.w, wide = max(real, 0.75 * uPixel * d);
-  vStrength *= min(1.0, 0.45 + 0.55 * real / wide);
+  float real = 0.0028 + 0.006 * drop.w, wide = max(real, 0.85 * uPixel * d);
+  vStrength *= min(1.0, 0.3 + 0.7 * real / wide);
+  // A drop that smears farther in one picture covers each place for a shorter time.
+  vStrength *= mix(1.0, 0.62, smoothstep(0.4, 2.2, length(way)));
   vLit = lampsAt(place);
   vBeacon = beaconsAt(place);
   vec3 lamp = place - uBeamAt;
@@ -70,12 +76,13 @@ varying float vStrength;
 varying float vLit;
 varying float vBeacon;
 varying vec2 vPlace;
+${AS_SEEN}
 void main() {
   // Rounder at its head, thin at its tail, and lit like water: bright along the middle.
   float body = (1.0 - vPlace.x * vPlace.x) * smoothstep(0.0, 0.25, vPlace.y) * smoothstep(1.0, 0.45, vPlace.y);
   vec3 color = mix(uHaze, vec3(0.92, 0.96, 0.98) * uCloud, 0.7) + vLit * uLampColor + vBeacon * vec3(0.03, 0.2, 1.0);
   gl_FragColor = vec4(color, min(1.0, body * vStrength * (0.7 + 0.8 * min(vLit + vBeacon, 1.0))));
-  #include <colorspace_fragment>
+  gl_FragColor.rgb = asSeen(gl_FragColor.rgb);
 }
 `;
 
@@ -83,7 +90,7 @@ function createRainMaterial({ uHaze, uCloud }: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, side: DoubleSide,
     uniforms: {
-      ...nightUniforms, uHaze, uCloud, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uBeam: { value: 0 },
+      ...pictureUniforms, ...nightUniforms, uHaze, uCloud, uWind: { value: new Vector3() }, uBlown: { value: new Vector3() }, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uBeam: { value: 0 },
       uLoop: { value: 0 }, uPass: { value: new Vector3() }, uBeamAt: { value: new Vector3() }, uBeamWay: { value: new Vector3(0, 0, 1) },
     },
   });
@@ -105,6 +112,58 @@ function setFall({ uLoop, uPass }: ShaderMaterial["uniforms"], dt: number, speed
   uPass.value.copy(speed);
 }
 
+/** The wind over the road: it turns slowly, and its gusts come and go. More rain brings more of it. */
+function setWind({ uWind, uBlown }: ShaderMaterial["uniforms"], seconds: number, rain: number, dt: number) {
+  const gust = 0.5 + 0.32 * Math.sin(seconds * 0.43) + 0.18 * Math.sin(seconds * 1.13 + 1), way = 0.5 + 0.5 * Math.sin(seconds * 0.05), strong = gust * (0.6 + 3.2 * rain);
+  uWind.value.set(Math.cos(way) * strong, 0, Math.sin(way) * strong);
+  uBlown.value.addScaledVector(uWind.value, dt);
+  // Eight whole boxes, since the drops go along by eighths: nothing jumps.
+  for (const [axis, box] of [["x", BOX.x], ["z", BOX.z]] as const) uBlown.value[axis] %= box * 8;
+}
+
+/** Curtains of rain farther away than single drops, on two drums round the eye. */
+const FAR_VERTEX = /* glsl */ `
+varying vec3 vWay;
+varying vec2 vOn;
+void main() {
+  vWay = position;
+  vOn = uv;
+  gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + position, 1.0);
+}
+`;
+const FAR_FRAGMENT = /* glsl */ `
+uniform sampler2D uNoise;
+uniform vec3 uHaze, uCloud, uWind;
+uniform float uRain, uOpen, uSeconds;
+varying vec3 vWay;
+varying vec2 vOn;
+${AS_SEEN}
+void main() {
+  float far = length(vWay.xz), side = vOn.x * floor(far * 1.1) , lean = dot(uWind, normalize(vec3(-vWay.z, 0.0, vWay.x))) * 0.11;
+  vec2 p = vec2(side - vWay.y * lean / 5.6, vWay.y);
+  float sheets = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float fine = i == 0 ? 0.33 : 0.61, fall = uSeconds * (i == 0 ? 8.5 : 7.0);
+    sheets += smoothstep(0.52, 0.86, texture2D(uNoise, vec2(p.x * fine + 0.37 * float(i), (p.y + fall) * 0.024 * (1.0 + 0.4 * float(i)))).r);
+  }
+  // Swathes of more and less rain drift past.
+  float swathe = 0.35 + 0.9 * smoothstep(0.3, 0.7, texture2D(uNoise, vec2(vOn.x * 2.0 + uSeconds * 0.012, 0.3 + uSeconds * 0.05)).g);
+  float alpha = sheets * swathe * uRain * uRain * uOpen * 0.085 * smoothstep(0.0, 0.2, vOn.y) * smoothstep(1.0, 0.6, vOn.y);
+  gl_FragColor = vec4(asSeen(mix(uHaze, vec3(0.94, 0.97, 0.98) * uCloud, 0.45)), alpha);
+}
+`;
+function createSheets({ uHaze, uCloud, uNoise }: SkyUniforms, drops: ShaderMaterial) {
+  return new ShaderMaterial({
+    vertexShader: FAR_VERTEX, fragmentShader: FAR_FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, side: BackSide,
+    uniforms: { ...pictureUniforms, uHaze, uCloud, uNoise, uWind: drops.uniforms.uWind, uOpen: drops.uniforms.uOpen, uRain: wetUniforms.uRain, uSeconds: { value: 0 } },
+  });
+}
+const createDrums = () => [19, 38].map(far => new CylinderGeometry(far, far, far * 1.5, 40, 1, true));
+function setSeconds({ uSeconds }: ShaderMaterial["uniforms"], dt: number) {
+  uSeconds.value = (uSeconds.value + dt) % 2000;
+  return uSeconds.value as number;
+}
+
 function setView({ uOpen, uPixel }: ShaderMaterial["uniforms"], open: number, share: number, pixel: number) {
   uOpen.value += (open - uOpen.value) * share;
   uPixel.value = pixel;
@@ -120,13 +179,14 @@ export function Rain({ uniforms, effects }: { uniforms: SkyUniforms; effects: Qu
   const geometry = useMemo(() => rainGeometry(most), [most]);
   const [material] = useState(() => createRainMaterial(uniforms));
   const eye = useRef<{ at: Vector3; speed: Vector3; known: boolean }>({ at: new Vector3(), speed: new Vector3(), known: false });
-  const mesh = useRef<{ visible: boolean }>(null);
+  const [far] = useState(() => ({ material: createSheets(uniforms, material), drums: createDrums() }));
+  const mesh = useRef<Group>(null);
   useEffect(() => () => geometry.dispose(), [geometry]);
-  useEffect(() => () => material.dispose(), [material]);
+  useEffect(() => () => { material.dispose(); far.material.dispose(); for (const drum of far.drums) drum.dispose(); }, [material, far]);
 
   const three = useThree(state => state.get);
   // Its shader is ready before the first drop.
-  useEffect(() => { const { gl, scene, camera } = three(); gl.compile(new Mesh(geometry, material), camera, scene); }, [geometry, material, three]);
+  useEffect(() => { const { gl, scene, camera } = three(); forPicture(gl, () => { for (const each of [new Mesh(geometry, material), new Mesh(far.drums[0], far.material)]) gl.compile(each, camera, scene); }); }, [geometry, material, far, three]);
 
   // After the follow camera (-2) and the air (-0.5).
   useFrame(({ camera, gl }, seconds) => {
@@ -139,6 +199,7 @@ export function Rain({ uniforms, effects }: { uniforms: SkyUniforms; effects: Qu
     }
     at.copy(camera.position);
     setFall(u, dt, speed);
+    setWind(u, setSeconds(far.material.uniforms, dt), rain, dt);
     setBeam(u);
     // In a tunnel no drop is seen; at its mouth some are.
     const car = carBody.current?.translation() ?? at;
@@ -148,5 +209,10 @@ export function Rain({ uniforms, effects }: { uniforms: SkyUniforms; effects: Qu
     eye.current.known = true;
   }, -0.35);
 
-  return <mesh ref={mesh as never} geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />;
+  return (
+    <group ref={mesh}>
+      <mesh geometry={geometry} material={material} frustumCulled={false} renderOrder={2} />
+      {effects !== "low" && far.drums.map((drum, i) => <mesh key={i} geometry={drum} material={far.material} frustumCulled={false} renderOrder={1} />)}
+    </group>
+  );
 }

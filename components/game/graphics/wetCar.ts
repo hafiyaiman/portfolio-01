@@ -32,7 +32,7 @@ export function wetCar<M extends Material>(material: M): M {
     let fragment = add(shader.fragmentShader, "#include <common>", DROPS);
     fragment = add(fragment, "#include <color_fragment>", "if (uWet > 0.0) diffuseColor.rgb *= 1.0 - 0.16 * uWet;");
     fragment = add(fragment, "#include <roughnessmap_fragment>", "if (uWet > 0.0) roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.16), 0.75 * uWet);");
-    shader.fragmentShader = add(fragment, "#include <normal_fragment_maps>", /* glsl */ `
+    shader.fragmentShader = add(fragment, "#include <clearcoat_normal_fragment_maps>", /* glsl */ `
 #ifndef ${PLAIN}
 if (uWet > 0.0) {
   float size = length(fwidth(vCarPlace)), shown = uRings * uWet * smoothstep(0.02, 0.006, size);
@@ -41,7 +41,12 @@ if (uWet > 0.0) {
     vec3 dropX = dFdx(-vViewPosition), dropY = dFdy(-vViewPosition), across = cross(dropY, normal), along = cross(normal, dropX);
     float area = dot(dropX, across);
     vec3 slope = sign(area) * (dFdx(drops) * across + dFdy(drops) * along) / max(abs(area), 1e-9);
-    normal = normalize(normal - shown * 0.8 * slope / max(1.0, length(slope)));
+    vec3 lean = shown * 0.8 * slope / max(1.0, length(slope));
+    normal = normalize(normal - lean);
+#ifdef USE_CLEARCOAT
+    // The drops lie on the coat, which has the clearest reflection.
+    clearcoatNormal = normalize(clearcoatNormal - lean);
+#endif
   }
 }
 #endif`);

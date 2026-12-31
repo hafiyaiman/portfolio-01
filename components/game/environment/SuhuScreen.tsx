@@ -9,6 +9,7 @@ import { daylight } from "../graphics/nightLights";
 import { serverNow, temperatureNow } from "../weather/useWeatherStore";
 import { PICTURES, pictureAt, SCREEN, segmentsOf, tickerAt } from "./papanSuhu";
 import { papanSuhuPlace } from "./track";
+import { keepSeen } from "../graphics/film";
 
 const SEEN = 700, WIDE = 1024, HIGH = 480;
 const { origin, front } = papanSuhuPlace();
@@ -206,15 +207,15 @@ export function SuhuScreen({ workshop = false }: { workshop?: boolean } = {}) {
     <group ref={group} position={origin} rotation-y={Math.atan2(front.x, front.z)}>
       <mesh position={[0, (base + top) / 2, SCREEN.front]}>
         <planeGeometry args={[width, top - base]} />
-        <meshBasicMaterial ref={lit} map={picture.texture} toneMapped={false} />
+        <meshBasicMaterial ref={lit} map={picture.texture} toneMapped={false} onBeforeCompile={keepSeen} />
       </mesh>
       <mesh position={[0, bottom + ticker / 2, SCREEN.front]}>
         <planeGeometry args={[width, ticker]} />
-        <meshBasicMaterial ref={line} map={news.texture} toneMapped={false} />
+        <meshBasicMaterial ref={line} map={news.texture} toneMapped={false} onBeforeCompile={keepSeen} />
       </mesh>
       <mesh position={[0, (board.bottom + board.top) / 2, SCREEN.front]}>
         <planeGeometry args={[board.width, board.top - board.bottom]} />
-        <meshBasicMaterial map={numbers.texture} toneMapped={false} />
+        <meshBasicMaterial map={numbers.texture} toneMapped={false} onBeforeCompile={keepSeen} />
       </mesh>
     </group>
   );
