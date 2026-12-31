@@ -130,3 +130,33 @@ test('race messages pass both ways, and older sides are understood', () => {
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, packs: true })).packs, true);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, packs: 1 })), hello);
 });
+
+test('hello and welcome say that classes are known', () => {
+  const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, classes: true })).classes, true);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, classes: 1 })), hello);
+  const welcome = { t: 'welcome', slot: 0, players: [], race: null };
+  assert.deepEqual(parseServerMessage(JSON.stringify({ ...welcome, classes: true })), { ...welcome, classes: true });
+  assert.deepEqual(parseServerMessage(JSON.stringify({ ...welcome, classes: 'yes' })), welcome);
+});
+
+test('the longest messages from a page fit', () => {
+  const hello = { t: 'hello', v: PROTOCOL, token: 't'.repeat(64), name: '\u{20BB7}'.repeat(16), build: '1'.repeat(16), plate: 'ABCDEFGHIJ', race: 4294967295, key: 'k'.repeat(64), wet: true, packs: true, classes: true };
+  const start = { t: 'race-start', kind: 'time', route: 'downhill', road: 'wet', cls: 'S', car: 'civic', setup: 'modded' };
+  for (const message of [hello, start]) assert.deepEqual(parseClientMessage(JSON.stringify(message)), message);
+});
+
+test('the longest race and welcome stay small enough', () => {
+  const name = 'Sixteen letters!', long = 12345.678901234567;
+  const racers = Array.from({ length: 8 }, (_, grid) => ({ grid, slot: grid, name, progress: long, points: long, time: 1234567.8901234567, outcome: 'finished', car: 'civic', setup: 'modded', mode: 'arcade' }));
+  const race = { id: 4294967295, kind: 'time', route: 'downhill', road: 'wet', phase: 'finished', by: name, closes: 4294967295, go: 4294967295, racers };
+  const evening = Array.from({ length: 16 }, () => ({ grid: null, name, points: 1000, added: 100 })), hits = racers.map(({ grid }) => ({ grid, got: 1000, gave: 1000 }));
+  const players = racers.slice(1).map(({ slot }) => ({ slot, name, build: '1'.repeat(16), plate: 'ABCDEFGHIJ' }));
+  for (const longest of [{ ...race, cls: 'S' }, { ...race, kind: 'pack', route: 'loop', evening, hits }]) {
+    for (const message of [{ t: 'race', race: longest }, { t: 'welcome', slot: 0, players, race: longest, emotes: true, classes: true }]) {
+      const text = JSON.stringify(message);
+      assert.ok(text.length < 4096, `${message.t} ${longest.kind}: ${text.length}`);
+      assert.deepEqual(parseServerMessage(text), message);
+    }
+  }
+});

@@ -74,3 +74,43 @@ test('the road is dry unless a page says wet', () => {
   assert.equal('road' in parseListReply({ global: lists, shown: true }), false, 'an older server');
   assert.equal(parseListReply({ global: lists, shown: true, road: 'snow' }), null);
 });
+
+test('a request may name a class, a setup and a mode', () => {
+  const full = { route: 'full', road: 'dry' };
+  assert.deepEqual(read({ t: 'list', key, cls: 'A' }), { t: 'list', key, ...full, cls: 'A' });
+  const begin = { t: 'start', key, kind: 'time', ...full, car: 's15', setup: 'modded' }, finish = { t: 'finish', key, run, name: 'Ali', time: 5, points: 0, mode: 'sport' };
+  assert.deepEqual(read(begin), begin);
+  assert.deepEqual(read(finish), finish);
+  for (const bad of [
+    { t: 'list', key, car: 's15', cls: 'A' }, { t: 'list', key, cls: 'Z' }, { t: 'list', key, cls: null },
+    { ...begin, setup: 'rally' }, { ...begin, car: 'axia', setup: 'drift' }, { ...begin, setup: null }, { ...begin, car: undefined },
+    { ...finish, mode: 'easy' }, { ...finish, mode: null },
+  ]) assert.equal(read(bad), null, JSON.stringify(bad));
+});
+
+test('a row may have a setup and a mode, and unknown ones are left out', () => {
+  const global = one => ({ time: { rows: [one], own: one, near: [one] }, drift: lists.drift });
+  const full = { ...row, setup: 'stock', mode: 'pro' };
+  assert.deepEqual(parseListReply({ global: global(full), shown: true }).global, global(full));
+  assert.deepEqual(parseListReply({ global: global({ ...row, setup: 'rally', mode: 'easy' }), shown: true }).global, global(row));
+  assert.deepEqual(parseListReply({ global: global({ ...row, car: 'axia', setup: 'drift' }), shown: true }).global, global({ ...row, car: 'axia' }));
+});
+
+test('a server that knows classes says so, and whose lists these are', () => {
+  const reply = { global: lists, shown: true, classes: true, cls: 'B' };
+  assert.deepEqual(parseListReply(reply), reply);
+  assert.deepEqual(parseListReply({ ...reply, classes: 'yes', cls: undefined }), { global: lists, shown: true });
+  assert.equal(parseListReply({ ...reply, cls: 'Z' }), null);
+});
+
+test('news may say the place in the class', () => {
+  const standing = { place: 3, best: 500_000, improved: true }, good = { counted: true, global: standing, room: null, inClass: { cls: 'B', global: standing, room: null } };
+  assert.deepEqual(parseScoreNews(good), good);
+  for (const inClass of [null, { cls: 'Z', global: null, room: null }, { cls: 'B', global: null }, { cls: 'B', global: { place: 'a' }, room: null }])
+    assert.equal(parseScoreNews({ ...good, inClass }), null, JSON.stringify(inClass));
+});
+
+test('the longest finish still fits', () => {
+  const finish = { t: 'finish', key: 'k'.repeat(64), run, name: '\u{20BB7}'.repeat(16), time: 1234567.8901234567, points: 1234567.8901234567, mode: 'arcade' };
+  assert.deepEqual(read(finish), finish);
+});
