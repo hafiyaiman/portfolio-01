@@ -13,12 +13,12 @@ function setup({ manifest = course, visualOnly = false, delay = 0, fails = () =>
   let time = 0, running = 0;
   const waiting = new Set(), log = { loads: [], activated: [], released: [], mostDownloads: 0 }, active = new Map();
   const streamer = new CellStreamer({
-    manifest, visualOnly, now: () => time,
+    manifest, collisions: !visualOnly, now: () => time,
     load: entry => new Promise((resolve, reject) => {
       const attempt = log.loads.filter(l => l.key === entry.key).length + 1;
       log.loads.push({ key: entry.key, at: time });
       log.mostDownloads = Math.max(log.mostDownloads, ++running);
-      waiting.add({ at: time + delay, done: () => { running--; if (fails(entry, attempt)) reject(new Error('offline')); else resolve({ key: entry.key }); } });
+      waiting.add({ at: time + delay, done: () => { running--; if (fails(entry, attempt)) reject(new Error('offline')); else resolve({ key: entry.key, drawn: [] }); } });
     }),
     activate: (cell, wanted) => {
       log.activated.push({ ...wanted, at: time });

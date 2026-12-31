@@ -4,6 +4,7 @@ import { isHunting } from "../hunt/huntControl";
 import { useCallback, useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { carBody } from "../physics/carBody";
+import { useGameStore } from "../stores/useGameStore";
 import { frameStats } from "./frameStats";
 import { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, limitOnPhone, LongestGap, RefreshEstimate, targetFrameMs } from "./pacing";
 import { isPlain } from "./plainShading";
@@ -82,7 +83,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
 
     function judge(frameMs: number) {
       // Loading is slow at every level; judging it would rule out good ones.
-      if (frameMs === 0 || !carBody.current) return;
+      if (frameMs === 0 || !carBody.current || useGameStore.getState().loading) return;
       const store = useGraphicsStore.getState();
       const resolution = adaptive.current;
       const targetMs = targetFrameMs(frameLimit, refresh.ms);

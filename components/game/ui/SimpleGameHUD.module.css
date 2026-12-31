@@ -1,9 +1,8 @@
 /* Everything follows the dial and the maps: plain white on the road, no boxes, yellow for what is on, red for the limit. */
 .hud { --edge: 0 0 2px #0b1417, 0 0 4px #0b1417cc, 0 1px 8px #0b141799; --limit: #ff7890; position: absolute; inset: var(--safe); z-index: 10; pointer-events: none; color: #fff; text-shadow: 0 1px 5px #0008; }
 .routeMessage { position: absolute; top: 24px; left: 24px; }
-/* Nothing of the drive shows on the picture of the first load. The menu may. */
-[data-cover] ~ .hud > :not([role=dialog]):not(.pause) { visibility: hidden; }
-[data-cover] ~ .hud > .lookBack { visibility: hidden; }
+/* Nothing of the drive shows on the picture of the first load. A screen of the menu may, such as Friends after an invitation. */
+[data-cover] ~ .hud > :not([role=dialog]) { visibility: hidden; }
 .routeMessage p, .score, .toll p { text-shadow: var(--edge); }
 .pause { isolation: isolate; }
 .pause::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: #15252ca3; }

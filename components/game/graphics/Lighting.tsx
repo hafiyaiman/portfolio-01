@@ -41,6 +41,7 @@ import { flashAt } from "../weather/lightning";
 import { gentingNow, serverNow, skiesNow, useWeatherStore } from "../weather/useWeatherStore";
 import { Spray } from "../effects/Spray";
 import { carEnvironment } from "./carEnvironment";
+import { compileAhead } from "./compileAhead";
 import {
   addFlash,
   airAt,
@@ -78,8 +79,8 @@ const PRIORITY = -0.5;
 
 type LightAnchor = { x: number; y: number; z: number };
 
-/** The driving scene uses Physics. A stationary preview supplies its own anchor. */
-export function Lighting({ anchor }: { anchor?: LightAnchor } = {}) {
+/** The driving scene uses Physics. A stationary preview supplies its own anchor. While `waiting`, reflections are not drawn, only their shaders are asked for. */
+export function Lighting({ anchor, waiting = false }: { anchor?: LightAnchor; waiting?: boolean } = {}) {
   const { viewDistance: distance, shadows, reflections, effects } = useQuality();
   const viewDistance = anchor ? Math.min(400, distance) : distance;
   const shadow = SHADOWS[shadows];
@@ -91,7 +92,7 @@ export function Lighting({ anchor }: { anchor?: LightAnchor } = {}) {
     <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} anchor={anchor} />
     {!anchor && shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
-    <Reflections sun={sun} option={reflections} anchor={anchor} />
+    <Reflections sun={sun} option={reflections} anchor={anchor} waiting={waiting} />
     <Sky uniforms={uniforms} />
     <Rain uniforms={uniforms} effects={effects} />
     {!anchor && effects !== "low" && <Spray uniforms={uniforms} />}
@@ -359,6 +360,14 @@ class LiveReflection {
     return this.filtered?.texture ?? null;
   }
 
+  compile(gl: WebGLRenderer, scene: ThreeScene) {
+    const target = gl.getRenderTarget();
+    // Shaders for a texture differ from those for the screen.
+    gl.setRenderTarget(this.cube);
+    compileAhead(gl, scene, this.camera.children[0] as PerspectiveCamera);
+    gl.setRenderTarget(target);
+  }
+
   private moveTo(gl: WebGLRenderer, x: number, y: number, z: number) {
     const { camera } = this;
     if (camera.coordinateSystem !== gl.coordinateSystem) {
@@ -433,10 +442,11 @@ export function returnSky(sky: ReturnType<typeof borrowSky>) {
   shared.target = null;
 }
 
-function Reflections({ sun, option, anchor }: {
+function Reflections({ sun, option, anchor, waiting }: {
   sun: RefObject<DirectionalLight | null>;
   option: keyof typeof REFLECTIONS;
   anchor?: LightAnchor;
+  waiting: boolean;
 }) {
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -448,6 +458,13 @@ function Reflections({ sun, option, anchor }: {
     // Also stands in until the first live cube is complete.
     const sky = borrowSky(gl, daylightStep()), settings = REFLECTIONS[option];
     const generator = settings && new PMREMGenerator(gl);
+    if (generator) {
+      // Otherwise built when the first reflection is complete, in the middle of a drive. Asked for as it is used: for a texture, not for the screen.
+      const target = gl.getRenderTarget();
+      gl.setRenderTarget(sky.target);
+      generator.compileCubemapShader();
+      gl.setRenderTarget(target);
+    }
     publish(sky.target.texture);
     const reflection = settings && new LiveReflection(settings.size, settings.everyFrames);
     live.current = reflection && generator && { reflection, generator };
@@ -464,6 +481,7 @@ function Reflections({ sun, option, anchor }: {
   useFrame(({ scene }) => {
     const point = anchor ?? carBody.current?.translation();
     if (!live.current || !point) return;
+    if (waiting) return live.current.reflection.compile(gl, scene);
     // The main render makes the shadow map. Drawing lit materials without it is
     // a WebGL error, at startup and right after the shadow setting changes.
     if (sun.current?.castShadow && !sun.current.shadow.map) {

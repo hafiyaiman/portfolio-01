@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Component,
   useEffect,
+  useLayoutEffect,
   type CSSProperties,
   type MouseEvent,
   type ReactNode,
@@ -38,6 +39,11 @@ const Garage = dynamic(() => import("./garage/Garage"), { ssr: false, loading: (
 function DrivingControls() {
   useDrivingInput();
   useGamepad();
+  // The road is built again each time these mount. GameCanvas, itself still to be loaded, ends it.
+  useLayoutEffect(() => {
+    useGameStore.setState({ loading: true });
+    return () => useGameStore.setState({ loading: false });
+  }, []);
   return null;
 }
 

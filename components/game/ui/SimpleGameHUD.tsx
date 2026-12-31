@@ -298,7 +298,7 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
 }
 
 export function SimpleGameHUD() {
-  const paused = useGameStore(state => state.paused);
+  const paused = useGameStore(state => state.paused), loading = useGameStore(state => state.loading);
   const manual = useTransmissionSettings(state => state.manual);
   const touchLayout = useTouchLayout(), touch = useTouch();
   const dress = (id: Control) => ({ style: touch ? placeOf(id, touchLayout) : undefined });
@@ -336,6 +336,6 @@ export function SimpleGameHUD() {
     </>}
     {/* The menu hides this one from screen readers and has its own. */}
     <p className="sr-only" role="status">{news}</p>
-    {paused && <MenuScreens root={<PauseMenu />} />}
+    {paused && <MenuScreens root={loading ? null : <PauseMenu />} />}
   </div>;
 }

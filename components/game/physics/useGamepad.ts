@@ -238,7 +238,7 @@ export function pollGamepad() {
     }
 
     const pausePressed = !!gp.buttons[9]?.pressed;
-    if (pausePressed && !previous.pause && !useGameStore.getState().paused) {
+    if (pausePressed && !previous.pause && !useGameStore.getState().paused && !useGameStore.getState().loading) {
       useGameStore.getState().setPaused(true);
     }
     previous.pause = pausePressed;

@@ -11,6 +11,7 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import { isPlain, setPlain } from "../graphics/plainShading";
 import type { Quality } from "../graphics/quality";
 import { carBody } from "../physics/carBody";
+import { useGameStore } from "../stores/useGameStore";
 import type { CellEntry, Wanted, WorldManifest } from "./cells";
 import { CellStreamer, type CellData } from "./CellStreamer";
 import { fetchBytes } from "./fetchBytes";
@@ -81,18 +82,20 @@ type Props = {
   children?: ReactNode;
   /** Where the car will appear. The course loads around it until the car exists. */
   start: { x: number; z: number };
-  /** Called when the ground under the car becomes ready to drive on, or stops being so. */
+  /** Called when the ground under the car becomes ready to drive on, or stops being so. Without physics: when everything in view is there. */
   onReadyChange?: (ready: boolean) => void;
+  /** Called once, when for the first time everything in view is there. */
+  onComplete?: () => void;
 };
 
 /** Loads the course around the car, for drawing and collision. Mount inside <Physics>. */
-export function StreamedWorld({ children, start, onReadyChange }: Props) {
+export function StreamedWorld({ children, ...props }: Props) {
   const { world, rapier } = useRapier();
-  return <WorldCells start={start} onReadyChange={onReadyChange} world={world} rapier={rapier}>{children}</WorldCells>;
+  return <WorldCells {...props} world={world} rapier={rapier}>{children}</WorldCells>;
 }
 
 /** Draws the same course around a fixed place without touching the driving scene or its physics. */
-export function WorldCells({ children, start, onReadyChange, world, rapier }: Props & Partial<Physics>) {
+export function WorldCells({ children, start, onReadyChange, onComplete, world, rapier }: Props & Partial<Physics>) {
   const json = useLoader(FileLoader, `${ROOT}manifest.json`) as string;
   const manifest = useMemo(() => JSON.parse(json) as WorldManifest, [json]);
   const { materials: library } = useGLTF(`${ROOT}materials.glb?v=${manifest.revision}`);
@@ -132,7 +135,7 @@ export function WorldCells({ children, start, onReadyChange, world, rapier }: Pr
   const live = useRef(new Map<string, LiveCell>());
   const streamer = useRef<CellStreamer | null>(null);
   const shadowSetting = useRef(shadows);
-  const announced = useRef(false);
+  const announced = useRef(false), completed = useRef(false);
 
   useEffect(() => {
     const root = group.current!;
@@ -199,7 +202,8 @@ export function WorldCells({ children, start, onReadyChange, world, rapier }: Pr
     };
 
     const current = new CellStreamer({ manifest, load, activate, deactivate, collisions: Boolean(world) });
-    const ready = (x: number, z: number) => current.groundReady(x, z);
+    // Nor does the car go, or a race begin, behind the loading picture.
+    const ready = (x: number, z: number) => !useGameStore.getState().loading && current.groundReady(x, z);
     streamer.current = current;
     if (world) worldGround.ready = ready;
     invalidate();
@@ -239,8 +243,11 @@ export function WorldCells({ children, start, onReadyChange, world, rapier }: Pr
     const car = world ? carBody.current : null;
     const { x, z } = car?.translation() ?? start;
     const velocity = car?.linvel();
-    current.update(x, z, velocity?.x ?? 0, velocity?.z ?? 0, viewDistance);
-    const now = performance.now(), aheadX = x + (velocity?.x ?? 0) * 1.5, aheadZ = z + (velocity?.z ?? 0) * 1.5;
+    const now = performance.now();
+    // Several cells may share a frame while nobody drives: in a scene without physics, and behind the loading picture.
+    const calm = !world || useGameStore.getState().loading;
+    while (current.update(x, z, velocity?.x ?? 0, velocity?.z ?? 0, viewDistance) && calm && performance.now() < now + 12);
+    const aheadX = x + (velocity?.x ?? 0) * 1.5, aheadZ = z + (velocity?.z ?? 0) * 1.5;
     ground.update(fullTextures || viewDistance >= 650);
     for (const [name, atlas] of atlases) {
       for (const cell of live.current.values()) {
@@ -255,7 +262,11 @@ export function WorldCells({ children, start, onReadyChange, world, rapier }: Pr
       atlas.stream.update(fullTextures || now < atlas.keepUntil);
     }
     if (current.busy) invalidate();
-    const ready = current.groundReady(x, z);
+    else if (!completed.current) {
+      completed.current = true;
+      onComplete?.();
+    }
+    const ready = current.groundReady(x, z) && (Boolean(world) || !current.busy);
     warm.current?.frame(ready);
     if (ready !== announced.current) {
       announced.current = ready;

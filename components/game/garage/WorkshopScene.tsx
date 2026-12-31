@@ -6,9 +6,11 @@ import { OrbitControls } from "@react-three/drei";
 import { MeshBasicMaterial, Object3D, PerspectiveCamera, type Group, type SpotLight } from "three";
 import { SuhuScreen } from "../environment/SuhuScreen";
 import { blobTexture, Lighting } from "../graphics/Lighting";
+import { Curtain } from "../graphics/Curtain";
 import { daylight } from "../graphics/nightLights";
 import { CarModel } from "../models/CarModel";
 import { LoadBoundary } from "../models/LoadBoundary";
+import { LoadingSign } from "../ui/LoadingSign";
 import { Forest } from "../world/Forest";
 import { WorldCells } from "../world/StreamedWorld";
 import { carOf } from "./cars";
@@ -93,22 +95,37 @@ function ParkedCar({ build }: { build: Build }) {
   </group>;
 }
 
+/** Tells once that everything beside it, inside the same Suspense, has loaded. */
+function Arrived({ tell }: { tell: () => void }) {
+  useEffect(tell, [tell]);
+  return null;
+}
+
+/** Milliseconds. On a very slow connection the car is shown before its surroundings. */
+const LONGEST_WAIT = 20_000;
+
 export function WorkshopScene({ build, loading, failed }: { build: Build; loading: ReactNode; failed: ReactNode }) {
-  const [loadPlace, setLoadPlace] = useState(false);
   const [placeReady, setPlaceReady] = useState(false);
+  const [carHere, setCarHere] = useState(false), [placeHere, setPlaceHere] = useState(false), [late, setLate] = useState(false);
+  const [curtain, setCurtain] = useState<"loading" | "drawing" | "open">("loading");
+  const [tell] = useState(() => ({
+    car: () => setCarHere(true), place: () => setPlaceHere(true), noPlace: () => setLate(true),
+    draw: () => setCurtain("drawing"), open: () => setCurtain("open"),
+  }));
   const files = carOf(build).files.full;
   useEffect(() => {
-    const timer = setTimeout(() => setLoadPlace(true), 500);
+    const timer = setTimeout(() => setLate(true), LONGEST_WAIT);
     return () => clearTimeout(timer);
   }, []);
-  return <Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ antialias: true, alpha: false }}
+  return <><Canvas shadows="percentage" dpr={[1, 1.5]} gl={{ antialias: true, alpha: false }}
     camera={initialCamera}
     onCreated={({ camera }) => camera.lookAt(workshopFocus)}
     fallback={<p role="status">WebGL is unavailable. Enable hardware acceleration and reload.</p>}>
     <LoadBoundary files={[]} fallback={<hemisphereLight intensity={1.6} />}>
-      <Lighting anchor={workshopBay} />
+      <Lighting anchor={workshopBay} waiting={curtain === "loading"} />
     </LoadBoundary>
     <CameraControls />
+    {curtain !== "open" && <Curtain loaded={late || (carHere && placeHere && placeReady)} onDraw={tell.draw} onOpen={tell.open} />}
     <WorkLamp side={-4.8} ahead={2.7} />
     <WorkLamp side={5.5} ahead={1.5} />
     {!placeReady && <group position={workshopBay} quaternion={bayRotation}>
@@ -117,16 +134,21 @@ export function WorkshopScene({ build, loading, failed }: { build: Build; loadin
         <meshStandardMaterial color="#272b2d" roughness={0.97} />
       </mesh>
     </group>}
-    <LoadBoundary key={files[0]} files={files} retry={4000} fallback={failed}>
-      <Suspense fallback={loading}><ParkedCar build={build} /></Suspense>
+    <LoadBoundary key={files[0]} files={files} retry={4000} fallback={<>{failed}<Arrived tell={tell.car} /></>}>
+      <Suspense fallback={loading}><ParkedCar build={build} /><Arrived tell={tell.car} /></Suspense>
     </LoadBoundary>
-    {loadPlace && <LoadBoundary files={[]} fallback={null}>
+    <LoadBoundary files={[]} fallback={<Arrived tell={tell.noPlace} />}>
       <Suspense fallback={null}>
         <WorldCells start={workshopBay} onReadyChange={setPlaceReady}>
-          {placeReady && <SuhuScreen />}
-          {placeReady && <LoadBoundary files={[]}><Suspense fallback={null}><Forest distanceLimit={400} /></Suspense></LoadBoundary>}
+          {/* Not in the air, if the ground is late. */}
+          <group visible={placeReady}>
+            <SuhuScreen />
+            <LoadBoundary files={[]} fallback={<Arrived tell={tell.place} />}><Suspense fallback={null}><Forest distanceLimit={400} /><Arrived tell={tell.place} /></Suspense></LoadBoundary>
+          </group>
         </WorldCells>
       </Suspense>
-    </LoadBoundary>}
-  </Canvas>;
+    </LoadBoundary>
+  </Canvas>
+    {curtain !== "open" && <LoadingSign>Opening the workshop...</LoadingSign>}
+  </>;
 }
