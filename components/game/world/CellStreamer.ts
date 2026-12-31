@@ -19,6 +19,7 @@ type Slot = {
 };
 type Options = {
   manifest: WorldManifest;
+  collisions?: boolean;
   /** The signal fires when the cell is no longer wanted. */
   load: (entry: CellEntry, signal: AbortSignal) => Promise<CellData>;
   /** Brings a cell to the wanted state. Return false to continue in the next update. */
@@ -57,7 +58,7 @@ export class CellStreamer {
   /** Call once per frame. Activates at most one cell's drawing or collision. */
   update(x: number, z: number, vx: number, vz: number, viewDistance: number) {
     const states = new Map(Array.from(this.slots, ([key, slot]) => [key, slot.state]));
-    const wanted = selectCells(this.options.manifest, x, z, vx, vz, viewDistance, states);
+    const wanted = selectCells(this.options.manifest, x, z, vx, vz, viewDistance, states, this.options.collisions);
     const keep = new Set(wanted.map(w => w.key));
     for (const key of this.slots.keys()) if (!keep.has(key)) this.release(key);
 
@@ -84,13 +85,14 @@ export class CellStreamer {
     }
   }
 
-  /** True when every existing cell near a position has its collision. */
+  /** True when every existing cell near a position has its collision, or is drawn for a scenery-only scene. */
   groundReady(x: number, z: number) {
     // Physics asks on every step, and the mountain has hundreds of cells.
     if (!this.nearby || Math.hypot(x - this.nearby.x, z - this.nearby.z) > NEARBY_REACH)
       this.nearby = { x, z, cells: this.options.manifest.cells.filter(cell => cellDistance(cell, x, z) <= GROUND_DISTANCE + NEARBY_REACH) };
+    const needed = this.options.collisions === false ? "draw" : "collide";
     return this.nearby.cells.every(cell =>
-      cellDistance(cell, x, z) > GROUND_DISTANCE || this.slots.get(cell.key)?.state.collide === true);
+      cellDistance(cell, x, z) > GROUND_DISTANCE || this.slots.get(cell.key)?.state[needed] === true);
   }
 
   dispose() {
@@ -110,7 +112,9 @@ export class CellStreamer {
     this.downloads++;
     // A released slot is no longer in the map, so its late result is simply dropped.
     this.options.load(slot.entry, download.signal).then(data => {
-      slot.data = data;
+      if (download.signal.aborted) {
+        for (const { geometry } of data.drawn) geometry.dispose();
+      } else slot.data = data;
     }, () => {
       slot.retryAt = this.now() + Math.min(8, 2 ** slot.failures) * 1000;
       slot.failures++;

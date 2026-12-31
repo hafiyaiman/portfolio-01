@@ -7,6 +7,8 @@ import { ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../../c
 import { outsideYard, yardAt } from '../../components/game/environment/hotelDrive.ts';
 import { halfAt, outsideRoad, resortFrame, resortPlaces, roadLength, tunnelAt } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
+import { outsideRoof } from '../../components/game/environment/roofDeck.ts';
+import { buildRoads } from '../climb/road.mjs';
 import { readGround, terraceOfYard } from '../climb/ground.mjs';
 import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, deckLevel, HELIPAD, HELIPAD_FOOTWAY, HELIPAD_HOUSE, HELIPAD_RAMP, HOTEL_FRONT, HOTEL_MOUTH, fanColor, inside } from './resort.mjs';
 
@@ -22,7 +24,7 @@ function readPrimitive(node, p) {
   }
   return mesh;
 }
-const { heightAt } = await readGround(), resort = await buildResort({ gltf, views, readPrimitive, heightAt });
+const ground = await readGround(), { heightAt } = ground, resort = await buildResort({ gltf, views, readPrimitive, heightAt });
 const meshes = new Map(resort.meshes.map(m => [m.name, m]));
 const sources = gltf.nodes.filter(n => /^(building_|Landmark_)/.test(n.name)).map(node => {
   const points = gltf.meshes[node.mesh].primitives.flatMap(p => {
@@ -212,40 +214,30 @@ test('no building stands on or within a metre of the asphalt of any small road',
   }
 });
 
-test('the mouth under the hotel is a room about 3.5 m high with a closed dark end', () => {
-  const { x, z } = resortFrame('passage', HOTEL_MOUTH.front), faces = facesNear(x, z, 16), spot = (s, o, up) => { const f = resortFrame('passage', s), px = f.x + f.rx * o, pz = f.z + f.rz * o; return new Vector3(px, roadSurfaceHeightAt(px, pz) + up, pz); };
-  // Straight in, the first face is the end, behind the last asphalt.
-  for (const o of [-2.8, 0, 2.8]) for (const up of [0.3, 1.5, 3.2]) {
-    const from = spot(8, o, up), to = spot(roadLength('passage') - 0.5, o, up), hit = meet(faces, from, to.clone().sub(from).normalize());
-    assert.ok(hit?.front && hit.t > from.distanceTo(to) && hit.t < from.distanceTo(to) + 3, `the way in is not free at ${o}, ${up}: ${hit?.t}`);
+test('the hotel frontage leaves the low passage open', () => {
+  const { x, z } = resortFrame('passage', HOTEL_MOUTH.front), faces = facesNear(x, z, 20);
+  function spot(s, o, up) {
+    const f = resortFrame('passage', s), px = f.x + f.rx * o, pz = f.z + f.rz * o;
+    return new Vector3(px, roadSurfaceHeightAt(px, pz) + up, pz);
   }
-  const high = meet(faces, spot(HOTEL_MOUTH.front + 1, 0, 0.5), new Vector3(0, 1, 0));
-  assert.ok(high.front && high.t + 0.5 > 3.3 && high.t + 0.5 < 3.8, `${high.t + 0.5} m high`);
-  // From inside every ray meets a face that looks at it, but for those that leave by the way in.
-  const { tx, tz } = resortFrame('passage', HOTEL_MOUTH.front);
-  let seen = 0;
-  for (const from of [spot(16, 0, 1.5), spot(17, 2.5, 0.4), spot(20, -2.5, 3), spot(20.6, 0, 1.2)]) for (let i = 0; i < 1500; i++) {
-    const y = 1 - 2 * (i + 0.5) / 1500, r = Math.sqrt(1 - y * y), way = new Vector3(Math.cos(i * 2.39996) * r, y, Math.sin(i * 2.39996) * r);
-    const hit = meet(faces, from, way), out = way.x * tx + way.z * tz < 0;
-    if (out && (!hit || hit.t * -(way.x * tx + way.z * tz) > (from.x - x) * tx + (from.z - z) * tz - 0.5)) continue;
-    assert.ok(hit?.front && hit.t < 12, `open to the void at ${way.toArray().map(v => v.toFixed(2))}`);
-    seen++;
+  for (const o of [-2.6, 0, 2.6]) for (const up of [0.5, 1.5, 3]) {
+    const from = spot(8, o, up), to = spot(24, o, up), hit = meet(faces, from, to.clone().sub(from).normalize());
+    assert.ok(!hit || hit.t > from.distanceTo(to), `the way in is blocked at ${o}, ${up}: ${hit?.t}`);
   }
-  assert.ok(seen > 3500, `${seen} rays`);
 });
 
 test('the deck of the roof car park is whole, clear of the land, and level with both ways in', () => {
-  const deck = meshes.get(CARPARK_DECK.name), corners = sources.find(s => s.name === CARPARK_DECK.name).points, { min, max } = boundsOf(corners), up = [], stands = new Vector3(0, -1, 0);
+  const deck = buildRoads(ground).Pavement, corners = sources.find(s => s.name === CARPARK_DECK.name).points, { min, max } = boundsOf(corners), up = [], stands = new Vector3(0, -1, 0);
   for (let t = 0; t < deck.indices.length; t += 3) {
     const [a, b, c] = [0, 1, 2].map(k => new Vector3().fromArray(deck.positions, deck.indices[t + k] * 3)), n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-    if (n.y > 0.9) up.push([a, b, c, n]);
+    if (n.y > 0.9 && [a, b, c].every(p => Math.abs(p.y - deckLevel(p.x, p.z)) < 0.06 && p.x > 840 && p.x < 1005 && p.z > -1682 && p.z < -1540)) up.push([a, b, c, n]);
   }
   const over = (x, z) => up.filter(([a, b, c]) => x > Math.min(a.x, b.x, c.x) - 0.1 && x < Math.max(a.x, b.x, c.x) + 0.1 && z > Math.min(a.z, b.z, c.z) - 0.1 && z < Math.max(a.z, b.z, c.z) + 0.1);
   // Its outline in metres of the yard, with the corners of both ways in.
   const loop = [[55.58, 70.93], [52.9, 74.55], [40, 78.6], [32.37, 79.64], [14.1, 107.7], [2.7, 113.2], [-22.9, 109.2], [-27.3, 128.6], [37.9, 144.5], [89.4, 202.5], [127, 176.2], [106.1, 146.6], [127.66, 130.28], [124.75, 124.79], [110.5, 131.55], [102.5, 118.75], [110.51, 112.08], [92.09, 91.77]].map(p => { const { x, z } = yardAt(...p); return [x, z]; });
   let places = 0;
   for (let x = min[0]; x < max[0]; x += 2.3) for (let z = min[2]; z < max[2]; z += 2.3) {
-    if (![[0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]].every(([i, k]) => inside([x + i, z + k], loop))) continue;
+    if (outsideRoof(x, z) > -0.4 || ![[0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]].every(([i, k]) => inside([x + i, z + k], loop))) continue;
     places++;
     const y = deckLevel(x, z), ray = meet(over(x, z), new Vector3(x, y + 0.03, z), stands);
     assert.ok(ray && ray.t < 0.06, `a hole in the deck at ${inYard(x, z)}`);
@@ -260,7 +252,7 @@ test('the deck of the roof car park is whole, clear of the land, and level with 
       assert.ok(Math.abs(deckLevel(p.x, p.z) - roadSurfaceHeightAt(...[at(-0.1, o, 0)].flatMap(q => [q.x, q.z]))) < 0.05, `a step at ${name}`);
       // Nothing stands in the way in, and the deck begins where the asphalt ends.
       for (const h of [0.15, 0.6, 1.2]) { const hit = meet(faces, at(-3, o, road + h), new Vector3(f.tx, 0, f.tz)); assert.ok(!hit || hit.t > 8, `${name} is not open at ${o.toFixed(1)}`); }
-      for (const s of [0, 0.1, 0.4]) assert.ok(meet(faces, at(s, o, road + 0.3), stands)?.t < 0.36, `a gap at the end of ${name}`);
+      for (const s of [0, 0.1, 0.4]) assert.ok(meet(over(p.x, p.z), at(s, o, road + 0.3), stands)?.t < 0.36, `a gap at the end of ${name}`);
     }
     // Beside it the upstand goes on.
     for (const o of [-halfAt(name, end, -1) - 0.6, halfAt(name, end, 1) + 0.6]) assert.ok(meet(faces, at(-2, o, road + 0.5), new Vector3(f.tx, 0, f.tz))?.t < 3, `no wall beside ${name}`);

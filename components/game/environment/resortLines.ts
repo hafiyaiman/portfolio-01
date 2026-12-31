@@ -70,8 +70,32 @@ export const RESORT_LINES = {
   roofWest: [[837.9, -1568.9], [846.5, -1573.3], [855, -1577.7], [863.6, -1582.2], [872.2, -1586.6]],
   /** To the same roof from the junction at the post office, closed there too. */
   roofEast: [[958.1, -1537.4], [955.8, -1547.6], [953.5, -1557.8], [951.2, -1568], [948.9, -1578.2]],
-  /** From the front of Highlands Hotel to the mouth of the car park under it, and a few metres in. A barrier stands in the mouth. */
-  passage: [[874.5, -1429.4], [875.9, -1422.3], [877.3, -1415.3], [878.8, -1408.8]],
+  /** Ways 694036098, 504352706 and 504352707, from Genting Grand through the hotel to the lower junction. */
+  passage: [
+    [874.5, -1429.4], [877.3, -1415.3], [890.4, -1358.5], [895.4, -1348.3],
+    [914.1, -1334.1], [929.2, -1326.9], [948.7, -1323.6], [975.5, -1325.8], [980.2, -1328.1],
+  ],
+  /** Way 504352704 and its connector 1213633503. The last metres join the existing arcade road. */
+  resortTunnelIn: [[980.2, -1328.1], [983.4, -1330.7], [1028.9, -1367.2], [1032.8, -1370.3], [1039.8, -1370.8], [1058.1, -1370.9]],
+  /** Way 694036100 on the other side of the covered roadway. */
+  resortTunnelOut: [[1059.8, -1365.8], [1035.6, -1367], [1030.31, -1362.65], [988, -1327.85], [982.7, -1323.5]],
+  /** Way 1213633501, between the covered roads. */
+  resortTunnelLink: [[982.7, -1323.5], [975.5, -1325.8]],
+  /** Way 694036101, past Resort Hotel and back to the main road. */
+  resortHotel: [
+    [982.7, -1323.5], [980.1, -1319.9], [976.8, -1315.2], [940.3, -1307.5], [936.1, -1305.4],
+    [935.5, -1298.7], [928.9, -1291.9], [890.7, -1280.9], [881.4, -1281.7], [875.6, -1285.6],
+    [858.6, -1298.3], [849.1, -1298.4], [838.9, -1297.7], [830, -1301.4], [822.2, -1306.8],
+  ],
+  /** Way 694036102, the hotel driveway off the lower junction. */
+  resortDriveway: [[929.2, -1326.9], [908.2, -1329.2], [895.5, -1337], [883.1, -1345.5], [874.9, -1352.7]],
+  /** Way 1213633502, the short drive branching from the Resort Hotel road. */
+  resortHotelSlip: [[928.9, -1291.9], [929.9, -1286.8], [932.9, -1282.8], [937.9, -1282.4], [943.3, -1283.6]],
+  /** Way 1213658550 to the lower entrance, then an estimated ramp within the car park. */
+  roofLower: [
+    [784.8, -1679.8], [794.4, -1673], [805.3, -1667.4], [813.5, -1663.7], [823.5, -1662.9], [836, -1666.6], [846.6, -1667.6], [851.4, -1666.8],
+    [866, -1660], [888, -1649], [907, -1634], [938, -1610], [962, -1611], [984, -1621],
+  ],
 } as const satisfies Record<string, readonly Place[]>;
 export type ResortRoad = keyof typeof RESORT_LINES;
 

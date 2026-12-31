@@ -5,7 +5,7 @@ import { Html, useGLTF } from "@react-three/drei";
 import { Check } from "lucide-react";
 import { carDetail } from "../models/mergeCar";
 import { useQuality } from "../graphics/useGraphicsStore";
-import CarStage from "./CarStage";
+import { WorkshopScene } from "./WorkshopScene";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, PAINTS, validateBuild, type Category } from "./catalog";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
@@ -60,17 +60,15 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
       ]
       : CATALOG[page].options.map(({ name }, index) => <Option key={`${page}-${index}`} name={name} fitted={build.parts[page] === index} choose={() => setBuild(now => ({ ...now, parts: { ...now.parts, [page]: index } }))} />);
   return <section ref={root} aria-label="Workshop" className={styles.shop}>
-    <div className={styles.sun} />
     <div className={styles.stage}>
-      <h2 key={car.id} className={styles.name}>{car.name.split(" ").map(word => <span key={word}>{word} </span>)}</h2>
-      <div className={styles.shade} />
-      <CarStage build={build} turn loading={<Message>Loading the car...</Message>} failed={<Message>This car could not load. Trying again...</Message>} />
+      <WorkshopScene build={build} loading={<Message>Loading the car...</Message>} failed={<Message>This car could not load. Trying again...</Message>} />
       <dl className={styles.facts}>
+        <div><dt>Car</dt><dd>{car.name}</dd></div>
         <div><dt>Maker</dt><dd>{car.maker}</dd></div>
         <div><dt>Engine</dt><dd>{engine.name}</dd></div>
         <div><dt>Drive</dt><dd>{car.drive}</dd></div>
       </dl>
-      <p className={styles.hint}>Drag to turn the car.</p>
+      <p className={styles.hint}>Drag to orbit the car.</p>
     </div>
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}

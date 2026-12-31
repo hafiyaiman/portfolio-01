@@ -131,7 +131,12 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   const colorOf = name => gltf.materials.find(m => m.name === name).pbrMetallicRoughness.baseColorFactor.slice(0, 3);
   distribute(roads.Pavement, () => 'Pavement');
   distribute(roads.Verge, () => 'Mat_Verge');
-  distribute(roads.Rail, () => 'Mat_Galvanized steel');
+  const rails = roads.Rail;
+  const byWorkshop = corners => {
+    const middle = axis => corners.reduce((sum, index) => sum + rails.positions[index * 3 + axis], 0) / 3;
+    return /^4_-(8|9)$/.test(cellKey(middle(0), middle(2)));
+  };
+  distribute(rails, corners => byWorkshop(corners) ? 'Flat' : 'Mat_Galvanized steel', corners => byWorkshop(corners) ? colorOf('Galvanized steel') : null);
   for (const name of ['Edge', 'Center']) distribute(roads[name], () => 'Flat', colorOf('White paint'));
   for (const [name, color] of Object.entries(KERB_COLORS)) distribute(roads[name], () => 'Flat', color);
   distribute(roads.Yellow, () => 'Flat', YELLOW_PAINT);

@@ -14,8 +14,8 @@ import { streamAtlas, worldPerfFlag } from "./streamedTexture";
 
 const SCENERY = "/maps/genting/scenery/";
 const MODELS = `${SCENERY}rainforest.glb?v=3`;
-const PLANTS = "/maps/genting/scenery/plants.bin?v=20";
-const CLIMB = "/maps/genting/scenery/climb-forest.bin?v=22";
+const PLANTS = `${SCENERY}plants.bin?v=21`;
+const CLIMB = `${SCENERY}climb-forest.bin?v=23`;
 const TREES = "/maps/genting/blender/forest.json?v=3";
 useLoader.preload(FileLoader, TREES);
 useLoader.preload(BytesLoader, [PLANTS, CLIMB]);
@@ -203,8 +203,10 @@ class ForestRenderer {
   }
 }
 
-export function Forest() {
-  const quality = useQuality();
+export function Forest({ distanceLimit }: { distanceLimit?: Quality["viewDistance"] } = {}) {
+  const selected = useQuality();
+  const quality = useMemo(() => distanceLimit === undefined || selected.viewDistance <= distanceLimit ? selected :
+    { ...selected, viewDistance: distanceLimit }, [selected, distanceLimit]);
   const fullTextures = worldPerfFlag("fullTextures");
   const { scene } = useGLTF(MODELS);
   const json = useLoader(FileLoader, TREES);

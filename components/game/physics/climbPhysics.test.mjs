@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Quaternion, Vector3 } from 'three';
 import { CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
 import { YARD_LINES } from '../environment/resortLines.ts';
-import { BARRIERS, halfAt, HILL_ROADS, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, TUNNELS } from '../environment/resortRoads.ts';
+import { BARRIERS, halfAt, HILL_ROADS, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, tunnelClear, TUNNELS, WORKSHOP_ROADS } from '../environment/resortRoads.ts';
+import { outsideRoof, ROOF_ENTRANCES, roofLevel } from '../environment/roofDeck.ts';
 import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
 import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
 import { yardAt } from '../environment/hotelDrive.ts';
@@ -23,7 +24,7 @@ import { around, brief, car, course, dt, follow, open, R, tidy, worlds } from '.
 
 const climb = await open(0, CLIMB_LENGTH + 400), loop = await open(CLIMB_LENGTH + 8100, CLIMB_LENGTH + 9000);
 // The Papan Suhu: its start point on the main road, the hill and the whole car park.
-const suhu = await around([-60, 0, 60].map(more => drivingFrame(START_POINTS.papanSuhu.distance + more, 1).point).concat([...HILL_ROADS, ...Object.keys(BARRIERS)].flatMap(name => [0, 0.5, 1].map(share => resortFrame(name, roadLength(name) * share))), YARD_LINES.grand.map(([x, z]) => ({ x, z }))), 60), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
+const suhu = await around([-60, 0, 60].map(more => drivingFrame(START_POINTS.papanSuhu.distance + more, 1).point).concat([...HILL_ROADS, ...WORKSHOP_ROADS].flatMap(name => [0, 0.5, 1].map(share => resortFrame(name, roadLength(name) * share))), YARD_LINES.grand.map(([x, z]) => ({ x, z }))), 60), worldAt = distance => distance === START_POINTS.papanSuhu.distance ? suhu : climb;
 // The small roads round the resort. Every world is loaded before the first test: a wait between tests would end the run early and free them all.
 const resort = await around([...ROAD_NAMES, 'ring'].flatMap(name => Array.from({ length: Math.ceil(roadLength(name) / 40) }, (_, i) => resortFrame(name, i * 40))), 60);
 worlds.push(resort, suhu);
@@ -328,18 +329,38 @@ test('the service lane drives from the hotel to both hill roads and back', () =>
   }
 });
 
-test('the two ways to the roof and the one under the hotel drive up to their barriers and back', () => {
-  const { screen, grand, front } = YARD_LINES, stop = name => BARRIERS[name] - 2.9;
-  const near = (line, name) => { const { x, z } = resortFrame(name, 0), points = onLine(line); return points.reduce((best, p, i) => Math.hypot(p.x - x, p.z - z) < Math.hypot(points[best].x - x, points[best].z - z) ? i : best, 0); };
-  const sides = { roofWest: [1.6, -2.7], roofEast: [3, -2.6], passage: [0, 0] };
-  for (const [name, [one, other]] of Object.entries(sides)) {
-    const line = { roofWest: screen, roofEast: grand, passage: front }[name], at = near(line, name), from = Math.max(1, at - 28), into = [onLine(line, from, Math.max(from + 4, at - 9))];
-    for (const aside of new Set([one, other])) {
-      drives(`${name} on ${aside > 0 ? 'its right' : aside < 0 ? 'its left' : 'the middle'}`, [...into, onRoad(name, 9, stop(name), aside)], 8);
-      drives(`${name} on ${aside > 0 ? 'its right' : aside < 0 ? 'its left' : 'the middle'}, back`, back([...into, onRoad(name, 9, stop(name), aside)]), 8);
+test('the hotel passage can be driven through and back', () => {
+  const line = [onRoad('passage', 2, roadLength('passage') - 4, 0)];
+  drives('hotel passage', line, 8);
+  drives('hotel passage back', back(line), 8);
+});
+
+test('the roads beyond the hotel passage are drivable in both directions', () => {
+  for (const name of WORKSHOP_ROADS.filter(name => name.startsWith('resort'))) {
+    const endRoom = name === 'resortDriveway' || name === 'resortHotelSlip' ? 4 : 0.5;
+    const points = onRoad(name, 0.5, roadLength(name) - endRoom, 0).map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
+    for (const line of [points, points.toReversed()]) {
+      const result = along(suhu, line, 5);
+      assert.ok(result.off < 2 && result.upright > 0.9 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
     }
   }
-  drives('the way under the hotel from Genting Grand', [onLine(grand, 40, 14), onRoad('passage', 9, stop('passage'))], 8);
+});
+
+test('all three ways can be driven onto the roof deck and back', () => {
+  for (const name of ROOF_ENTRANCES) {
+    const length = roadLength(name), { x, z, tx, tz, rx, rz } = resortFrame(name, length);
+    const aside = name === 'roofWest' ? 1.6 : name === 'roofEast' ? 3 : 0;
+    const points = onRoad(name, 8, length, aside).map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
+    for (let i = 1; i <= 8; i++) {
+      const px = x + tx * i + rx * aside, pz = z + tz * i + rz * aside;
+      assert.ok(outsideRoof(px, pz) < 0.25, `${name}: pavement at the end`);
+      points.push(new Vector3(px, roofLevel(px, pz), pz));
+    }
+    for (const line of [points, points.toReversed()]) {
+      const result = along(suhu, line, 6);
+      assert.ok(result.jolt < 1.6 && result.off < 2 && result.upright > 0.9 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
+    }
+  }
 });
 
 /** Throws a car from a place at a speed in m/s and calls `check` with where it is, every step for `seconds`. */
@@ -438,16 +459,24 @@ test('every small road round the resort drives both ways, round the roundabout a
 
 test('the walls of the tunnels hold a car thrown at them at up to 200 km/h', () => {
   for (const [name, [from, to]] of Object.entries(TUNNELS)) for (const share of [0.15, 0.5, 0.85]) for (const side of [-1, 1]) for (const speed of [15, 35, 55]) {
-    const s = from + (to - from) * share, f = resortFrame(name, s), driver = car(resort, 0), angle = side * 0.6, dir = new Vector3(f.tx * Math.cos(angle) + f.rx * Math.sin(angle), 0, f.tz * Math.cos(angle) + f.rz * Math.sin(angle));
+    const s = from + (to - from) * share, f = resortFrame(name, s), driver = car(resort, 0);
+    // In the shorter workshop tunnels, hit across the road so the car reaches the wall before a portal.
+    const angle = side * (WORKSHOP_ROADS.includes(name) ? 1.42 : 0.6);
+    const dir = new Vector3(f.tx * Math.cos(angle) + f.rx * Math.sin(angle), 0, f.tz * Math.cos(angle) + f.rz * Math.sin(angle));
     driver.body.setTranslation(new Vector3(f.x, roadSurfaceHeightAt(f.x, f.z) + S15.cgHeight + 0.25, f.z), true);
     driver.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(dir.x, dir.z)), true);
     driver.body.setLinvel(dir.multiplyScalar(speed), true);
-    for (let i = 0; i < 1.5 / dt; i++) {
-      driver.step({});
-      const { x, y, z } = driver.position, level = roadSurfaceHeightAt(x, z);
-      assert.ok(outsideResort(x, z) < TUNNEL.wall && y > level - 0.5 && y < level + TUNNEL.clear, `${name} ${s} m at ${speed} m/s: out after ${(i * dt).toFixed(2)} s`);
+    try {
+      for (let i = 0; i < 1.5 / dt; i++) {
+        driver.step({});
+        const { x, y, z } = driver.position, level = roadSurfaceHeightAt(x, z);
+        const place = resortPlaces(x, z).find(p => p.name === name);
+        if (place?.s >= to && outsideOf(place) < TUNNEL.wall) break;
+        assert.ok(outsideResort(x, z) < TUNNEL.wall && y > level - 0.5 && y < level + tunnelClear(name), `${name} ${s} m at ${speed} m/s: out after ${(i * dt).toFixed(2)} s`);
+      }
+    } finally {
+      driver.remove();
     }
-    driver.remove();
   }
 });
 

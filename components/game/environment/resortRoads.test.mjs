@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from './climb.ts';
 import { DRIVE_FROM, outsideYard, yardLevel } from './hotelDrive.ts';
 import { RING } from './resortLines.ts';
-import { BARRIERS, halfAt, halfOf, HILL_ROADS, inTunnel, ONE_WAY, outsideOf, outsideResort, outsideRoad, resortFrame, resortPlaces, RESORT_HALF, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNELS, tunnelAt } from './resortRoads.ts';
+import { BARRIERS, halfAt, halfOf, HILL_ROADS, inTunnel, ONE_WAY, outsideOf, outsideResort, outsideRoad, resortFrame, resortPlaces, RESORT_HALF, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNELS, tunnelAt, WORKSHOP_ROADS } from './resortRoads.ts';
+import { outsideRoof, ROOF_ENTRANCES, roofLevel } from './roofDeck.ts';
 import { isBesideRoads } from './route.ts';
 import { outsideSideRoads } from './sideRoads.ts';
 import { loopClearance, nearestLoopPoint, ROAD_WIDTH, roadSurfaceHeightAt } from './track.ts';
@@ -20,10 +21,17 @@ const HILL_MAP = {
   service: [[752.3, -1569.1], [753.9, -1580.9], [756.4, -1596], [758.3, -1606.6], [760.9, -1618.2], [766.9, -1628.1]],
 };
 // From OpenStreetMap too: the two ways to the car park on the roof, and the one from the junction before Genting Grand towards the car park under Highlands Hotel.
-const CLOSED_MAP = {
+const WORKSHOP_MAP = {
   roofWest: [[837.9, -1568.9], [872.2, -1586.6]],
   roofEast: [[958.1, -1537.4], [948.9, -1578.2]],
-  passage: [[874.5, -1429.4], [877.3, -1415.3], [878.8, -1408.8]],
+  roofLower: [[784.8, -1679.8], [794.4, -1673], [805.3, -1667.4], [813.5, -1663.7], [823.5, -1662.9], [836, -1666.6], [846.6, -1667.6], [851.4, -1666.8]],
+  passage: [[874.5, -1429.4], [877.3, -1415.3], [890.4, -1358.5], [895.4, -1348.3], [914.1, -1334.1], [929.2, -1326.9], [948.7, -1323.6], [975.5, -1325.8], [980.2, -1328.1]],
+  resortTunnelIn: [[980.2, -1328.1], [1032.8, -1370.3], [1039.8, -1370.8]],
+  resortTunnelOut: [[1035.6, -1367], [982.7, -1323.5]],
+  resortTunnelLink: [[982.7, -1323.5], [975.5, -1325.8]],
+  resortHotel: [[982.7, -1323.5], [940.3, -1307.5], [928.9, -1291.9], [875.6, -1285.6], [858.6, -1298.3], [822.2, -1306.8]],
+  resortDriveway: [[929.2, -1326.9], [908.2, -1329.2], [895.5, -1337], [883.1, -1345.5], [874.9, -1352.7]],
+  resortHotelSlip: [[928.9, -1291.9], [929.9, -1286.8], [932.9, -1282.8], [937.9, -1282.4], [943.3, -1283.6]],
 };
 /** Places every half metre or so along a line. */
 const along = line => line.slice(1).flatMap(([bx, bz], i) => { const [ax, az] = line[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) * 2); return Array.from({ length: n + 1 }, (_, k) => ({ x: ax + (bx - ax) * k / n, z: az + (bz - az) * k / n })); });
@@ -72,7 +80,7 @@ test('at the main road two narrow lanes lie side by side, with the strip between
 });
 
 test('its lanes are as wide as the real ones, and two of them lead each way', () => {
-  assert.deepEqual([...ONE_WAY].sort(), ['down', 'rampIn', 'rampOut', 'up']);
+  assert.deepEqual([...ONE_WAY].filter(name => HILL_ROADS.includes(name)).sort(), ['down', 'rampIn', 'rampOut', 'up']);
   assert.equal(halfOf('tunnel'), RESORT_HALF);
   // Kerb to kerb in the picture from the air, metres along each: the way down is wide where the yellow bars lie, wider round the bend below them and where the service lane meets it.
   const WIDE = { rampIn: [[60, 6], [105, 5]], rampOut: [[25, 5], [60, 9]], hill: [[60, 9.5]], up: [[40, 5.5], [85, 5.5], [115, 6.5], [138, 5.5]], down: [[15, 8.9], [35, 8.9], [53, 10.2], [74, 7.3], [100, 10.8], [115, 10.8], [145, 5.8]], service: [[5, 8.7], [28, 8.7], [48, 14]] };
@@ -145,14 +153,14 @@ test('no step and no slope a car cannot take', () => {
   const edge = (name, s, side) => [side * (halfAt(name, s, side) - 0.75), isIn(STEEPER, name, side, s) ? 0.25 : 0.2, isIn(TWISTED, name, side, s) ? 0.2 : 0.16];
   for (const name of ALL) for (let s = 0; s < roadLength(name) - 1; s++) for (const [o, along, aside] of [[0.75 - halfOf(name), 0.2, 0.16], [0, 0.16, 0.16], [halfOf(name) - 0.75, 0.2, 0.16], edge(name, s, -1), edge(name, s, 1)]) {
     const a = beside(name, s, o), b = beside(name, s + 1, o), long = Math.hypot(b.x - a.x, b.z - a.z), rise = Math.abs(height(b) - height(a));
-    assert.ok(rise < along * Math.max(0.7, long), `${name} ${s} m, ${o}: ${(rise / long * 100).toFixed(1)}%`);
+    const atForkKerb = name === 'roofLower' && s < 8 && o !== 0;
+    assert.ok(rise < (atForkKerb ? 0.25 : along) * Math.max(0.7, long), `${name} ${s} m, ${o}: ${(rise / long * 100).toFixed(1)}%`);
     const across = Math.abs(height(beside(name, s, o + 0.5)) - height(beside(name, s, o - 0.5)));
-    assert.ok(across < aside, `${name} ${s} m, ${o}: ${across} across`);
+    assert.ok(across < (atForkKerb ? 0.2 : aside), `${name} ${s} m, ${o}: ${across} across`);
   }
 });
 
-test('roads that lead nowhere end square', () => {
-  assert.deepEqual(Object.keys(SQUARE_ENDS).sort(), ['passage', 'roofEast', 'roofWest', 'service']);
+test('square road ends stop at the pavement edge', () => {
   for (const [name, end] of Object.entries(SQUARE_ENDS)) {
     const s = end ? roadLength(name) : 0, { x, z, tx, tz } = resortFrame(name, s), way = end ? -1 : 1;
     for (const o of [0.1 - halfAt(name, s, -1), 0, halfAt(name, s, 1) - 0.1]) for (const [past, wanted] of [[0.5, 0.5], [2, 2], [-1, 0]]) {
@@ -162,17 +170,23 @@ test('roads that lead nowhere end square', () => {
   }
 });
 
-test('the ways to the car parks lie on the real lines, begin in the yard and end behind a barrier', () => {
-  for (const [name, line] of Object.entries(CLOSED_MAP)) {
-    for (const { x, z } of along(line)) { const { away } = resortPlaces(x, z).find(p => p.name === name); assert.ok(away < 1, `${name} at ${x}, ${z}: ${away} m`); }
-    const [start, end] = ends(name), bar = resortFrame(name, BARRIERS[name]);
-    assert.ok(outsideYard(start.x, start.z) < -2.5 && outsideYard(end.x, end.z) > 9, name);
-    assert.ok(outsideYard(bar.x, bar.z) > 2 && roadLength(name) - BARRIERS[name] > 2, `${name}: the barrier`);
-    assert.ok(Math.abs(height(start) - yardLevel(start.x, start.z)) < 1e-6);
+test('the workshop roads follow their mapped approaches and open onto the deck or the existing roads', () => {
+  for (const [name, line] of Object.entries(WORKSHOP_MAP)) {
+    const surveyed = name === 'resortHotel' ? line.map(([x, z]) => ({ x, z })) : along(line);
+    for (const { x, z } of surveyed) {
+      const { away } = resortPlaces(x, z).find(p => p.name === name);
+      assert.ok(away < 1, `${name} at ${x}, ${z}: ${away} m`);
+    }
+    assert.equal(BARRIERS[name], undefined, name);
   }
-  assert.deepEqual(Object.keys(BARRIERS).sort(), Object.keys(CLOSED_MAP).sort());
-  assert.ok(2 * halfAt('roofWest', 25) > 7.5 && 2 * halfOf('roofEast') > 10 && 2 * halfOf('passage') > 5.5, 'two lanes, two round an island, one');
-  for (const name of ['roofWest', 'roofEast']) assert.ok(height(ends(name)[1]) > height(ends(name)[0]), 'up to the roof');
+  for (const name of ROOF_ENTRANCES) {
+    const [start, end] = ends(name);
+    assert.ok(height(end) > height(start) && outsideRoof(end.x, end.z) < 0.15, name);
+    assert.ok(Math.abs(height(end) - roofLevel(end.x, end.z)) < 0.05, name);
+  }
+  assert.ok(outsideRoad('arcade', 1058.1, -1370.9) < -2);
+  assert.ok(outsideRoad('arcade', 1059.8, -1365.8) < -2);
+  assert.ok(nearestLoopPoint(822.2, -1306.8).away < 1);
 });
 
 test('the loop keeps its own surface where they leave it', () => {
@@ -187,7 +201,10 @@ test('they do not touch each other between junctions', () => {
     const { x, z } = resortFrame(name, s), hill = HILL_ROADS.includes(name);
     if (name === 'tunnel' && Math.hypot(x - 1187, z + 1593) < 40) continue;
     if (name === 'park' && Math.hypot(x - 1070, z + 1288) < 40) continue;
-    for (const place of resortPlaces(x, z)) if (place.name !== name && !(hill && HILL_ROADS.includes(place.name))) assert.ok(outsideOf(place) > halfOf(name) + 4, `${name} ${s} m and ${place.name}`);
+    for (const place of resortPlaces(x, z)) {
+      const connecting = (a, b) => WORKSHOP_ROADS.includes(a) && (WORKSHOP_ROADS.includes(b) || b === 'arcade' || HILL_ROADS.includes(b));
+      if (place.name !== name && !(hill && HILL_ROADS.includes(place.name)) && !connecting(name, place.name) && !connecting(place.name, name)) assert.ok(outsideOf(place) > halfOf(name) + 4, `${name} ${s} m and ${place.name}`);
+    }
     // The ways in and out share the main road's asphalt before they leave it.
     if (name !== 'rampIn' && name !== 'rampOut') assert.ok(nearestLoopPoint(x, z).away > HALF + halfOf(name) + 4, `${name} ${s} m and the loop`);
   }

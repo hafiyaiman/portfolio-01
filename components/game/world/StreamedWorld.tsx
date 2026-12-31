@@ -25,12 +25,13 @@ const ROOT = "/maps/genting/world/";
 const GROUND_BASE = "/maps/genting/scenery/ground-base.webp";
 useLoader.preload(FileLoader, `${ROOT}manifest.json`);
 useLoader.preload(TextureLoader, GROUND_BASE);
-type Collider = ReturnType<ReturnType<typeof useRapier>["world"]["createCollider"]>;
+type Physics = Pick<ReturnType<typeof useRapier>, "world" | "rapier">;
+type Collider = ReturnType<Physics["world"]["createCollider"]>;
 type LiveCell = { data: CellData; meshes: Map<string, Mesh>; colliders: Collider[]; terrain: Occluder | null; terrainName: string | null };
 
 const nextTask = () => new Promise<void>(resolve => setTimeout(resolve));
 
-async function parseCell(key: string, bytes: ArrayBuffer): Promise<CellData> {
+async function parseCell(key: string, bytes: ArrayBuffer, collisions: boolean): Promise<CellData> {
   const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, "");
   const cell: CellData = { key, drawn: [], colliders: [] };
   for (const object of scene.children) {
@@ -38,12 +39,15 @@ async function parseCell(key: string, bytes: ArrayBuffer): Promise<CellData> {
     const name: string = object.userData.name;
     const geometry = (object as Mesh).geometry;
     if (!name.startsWith("Col_")) cell.drawn.push({ name, geometry });
-    else cell.colliders.push({
-      name,
-      vertices: geometry.attributes.position.array as Float32Array,
-      indices: geometry.index!.array,
-      friction: name === "Col_Rail" ? 0.25 : 0.85,
-    });
+    else {
+      if (collisions) cell.colliders.push({
+        name,
+        vertices: geometry.attributes.position.array as Float32Array,
+        indices: geometry.index!.array,
+        friction: name === "Col_Rail" ? 0.25 : 0.85,
+      });
+      geometry.dispose();
+    }
   }
   return cell;
 }
@@ -83,6 +87,12 @@ type Props = {
 
 /** Loads the course around the car, for drawing and collision. Mount inside <Physics>. */
 export function StreamedWorld({ children, start, onReadyChange }: Props) {
+  const { world, rapier } = useRapier();
+  return <WorldCells start={start} onReadyChange={onReadyChange} world={world} rapier={rapier}>{children}</WorldCells>;
+}
+
+/** Draws the same course around a fixed place without touching the driving scene or its physics. */
+export function WorldCells({ children, start, onReadyChange, world, rapier }: Props & Partial<Physics>) {
   const json = useLoader(FileLoader, `${ROOT}manifest.json`) as string;
   const manifest = useMemo(() => JSON.parse(json) as WorldManifest, [json]);
   const { materials: library } = useGLTF(`${ROOT}materials.glb?v=${manifest.revision}`);
@@ -112,8 +122,8 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     }
   }, [materials, ground, atlases]);
   const warm = useRef<WarmMaterials | null>(null);
-  const { world, rapier } = useRapier();
-  const quality = useQuality(), { viewDistance, shadows } = quality, plain = isPlain(quality);
+  const quality = useQuality(), { shadows } = quality, plain = isPlain(quality);
+  const viewDistance = world ? quality.viewDistance : Math.min(400, quality.viewDistance);
   const fullTextures = worldPerfFlag("fullTextures"), noOcclusion = worldPerfFlag("noOcclusion");
   const occlusion = useMemo(() => new TerrainOcclusion(), []);
   // Before the first of them is drawn.
@@ -134,7 +144,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
       // One cell per task, so downloads that finish together do not decode in one long frame.
       const parsed = parsing.then(nextTask).then(() => {
         signal.throwIfAborted();
-        return parseCell(entry.key, bytes);
+        return parseCell(entry.key, bytes, Boolean(world));
       });
       parsing = parsed.catch(() => {});
       return parsed;
@@ -143,7 +153,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     const activate = (data: CellData, wanted: Wanted) => {
       let cell = cells.get(data.key);
       if (!cell) cells.set(data.key, cell = { data, meshes: new Map(), colliders: [], terrain: null, terrainName: null });
-      if (wanted.collide && cell.colliders.length < data.colliders.length) {
+      if (world && rapier && wanted.collide && cell.colliders.length < data.colliders.length) {
         const { vertices, indices, friction } = data.colliders[cell.colliders.length];
         const shape = rapier.ColliderDesc.trimesh(vertices, Uint32Array.from(indices)).setFriction(friction);
         cell.colliders.push(world.createCollider(shape));
@@ -167,6 +177,7 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
     };
 
     const removeColliders = (cell: LiveCell) => {
+      if (!world) return;
       for (const collider of cell.colliders) {
         // Physics frees its world before this cleanup runs on unmount.
         if (world.getCollider(collider.handle)) world.removeCollider(collider, true);
@@ -179,16 +190,18 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
       if (!cell) return;
       cells.delete(key);
       removeColliders(cell);
-      root.remove(...cell.meshes.values());
-      // The materials are shared by every cell and stay.
-      for (const { geometry } of cell.data.drawn) geometry.dispose();
-      for (const { geometry } of cell.meshes.values()) geometry.dispose();
+      if (cell.meshes.size) root.remove(...cell.meshes.values());
+      const geometries = new Set([
+        ...cell.data.drawn.map(({ geometry }) => geometry),
+        ...Array.from(cell.meshes.values(), ({ geometry }) => geometry),
+      ]);
+      for (const geometry of geometries) geometry.dispose();
     };
 
-    const current = new CellStreamer({ manifest, load, activate, deactivate });
+    const current = new CellStreamer({ manifest, load, activate, deactivate, collisions: Boolean(world) });
     const ready = (x: number, z: number) => current.groundReady(x, z);
     streamer.current = current;
-    worldGround.ready = ready;
+    if (world) worldGround.ready = ready;
     invalidate();
     return () => {
       current.dispose();
@@ -223,8 +236,9 @@ export function StreamedWorld({ children, start, onReadyChange }: Props) {
   useFrame(() => {
     const current = streamer.current;
     if (!current) return;
-    const { x, z } = carBody.current?.translation() ?? start;
-    const velocity = carBody.current?.linvel();
+    const car = world ? carBody.current : null;
+    const { x, z } = car?.translation() ?? start;
+    const velocity = car?.linvel();
     current.update(x, z, velocity?.x ?? 0, velocity?.z ?? 0, viewDistance);
     const now = performance.now(), aheadX = x + (velocity?.x ?? 0) * 1.5, aheadZ = z + (velocity?.z ?? 0) * 1.5;
     ground.update(fullTextures || viewDistance >= 650);

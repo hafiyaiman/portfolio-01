@@ -4,13 +4,14 @@ import { CLIMB_LENGTH, climbClearance, climbFrame, climbSurfaceAt, TURNAROUND } 
 import { bandAt, downAt, ISLANDS, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, plazaOpen, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
 import { RING } from '../../components/game/environment/resortLines.ts';
-import { BARRIERS, halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNEL, TUNNELS } from '../../components/game/environment/resortRoads.ts';
+import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, tunnelClear, TUNNELS } from '../../components/game/environment/resortRoads.ts';
+import { alongRoof, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopClearance, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
 import { across, bedAt, isHill, ledgeOf } from './beds.mjs';
 import { ISLAND } from './entrance.mjs';
-import { buildTunnels } from './tunnels.mjs';
+import { buildTunnels, cut } from './tunnels.mjs';
 import { UNDERPASS, underpassAt } from './underpass.mjs';
 
 const HALF = ROAD_WIDTH / 2, STEP = 1.5;
@@ -95,6 +96,47 @@ class Mesh {
       for (let axis = 0; axis < 3; axis++) normals[i + axis] = Math.round(normals[i + axis] / length * 1024) / 1024;
     }
     return { positions: Float32Array.from(p), normals, indices: Uint32Array.from(indices) };
+  }
+}
+
+function buildRoofDeck({ Pavement, CollisionRail, Rail }) {
+  const loops = [ROOF_OUTLINE, ROOF_OPENING], points = loops.flat();
+  const triangles = ShapeUtils.triangulateShape(ROOF_OUTLINE.map(p => new Vector2(...p)), [ROOF_OPENING.map(p => new Vector2(...p))]);
+  for (const face of triangles) {
+    const strips = ROOF_FOLDS.reduce((pieces, fold) => {
+      const side = ([x, , z]) => alongRoof(x, z) - fold;
+      return pieces.flatMap(piece => [cut(piece, side), cut(piece, p => -side(p))].filter(part => part.length >= 3));
+    }, [face.map(i => [points[i][0], 0, points[i][1]])]);
+    for (const strip of strips) {
+      const row = strip.map(([x, , z]) => Pavement.point(x, roofLevel(x, z), z));
+      for (let i = 2; i < row.length; i++) Pavement.triangle(row[0], row[i - 1], row[i], true);
+    }
+  }
+  const ends = ROOF_ENTRANCES.map(name => {
+    const s = roadLength(name);
+    return { name, s, ...resortFrame(name, s) };
+  });
+  for (const { name, s, x, z, tx, tz, rx, rz } of ends) {
+    const row = along => [-1, 1].map(side => {
+      const across = side * halfAt(name, s, side), px = x + tx * along + rx * across, pz = z + tz * along + rz * across;
+      return Pavement.point(px, roofLevel(px, pz), pz);
+    });
+    Pavement.quad(...row(-0.08), ...row(0.7), true);
+  }
+  for (const [ring, loop] of loops.entries()) for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length], count = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
+    const at = t => a.map((value, axis) => value + (b[axis] - value) * t);
+    for (let k = 0; k < count; k++) {
+      const [x, z] = at((k + 0.5) / count);
+      if (ends.some(({ name, s, x: ex, z: ez, tx, tz, rx, rz }) => {
+        const along = (x - ex) * tx + (z - ez) * tz, across = (x - ex) * rx + (z - ez) * rz;
+        return Math.abs(along) < 1.2 && Math.abs(across) < halfAt(name, s, Math.sign(across)) + 0.45;
+      })) continue;
+      for (const [mesh, low, high] of ring ? [[CollisionRail, -0.1, 1.6], [Rail, 0.05, 0.95]] : [[CollisionRail, -0.1, 1.6]]) {
+        const row = t => { const [px, pz] = at(t), y = roofLevel(px, pz); return [mesh.point(px, y + low, pz), mesh.point(px, y + high, pz)]; };
+        mesh.quad(...row(k / count), ...row((k + 1) / count));
+      }
+    }
   }
 }
 
@@ -509,9 +551,14 @@ function build({ heightAt, underpass }) {
   // The yard is one plane, so its outline is enough.
   const yard = YARD_EDGE.map(({ x, z }) => Pavement.point(x, surface.yard(0, x, z), z));
   for (const [a, b, c] of ShapeUtils.triangulateShape(YARD_EDGE.map(({ x, z }) => new Vector2(x, z)), [])) Pavement.triangle(yard[a], yard[b], yard[c], true);
+  buildRoofDeck(meshes);
 
-  /** In the block of the hotel, past the barrier, the room has walls and a floor of its own. */
-  const isInside = ({ road, d }) => road === 'passage' && d > BARRIERS.passage + 1;
+  /** The deck carries on across the end of each access lane. */
+  const isInside = ({ road, end, d, ox, oz }) => {
+    if (!end || !ROOF_ENTRANCES.includes(road)) return false;
+    const { tx, tz } = resortFrame(road, d);
+    return tx * ox + tz * oz > 0.15;
+  };
   /** Yellow and black from the toll up to the resort, white and black elsewhere. Between the way up and the way down, and beside the pale ways up to the roof, it is plain. */
   const kerbAt = place => {
     const { road, d, x, z, ox, oz, block, end } = place;
@@ -588,7 +635,7 @@ function build({ heightAt, underpass }) {
       place.rail = RAIL - HALF;
       if (land) while (place.rail < 0.9 && outsideSideRoads(x + ox * place.rail, z + oz * place.rail) < 0.58) place.rail += 0.05;
       place.walled = isWalled(place);
-      place.barrier = place.walled ? TUNNEL.clear : road === 'circle' || mix?.road === 'circle' ? END_BARRIER : isHill(road) || mix && isHill(mix.road) ? HILL_BARRIER : BARRIER;
+      place.barrier = place.walled ? tunnelClear(road) : road === 'circle' || mix?.road === 'circle' ? END_BARRIER : isHill(road) || mix && isHill(mix.road) ? HILL_BARRIER : BARRIER;
       // Blocks as long as a piece of the centreline, or of the curve at a nose.
       const along = Math.abs(d - before.d);
       painted += road !== 'circle' && road === before.road && !mix && !before.mix && along < 2 * STEP ? along : Math.hypot(x - before.x, z - before.z);
@@ -644,7 +691,7 @@ function build({ heightAt, underpass }) {
     for (const name of ['KerbLight', 'KerbYellow', 'KerbDark']) strip(meshes[name], places, p => [[0, p.y], [0, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y - (p.step ? 0.07 : 0.02)]], i => kerbAt(places[i]) === name && !walled(i));
     const rim = p => [-0.02, 0.5].map(o => Pavement.point(p.x + p.ox * o, p.y - 0.003, p.z + p.oz * o));
     places.forEach((p, i) => { const q = places.at(i - 1); if (isPlain(p) && isPlain(q)) { const [a, b] = rim(q), [c, d] = rim(p); Pavement.quad(a, c, b, d, true); } });
-    strip(meshes.CollisionRail, places, p => [[p.rail, p.y - 0.1], [p.rail, p.y + p.barrier]]);
+    strip(meshes.CollisionRail, places, p => [[p.rail, p.y - 0.1], [p.rail, p.y + p.barrier]], i => !isInside(places[i]) && !isInside(places.at(i - 1)));
     strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [p.rail + o, p.y + 0.4 + k * 0.1]), i => hasRail(places[i]) && !walled(i));
   }
   /** Paint on a small road: rows of [metres along it, from and to across it], pinned to its surface. */
