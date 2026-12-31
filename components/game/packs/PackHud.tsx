@@ -13,7 +13,7 @@ import { ownEffect, ownTailwind, packNow, spendPack } from "./packControl";
 import type { PackId } from "./packMessages";
 import { PackPicture } from "./PackPicture";
 import { ownWarning } from "./packSenses";
-import { aimText, newsText, PACK_NAMES, TAILWIND, warningText } from "./packWords";
+import { aimText, namesOf, newsText, PACK_NAMES, TAILWIND, warningText } from "./packWords";
 import { warningKey } from "./warning";
 import { packsOf, usePackStore } from "./usePackStore";
 import styles from "./PackHud.module.css";
@@ -29,7 +29,7 @@ function useMoment(): Moment {
   useEffect(() => {
     const look = () => {
       const { race, own } = useRaceStore.getState(), view = packsOf(usePackStore.getState().view, race), now = packNow();
-      const names = (grid: number) => race?.racers.find(racer => racer.grid === grid)?.name ?? "Somebody";
+      const names = namesOf(race);
       const said = own === null ? null : view?.news.filter(({ at }) => since(now, at) < NEWS_MS).map(one => newsText(one, own, names)).findLast(text => text !== null) ?? null;
       const working = [ownEffect(now).turbo > 0 && PACK_NAMES.turbo, ownTailwind() > 0 && TAILWIND].filter(Boolean).join(", ");
       const warning = ownWarning(now), coming = warning && { key: warningKey(warning), pack: warning.pack, text: warningText(warning, names), left: 1 - warning.share };
@@ -47,7 +47,7 @@ function Slot() {
   const layout = useTouchLayout();
   const touch = useTouch(), controller = useGameStore(state => state.controllerConnected), key = controller ? "RB" : touch ? null : bound;
   const pack = own === null ? null : view?.held[own] ?? null;
-  const target = pack && aimText(pack, view!.aim[own!], grid => race!.racers.find(racer => racer.grid === grid)?.name ?? "Somebody");
+  const target = pack && aimText(pack, view!.aim[own!], namesOf(race));
   return <>
     {pack && <button type="button" key={pack} className={`${hud.packSlot} ${styles.slot}`} style={touch ? placeOf("pack", layout) : undefined} data-right={(touch && (layout.layout?.pack?.x ?? 0) > 0.5) || undefined} aria-label={`Use ${PACK_NAMES[pack]}${target ? `, ${target}` : ""}`}
       // At once, not when the finger lifts. A click without a pointer comes from a screen reader.

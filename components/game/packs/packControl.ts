@@ -1,15 +1,18 @@
 import { mistShare } from "../graphics/thickMist.ts";
-import { nearestLoopPoint } from "../environment/track.ts";
+import { nearestLoopPoint, roadSurfaceHeightAt } from "../environment/track.ts";
 import { routeFrame } from "../environment/route.ts";
-import { FINISH_METRES } from "../multiplayer/raceRoutes.ts";
+import { FINISH_METRES, LAP_START, placeOf } from "../multiplayer/raceRoutes.ts";
 import { net, sendRace, serverClock } from "../multiplayer/connection.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { elapsed } from "../race/raceControl.ts";
 import { activeRun } from "../race/raceRun.ts";
 import { inPackRace, isRacing, isSolo, useRaceStore } from "../race/useRaceStore.ts";
 import type { EffectId, PackRequest } from "./packMessages.ts";
-import { ALONE, PACK, PackGame, type Seen } from "./packRules.ts";
-import { LEAPS } from "./pathOf.ts";
+import { PACK, PackGame, type Seen } from "./packRules.ts";
+import { DUMMY, Dummy } from "./dummy.ts";
+import { spotOf } from "./loopPlace.ts";
+import { packPlace } from "./packPlace.ts";
+import { LEAPS, type RoadPlace } from "./pathOf.ts";
 import { PACK_ROWS } from "./packRows.ts";
 import { ownPacks, receivePacks } from "./usePackStore.ts";
 
@@ -26,17 +29,37 @@ export function packNow(): number {
   return race && isSolo(race) ? Math.max(0, elapsed()) : serverClock.now(net.now());
 }
 
-/** The referee of a race driven alone. */
-let practice: { race: number; game: PackGame } | null = null;
+/** The referee of a race driven alone, and the straw dummy that is there to be hit. */
+let practice: { race: number; game: PackGame; dummy: Dummy } | null = null;
 
 /** Call each frame. Alone, the page itself tells what happens. */
 export function practise(place: Seen) {
   const { race } = useRaceStore.getState();
   if (!race || !isSolo(race) || race.kind !== "pack" || !isRacing()) return;
   const now = packNow(), begins = practice?.race !== race.id;
-  if (begins) practice = { race: race.id, game: new PackGame(race.id, [0], { practice: true, only: ALONE }) };
-  const { game } = practice!, over = game.tick(now), passed = game.see(0, place, now);
-  if (begins || over || passed) receivePacks(game.view());
+  if (begins) {
+    const game = new PackGame(race.id, [0, DUMMY], { practice: true });
+    practice = { race: race.id, game, dummy: new Dummy(game.farthest(0), now) };
+    game.give(DUMMY, "turbo", now);
+  }
+  const { game, dummy } = practice!, over = game.tick(now), passed = game.see(0, place, now);
+  const [x, , z] = place.position, exact = place.metres === null ? null : packPlace(place.metres, { x, z }, game.farthest(0));
+  if (exact) dummy.follow(LAP_START + exact.metres, spinning(DUMMY, now), now);
+  const { point } = spotOf(dummy.place), followed = game.see(DUMMY, { metres: placeOf("loop", dummy.progress), driving: true, teleport: 0, position: [point.x, roadSurfaceHeightAt(point.x, point.z), point.z] }, now);
+  const found = dummy.finds(game.holds(DUMMY), now) && game.give(DUMMY, "turbo", now);
+  // It has no game of its own that tells whether the durian met it.
+  const rolling = game.rolling(DUMMY, now), met = rolling !== null && game.durian(DUMMY, rolling, true, now);
+  if (begins || over || passed || followed || found || met) receivePacks(game.view());
+}
+
+export type DummyPose = RoadPlace & { progress: number; /** Share of its spin that has passed, or null. */ spin: number | null };
+/** Where the dummy is, for as long as a practice lap lasts. */
+export function dummyPose(): DummyPose | null {
+  const { race } = useRaceStore.getState();
+  if (!race || practice?.race !== race.id || !inPackRace()) return null;
+  const { place, progress } = practice.dummy, now = packNow();
+  const spin = ownPacks()?.effects.find(one => one.grid === DUMMY && one.what === "spin" && since(now, one.from) >= 0 && since(now, one.until) < 0);
+  return { ...place, progress, spin: spin ? since(now, spin.from) / since(spin.until, spin.from) : null };
 }
 
 function ask(request: PackRequest) {

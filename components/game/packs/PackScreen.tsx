@@ -45,7 +45,7 @@ export function PackScreen({ onBack }: { onBack: () => void }) {
           <RowList aside label="Car" rows={[{ label: "Car", value: `${CARS[car].maker} ${CARS[car].name}`, help: "", isCycler: true, run: () => turnCar(1), next: () => turnCar(1), prev: () => turnCar(-1) }]} />
           <p className={race.facts}>
             <strong>{(LOOP_METRES / 1000).toFixed(1)} km</strong> {RACE_ROUTES.loop.way}
-            <span>Every car is equally fast.{!room && " Alone this is practice."}</span>
+            <span>Every car is equally fast.{!room && " Alone you practise, with a straw dummy ahead to hit."}</span>
           </p>
         </section>
         <section className={`${race.panel} ${race.routePanel} ${styles.map}`} aria-labelledby="pack-map">

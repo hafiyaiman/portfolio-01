@@ -1,5 +1,6 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import { HUSK_AREA, SPIKE_AREA, STEM_AREA } from "./durian.ts";
+import { BOARD_AREA, HAT_AREA, PLATE_AREA, SACK_AREA, SHIRT_AREA, STRAW_AREA, TROUSERS_AREA } from "./dummy.ts";
 import { FUR_AREA, PALE_AREA, SKIN_AREA } from "./monkey.ts";
 import type { Area } from "./shapes.ts";
 import { PACK } from "../packRules.ts";
@@ -303,6 +304,140 @@ export function durianPicture(): Texture {
       draw.fillStyle = "#6f5434"; draw.fillRect(from, 0, wide, SIZE);
       blots(from, wide, 140, ["rgba(44,30,14,.4)", "rgba(168,140,96,.4)"], 34);
       for (let i = 0; i < 220; i++) { const y = random() * SIZE; draw.strokeStyle = "rgba(40,26,12,.4)"; draw.lineWidth = 1 + random() * 2; draw.beginPath(); draw.moveTo(from + random() * wide, y); draw.lineTo(from + random() * wide, y + (random() - 0.5) * 16); draw.stroke(); }
+    });
+  });
+}
+
+/** All of the straw dummy: old boards, straw, a sack with a painted face, a checked shirt, patched trousers, a woven hat and the red L of a learner. */
+export function dummyPicture(): Texture {
+  const SIZE = 2048;
+  return picture(SIZE, SIZE, draw => {
+    const random = dice(97), any = <T,>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+    /** Paints one area and a little round it. Its corner is the lower left one, as on the model. */
+    const within = ([u0, u1, v0, v1]: Area, paint: (wide: number, high: number) => void) => {
+      const wide = (u1 - u0) * SIZE, high = (v1 - v0) * SIZE;
+      draw.save();
+      draw.translate(u0 * SIZE, (1 - v1) * SIZE);
+      draw.beginPath(); draw.rect(-6, -6, wide + 12, high + 12); draw.clip();
+      paint(wide, high);
+      draw.restore();
+    };
+    const stains = (wide: number, high: number, many: number, colors: string[], most: number) => {
+      for (let i = 0; i < many; i++) {
+        const x = random() * wide, y = random() * high, r = 10 + random() * most, blot = draw.createRadialGradient(x, y, 0, x, y, r);
+        blot.addColorStop(0, any(colors)); blot.addColorStop(1, "rgba(0,0,0,0)");
+        draw.fillStyle = blot; draw.fillRect(x - r, y - r, 2 * r, 2 * r);
+      }
+    };
+    /** Threads of a cloth, over and under. */
+    const threads = (wide: number, high: number, step: number, light: string, dark: string) => {
+      for (let y = 0; y < high; y += step) { draw.fillStyle = (y / step) % 2 < 1 ? light : dark; draw.fillRect(-6, y, wide + 12, step / 2); }
+      for (let x = 0; x < wide; x += step) { draw.fillStyle = (x / step) % 2 < 1 ? light : dark; draw.fillRect(x, -6, step / 2, high + 12); }
+    };
+    const stitches = (x0: number, y0: number, x1: number, y1: number, color: string) => {
+      draw.strokeStyle = color; draw.lineWidth = 4; draw.lineCap = "round"; draw.setLineDash([11, 10]);
+      draw.beginPath(); draw.moveTo(x0, y0); draw.lineTo(x1, y1); draw.stroke(); draw.setLineDash([]);
+    };
+
+    within(BOARD_AREA, (wide, high) => {
+      // Five boards side by side, grey where the weather was at them.
+      for (let i = 0; i < 5; i++) {
+        const from = wide / 5 * i, w = wide / 5;
+        draw.fillStyle = ["#8d7355", "#7a6349", "#9a8163", "#846a4c", "#74624f"][i]; draw.fillRect(from - 1, -6, w + 2, high + 12);
+        for (let k = 0; k < 260; k++) {
+          const x = from + random() * w, bend = (random() - 0.5) * 7, y = random() * high, long = 120 + random() * 700;
+          draw.strokeStyle = any(["rgba(48,32,18,.32)", "rgba(66,46,28,.28)", "rgba(196,170,132,.25)", "rgba(150,146,136,.25)"]); draw.lineWidth = 0.7 + random() * 2.2;
+          draw.beginPath(); draw.moveTo(x, y); draw.bezierCurveTo(x + bend, y + long * 0.3, x - bend, y + long * 0.7, x, y + long); draw.stroke();
+        }
+        for (let k = 0; k < 4; k++) {
+          const x = from + w * (0.25 + 0.5 * random()), y = random() * high;
+          for (let ring = 5; ring > 0; ring--) { draw.fillStyle = ring % 2 ? "rgba(52,32,16,.45)" : "rgba(120,86,54,.5)"; draw.beginPath(); draw.ellipse(x, y, ring * 2.6, ring * 5, 0, 0, 7); draw.fill(); }
+        }
+        // Nails with a trace of rust.
+        for (const y of [26, high - 26]) for (const x of [0.28, 0.72]) {
+          draw.fillStyle = "rgba(116,56,22,.4)"; draw.fillRect(from + w * x - 3, y, 6, 46);
+          draw.fillStyle = "#3b332d"; draw.beginPath(); draw.arc(from + w * x, y, 6, 0, 7); draw.fill();
+          draw.fillStyle = "rgba(220,210,196,.5)"; draw.beginPath(); draw.arc(from + w * x - 2, y - 2, 2, 0, 7); draw.fill();
+        }
+      }
+      stains(wide, high, 90, ["rgba(40,28,18,.25)", "rgba(178,172,158,.2)", "rgba(74,88,52,.16)"], 90);
+    });
+    within(STRAW_AREA, (wide, high) => {
+      draw.fillStyle = "#c79f4a"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      for (let i = 0; i < 1500; i++) {
+        const x = random() * wide, y = random() * high - 80;
+        draw.strokeStyle = any(["#e9cd7c", "#f3dfa0", "#a87b2c", "#8a6526", "#d6b25c", "#b9a05a"]); draw.globalAlpha = 0.7; draw.lineWidth = 1.5 + random() * 3.5;
+        draw.beginPath(); draw.moveTo(x, y); draw.lineTo(x + (random() - 0.5) * 16, y + 90 + random() * 260); draw.stroke();
+      }
+    });
+    within(SACK_AREA, (wide, high) => {
+      draw.fillStyle = "#b99a6b"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      threads(wide, high, 8, "rgba(236,214,170,.3)", "rgba(74,50,24,.3)");
+      stains(wide, high, 26, ["rgba(70,44,20,.28)", "rgba(240,220,180,.2)"], 80);
+      // Two buttons, a patch for a nose and a mouth sewn with thick thread.
+      const mid = wide / 2;
+      for (const s of [-1, 1]) {
+        const x = mid + s * 44, y = high * 0.45;
+        draw.fillStyle = s < 0 ? "#1f2a30" : "#6e2320"; draw.beginPath(); draw.arc(x, y, 21, 0, 7); draw.fill();
+        draw.strokeStyle = "rgba(240,232,214,.55)"; draw.lineWidth = 3; draw.beginPath(); draw.arc(x, y, 15, 3.4, 5.2); draw.stroke();
+        draw.fillStyle = "#d8c9a4"; for (const [a, b] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) { draw.beginPath(); draw.arc(x + a, y + b, 2.8, 0, 7); draw.fill(); }
+      }
+      draw.fillStyle = "#a8452c"; draw.beginPath(); draw.moveTo(mid, high * 0.5); draw.lineTo(mid + 17, high * 0.62); draw.lineTo(mid - 17, high * 0.62); draw.fill();
+      draw.strokeStyle = "#33211a"; draw.lineWidth = 6; draw.lineCap = "round";
+      draw.beginPath(); draw.moveTo(mid - 62, high * 0.68); draw.quadraticCurveTo(mid, high * 0.84, mid + 62, high * 0.68); draw.stroke();
+      draw.lineWidth = 4.5;
+      for (let i = -3; i <= 3; i++) { const x = mid + i * 18, y = high * (0.76 - 0.0085 * i * i); draw.beginPath(); draw.moveTo(x, y - 13); draw.lineTo(x, y + 13); draw.stroke(); }
+      stitches(4, high * 0.12, 4, high, "#5a3d20");
+    });
+    within(SHIRT_AREA, (wide, high) => {
+      // Red and blue checks that the sun has bleached.
+      draw.fillStyle = "#c9b79c"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      const check = wide / 8;
+      for (let i = 0; i < 12; i++) {
+        for (const [at, w, color] of [[0, 0.46, "rgba(150,42,38,.62)"], [0.6, 0.12, "rgba(32,58,88,.62)"], [0.8, 0.05, "rgba(244,232,204,.8)"]] as const) {
+          draw.fillStyle = color;
+          if (i < 8) draw.fillRect((i + at) * check, -6, w * check, high + 12);
+          draw.fillRect(-6, (i + at) * check, wide + 12, w * check);
+        }
+      }
+      threads(wide, high, 6, "rgba(255,240,214,.13)", "rgba(30,12,8,.16)");
+      stains(wide, high, 60, ["rgba(236,216,180,.24)", "rgba(70,48,28,.26)"], 130);
+      for (const [x, y, w, h, color] of [[90, 560, 150, 130, "#3f5d5a"], [470, 250, 130, 150, "#c08a34"], [560, 690, 120, 120, "#6b4a63"]] as const) {
+        draw.save(); draw.translate(x, y); draw.rotate((x % 7 - 3) * 0.03);
+        draw.fillStyle = color; draw.fillRect(0, 0, w, h);
+        draw.save(); draw.beginPath(); draw.rect(0, 0, w, h); draw.clip(); threads(w, h, 6, "rgba(255,255,255,.12)", "rgba(0,0,0,.18)"); draw.restore();
+        for (const [a, b, c, d] of [[7, 7, w - 7, 7], [w - 7, 7, w - 7, h - 7], [w - 7, h - 7, 7, h - 7], [7, h - 7, 7, 7]]) stitches(a, b, c, d, "#efe2c0");
+        draw.restore();
+      }
+    });
+    within(TROUSERS_AREA, (wide, high) => {
+      draw.fillStyle = "#4a5c70"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      // Twill runs aslant.
+      for (let i = -high; i < wide; i += 7) { draw.strokeStyle = "rgba(196,208,216,.2)"; draw.lineWidth = 2; draw.beginPath(); draw.moveTo(i, high); draw.lineTo(i + high, 0); draw.stroke(); }
+      stains(wide, high, 70, ["rgba(176,190,200,.24)", "rgba(24,30,40,.3)", "rgba(104,78,46,.3)"], 120);
+      draw.fillStyle = "#8a6f4a"; draw.fillRect(300, 420, 170, 150); draw.save(); draw.beginPath(); draw.rect(300, 420, 170, 150); draw.clip(); draw.translate(300, 420); threads(170, 150, 6, "rgba(255,240,210,.16)", "rgba(20,10,0,.22)"); draw.restore();
+      for (const [a, b, c, d] of [[308, 428, 462, 428], [462, 428, 462, 562], [462, 562, 308, 562], [308, 562, 308, 428]]) stitches(a, b, c, d, "#e3d3a8");
+    });
+    within(HAT_AREA, (wide, high) => {
+      // Strips of leaf, one over the other, from the edge to the tip.
+      draw.fillStyle = "#b8944e"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      const across = 20, up = 26, w = wide / across, h = high / up;
+      for (let i = 0; i < across; i++) for (let k = 0; k < up; k++) {
+        const over = (i + k) % 2 === 0, x = i * w, y = k * h, shade = over ? draw.createLinearGradient(x, y, x + w, y) : draw.createLinearGradient(x, y, x, y + h);
+        const [edge, middle] = any([["#8c6a30", "#d8b66e"], ["#7e6230", "#c9a65c"], ["#947440", "#e2c684"]] as const);
+        for (const [at, color] of [[0, edge], [0.5, middle], [1, edge]] as const) shade.addColorStop(at, color);
+        draw.fillStyle = shade; draw.fillRect(x, y, w + 1, h + 1);
+      }
+      stains(wide, high, 50, ["rgba(64,42,16,.26)", "rgba(244,226,176,.18)"], 90);
+      // Bound with rattan at its edge, and with red thread farther up.
+      for (const [y, color] of [[high - 20, "#5c4120"], [high * 0.62, "#8f2f26"], [high * 0.58, "#8f2f26"]] as const) { draw.fillStyle = color; draw.fillRect(-6, y, wide + 12, y > high - 30 ? 26 : 12); for (let x = 0; x < wide; x += 13) { draw.fillStyle = "rgba(255,230,180,.3)"; draw.fillRect(x, y, 4, y > high - 30 ? 26 : 12); } }
+    });
+    within(PLATE_AREA, (wide, high) => {
+      draw.fillStyle = "#ece6d6"; draw.fillRect(-6, -6, wide + 12, high + 12);
+      stains(wide, high, 30, ["rgba(120,96,60,.2)", "rgba(255,255,255,.3)"], 90);
+      draw.fillStyle = "#b3241f"; draw.fillRect(wide * 0.27, high * 0.14, wide * 0.17, high * 0.72); draw.fillRect(wide * 0.27, high * 0.7, wide * 0.5, high * 0.16);
+      // Rust where the paint came off.
+      for (let i = 0; i < 260; i++) { const edge = random() < 0.6, x = random() * wide, y = edge ? any([random() * 22, high - random() * 22]) : random() * high; draw.fillStyle = any(["#7b4322", "#8f5a30", "#5b3a26"]); draw.globalAlpha = 0.7; draw.beginPath(); draw.arc(x, y, random() * (edge ? 9 : 3.5), 0, 7); draw.fill(); }
     });
   });
 }

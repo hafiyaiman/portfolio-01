@@ -11,13 +11,15 @@ import { localCar } from "../multiplayer/localCar";
 import { FINISH_METRES, placeOf } from "../multiplayer/raceRoutes";
 import { since } from "../multiplayer/serverClock";
 import { useRaceStore } from "../race/useRaceStore";
+import { DUMMY } from "./dummy";
+import { DUMMY_HIGH, dummyGeometry, WHEEL, wheelGeometry, WHEELS } from "./models/dummy";
 import { DURIAN_HIGH, durianGeometry } from "./models/durian";
 import { bySide, onLoop, spotOf } from "./loopPlace";
 import { MistBank } from "./mistBank";
 import { monkeyGeometry } from "./models/monkey";
-import { durianPicture, furPicture, glassPicture, MARK_LONG, markPicture, puffPicture, teaPictures } from "./models/pictures";
+import { dummyPicture, durianPicture, furPicture, glassPicture, MARK_LONG, markPicture, puffPicture, teaPictures } from "./models/pictures";
 import { glassGeometry, spillGeometry } from "./models/spill";
-import { packNow } from "./packControl";
+import { dummyPose, packNow } from "./packControl";
 import { popSize, spring } from "./packPop";
 import { PACK } from "./packRules";
 import { atBumper, backOf, bow, onwardOf, pathOf, type PathPlace, type RoadPlace } from "./pathOf";
@@ -37,14 +39,35 @@ function upFrom(x: number, z: number, reach = 0.8) {
   return up.set(height(x - reach, z) - height(x + reach, z), 2 * reach, height(x, z - reach) - height(x, z + reach)).normalize();
 }
 
+/** Puts the straw dummy on the road, which leans and climbs. False without one. */
+function dummyAt(position: Vector3, rotation: Quaternion): boolean {
+  const pose = dummyPose();
+  if (!pose) return false;
+  const { point, tangent } = spotOf(pose);
+  position.set(point.x, height(point.x, point.z), point.z);
+  // Two times round, fast at first.
+  const round = pose.spin === null ? 0 : (1 - (1 - pose.spin) ** 2) * Math.PI * 4;
+  upFrom(point.x, point.z);
+  side.crossVectors(up, ahead.set(tangent.x, 0, tangent.z)).normalize();
+  rotation.setFromRotationMatrix(basis.makeBasis(side, up, ahead.crossVectors(side, up))).multiply(yaw.setFromAxisAngle(UP, round));
+  return true;
+}
+
+/** Drawn larger from afar, so that it can be made out from a car: whole at no distance, and twice as large at so many metres. */
+const DUMMY_GROWS = 80;
+let dummySize = 1;
+
+/** The car of a driver, or the cart of the dummy. */
+type Body = CarId | "dummy";
 /** Where the car of a driver is, the player's own or a friend's. Null while it is not seen. */
-export function carOf(grid: number, position: Vector3, rotation: Quaternion): CarId | null {
+export function carOf(grid: number, position: Vector3, rotation: Quaternion): Body | null {
   const { race, own } = useRaceStore.getState();
   if (grid === own) {
     position.fromArray(localCar.state.position);
     rotation.fromArray(localCar.state.rotation);
     return useGarageStore.getState().build.car;
   }
+  if (grid === DUMMY && dummyAt(position, rotation)) return "dummy";
   const slot = race?.racers.find(racer => racer.grid === grid)?.slot, friend = slot === null || slot === undefined ? undefined : remotes.get(slot);
   if (!friend?.drawn) return null;
   position.copy(friend.pose.position);
@@ -53,7 +76,7 @@ export function carOf(grid: number, position: Vector3, rotation: Quaternion): Ca
 }
 
 /** Moves from the middle of a car to its roof. */
-export const toRoof = (car: CarId, position: Vector3, rotation: Quaternion) => position.add(size.set(0, ROOFS[car] - CARS[car].spec.cgHeight, -ROOF_BEHIND).applyQuaternion(rotation));
+export const toRoof = (car: Body, position: Vector3, rotation: Quaternion) => position.add((car === "dummy" ? size.set(0, DUMMY_HIGH - 0.12, -0.14).multiplyScalar(dummySize) : size.set(0, ROOFS[car] - CARS[car].spec.cgHeight, -ROOF_BEHIND)).applyQuaternion(rotation));
 
 const carAt = new Vector3(), carTurn = new Quaternion();
 /** Where a driver is on the loop. One too far away to be drawn is where the referee last saw the car. */
@@ -91,7 +114,7 @@ function markGeometry() {
 }
 
 export function createThings(ground: Texture) {
-  const tea = teaPictures(), ribbed = glassPicture(), hair = furPicture(), puff = puffPicture(), husk = durianPicture(), paint = markPicture();
+  const tea = teaPictures(), ribbed = glassPicture(), hair = furPicture(), puff = puffPicture(), husk = durianPicture(), paint = markPicture(), old = dummyPicture();
   const wet = weatherLit(new MeshStandardMaterial({ map: tea.map, roughnessMap: tea.surface, bumpMap: tea.surface, bumpScale: 0.25, roughness: 1, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ground, "sheet");
   // It shines a little by itself, as the tins do, so that it is seen in time at night.
   Object.assign(wet, { emissiveMap: tea.map, emissiveIntensity: 0.1, envMapIntensity: 0.6 });
@@ -109,6 +132,11 @@ export function createThings(ground: Texture) {
   painted.emissive.set("#ffffff");
   const durians = instanced(durianGeometry(), thorny, 1, "Durian"), mark = new Mesh(markGeometry(), painted);
   durians.castShadow = true;
+  const worn = weatherLit(new MeshStandardMaterial({ map: old, bumpMap: old, bumpScale: 1.4, roughness: 0.92, vertexColors: true, side: DoubleSide }), ground, "sheet");
+  Object.assign(worn, { emissiveMap: old, emissiveIntensity: 0.3 });
+  worn.emissive.set("#ffffff");
+  const dummy = instanced(dummyGeometry(), worn, 1, "Dummy"), wheels = instanced(wheelGeometry(), worn, WHEELS.length, "Dummy wheels");
+  dummy.castShadow = wheels.castShadow = true;
   mark.name = "Durian mark";
   mark.frustumCulled = mark.visible = false;
   mark.receiveShadow = true;
@@ -117,12 +145,12 @@ export function createThings(ground: Texture) {
   glasses.renderOrder = 1;
   glasses.castShadow = monkeys.castShadow = true;
   return {
-    spills, glasses, monkeys, durians, mark, bank, shiny: [wet, clear],
+    spills, glasses, monkeys, durians, dummy, wheels, mark, bank, shiny: [wet, clear],
     dispose() {
-      for (const mesh of [spills, glasses, monkeys]) { mesh.geometry.dispose(); mesh.dispose(); }
+      for (const mesh of [spills, glasses, monkeys, dummy, wheels]) { mesh.geometry.dispose(); mesh.dispose(); }
       durians.geometry.dispose(); durians.dispose(); mark.geometry.dispose();
       bank.dispose();
-      for (const one of [wet, clear, fur, tea.map, tea.surface, ribbed, hair, puff, thorny, painted, husk, paint]) one.dispose();
+      for (const one of [wet, clear, fur, tea.map, tea.surface, ribbed, hair, puff, thorny, painted, worn, husk, paint, old]) one.dispose();
     },
   };
 }
@@ -200,6 +228,21 @@ export function drawMonkeys({ monkeys }: Things, eye: Vector3, seconds: number, 
     if (large) addTin(tin.copy(matrix).multiply(basis.makeTranslation(0, 0.42, -0.1).scale(size.setScalar(0.36))));
   }
   shown(monkeys);
+}
+
+const cart = new Matrix4(), WHOLE = new Vector3(1, 1, 1);
+/** The straw dummy that drives ahead of a player who practises alone. It rocks, unless there is to be less motion. */
+export function drawDummy({ dummy, wheels }: Things, eye: Vector3, seconds: number, still: boolean) {
+  dummy.count = wheels.count = 0;
+  if (dummyAt(place, turn) && place.distanceTo(eye) < SEEN) {
+    dummySize = Math.min(2, 1 + place.distanceTo(eye) / DUMMY_GROWS);
+    cart.compose(place, turn, size.setScalar(dummySize));
+    const rolled = yaw.setFromAxisAngle(ROLL, dummyPose()!.progress / (WHEEL * dummySize) % (Math.PI * 2));
+    for (const [aside, front] of WHEELS) wheels.setMatrixAt(wheels.count++, matrix.compose(place.set(aside, WHEEL, front), rolled, WHOLE).premultiply(cart));
+    if (!still) cart.multiply(matrix.makeRotationZ(0.02 * Math.sin(seconds * 7.3))).multiply(matrix.makeRotationX(0.014 * Math.sin(seconds * 9.7)));
+    dummy.setMatrixAt(dummy.count++, cart);
+  }
+  shown(dummy, wheels);
 }
 
 /** Mist round the cars of others. The player's own is all the air. */

@@ -1,4 +1,5 @@
-import type { Racer } from "../multiplayer/raceMessages.ts";
+import type { Racer, RaceView } from "../multiplayer/raceMessages.ts";
+import { isSolo } from "../race/useRaceStore.ts";
 import type { News, PackId } from "./packMessages.ts";
 import type { Warning } from "./warning.ts";
 
@@ -17,6 +18,8 @@ const NOBODY = "No one to hit", BROUGHT = "Monyet brought a Turbo";
 const AIMED: readonly PackId[] = ["kabus", "monyet", "durian"];
 
 type Names = (grid: number) => string;
+/** The drivers of a race by their place on the grid. Who practises alone has only the dummy to hit. */
+export const namesOf = (race: RaceView | null): Names => grid => race?.racers.find(racer => racer.grid === grid)?.name ?? (race && isSolo(race) ? "the dummy" : "Somebody");
 
 /** What one of the news says to this driver. Null when it is about others. */
 export function newsText({ what, pack, by, to }: News, own: number, names: Names): string | null {

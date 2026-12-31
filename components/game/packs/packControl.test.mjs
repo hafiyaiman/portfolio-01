@@ -225,31 +225,6 @@ test('nothing is claimed while the own monkey is on its way', t => {
   assert.equal(asked().length, 0);
 });
 
-test('alone, only packs that work without another driver are drawn, and the monkey brings a Turbo', t => {
-  let share = 0;
-  t.mock.method(Math, 'random', () => share);
-  const drawn = new Set();
-  for (; share < 1; share += 0.124) {
-    clock = 0;
-    useGameStore.setState({ paused: false });
-    race.startRace('pack', 'loop', 'dry');
-    race.armSolo();
-    clock = 4000;
-    useRaceStore.setState(({ race: now }) => ({ race: { ...now, id: -100 - Math.round(share * 1000), phase: 'racing' } }));
-    const place = metres => ({ metres: placeOf('loop', LAP_START + metres), driving: true, teleport: 0, position: [0, 0, 0] });
-    for (let metres = 0; metres <= ROW + 3; metres++) { clock += 16; practise(place(metres)); followPacks(metres, FIRST, packNow()); }
-    const [held] = ownPacks().held;
-    drawn.add(held);
-    spendPack();
-    assert.equal(ownPacks().held[0], null, `${held} is used`);
-    clock += 1600;
-    practise(place(ROW + 4));
-    if (held === 'monyet') assert.equal(ownPacks().held[0], 'turbo');
-    race.leaveRace();
-  }
-  assert.deepEqual([...drawn], ['turbo', 'payung', 'teh', 'monyet']);
-});
-
 test('the mist closes in and lifts in 0.4 s, only for the driver who is in it', t => {
   racing(t);
   packs({ effects: [{ grid: 0, what: 'mist', from: 1000, until: 4000 }] });

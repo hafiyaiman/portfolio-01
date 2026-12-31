@@ -6,6 +6,7 @@ import { TIFFIN_HEIGHT, tiffinGeometry } from './tiffin.ts';
 import { ROOFS, UMBRELLA_WIDE, umbrellaGeometry } from './umbrella.ts';
 import { MONKEY_LONG, monkeyGeometry } from './monkey.ts';
 import { DURIAN_LONG, durianGeometry } from './durian.ts';
+import { BOARD_AREA, DUMMY_HIGH, dummyGeometry, HAT_AREA, PLATE_AREA, SACK_AREA, SHIRT_AREA, STRAW_AREA, TROUSERS_AREA, WHEEL, wheelGeometry, WHEELS } from './dummy.ts';
 import { glassGeometry, spillGeometry } from './spill.ts';
 import { bob, popSize } from './../packPop.ts';
 import { PACK } from '../packRules.ts';
@@ -107,4 +108,21 @@ test('the durian is 0.9 m long, lies across the road, and has real spikes and a 
   assert.ok(geometry.attributes.uv && geometry.attributes.color);
   assert.deepEqual(geometry.morphAttributes, {});
   assert.ok(outward(geometry) > 0.3);
+});
+
+test('the dummy sits on a cart as large as a small car, on four wheels, with a picture on every part', () => {
+  const geometry = dummyGeometry(), { min, max } = closed(geometry), wheel = wheelGeometry(), round = closed(wheel), { uv } = geometry.attributes;
+  assert.ok(triangles(geometry) + 4 * triangles(wheel) <= 7000, `${triangles(geometry)} and ${triangles(wheel)}`);
+  assert.ok(Math.abs(max.y - DUMMY_HIGH) < 0.06 && min.y > 0.15 && min.y < WHEEL, `${min.y} to ${max.y}`);
+  assert.ok(max.x - min.x > 1.6 && max.x - min.x < 2.4 && max.z - min.z > 2.2 && max.z - min.z < 2.7, `${max.x - min.x} by ${max.z - min.z}`);
+  assert.ok(Math.abs(round.max.y - WHEEL) < 0.01 && Math.abs(round.min.y + WHEEL) < 0.01, 'its wheels touch the road');
+  assert.equal(WHEELS.length, 4);
+  const areas = [BOARD_AREA, STRAW_AREA, SACK_AREA, SHIRT_AREA, TROUSERS_AREA, HAT_AREA, PLATE_AREA], used = new Set();
+  for (let i = 0; i < uv.count; i++) {
+    const at = areas.findIndex(([u0, u1, v0, v1]) => uv.getX(i) >= u0 - 1e-5 && uv.getX(i) <= u1 + 1e-5 && uv.getY(i) >= v0 - 1e-5 && uv.getY(i) <= v1 + 1e-5);
+    assert.ok(at >= 0, `${uv.getX(i)}, ${uv.getY(i)} is no part of the picture`);
+    used.add(at);
+  }
+  assert.equal(used.size, areas.length);
+  assert.deepEqual([geometry.morphAttributes, wheel.morphAttributes], [{}, {}]);
 });

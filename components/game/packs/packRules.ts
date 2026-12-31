@@ -24,9 +24,6 @@ export const PACK = {
   answer: 1000,
 } as const;
 
-/** The packs that do something without another driver. */
-export const ALONE: readonly PackId[] = ["turbo", "payung", "teh", "monyet"];
-
 /** Percent of each pack, in the order of PACK_IDS. */
 const TABLE = {
   first: [15, 45, 40, 0, 0, 0],
@@ -37,11 +34,11 @@ const TABLE = {
 };
 const rowOf = (place: number, drivers: number) => (place === 1 ? "first" : place === drivers ? "last" : place <= Math.ceil(drivers / 2) ? "front" : "back");
 
-type Draw = { practice: boolean; /** One is held or rolling, and there is only one in a race. */ durianOut: boolean; /** The packs of this race. All when left out. */ only?: readonly PackId[] };
+type Draw = { practice: boolean; /** One is held or rolling, and there is only one in a race. */ durianOut: boolean };
 
 /** What is in a pack. `place` counts from 1, `share` is from 0 up to 1. */
-export function drawPack(place: number, drivers: number, share: number, { practice, durianOut, only = PACK_IDS }: Draw): PackId {
-  const row = TABLE[practice ? "practice" : rowOf(place, drivers)].map((part, i) => (only.includes(PACK_IDS[i]) ? part : 0));
+export function drawPack(place: number, drivers: number, share: number, { practice, durianOut }: Draw): PackId {
+  const row = TABLE[practice ? "practice" : rowOf(place, drivers)];
   let left = share * row.reduce((sum, part) => sum + part, 0);
   const drawn = PACK_IDS[row.findIndex(part => (left -= part) < 0)] ?? "turbo";
   return drawn === "durian" && durianOut ? "turbo" : drawn;
@@ -97,15 +94,13 @@ export class PackGame {
   private readonly race: number;
   private readonly random: () => number;
   private readonly practice: boolean;
-  private readonly only?: readonly PackId[];
   private state: PackSave;
   private changed = false;
 
-  constructor(race: number, grids: number[], { random = Math.random, practice = false, only, saved }: { random?: () => number; practice?: boolean; only?: readonly PackId[]; saved?: PackSave } = {}) {
+  constructor(race: number, grids: number[], { random = Math.random, practice = false, saved }: { random?: () => number; practice?: boolean; saved?: PackSave } = {}) {
     this.race = race;
     this.random = random;
     this.practice = practice;
-    this.only = only;
     this.state = saved ?? {
       drivers: grids.map(grid => ({ grid, farthest: START_METRES, at: START_METRES, seen: null, gone: null, held: null, shield: null, position: null, teleport: null, paused: null, put: null, back: null, safe: 0, got: 0, gave: 0 })),
       taken: [], effects: [], spills: [], flights: [], aim: grids.map(() => null), news: [], lastId: 0,
@@ -175,10 +170,21 @@ export class PackGame {
       if (before.by !== grid) this.tell({ at: now, what: "late", pack: before.pack, by: grid, to: null });
       return this.told(now);
     }
-    const order = this.order(), pack = drawPack(order.indexOf(grid) + 1, order.length, this.random(), { practice: this.practice, durianOut: this.durianOut(), only: this.only });
+    const order = this.order(), pack = drawPack(order.indexOf(grid) + 1, order.length, this.random(), { practice: this.practice, durianOut: this.durianOut() });
     taken.push({ row, box, back: now + PACK.boxBack, by: grid, pack });
     driver.held = pack;
     this.changed = true;
+    return this.told(now);
+  }
+
+  /** Puts a pack in empty hands: the dummy's, in practice. */
+  give(grid: number, pack: PackId, now: number): boolean {
+    this.settle(now);
+    const driver = this.driving(grid);
+    if (driver && !driver.held) {
+      driver.held = pack;
+      this.changed = true;
+    }
     return this.told(now);
   }
 
@@ -197,7 +203,7 @@ export class PackGame {
     } else if (pack === "turbo") {
       const order = this.order(), place = order.indexOf(grid);
       this.state.effects = this.state.effects.filter(effect => effect.grid !== grid || effect.what !== "turbo");
-      this.state.effects.push({ grid, what: "turbo", from: now, until: now + (place > 0 && place >= order.length - 2 ? PACK.turboLast : PACK.turbo) });
+      this.state.effects.push({ grid, what: "turbo", from: now, until: now + (!this.practice && place > 0 && place >= order.length - 2 ? PACK.turboLast : PACK.turbo) });
     } else if (pack === "payung") driver.shield = now + PACK.payung;
     else {
       if (!driver.position) return this.told(now);
@@ -234,6 +240,12 @@ export class PackGame {
   tick(now: number): boolean {
     this.settle(now);
     return this.told(now);
+  }
+
+  holds(grid: number) { return !!this.driver(grid)?.held; }
+  /** The durian that has reached a driver and waits for the word of their game. */
+  rolling(grid: number, now: number): number | null {
+    return this.state.flights.find(({ pack, to, lands, word }) => pack === "durian" && to === grid && lands !== null && now >= lands && word === null)?.id ?? null;
   }
 
   /** The farthest a driver was seen, as progress in the race. */

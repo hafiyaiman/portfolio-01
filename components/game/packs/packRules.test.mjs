@@ -123,16 +123,6 @@ test('draws follow the table', () => {
   near(shares(1, 1, { ...plain, practice: true }), PACK_IDS.map(() => 1 / 6), 0.02, 'practice');
 });
 
-test('a race with some of the packs draws only those, in the same proportion', () => {
-  const two = { ...plain, only: ['turbo', 'payung'] };
-  near(shares(1, 8, two), [0.25, 0.75, 0, 0, 0, 0], 0.02, 'first');
-  near(shares(8, 8, two), [0.9, 0.1, 0, 0, 0, 0], 0.02, 'last');
-  near(shares(1, 1, { ...two, practice: true }), [0.5, 0.5, 0, 0, 0, 0], 0.02, 'practice');
-  const game = race([THERE, 0], 0.99, { only: ['turbo', 'payung'] });
-  game.claim(0, ROW, 0, 1000);
-  assert.equal(game.view(1000).held[0], 'payung');
-});
-
 test('the place counts at the moment of claiming', () => {
   const game = race([0, 40, THERE - 50], 0.99);
   assert.deepEqual(game.order(), [2, 1, 0]);
