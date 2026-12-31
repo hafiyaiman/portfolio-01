@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { carIn } from "../components/game/garage/buildCode.ts";
-import type { CarId } from "../components/game/garage/catalog.ts";
+import { readRide } from "../components/game/garage/carClass.ts";
+import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
 import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
 import type { Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
@@ -317,7 +318,7 @@ export class Room extends DurableObject<Env> {
     const fair = this.race.fairResult(token), at = Date.now();
     let news: ScoreNews = { counted: false, why: "unchecked" };
     if (fair) {
-      const { kind, route, road, result } = fair, board = boardOf(kind, route, road), car = carIn(build);
+      const { kind, route, road, result } = fair, board = boardOf(kind, route, road), car = fair.car ?? carIn(build);
       let known: Awaited<ReturnType<Scores["race"]>> | null = null;
       // The room keeps its own list also when the other one cannot be reached. Told twice, a result counts once.
       for (let tries = 0; tries < 2 && !known; tries++) known = await scoresOf(this.env).race({ key, name, kind, route, road, car, result }).catch(() => null);
@@ -357,7 +358,7 @@ export class Room extends DurableObject<Env> {
 
   /** Messages about another race or at the wrong moment were on their way when it changed, so they are passed over. */
   private hearRace(socket: WebSocket, seat: Seat, message: RaceRequest) {
-    const now = Date.now(), { token } = seat;
+    const now = Date.now(), { token } = seat, rideIn = ({ car, setup }: { car?: CarId; setup?: SetupId }) => readRide(car, setup) ?? undefined;
     if (message.t === "race-progress") {
       if (this.race.progress(message.id, token, message.metres, message.points, now) && now - this.raceTold >= PROGRESS_EVERY_MS) this.raceChanged();
       return;
@@ -366,10 +367,10 @@ export class Room extends DurableObject<Env> {
       if (this.race.pack(message, token, now)) this.tellPacks();
       return;
     }
-    const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now, message.route, message.road)
-      : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now)
+    const changed = message.t === "race-start" ? this.race.start(message.kind, seat, this.everyone(), now, message.route, message.road, { ride: rideIn(message), cls: message.cls })
+      : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now, rideIn(message))
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
-      : this.race.finish(message.id, token, message.time, message.points, now);
+      : this.race.finish(message.id, token, message.time, message.points, now, message.mode);
     if (changed) this.raceChanged();
     if (changed && message.t === "race-finish") this.ctx.waitUntil(this.score(socket, seat, message.id));
   }
@@ -423,7 +424,7 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true }) {
+  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs, classes }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true; classes?: true }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -439,11 +440,11 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }), ...(classes && { classes }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true, classes: true });
     if (seat.packs && this.race.packs) send(socket, { t: "packs", packs: this.race.packs });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();

@@ -1,6 +1,8 @@
+import { classOf, type CarClass, type Ride } from "../components/game/garage/carClass.ts";
+import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
 import {
   COUNTDOWN_MS, HELD_SEAT_MS, inOrder, isScoredKind, JOIN_MS, mostPoints,
-  type HitTotals, type RaceKind, type RacePhase, type Racer, type RaceView, type Road, type ScoredKind,
+  type HitTotals, type Mode, type RaceKind, type RacePhase, type Racer, type RaceView, type Road, type ScoredKind,
 } from "../components/game/multiplayer/raceMessages.ts";
 import { finishOf, isRoute, LOOP_METRES, START_METRES, type RaceRouteId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { CarPlace } from "../components/game/multiplayer/protocol.ts";
@@ -36,20 +38,23 @@ export type Entrant = Racer & {
   fair?: boolean;
 };
 /** All moments are Date.now(). */
-export type Race = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[]; /** Once a pack race is over. */ hits?: HitTotals[]; /** Only in what is stored. */ packs?: PackSave };
-type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean; /** The page knows pack races. */ packs?: boolean };
-type Knows = Pick<Seated, "wet" | "packs">;
+export type Race = { id: number; kind: RaceKind; route: RaceRouteId; road: Road; phase: RacePhase; by: string; /** Only cars of this class. None: Open. */ cls?: CarClass; closes: number; go: number; ends: number; entrants: Entrant[]; declined: string[]; /** Once a pack race is over. */ hits?: HitTotals[]; /** Only in what is stored. */ packs?: PackSave };
+type Seated = { token: string; slot: number; name: string; /** The page knows wet roads. An older one would keep its dry grip. */ wet?: boolean; /** The page knows pack races. */ packs?: boolean; /** The page knows classes. */ classes?: true };
+type Knows = Pick<Seated, "wet" | "packs" | "classes">;
 /** What a page has to know for a race. */
-const canDrive = ({ kind, road }: Pick<Race, "kind" | "road">, { wet, packs }: Knows) => (road !== "wet" || !!wet) && (kind !== "pack" || !!packs);
+const canDrive = ({ kind, road, cls }: Pick<Race, "kind" | "road" | "cls">, { wet, packs, classes }: Knows) => (road !== "wet" || !!wet) && (kind !== "pack" || !!packs) && (!cls || !!classes);
+const fitsClass = (cls?: CarClass, ride?: Ride) => !cls || (!!ride && classOf(ride) === cls);
 /** Milliseconds from Go before which nobody has finished. */
 const quickest = (route: RaceRouteId) => (isRoute(route) ? soonest(finishOf(route), route) : LOOP_METRES / LOOP_PACE * 1000);
 
 /** The race as a page is told of it. The invitation of an older page shows only who asks, so that is where it reads what to do. */
 export function viewFor(view: RaceView | null, knows: Knows): RaceView | null {
   if (!view || canDrive(view, knows)) return view;
-  const asked = view.phase === "joining" ? { ...view, by: `Reload to join. ${view.by}` } : null;
+  const shown = { ...view };
+  if (!knows.classes) delete shown.cls;
+  const asked = view.phase === "joining" ? { ...shown, by: `Reload to join. ${view.by}` } : null;
   // A kind of race it does not know it would drop without a word.
-  return view.kind === "pack" ? asked && { ...asked, kind: "time", route: "full", road: "dry" } : asked ?? view;
+  return view.kind === "pack" ? asked && { ...asked, kind: "time", route: "full", road: "dry" } : asked ?? shown;
 }
 
 /** Has not come back in time. */
@@ -120,26 +125,32 @@ export class RoomRace {
     if (this.referee?.gone(grid, why, now)) this.untold = "yes";
   }
 
-  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RaceRouteId = "full", road: Road = "dry"): boolean {
+  start(kind: RaceKind, by: Seated, everyone: Seated[], now: number, route: RaceRouteId = "full", road: Road = "dry", { ride, cls }: { ride?: Ride; cls?: CarClass } = {}): boolean {
     const last = this.current;
-    if ((last && last.phase !== "finished") || !canDrive({ kind, road }, by)) return false;
+    if ((last && last.phase !== "finished") || !canDrive({ kind, road, cls }, by)) return false;
+    if ((cls && kind !== "time") || !fitsClass(cls, ride)) return false;
     // An emptied room forgets its races, but a page that was away may still remember one.
     const id = last ? last.id + 1 : 1 + Math.floor(now / 1000);
-    this.current = { id, kind, route, road, phase: "joining", by: by.name, closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
-    this.enter(this.current, by, now);
+    this.current = { id, kind, route, road, phase: "joining", by: by.name, ...(cls && { cls }), closes: now + JOIN_MS, go: 0, ends: 0, entrants: [], declined: [] };
+    this.enter(this.current, by, now, ride);
     this.closeJoining(this.current, everyone, now);
     return true;
   }
 
-  answer(id: number, who: Seated, join: boolean, everyone: Seated[], now: number): boolean {
+  answer(id: number, who: Seated, join: boolean, everyone: Seated[], now: number, ride?: Ride): boolean {
     const race = this.current;
     if (race?.id !== id || race.phase !== "joining") return false;
-    // Not an answer yet, so that there is time to reload the page.
-    if (join && !canDrive(race, who)) return false;
-    const entered = race.entrants.some(({ token }) => token === who.token);
-    if (join ? entered : !entered && race.declined.includes(who.token)) return false;
+    // Not an answer yet, so that there is time to reload the page or to change the car.
+    if (join && !(canDrive(race, who) && fitsClass(race.cls, ride))) return false;
+    const entrant = race.entrants.find(({ token }) => token === who.token);
+    if (join && entrant) {
+      if (!ride || (ride.car === entrant.car && ride.setup === entrant.setup)) return false;
+      Object.assign(entrant, ride);
+      return true;
+    }
+    if (!entrant && !join && race.declined.includes(who.token)) return false;
     race.declined = race.declined.filter(token => token !== who.token);
-    if (join) this.enter(race, who, now);
+    if (join) this.enter(race, who, now, ride);
     else this.decline(race, who.token);
     this.closeJoining(race, everyone, now);
     return true;
@@ -171,7 +182,7 @@ export class RoomRace {
     return true;
   }
 
-  finish(id: number, token: string, time: number, points: number, now: number): boolean {
+  finish(id: number, token: string, time: number, points: number, now: number, mode?: Mode): boolean {
     const race = this.current, entrant = this.racing(token);
     if (race?.id !== id || race.phase !== "racing" || !entrant) return false;
     const finish = finishOf(race.route);
@@ -179,18 +190,18 @@ export class RoomRace {
     this.watch(entrant, finish, points, now);
     if (now - race.go - time > FINISH_TOLD_MS) entrant.fair = false;
     if (!race.entrants.some(({ outcome }) => outcome === "finished")) race.ends = Math.min(race.ends, now + AFTER_FIRST_MS[race.kind]);
-    Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: finish, outcome: "finished" });
+    Object.assign(entrant, { time, points: Math.max(entrant.points, points), progress: finish, outcome: "finished", ...(mode && { mode }) });
     this.stopped(entrant, "finished", now);
     this.closeRace(now);
     return true;
   }
 
   /** What a finished racer may put on the leaderboards. */
-  fairResult(token: string): { kind: ScoredKind; route: RouteId; road: Road; result: number } | null {
+  fairResult(token: string): { kind: ScoredKind; route: RouteId; road: Road; result: number; /** As entered. An older page names neither these nor the mode. */ car?: CarId; setup?: SetupId; mode?: Mode } | null {
     const race = this.current, entrant = race?.entrants.find(one => one.token === token);
     if (!race || entrant?.outcome !== "finished" || !entrant.fair) return null;
-    const { kind, route, road } = race, result = kind === "time" ? entrant.time! : entrant.points;
-    return isScoredKind(kind) && isRoute(route) && result >= 1 ? { kind, route, road, result } : null;
+    const { kind, route, road } = race, { car, setup, mode } = entrant, result = kind === "time" ? entrant.time! : entrant.points;
+    return isScoredKind(kind) && isRoute(route) && result >= 1 ? { kind, route, road, result, ...(car && { car }), ...(setup && { setup }), ...(mode && { mode }) } : null;
   }
 
   private watch(entrant: Entrant, metres: number, points: number, now: number) {
@@ -281,18 +292,22 @@ export class RoomRace {
 
   view(): RaceView | null {
     if (!this.current) return null;
-    const { id, kind, route, road, phase, by, closes, go, entrants, hits } = this.current;
-    const racers = inOrder(kind, entrants).map(({ grid, slot, name, progress, points, time, outcome }): Racer => ({ grid, slot, name, progress, points, time, outcome }));
+    const { id, kind, route, road, phase, by, cls, closes, go, entrants, hits } = this.current;
+    const racers = inOrder(kind, entrants).map(({ grid, slot, name, progress, points, time, outcome, car, setup, mode }): Racer => ({
+      grid, slot, name, progress, points, time, outcome,
+      // With them the welcome to a pack race would be too long for older pages.
+      ...(kind !== "pack" && { ...(car && { car }), ...(setup && { setup }), ...(mode && { mode }) }),
+    }));
     const evening = this.score?.race === id ? eveningOf(this.score, this.current) : null;
-    return { id, kind, route, road, phase, by, closes: closes % WRAP, go: go % WRAP, racers, ...(evening && { evening }), ...(hits && { hits }) };
+    return { id, kind, route, road, phase, by, closes: closes % WRAP, go: go % WRAP, ...(cls && { cls }), racers, ...(evening && { evening }), ...(hits && { hits }) };
   }
 
   private racing(token: string) {
     return this.current?.entrants.find(entrant => entrant.token === token && entrant.outcome === "racing");
   }
 
-  private enter(race: Race, { token, slot, name }: Seated, now: number) {
-    race.entrants.push({ token, slot, name, grid: race.entrants.length, progress: START_METRES, points: 0, time: null, outcome: "racing", mark: START_METRES, markAt: now, lostAt: null, seen: now, fair: true });
+  private enter(race: Race, { token, slot, name }: Seated, now: number, ride?: Ride) {
+    race.entrants.push({ token, slot, name, grid: race.entrants.length, progress: START_METRES, points: 0, time: null, outcome: "racing", mark: START_METRES, markAt: now, lostAt: null, seen: now, fair: true, ...ride });
   }
 
   private decline(race: Race, token: string) {
