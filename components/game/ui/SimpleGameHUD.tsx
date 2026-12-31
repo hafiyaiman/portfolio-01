@@ -37,6 +37,7 @@ import { hudInterval, writeAttribute, writeText } from "./hudWrite";
 import { localCar } from "../multiplayer/localCar";
 import { HIGH_BEAM } from "./highBeamSign";
 import styles from "./SimpleGameHUD.module.css";
+import { RoomEmotes } from "./RoomEmotes";
 
 // The round map's line is redrawn before the car reaches the end of it.
 const MAP_REACH = 450, MAP_REDRAW = 100;
@@ -325,6 +326,7 @@ export function SimpleGameHUD() {
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
+        <RoomEmotes />
       </div>
       <RadioDial />
       <RaceHud />

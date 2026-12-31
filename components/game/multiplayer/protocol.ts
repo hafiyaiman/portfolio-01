@@ -1,5 +1,6 @@
 import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
 import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
+import { isEmoteId, type EmoteId } from "./emotes.ts";
 
 export const PROTOCOL = 3, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
@@ -121,9 +122,11 @@ export type ClientMessage =
   | { t: "hello"; v: number; token: string; name: string; build: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true }
   | RaceRequest
   | { t: "profile"; name: string; build: string }
+  | { t: "emote"; id: EmoteId }
   | { t: "ping"; at: number };
 export type ServerMessage =
-  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null }
+  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null; emotes?: true }
+  | { t: "emote"; slot: number; id: EmoteId }
   | { t: "race"; race: RaceView | null }
   | { t: "join" | "profile"; player: Player }
   | { t: "leave"; slot: number }
@@ -169,6 +172,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   const value = readObject(text, 512);
   if (!value) return null;
   if (value.t === "ping") return isNumber(value.at) ? { t: "ping", at: value.at } : null;
+  if (value.t === "emote") return isEmoteId(value.id) ? { t: "emote", id: value.id } : null;
   if (typeof value.t === "string" && value.t.startsWith("race-")) return parseRaceRequest(value);
   if (value.t !== "hello" && value.t !== "profile") return null;
   // Other versions may send other fields, and still have to be told to update.
@@ -185,6 +189,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
   if (!value) return null;
   if (value.t === "pong") return isNumber(value.at) && isNumber(value.server) ? { t: "pong", at: value.at, server: value.server } : null;
   if (value.t === "leave") return isSlot(value.slot) ? { t: "leave", slot: value.slot } : null;
+  if (value.t === "emote") return isSlot(value.slot) && isEmoteId(value.id) ? { t: "emote", slot: value.slot, id: value.id } : null;
   if (value.t === "join" || value.t === "profile") {
     const player = readPlayer(value.player);
     return player && { t: value.t, player };
@@ -199,7 +204,9 @@ export function parseServerMessage(text: string): ServerMessage | null {
   }
   if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
   const players = value.players.map(readPlayer);
-  return players.every(player => player !== null) ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race) } : null;
+  return players.every(player => player !== null)
+    ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race), ...(value.emotes === true && { emotes: true }) }
+    : null;
 }
 
 const CODE_LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";

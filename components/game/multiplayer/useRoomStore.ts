@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import type { EmoteId } from "./emotes.ts";
 import type { Player } from "./protocol.ts";
 
 export type RoomStatus =
@@ -30,8 +31,14 @@ export type RoomState = {
   players: Player[];
   /** The latest join or leave, for screen readers and the menu. */
   news: string;
+  emotes: boolean;
+  nextEmote: number;
+  emote: { id: EmoteId; name: string; sequence: number } | null;
 };
 
-export const useRoomStore = create<RoomState>(() => ({ status: "solo", code: null, slot: null, name: "", pingMs: null, players: [], news: "" }));
+export const useRoomStore = create<RoomState>(() => ({
+  status: "solo", code: null, slot: null, name: "", pingMs: null, players: [], news: "",
+  emotes: false, nextEmote: 0, emote: null,
+}));
 
 export const inRoom = (status: RoomStatus) => status === "joined" || status === "reconnecting";

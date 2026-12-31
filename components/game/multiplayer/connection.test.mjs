@@ -57,6 +57,38 @@ function setup(t) {
   return ms => { for (let i = 0; i < ms; i += 50) { clock += 50; t.mock.timers.tick(50); } };
 }
 
+test('room emotes require a compatible server and expire without replaying', t => {
+  const tick = setup(t);
+  room.joinRoom(CODE);
+  latest().welcome([ali]);
+  assert.equal(room.sendEmote('steady'), false);
+  assert.deepEqual(latest().of('emote'), []);
+
+  room.joinRoom(CODE);
+  const socket = latest();
+  socket.accept();
+  socket.say({ t: 'welcome', slot: 2, players: [ali], emotes: true });
+  socket.pong();
+  assert.equal(room.sendEmote('steady'), true);
+  assert.equal(room.sendEmote('finish'), false);
+  assert.deepEqual(socket.of('emote'), [{ t: 'emote', id: 'steady' }]);
+  assert.equal(useRoomStore.getState().emote.name, 'You');
+
+  socket.say({ t: 'emote', slot: 0, id: 'toString' });
+  assert.equal(useRoomStore.getState().emote.id, 'steady');
+  socket.say({ t: 'emote', slot: 0, id: 'tarik' });
+  assert.equal(useRoomStore.getState().emote.name, 'Ali');
+  assert.equal(useRoomStore.getState().emote.id, 'tarik');
+  tick(2200);
+  assert.equal(useRoomStore.getState().emote, null);
+  assert.equal(room.sendEmote('finish'), false);
+  tick(400);
+  assert.equal(room.sendEmote('finish'), true);
+  room.leaveRoom();
+  assert.equal(useRoomStore.getState().emote, null);
+  assert.equal(room.sendEmote('finish'), false);
+});
+
 test('a first visit gets a name', t => {
   setup(t);
   stored.clear();

@@ -1,0 +1,189 @@
+.trigger, .option {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid #c7e1eb40;
+  border-radius: 24px;
+  background: #15252ce6;
+  pointer-events: auto;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.trigger:hover, .trigger[aria-expanded=true] {
+  color: var(--pick, #ffe398);
+  border-color: currentColor;
+}
+
+.trigger:focus-visible, .option:focus-visible {
+  outline: 2px solid var(--pick, #ffe398);
+  outline-offset: 2px;
+}
+
+.panel {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 6px) 0 auto auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: min(450px, calc(100vw - 40px));
+  box-sizing: border-box;
+  max-height: min(258px, 62dvh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid #c7e1eb45;
+  border-radius: 14px;
+  background: #101e25;
+  box-shadow: 0 8px 24px #03090a66;
+  pointer-events: auto;
+  text-shadow: none;
+}
+
+.panel[hidden] { display: none; }
+
+.option {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  min-height: 76px;
+  padding: 3px 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at 50% 36%, color-mix(in srgb, var(--emote-color) 19%, #182931), #182931 75%);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.tile {
+  width: min(100%, 65px);
+  display: block;
+}
+
+.art {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+.pose {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: 500% 200%;
+  background-position: var(--sprite-cell);
+  opacity: 0;
+}
+
+.pose[data-pose="0"] { opacity: 1; }
+
+.option:hover { border-color: var(--emote-color); }
+.option[aria-disabled=true] { opacity: .65; cursor: default; }
+.cooldown { grid-column: 1 / -1; padding: 2px 4px; }
+
+.announcement {
+  position: absolute;
+  z-index: 1;
+  inset: calc(100% + 8px) 0 auto auto;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 56px));
+  pointer-events: none;
+}
+
+.sticker {
+  width: min(205px, calc(100vw - 56px));
+  display: grid;
+  justify-items: center;
+  animation: appear 140ms ease-out both;
+}
+
+.callout {
+  position: relative;
+  z-index: 1;
+  color: var(--emote-color);
+  padding: 0 4px;
+  font-family: Impact, "Arial Black", sans-serif;
+  font-weight: 800;
+  font-size: clamp(20px, 3.3vw, 26px);
+  font-style: italic;
+  text-align: center;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+  line-height: .99;
+  -webkit-text-stroke: 4px #191725;
+  paint-order: stroke fill;
+  text-shadow: 1px 4px 0 #191725, 1px 5px 0 #fff6cb;
+}
+
+.character {
+  position: relative;
+  display: block;
+  width: clamp(108px, 24vmin, 146px);
+  margin: -1px 0 2px;
+  filter: drop-shadow(0 2px 1px #11131c) drop-shadow(0 1px 0 #f8edcf88);
+}
+
+.burst {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--emote-color);
+  opacity: 0;
+  z-index: 1;
+}
+
+.sender {
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #101a22dd;
+  color: #f5f5fa;
+  font-size: 11px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes appear { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.character, .option:hover, .option:focus-visible) [data-pose="0"] { animation: ready 1.18s steps(1, end); }
+  :is(.character, .option:hover, .option:focus-visible) [data-pose="1"] { animation: act 1.18s steps(1, end); }
+  :is(.character, .option:hover, .option:focus-visible) [data-pose="2"] { animation: follow 1.18s steps(1, end); }
+  .burst { animation: impact 1.18s ease-out; }
+}
+
+/* Hard pose changes keep eyes, hands and props sharp through the reaction. */
+@keyframes ready {
+  0%, 54%, 93%, 100% { opacity: 1; }
+  15%, 63% { opacity: 0; }
+}
+
+@keyframes act {
+  0%, 39%, 78%, 100% { opacity: 0; }
+  15%, 63% { opacity: 1; }
+}
+
+@keyframes follow {
+  0%, 54%, 93%, 100% { opacity: 0; }
+  39%, 78% { opacity: 1; }
+}
+
+@keyframes impact {
+  0%, 14%, 46%, 54%, 100% { opacity: 0; transform: scale(.87); }
+  19%, 61% { opacity: .92; transform: scale(1.07); }
+  36%, 82% { opacity: .24; transform: scale(1.18); }
+}

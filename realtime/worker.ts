@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { carIn } from "../components/game/garage/buildCode.ts";
 import type { CarId } from "../components/game/garage/catalog.ts";
+import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
 import type { RaceKind, Road, RaceRequest } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
@@ -204,7 +205,7 @@ export class Scores extends DurableObject<Env> {
 
 /** One room. It keeps nothing but the sockets, the race and the results of its races, so it can sleep whenever nobody sends. */
 export class Room extends DurableObject<Env> {
-  private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit }>();
+  private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit; nextEmote: number }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
   private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"));
@@ -355,7 +356,7 @@ export class Room extends DurableObject<Env> {
     if (attached(socket) === REFUSED) return;
     let limit = this.limits.get(socket);
     // A new build makes every other player put a car together, so there are few of those.
-    if (!limit) this.limits.set(socket, (limit = { all: new MessageLimit(), profiles: new MessageLimit(1, 20) }));
+    if (!limit) this.limits.set(socket, (limit = { all: new MessageLimit(), profiles: new MessageLimit(1, 20), nextEmote: 0 }));
     if (!limit.all.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
 
     const seat = seatOf(socket);
@@ -376,6 +377,13 @@ export class Room extends DurableObject<Env> {
       await this.join(socket, message);
     } else {
       if (!seat) return this.refuse(socket, CLOSE.invalid, "invalid");
+      if (message.t === "emote") {
+        const now = Date.now();
+        if (now < limit.nextEmote) return;
+        limit.nextEmote = now + EMOTE_DISPLAY_MS;
+        this.tellOthers(socket, { ...message, slot: seat.slot });
+        return;
+      }
       const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
       if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
       if (message.t !== "profile") return this.hearRace(socket, seat, message);
@@ -405,7 +413,7 @@ export class Room extends DurableObject<Env> {
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), !!wet) });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), !!wet), emotes: true });
     this.tellOthers(socket, { t: "join", player: playerOf(seat) });
     if (returned) this.raceChanged();
     // Nothing else would ever close them, since a sleeping room has no timers.
