@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { climbFrame } from './climb.ts';
-import { resortFrame, TUNNEL, TUNNELS } from './resortRoads.ts';
+import { resortFrame, tunnelClear, TUNNELS } from './resortRoads.ts';
 import { roadSurfaceHeightAt } from './track.ts';
 import { PLAZA, TOLL } from './toll.ts';
 import { underRoof } from './roofs.ts';
 
-test('both tunnels are dry inside, from end to end, and wet above and outside', () => {
+test('every tunnel is dry inside, from end to end, and wet above and outside', () => {
   for (const [name, [from, to]] of Object.entries(TUNNELS)) {
+    const ceiling = tunnelClear(name);
     for (let s = from + 1; s < to; s += 10) {
       const { x, z } = resortFrame(name, s), y = roadSurfaceHeightAt(x, z);
-      assert.ok(underRoof(x, y + 1, z) && underRoof(x, y + 3.5, z), `${name} at ${s} m`);
-      assert.ok(!underRoof(x, y + TUNNEL.clear + 3, z), `above ${name} at ${s} m`);
+      assert.ok(underRoof(x, y + 1, z) && underRoof(x, y + ceiling - 0.1, z), `${name} at ${s} m`);
+      assert.ok(!underRoof(x, y + ceiling + 0.1, z), `above ${name} at ${s} m`);
     }
   }
   const { x, z } = resortFrame('tunnel', TUNNELS.tunnel[0] - 30);
