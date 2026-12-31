@@ -1,15 +1,10 @@
-import { SETUPS, type CarId, type SetupId } from "../garage/catalog.ts";
+import type { Ride } from "../garage/carClass.ts";
+import type { CarId } from "../garage/catalog.ts";
 import { CIVIC } from "./civicPhysics.ts";
 import { engineTorque, type FrontDriveCar } from "./frontDrive.ts";
 import { AXIA, MYVI, SAGA, X50 } from "./malaysianCars.ts";
 import { S15_SETUPS, turboEngine, type S15Setup } from "./s15Physics.ts";
 import { S70 } from "./s70Physics.ts";
-
-/** A car with one of its setups. The two together have a class. */
-export type Ride = { car: CarId; setup: SetupId };
-export const RIDES: Ride[] = (Object.keys(SETUPS) as CarId[]).flatMap(car => SETUPS[car].map(setup => ({ car, setup })));
-/** Fewest points of each class: in the widest gaps between the rides. */
-export const LEAST = { S: 800, A: 710, B: 640, C: 0 };
 
 const FRONT_DRIVEN: Record<Exclude<CarId, "s15">, FrontDriveCar<"stock" | "modded">> = { s70: S70, saga: SAGA, x50: X50, axia: AXIA, myvi: MYVI, civic: CIVIC };
 /** Watts in one PS. */
@@ -53,4 +48,3 @@ export const FIT = { scale: 313.43, base: 6.4626, power: -0.1015, grip: -0.2296 
 export const formulaTime = (ride: Ride, { base, power, grip }: Omit<typeof FIT, "scale"> = FIT) => Math.exp(base + power * Math.log(powerOf(ride)) + grip * Math.log(gripOf(ride)));
 export const pointsFor = (seconds: number) => Math.round(1000 * (FIT.scale / seconds) ** 2);
 export const formulaPoints = (ride: Ride) => pointsFor(formulaTime(ride));
-export const classFor = (points: number) => (Object.keys(LEAST) as (keyof typeof LEAST)[]).find(name => points >= LEAST[name])!;

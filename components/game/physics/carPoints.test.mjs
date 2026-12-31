@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { classFor, FIT, formulaPoints, gripOf, LEAST, powerOf, RIDES } from './carPoints.ts';
+import { classFor, LEAST, RIDES } from '../garage/carClass.ts';
+import { FIT, formulaPoints, gripOf, powerOf } from './carPoints.ts';
 import { fitTo, STRETCHES } from './classDriver.mjs';
 
 const recorded = JSON.parse(fs.readFileSync(new URL('./classTimes.recorded.json', import.meta.url), 'utf8'));

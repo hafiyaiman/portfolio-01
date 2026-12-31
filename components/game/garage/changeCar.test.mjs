@@ -15,6 +15,7 @@ const { openScreen, closeScreens, useMenu } = await import('../ui/menuStore.ts')
 const { useStage } = await import('../ui/stageStore.ts');
 const { DEFAULT_BUILD, PAINTS } = await import('./catalog.ts');
 const { changeCar } = await import('./changeCar.ts');
+const { fitRide } = await import('./fitCar.ts');
 const { useGarageStore } = await import('./useGarageStore.ts');
 const game = useGameStore.getState, build = () => useGarageStore.getState().build;
 
@@ -54,4 +55,12 @@ test('no other car in a race, nor after joining one', () => {
     assert.equal(changeCar('myvi'), false);
     assert.deepEqual([build().car, game().paused], ['x50', true], phase);
   }
+});
+
+test('the same car with another setup is built again once, the same ride not at all', () => {
+  const { resetId } = game();
+  assert.equal(fitRide({ car: 'x50', setup: 'stock' }), true);
+  assert.deepEqual([build().car, build().setups.x50, build().setups.myvi, game().resetId], ['x50', 'stock', 'modded', resetId + 1]);
+  assert.equal(fitRide({ car: 'x50', setup: 'stock' }), false);
+  assert.equal(game().resetId, resetId + 1);
 });

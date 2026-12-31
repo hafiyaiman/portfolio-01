@@ -2,7 +2,8 @@ import { fork } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { bestTime, drive, fitTo, STRETCHES } from '../components/game/physics/classDriver.mjs';
-import { classFor, formulaPoints, formulaTime, gripOf, pointsFor, powerOf, RIDES } from '../components/game/physics/carPoints.ts';
+import { classFor, RIDES } from '../components/game/garage/carClass.ts';
+import { formulaPoints, formulaTime, gripOf, pointsFor, powerOf } from '../components/game/physics/carPoints.ts';
 
 /** Times every car and setup on three stretches of the climb, in the physics of the game.
  *  node --experimental-strip-types scripts/class-times.mjs            drives the recorded speeds once and only warns of what no longer fits
