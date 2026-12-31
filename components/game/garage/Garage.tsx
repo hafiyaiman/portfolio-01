@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { useGLTF } from "@react-three/drei";
+import { Html, useGLTF } from "@react-three/drei";
 import { Check } from "lucide-react";
 import { carDetail } from "../models/mergeCar";
 import { useQuality } from "../graphics/useGraphicsStore";
@@ -12,8 +12,10 @@ import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, PAINTS, validateBuild, type Category } from "./catalog";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
-import { WorkshopStage } from "./WorkshopStage";
+import { WorkshopScene } from "./WorkshopScene";
 import styles from "./Garage.module.css";
+
+const Message = ({ children }: { children: string }) => <Html center><p role="status" className={`${menu.strip} ${styles.message}`}>{children}</p></Html>;
 
 function Option({ name, detail, fitted, swatch, choose }: { name: string; detail?: ReactNode; fitted: boolean; swatch?: string; choose: () => void }) {
   return <button type="button" data-item data-first={fitted || undefined} aria-pressed={fitted}
@@ -69,7 +71,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   };
   return <section ref={root} role="dialog" aria-modal="true" aria-label="Workshop" className={`${menu.theme} ${styles.shop}`}>
     <div className={styles.stage}>
-      <WorkshopStage build={build} />
+      <WorkshopScene build={build} loading={<Message>Loading the car...</Message>} failed={<Message>This car could not load. Trying again...</Message>} />
       <div className={styles.overlay}>
         <dl className={styles.facts}>
           <div><dt>Car</dt><dd>{car.name}</dd></div>

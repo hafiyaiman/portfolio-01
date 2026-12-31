@@ -76,28 +76,29 @@ const LIT_LAYERS = 1 | (1 << REFLECTION_LAYER);
 // After physics (-3), the follow camera (-2) and its controls (-1).
 const PRIORITY = -0.5;
 
-/** Must be mounted inside Physics. */
-export function Lighting({ workshopHeight }: { workshopHeight?: number } = {}) {
-  const quality = useQuality();
-  const { shadows, reflections, effects } = quality, workshop = workshopHeight !== undefined;
-  const viewDistance = workshop ? Math.min(quality.viewDistance, 400) : quality.viewDistance;
+type LightAnchor = { x: number; y: number; z: number };
+
+/** The driving scene uses Physics. A stationary preview supplies its own anchor. */
+export function Lighting({ anchor }: { anchor?: LightAnchor } = {}) {
+  const { viewDistance: distance, shadows, reflections, effects } = useQuality();
+  const viewDistance = anchor ? Math.min(400, distance) : distance;
   const shadow = SHADOWS[shadows];
   const sun = useRef<DirectionalLight>(null);
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} workshopHeight={workshopHeight} />
-    <Sun light={sun} shadow={!workshop && shadow.method === "sun" ? shadow : null} />
-    {!workshop && shadow.method === "blob" && <BlobShadow />}
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} anchor={anchor} />
+    <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} anchor={anchor} />
+    {!anchor && shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
-    {!workshop && <Reflections sun={sun} option={reflections} />}
+    <Reflections sun={sun} option={reflections} anchor={anchor} />
     <Sky uniforms={uniforms} />
     <Rain uniforms={uniforms} effects={effects} />
-    {!workshop && effects !== "low" && <Spray uniforms={uniforms} />}
+    {!anchor && effects !== "low" && <Spray uniforms={uniforms} />}
     <Suspense fallback={null}>
       <Ridges uniforms={uniforms} viewDistance={viewDistance} />
       <Mist uniforms={uniforms} effects={effects} />
-      <StreetLamps uniforms={uniforms} />
+      <StreetLamps uniforms={uniforms} anchor={anchor} />
     </Suspense>
   </>;
 }
@@ -161,13 +162,13 @@ function showNight(uniforms: SkyUniforms, stars: boolean) {
 }
 
 /** Fog, sky and light follow the car's altitude and the weather. */
-function Air({ sun, uniforms, viewDistance, fine, workshopHeight }: {
+function Air({ sun, uniforms, viewDistance, fine, anchor }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
   /** Stars, and rings of drops in puddles. */
   fine: boolean;
-  workshopHeight?: number;
+  anchor?: LightAnchor;
 }) {
   const air = useRef(createAir());
   const background = useRef<Color>(null);
@@ -182,14 +183,14 @@ function Air({ sun, uniforms, viewDistance, fine, workshopHeight }: {
   useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
 
   useFrame((_, seconds) => {
-    const y = workshopHeight ?? carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
+    const y = anchor?.y ?? carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
     if (pretend) scene.current = null;
-    const race = workshopHeight === undefined ? roadInRace(useRaceStore.getState()) : null;
+    const race = anchor ? null : roadInRace(useRaceStore.getState());
     // The first answer of the server counts at once too: until then the weather was a guess.
     const known = useWeatherStore.getState().weather !== null;
     (scene.current ??= new Scene()).follow(height => skiesNow(height, race), performance.now(), `${choice} ${race} ${known}`);
     // The chosen afternoon keeps the light that it always had.
-    const skies = workshopHeight === undefined ? scene.current.at(y) : skiesNow(y, null), day = sunAt(gentingNow());
+    const skies = scene.current.at(y), day = sunAt(gentingNow());
     turnSun(time === "afternoon" ? null : day, turned.current !== time);
     turned.current = time;
     airAt(y, viewDistance, air.current, skies, day);
@@ -231,7 +232,7 @@ function releaseShadowMap(light: DirectionalLight) {
   light.shadow.mapPass = null;
 }
 
-function Sun({ light: ref, shadow }: { light: RefObject<DirectionalLight | null>; shadow: SunShadow | null }) {
+function Sun({ light: ref, shadow, anchor }: { light: RefObject<DirectionalLight | null>; shadow: SunShadow | null; anchor?: LightAnchor }) {
   const [target] = useState(() => new Object3D());
   const scratch = useRef(new Vector3());
   const invalidate = useThree(state => state.invalidate);
@@ -253,10 +254,10 @@ function Sun({ light: ref, shadow }: { light: RefObject<DirectionalLight | null>
   }, [ref, shadow, invalidate]);
 
   useFrame(() => {
-    const light = ref.current, car = carBody.current;
+    const light = ref.current, point = anchor ?? carBody.current?.translation();
     if (!light) return;
-    if (shadow && car) {
-      const { x, y, z } = car.translation();
+    if (shadow && point) {
+      const { x, y, z } = point;
       snapToTexel(scratch.current.set(x, y, z), 2 * shadow.radius / shadow.mapSize, target.position, sunlight.direction);
     }
     light.position.copy(target.position).addScaledVector(sunlight.direction, shadow ? sunDistance(shadow) : 100);
@@ -432,9 +433,10 @@ export function returnSky(sky: ReturnType<typeof borrowSky>) {
   shared.target = null;
 }
 
-function Reflections({ sun, option }: {
+function Reflections({ sun, option, anchor }: {
   sun: RefObject<DirectionalLight | null>;
   option: keyof typeof REFLECTIONS;
+  anchor?: LightAnchor;
 }) {
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -460,8 +462,8 @@ function Reflections({ sun, option }: {
   }, [gl, option, skyStep, invalidate]);
 
   useFrame(({ scene }) => {
-    const car = carBody.current;
-    if (!live.current || !car) return;
+    const point = anchor ?? carBody.current?.translation();
+    if (!live.current || !point) return;
     // The main render makes the shadow map. Drawing lit materials without it is
     // a WebGL error, at startup and right after the shadow setting changes.
     if (sun.current?.castShadow && !sun.current.shadow.map) {
@@ -469,7 +471,7 @@ function Reflections({ sun, option }: {
       return;
     }
     const { reflection, generator } = live.current;
-    const { x, y, z } = car.translation();
+    const { x, y, z } = point;
     const texture = reflection.update(gl, scene, generator, x, y + 0.4, z);
     if (texture) publish(texture);
     // While paused, keep drawing until the new setting is visible.
