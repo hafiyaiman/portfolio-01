@@ -1,7 +1,7 @@
 // The tunnels under First World and SkyAvenue: road, walls and roof with the light of their lamps painted on, because no daylight falls in there, and the concrete round them.
 // The hotels stand on top, and resort.mjs opens their walls where `tunnelPieces` says.
 import { Vector3 } from 'three';
-import { halfAt, inTunnel, resortFrame, resortPlaces, roadLength, TUNNEL, tunnelAt, TUNNELS } from '../../components/game/environment/resortRoads.ts';
+import { halfAt, inTunnel, resortFrame, resortPlaces, roadLength, TUNNEL, tunnelAt, tunnelClear, TUNNELS, WORKSHOP_ROADS } from '../../components/game/environment/resortRoads.ts';
 import { roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 
 /** Thickness of the concrete: beside the tunnel and above it, and of the beam over a portal. */
@@ -11,7 +11,7 @@ const LAMP = { gap: 8, long: 2.6, wide: 0.32 };
 const ROAD = [0.2, 0.195, 0.19], WALK = [0.3, 0.3, 0.28], TILES = [0.62, 0.64, 0.6], BAND = [0.05, 0.16, 0.22], UPPER = [0.3, 0.3, 0.29], ROOF = [0.2, 0.2, 0.2], LIGHT = [1, 0.95, 0.82];
 const YELLOW = [0.7, 0.4, 0.02], BLACK = [0.03, 0.032, 0.034], CONCRETE = [0.4, 0.39, 0.36], PAINT = [0.6, 0.6, 0.56];
 /** Rows up a wall, from the walkway: metres above the road, and the colour from there to the next. */
-const WALL_ROWS = [[0.15, TILES], [1.4, TILES], [2.5, BAND], [2.75, UPPER], [4, UPPER], [TUNNEL.clear, null]];
+const WALL_ROWS = [[0.15, TILES], [1.4, TILES], [2.5, BAND], [2.75, UPPER], [4, UPPER]];
 
 /** Where ledges of buildings hang over the kerbs of the open road before the portals. */
 const LEDGES = [['tunnel', [240, 300]], ['tunnel', [627, 640]]];
@@ -19,25 +19,28 @@ const LEDGES = [['tunnel', [240, 300]], ['tunnel', [627, 640]]];
 /** Lamps in the roofs: { x, y, z, tx, tz }. */
 export const tunnelLamps = () => Object.entries(TUNNELS).flatMap(([name, [from, to]]) => {
   const count = Math.floor((to - from - 6) / LAMP.gap);
-  return Array.from({ length: count + 1 }, (_, i) => { const { x, z, tx, tz } = resortFrame(name, from + (to - from) / 2 + (i - count / 2) * LAMP.gap); return { x, y: roadSurfaceHeightAt(x, z) + TUNNEL.clear - 0.06, z, tx, tz }; });
+  return Array.from({ length: count + 1 }, (_, i) => { const { x, z, tx, tz } = resortFrame(name, from + (to - from) / 2 + (i - count / 2) * LAMP.gap); return { x, y: roadSurfaceHeightAt(x, z) + tunnelClear(name) - 0.06, z, tx, tz }; });
 });
 
 /** The room that the buildings leave free: upright blocks about 3 m long, each { corners: four places from above, anticlockwise, low, high }. */
 export function tunnelPieces() {
-  return [...Object.entries(TUNNELS), ...LEDGES].flatMap(([name, [from, to]]) => {
-    const count = Math.ceil((to - from) / 3);
-    return Array.from({ length: count }, (_, i) => {
-      const rows = [i, i + 1].map(k => {
-        const s = from + (to - from) * k / count, { x, z, rx, rz } = resortFrame(name, s), wide = halfAt(name, s) + TUNNEL.wall + SIDE / 2;
-        return [-wide, wide].map(o => [x + rx * o, z + rz * o]);
-      }), corners = [rows[0][0], rows[0][1], rows[1][1], rows[1][0]], heights = corners.map(p => roadSurfaceHeightAt(...p));
-      return { corners, low: Math.min(...heights) - 1.2, high: Math.min(...heights) + TUNNEL.clear + DECK * 0.8 };
-    });
+  return [...Object.entries(TUNNELS), ...LEDGES].flatMap(([name, [from, to]]) =>
+    clearancePieces(name, name === 'roofLower' ? from - 4 : from, to, tunnelClear(name) + DECK * 0.8));
+}
+
+function clearancePieces(name, from, to, clear) {
+  const count = Math.ceil((to - from) / 3);
+  return Array.from({ length: count }, (_, i) => {
+    const rows = [i, i + 1].map(k => {
+      const s = from + (to - from) * k / count, { x, z, rx, rz } = resortFrame(name, s), wide = halfAt(name, s) + TUNNEL.wall + SIDE / 2;
+      return [-wide, wide].map(o => [x + rx * o, z + rz * o]);
+    }), corners = [rows[0][0], rows[0][1], rows[1][1], rows[1][0]], heights = corners.map(p => roadSurfaceHeightAt(...p));
+    return { corners, low: Math.min(...heights) - 1.2, high: Math.max(...heights) + clear };
   });
 }
 
 /** The part of a polygon on one side of a plane, corners being [x, y, z, ...anything]. `side(corner)` is positive on that side. */
-function cut(polygon, side) {
+export function cut(polygon, side) {
   return polygon.flatMap((b, i) => {
     const a = polygon.at(i - 1), p = side(a), q = side(b), kept = q >= 0 ? [b] : [];
     return p >= 0 === q >= 0 ? kept : [a.map((v, k) => v + (b[k] - v) * p / (p - q)), ...kept];
@@ -45,8 +48,19 @@ function cut(polygon, side) {
 }
 let blocks;
 /** A mesh of a building, { positions, normals, uvs, colors, indices }, without what stands in a tunnel. */
-export function openTunnels(mesh) {
-  blocks ??= tunnelPieces().map(({ corners, low, high }) => {
+export const openTunnels = mesh => openBlocks(mesh, blocks ??= blocksOf(tunnelPieces()));
+let roads;
+/** Where the surveyed surface roads meet the existing, less precise building outlines. */
+export const openWorkshopRoads = mesh => openBlocks(mesh, roads ??= blocksOf(WORKSHOP_ROADS
+  .filter(name => name !== 'roofWest' && name !== 'roofEast')
+  .flatMap(name => {
+    const [from, to] = TUNNELS[name] ?? [0, 0], length = roadLength(name);
+    return [...clearancePieces(name, 0, from, 4.85), ...clearancePieces(name, Math.max(0, to - 1.75), length, 4.85)];
+  })));
+/** The same without what stands in upright blocks like those of `tunnelPieces`. */
+export const openPieces = (mesh, pieces) => openBlocks(mesh, blocksOf(pieces));
+function blocksOf(pieces) {
+  return pieces.map(({ corners, low, high }) => {
     const xs = corners.map(p => p[0]), zs = corners.map(p => p[1]), [mx, mz] = [xs, zs].map(list => list.reduce((a, b) => a + b) / 4);
     const sides = corners.map(([ax, az], i) => {
       const [bx, bz] = corners[(i + 1) % 4], way = Math.sign((bz - az) * (mx - ax) - (bx - ax) * (mz - az));
@@ -54,8 +68,16 @@ export function openTunnels(mesh) {
     });
     return { box: [[Math.min(...xs), Math.max(...xs)], [low, high], [Math.min(...zs), Math.max(...zs)]], sides: [...sides, ([, y]) => y - low, ([, y]) => high - y] };
   });
+}
+function openBlocks(mesh, blocks) {
   const keys = [['positions', 3], ['normals', 3], ['uvs', 2], ['colors', 3]], indices = [], made = keys.map(() => []);
-  const near = blocks.filter(({ box }) => box.every(([from, to], axis) => mesh.positions.some((v, i) => i % 3 === axis && v > from) && mesh.positions.some((v, i) => i % 3 === axis && v < to)));
+  const bounds = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]];
+  for (let i = 0; i < mesh.positions.length; i++) {
+    const range = bounds[i % 3], value = mesh.positions[i];
+    range[0] = Math.min(range[0], value);
+    range[1] = Math.max(range[1], value);
+  }
+  const near = blocks.filter(({ box }) => box.every(([from, to], axis) => bounds[axis][1] > from && bounds[axis][0] < to));
   if (!near.length) return mesh;
   let count = mesh.positions.length / 3;
   for (let t = 0; t < mesh.indices.length; t += 3) {
@@ -98,8 +120,14 @@ export function buildTunnels(edges, road, paint) {
     return Math.min(1, sum);
   };
   /** Metres along the road and across it for the corners of a face, all by the road of its middle. */
+  const nearTunnel = corners => {
+    const x = corners.reduce((sum, p) => sum + p[0], 0) / corners.length;
+    const z = corners.reduce((sum, p) => sum + p[2], 0) / corners.length;
+    const places = resortPlaces(x, z);
+    return places.filter(place => inTunnel(place.name, place.s)).sort((a, b) => a.away - b.away)[0] ?? places[0];
+  };
   const placed = corners => {
-    const [x, , z] = [0, 1, 2].map(axis => corners.reduce((sum, p) => sum + p[axis], 0) / corners.length), near = resortPlaces(x, z).filter(place => inTunnel(place.name, place.s)).sort((a, b) => a.away - b.away)[0] ?? resortPlaces(x, z)[0];
+    const near = nearTunnel(corners);
     return corners.map(p => { const { s } = resortPlaces(p[0], p[2]).find(place => place.name === near.name), at = resortFrame(near.name, s); return [s, (p[0] - at.x) * at.rx + (p[2] - at.z) * at.rz]; });
   };
   /** A face that looks the way `toward` points, lit by the lamps unless `lit` is false. `ups` are the heights of its corners on a wall. */
@@ -120,15 +148,17 @@ export function buildTunnels(edges, road, paint) {
   // The road, the roof as its copy above it, and the top of the concrete.
   for (let i = 0; i < road.indices.length; i += 3) {
     const corners = [0, 1, 2].map(k => Array.from(road.positions.subarray(road.indices[i + k] * 3, road.indices[i + k] * 3 + 3))), raised = up => corners.map(([x, y, z]) => [x, y + up, z]);
-    face(inner, corners, ROAD, UP); face(inner, raised(TUNNEL.clear), ROOF, DOWN); face(roof, raised(TUNNEL.clear), ROOF, DOWN); face(outer, raised(TUNNEL.clear + DECK), CONCRETE, UP);
+    const clear = tunnelClear(nearTunnel(corners).name);
+    face(inner, corners, ROAD, UP); face(inner, raised(clear), ROOF, DOWN); face(roof, raised(clear), ROOF, DOWN); face(outer, raised(clear + DECK), CONCRETE, UP);
   }
   for (const { places } of edges) places.forEach((b, i) => {
     const a = places.at(i - 1);
     if (!a.walled || !b.walled) return;
     const at = (p, out, up) => [p.x + p.ox * out, p.y + up, p.z + p.oz * out], strip = (mesh, [o0, y0], [o1, y1], color, toward) => face(mesh, [at(a, o0, y0), at(b, o0, y0), at(b, o1, y1), at(a, o1, y1)], color, toward, mesh === inner, toward[1] ? undefined : [y0, y0, y1, y1]);
-    const out = [b.ox, 0, b.oz], inward = [-b.ox, 0, -b.oz], { wall, clear } = TUNNEL, kerb = b.block ? BLACK : YELLOW, back = wall + SIDE;
+    const out = [b.ox, 0, b.oz], inward = [-b.ox, 0, -b.oz], { wall } = TUNNEL, clear = tunnelClear(b.road), kerb = b.block ? BLACK : YELLOW, back = wall + SIDE;
     strip(inner, [0, 0], [0, 0.15], kerb, inward); strip(inner, [0, 0.15], [0.3, 0.15], kerb, UP); strip(inner, [0.3, 0.15], [wall, 0.15], WALK, UP);
-    WALL_ROWS.slice(1).forEach(([top], k) => strip(inner, [wall, WALL_ROWS[k][0]], [wall, top], WALL_ROWS[k][1], inward));
+    const rows = [...WALL_ROWS.filter(([height]) => height < clear), [clear, null]];
+    rows.slice(1).forEach(([top], k) => strip(inner, [wall, rows[k][0]], [wall, top], rows[k][1], inward));
     for (const mesh of [inner, roof]) strip(mesh, [0, clear], [wall, clear], ROOF, DOWN);
     strip(outer, [0, clear + DECK], [back, clear + DECK], CONCRETE, UP); strip(outer, [back, clear + DECK], [back, -1.6], CONCRETE, out);
   });
@@ -137,7 +167,8 @@ export function buildTunnels(edges, road, paint) {
     const indices = [];
     for (let i = 0; i < mesh.indices.length; i += 3) {
       const ids = [0, 1, 2].map(k => mesh.indices[i + k]), corners = ids.map(v => Array.from(mesh.positions.subarray(v * 3, v * 3 + 3))), [x, , z] = [0, 1, 2].map(axis => corners.reduce((sum, p) => sum + p[axis], 0) / 3);
-      if (tunnelAt(x, z)) face(inner, corners, PAINT, UP); else indices.push(...ids);
+      const tunnel = tunnelAt(x, z);
+      if (tunnel && Math.abs(corners.reduce((sum, p) => sum + p[1], 0) / 3 - roadSurfaceHeightAt(x, z)) < 0.5) face(inner, corners, PAINT, UP); else indices.push(...ids);
     }
     return { ...mesh, indices: Uint32Array.from(indices) };
   });
@@ -157,7 +188,7 @@ export function buildTunnels(edges, road, paint) {
       face(outer, [at(o0, y0, 0), at(o1, y0, 0), at(o1, y1, 0), at(o0, y1, 0)], color, front.map(v => -v));
       for (const [o, side] of [[o0, Math.sign(o0 - o1)], [o1, Math.sign(o1 - o0)]]) face(outer, [at(o, y0, 0), at(o, y0, DEEP), at(o, y1, DEEP), at(o, y1, 0)], color, [rx * side, 0, rz * side]);
     };
-    const { clear } = TUNNEL, blocks = 12;
+    const clear = tunnelClear(name), blocks = 12;
     block(-wide, -open, -1.2, clear, CONCRETE); block(open, wide, -1.2, clear, CONCRETE);
     for (let i = 0; i < blocks; i++) block(-wide + 2 * wide * i / blocks, -wide + 2 * wide * (i + 1) / blocks, clear, clear + 0.55, i % 2 ? BLACK : YELLOW);
     block(-wide, wide, clear + 0.55, clear + BEAM, CONCRETE);

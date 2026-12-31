@@ -2,8 +2,12 @@
 // slabs, Genting Grand's crown and the Chin Swee pagoda, all with one texture atlas.
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
+import { alongRoof as alongDeck, outsideRoof, ROOF_FOLDS, roofLevel as deckLevel } from '../../components/game/environment/roofDeck.ts';
+import { yardAt } from '../../components/game/environment/hotelDrive.ts';
+import { halfAt, resortFrame, roadLength } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
-import { openTunnels } from '../climb/tunnels.mjs';
+import { roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
+import { cut, openPieces, openTunnels, openWorkshopRoads } from '../climb/tunnels.mjs';
 
 export const linear = hex => [1, 3, 5].map(i => {
   const s = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -24,7 +28,7 @@ export function randomFrom(text) {
 
 // ---------------------------------------------------------------- atlas
 
-const ATLAS = 2048, PAD = 16;
+const ATLAS = 2048, ATLAS_HIGH = 2560, PAD = 16;
 /** Outer rectangles in the atlas. The usable tile is PAD smaller on every side. */
 const LAYOUT = {
   balcony: [0, 0, 512, 512], balconyTop: [512, 0, 512, 512], punched: [1024, 0, 512, 512], punchedTop: [1536, 0, 512, 512],
@@ -34,9 +38,10 @@ const LAYOUT = {
   shopUpper: [0, 1536, 512, 256], shopGround: [512, 1536, 512, 256], lobby: [1024, 1536, 512, 256], roof: [1536, 1536, 256, 256], clay: [1792, 1536, 256, 256],
   mallGround: [0, 1792, 512, 256], firstWorld: [512, 1792, 768, 128], grand: [1280, 1792, 512, 128], pagoda: [1792, 1792, 256, 256],
   band: [512, 1920, 256, 128], white: [768, 1920, 128, 128], tank: [896, 1920, 128, 128], zinc: [1024, 1920, 256, 128], glaze: [1280, 1920, 256, 128], plant: [1536, 1920, 256, 128],
+  suites: [0, 2048, 512, 512], hotelGlass: [512, 2048, 512, 256], hotelDoors: [1024, 2048, 512, 256], hotelName: [1536, 2048, 512, 128], stucco: [512, 2304, 256, 256], coffer: [768, 2304, 256, 256], curtains: [1024, 2304, 512, 256],
 };
 export const TILES = Object.fromEntries(Object.entries(LAYOUT).map(([name, [x, y, w, h]]) =>
-  [name, [(x + PAD) / ATLAS, (y + PAD) / ATLAS, (x + w - PAD) / ATLAS, (y + h - PAD) / ATLAS]]));
+  [name, [(x + PAD) / ATLAS, (y + PAD) / ATLAS_HIGH, (x + w - PAD) / ATLAS, (y + h - PAD) / ATLAS_HIGH]]));
 
 const rect = (x, y, w, h, fill, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;
 const CURTAINS = ['#d9d2c0', '#c9bfa8', '#b9b6ab', '#e4dfd2', '#a99f8c'];
@@ -181,6 +186,19 @@ for (const [name, text, ground, ink] of [['restoran', 'RESTORAN', '#a83228', '#f
 }
 for (const name of ['balcony', 'punched', 'ribbon']) ART[`${name}Top`] = { ...ART[name], clampY: true, ledges: [...ART[name].ledges, [0, 1, 330]] };
 
+// Highlands Hotel and the hotels beside it, after photos: near-square windows of green glass sunk in white walls, dark glass in groups of four, doors in arches of rose-brown brick, render, a ceiling with oval rings, and high windows with curtains.
+const suites = random => rect(0, 0, 480, 480, '#f1f2ee') + grid(4, 4, 120, 120, () => rect(18, 22, 84, 80, '#c3c7c4') + rect(18, 22, 84, 9, '#8d9391') + rect(24, 31, 72, 66, ['#6f8580', '#7c918b', '#64797a'][Math.floor(random() * 3)]) + rect(24, 31, 72, 24, '#94a8a2') + (random() < 0.4 ? rect(24, 31, 20 + random() * 16, 66, '#d5d6cb') : '') + rect(59, 31, 3, 66, '#e3e6e2') + rect(18, 97, 84, 6, '#fdfdfa') + rect(18, 103, 84, 3, '#b3b6b1'));
+const hotelGlass = random => rect(0, 0, 480, 224, '#1c2125') + grid(4, 1, 120, 224, () => rect(4, 4, 112, 216, '#262e34') + rect(4, 4, 112, 90, '#2f3a42') + `<path d="M${10 + random() * 30} 4h26l-34 216h-14z" fill="#3b4850" opacity=".55"/>` + rect(4, 150, 112, 4, '#14181b') + rect(4, 154, 112, 66, '#232a2f') + (random() < 0.5 ? rect(16, 168 + random() * 14, 60, 3, '#56605f') : '') + rect(0, 0, 4, 224, '#6f7278') + rect(116, 0, 4, 224, '#5d6066')) + rect(0, 0, 480, 4, '#6f7278') + rect(0, 220, 480, 4, '#84878d');
+const hotelDoors = random => rect(0, 0, 480, 224, '#a4705c') + Array.from({ length: 28 }, (_, r) => rect(0, r * 8, 480, 1.5, '#8a5a49') + Array.from({ length: 20 }, (_, c) => rect(c * 24 + r % 2 * 12, r * 8, 1.5, 8, '#8a5a49') + (random() < 0.3 ? rect(c * 24 + r % 2 * 12 + 1.5, r * 8 + 1.5, 22, 6.5, '#b88470') : '')).join('')).join('') + rect(0, 0, 480, 14, '#d9d2c6') + grid(3, 1, 160, 224, () => '<path d="M26 224V96q0-62 54-62t54 62v128z" fill="#d6c6b2"/><path d="M34 224V98q0-54 46-54t46 54v126z" fill="#23282a"/>' + '<path d="M40 98q0-48 40-48t40 48z" fill="#d9b678"/>' + [50, 65, 80, 95, 110].map(x => rect(x - 1, 48, 2, 50, '#4a3a2c')).join('') + rect(34, 98, 92, 5, '#5b4636') + rect(78, 103, 4, 121, '#6b5442') + rect(42, 112, 32, 104, '#39423f') + rect(86, 112, 32, 104, '#39423f') + rect(71, 160, 3, 22, '#d9b25e') + rect(86, 160, 3, 22, '#d9b25e') + rect(4, 70, 10, 18, '#f0dfae'));
+const stucco = () => rect(0, 0, 224, 224, '#f2f2ee') + rect(0, 111, 224, 1.5, '#d7d8d4') + rect(111, 0, 1.5, 224, '#dcddd9');
+const coffer = () => rect(0, 0, 224, 224, '#ecebe4') + rect(0, 0, 224, 5, '#c5c4bc') + rect(0, 0, 5, 224, '#c5c4bc') + [[92, 66, '#b9b9b2'], [86, 60, '#f7f6f0'], [70, 45, '#8f9a8c'], [64, 40, '#f3f2ea'], [44, 25, '#c4c3b9'], [40, 22, '#fffbe8']].map(([a, b, fill]) => `<ellipse cx="114" cy="114" rx="${a}" ry="${b}" fill="${fill}"/>`).join('');
+const curtains = random => rect(0, 0, 480, 224, '#7d7f86') + grid(4, 1, 120, 224, () => rect(5, 6, 110, 212, '#39444a') + Array.from({ length: 11 }, (_, i) => rect(5 + i * 10, 6, 10, 212, ['#cfc7b0', '#ddd6c2', '#bdb49c'][(i + Math.floor(random() * 2)) % 3])).join('') + (random() < 0.6 ? rect(48 + random() * 10, 6, 22, 212, '#2c363c') : '') + rect(5, 6, 110, 14, '#4b565b', 'opacity=".7"') + rect(5, 74, 110, 3, '#7d7f86'));
+Object.assign(ART, {
+  suites: { draw: suites, ledges: [106, 226, 346, 466].map(y => [y, 0.25, 34]) }, hotelGlass: { draw: hotelGlass, ledges: [], clampY: true, mottle: 0.05 }, hotelDoors: { draw: hotelDoors, ledges: [], clampY: true, mottle: 0.1 },
+  hotelName: { draw: () => lettering('HIGHLANDS HOTEL', 480, 96, '#f4f4f0', '#b98a2e', 20), ledges: [], clampY: true, mottle: 0.05 },
+  stucco: { draw: stucco, ledges: [[0, 0.08, 40]], clampY: true, mottle: 0.035 }, coffer: { draw: coffer, ledges: [], mottle: 0.06 }, curtains: { draw: curtains, ledges: [], clampY: true, mottle: 0.06 },
+});
+
 const smooth = t => t * t * (3 - 2 * t);
 /** Noise that repeats after `cells` grid steps. */
 function tileNoise(random, cells) {
@@ -215,7 +233,7 @@ async function drawTile(name, w, h) {
 }
 
 export async function buildAtlas() {
-  const atlas = Buffer.alloc(ATLAS * ATLAS * 3, 210);
+  const atlas = Buffer.alloc(ATLAS * ATLAS_HIGH * 3, 210);
   for (const [name, [left, top, width, height]] of Object.entries(LAYOUT)) {
     const w = width - PAD * 2, h = height - PAD * 2, pixels = await drawTile(name, w, h);
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
@@ -223,7 +241,7 @@ export async function buildAtlas() {
       pixels.copy(atlas, ((top + y) * ATLAS + left + x) * 3, (sy * w + sx) * 3, (sy * w + sx) * 3 + 3);
     }
   }
-  return sharp(atlas, { raw: { width: ATLAS, height: ATLAS, channels: 3 } }).webp({ quality: 84, effort: 5 }).toBuffer();
+  return sharp(atlas, { raw: { width: ATLAS, height: ATLAS_HIGH, channels: 3 } }).webp({ quality: 84, effort: 5 }).toBuffer();
 }
 
 // ---------------------------------------------------------------- geometry
@@ -325,6 +343,35 @@ export function makePrism({ name, outline, base, top, kind, plain = false }) {
   return { name, loop, base, top, height: top - base, area: Math.abs(areaOf(loop)), eaves: top, roof, kind, plain };
 }
 
+/** The low block of Highlands Hotel stands on the real road along its front. It is cut back to this line, in metres of `yardAt`; the first and last place lie outside it. Its map height is far too much: the real one ends at `top`. */
+export const HOTEL_FRONT = { name: 'building_9b74b550-5be4-4891-9465-810f34c1b566_part_1', top: 488.8, line: [[-40, -12.85], [95.8, -12.85], [107, -14.2], [117.5, -17.1], [124, -22], [127, -28], [131.6, -32.2], [146, -38.7], [156, -43.3], [162, -45.6], [167.8, -46], [174.5, -49.9], [190, -52]] };
+/** Low troughs with hedges before its wall, from left to right, in metres along the car park. */
+export const HOTEL_TROUGHS = [[155.2, 147.8], [146.2, 139.3], [137.7, 130.6]];
+/** The part of an outline behind a line that crosses it twice. */
+function setBack(loop, line) {
+  const front = line.map(([u, v]) => { const { x, z } = yardAt(u, v); return [x, z]; });
+  const cuts = edgesOf(loop).flatMap(({ a, d, length }, i) => edgesOf(front).slice(0, -1).flatMap((piece, k) => {
+    const [ex, ez] = piece.d, across = d[0] * ez - d[1] * ex, px = piece.a[0] - a[0], pz = piece.a[1] - a[1], s = (px * ez - pz * ex) / across, t = (px * d[1] - pz * d[0]) / across;
+    return s > 0 && s < length && t > 0 && t < piece.length ? [{ i, k, p: push(a, d, s) }] : [];
+  }));
+  if (cuts.length !== 2) throw new Error(`the front crosses the outline ${cuts.length} times`);
+  // Outlines run against the line along their front, so what lies behind it follows on its first place.
+  const [from, to] = cuts.sort((a, b) => a.k - b.k), behind = [];
+  for (let i = from.i; i !== to.i;) behind.push(loop[i = (i + 1) % loop.length]);
+  return [...behind, to.p, ...front.slice(from.k + 1, to.k + 1).reverse(), from.p];
+}
+/** An outline with other corners, in metres of `yardAt`: each cut names neighbours that go, and what comes in their place. */
+function recut(loop, cuts) {
+  const place = ([u, v]) => { const { x, z } = yardAt(u, v); return [x, z]; }, gap = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  for (const { gone, come } of cuts) {
+    const old = gone.map(place), stays = p => old.every(q => gap(p, q) > 0.2), first = loop.findIndex((p, i) => !stays(p) && stays(loop.at(i - 1))), turned = [...loop.slice(first), ...loop.slice(0, first)], rest = turned.slice(gone.length), added = come.map(place);
+    if (first < 0 || !rest.every(stays)) throw new Error('the outline has other corners');
+    if (gap(rest.at(-1), added[0]) > gap(rest.at(-1), added.at(-1))) added.reverse();
+    loop = [...rest, ...added];
+  }
+  return loop;
+}
+
 /** Ground height from the course terrain. */
 function groundReader(gltf, readPrimitive) {
   const node = gltf.nodes.find(n => n.name === 'Terrain'), size = 24, buckets = new Map();
@@ -362,24 +409,31 @@ const STYLES = {
   ribbon: { tile: 'ribbon', top: 'ribbonTop', bay: 4, floor: 3.6, ground: 'lobby', groundHeight: 5, relief: 'shade', cornice: 0.3 },
   carpark: { tile: 'carpark', top: 'carpark', bay: 4.2, floor: 3.2, ground: null, relief: 'deck', cornice: 0 },
   staff: { tile: 'staff', top: 'staff', bay: 3.4, floor: 3.1, ground: null, relief: null, cornice: 0.45 },
+  suites: { tile: 'suites', top: 'suites', bay: 3.5, floor: 3.1, ground: null, relief: null, cornice: 0.35 },
   mall: { tile: 'mall', top: 'mall', bay: 4, floor: 4, ground: 'mallGround', groundHeight: 5.5, relief: 'pilaster', cornice: 0.6 },
   shop: { tile: 'shopUpper', top: 'shopUpper', bay: 4.6, floor: 3.4, columns: 3, rows: 1, ground: 'shopGround', groundHeight: 3.8, relief: null, cornice: 0.8 },
 };
 const TINTS = {
   balcony: ['#ffffff', '#fff3da', '#f6e6da', '#eef3ea'], punched: ['#ffeec4', '#fff8ea', '#f8dcbe', '#f3e0d6'], ribbon: ['#fffdf4', '#f4ecd8', '#eef0ee'], carpark: ['#f0f0e6', '#e0ddd0'],
-  staff: ['#fff3d6', '#f3dcc0', '#e4ecdf', '#ffffff'], mall: ['#fff0d8', '#f6dcbc', '#ffffff', '#f4e6d4'], shop: ['#ffffff', '#fbe3bd', '#d8e8df', '#f7d8cb'],
+  suites: ['#ffffff'], staff: ['#fff3d6', '#f3dcc0', '#e4ecdf', '#ffffff'], mall: ['#fff0d8', '#f6dcbc', '#ffffff', '#f4e6d4'], shop: ['#ffffff', '#fbe3bd', '#d8e8df', '#f7d8cb'],
 };
 const ACCENTS = ['#b5533a', '#d09a3c', '#4c8096', '#7f9a58', '#9c4b45', '#e9dcc0'];
 
 // Colours of the blocks around the car park, read by eye from a photo of the resort.
 const LOOKS = {
+  // Highlands Hotel and Genting Grand are white, and their low fronts have grey trim.
+  'building_9b74b550-5be4-4891-9465-810f34c1b566_part_0': { kind: 'suites', tint: '#fbfcf8', trim: '#a3a5aa', roof: '#b9bbb8' },
+  'building_9b74b550-5be4-4891-9465-810f34c1b566_part_1': { kind: 'mall', tint: '#f4f4f0', accent: '#9b9ca3', roof: '#a9aba9' },
+  'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_2': { kind: 'ribbon', tint: '#fbfcf8', trim: '#a3a5aa', roof: '#b9bbb8' },
+  'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_4': { kind: 'suites', tint: '#fbfcf8', trim: '#a3a5aa', roof: '#b9bbb8' },
+  'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_5': { kind: 'suites', tint: '#fbfcf8', trim: '#a3a5aa', roof: '#b9bbb8' },
   // White hotel with red pillars, green slabs and a green roof.
   building_136: { kind: 'balcony', tint: '#fbfaf4', accent: '#b23a34', slab: '#2f7f5c', trim: '#25805a', roof: '#4f8a68' },
   // The low block in front of it: red pillars, ochre slabs, a dark mossy roof.
   building_246: { kind: 'balcony', tint: '#fbf8ee', accent: '#b04a3c', slab: '#c09a58', trim: '#b89252', roof: '#4d6654' },
   // Cream hotel with grey-blue slabs and roof edge.
   building_114: { kind: 'balcony', tint: '#ffedb8', accent: '#f2dca4', slab: '#8fb0cc', trim: '#7f9fc4', roof: '#d3d6d2' },
-  building_148: { kind: 'carpark', tint: '#f6f6ee', roof: '#8b8e8e' },
+  building_148: { kind: 'carpark', tint: '#f6f6ee', accent: '#dedcd2', roof: '#8b8e8e' },
   'building_28bb2579-b629-4a9c-b481-9c46b980cc40_part_1': { kind: 'mall', tint: '#f7f5ee', accent: '#e9e3d2', roof: '#eef0ee' },
   // The bridge to the other hotels.
   building_51: { kind: 'mall', tint: '#4f9ed8', accent: '#d8343a', roof: '#2f86d8' },
@@ -482,10 +536,12 @@ export function hippedRoof(out, loop, eaves, ridge, overhang, tile, color) {
 }
 
 /** The visible walls of a building: tiled storeys, a ground floor, a stained foundation and shallow relief. */
-export function walls(out, prism, kind, { ground, covered, flush, random, tint, look = {}, top = prism.top }) {
+export function walls(out, prism, kind, { ground, covered, flush, random, tint, look = {}, top: roofTop = prism.top }) {
   const style = prism.plain ? { ...STYLES[kind], relief: null, cornice: 0 } : STYLES[kind], { columns = 4, rows = 4 } = style, seed = random() * 9, drawn = ACCENTS[Math.floor(random() * ACCENTS.length)], accent = linear(look.accent ?? drawn);
   const longest = Math.max(...edgesOf(prism.loop).map(e => e.length)), painted = random() < 0.45 || Boolean(look.accent);
   for (const edge of edgesOf(prism.loop)) {
+    if (prism.skip?.(edge)) continue;
+    const top = prism.level ? Math.max(prism.level(edge.a), prism.level(edge.b)) : roofTop, bare = prism.bare?.(edge);
     const { a, b, n, length } = edge, probes = Math.max(2, Math.ceil(length / 5)),
       samples = Array.from({ length: probes + 1 }, (_, i) => ground(push(along(a, b, i / probes), n, 0.4)));
     const low = Math.min(...samples), high = Math.max(...samples);
@@ -543,7 +599,7 @@ export function walls(out, prism, kind, { ground, covered, flush, random, tint, 
         if (isCore(i)) { wall(p, q, y0, y1, part('gable', 1, 4, 0, 0, 1, count), look.accent ? color : corner => mix(color(corner), accent, 0.35)); continue; }
         wall(p, q, y0, y1, part(done ? style.tile : style.top, columns, rows, shift, 0, wide, count, flip));
       }
-      if (gable || length < 9 || isCore(i)) continue;
+      if (gable || length < 9 || isCore(i) || bare) continue;
       const sill = look.slab ? weather(linear(look.slab), Math.max(low, prism.base), top, seed) : color, end = !i || i + wide >= bays || isCore(i - columns) || isCore(i + columns);
       if (style.relief === 'balcony' || style.relief === 'deck' || style.relief === 'shade') {
         const [depth, from, to] = { balcony: [1.15, 0, 0.27], deck: [0.45, 0, 0.42], shade: [0.75, 0.73, 0.79] }[style.relief];
@@ -568,6 +624,181 @@ export function walls(out, prism, kind, { ground, covered, flush, random, tint, 
         }
       }
     }
+  }
+}
+
+/**
+ * The low front of Highlands Hotel along the road, after the user's photos of it. From left to right as one faces it: a grey duct in the corner beside Genting Grand,
+ * an arcade before a white wall, a wide arch to drive in, a porch under a gable with the name, and large windows behind a fence of grey slats. Two bands of white and a row of dark windows run above all of them.
+ * Places are metres along the car park (`u`, which grows to the left here) and metres `o` out from the wall.
+ */
+const FRONT = { from: 161.5, columns: [156, 147, 138.5, 129.8], arch: [129.8, 119.6], porch: [[120.5, -16.2], [99.5, -11.9]], open: [129.8, 99.5], deep: 5, low: -13.5 };
+const HOTEL_WHITE = linear('#fffefa'), HOTEL_GREY = linear('#b5b5b3'), HOTEL_DARK = linear('#a2a2a1'), HOTEL_FLOOR = linear('#a9a7a0');
+/** A place of the front, `o` metres out from its wall. */
+export const hotelFrontAt = (() => {
+  const line = HOTEL_FRONT.line, normal = line.slice(1).map(([u, v], i) => { const du = u - line[i][0], dv = v - line[i][1], long = Math.hypot(du, dv); return [-dv / long, du / long]; });
+  // Corners are mitred, so that what runs along the front has no gaps there.
+  const corner = line.map((_, i) => { const a = normal[Math.max(0, i - 1)], b = normal[Math.min(normal.length - 1, i)], k = 1 + a[0] * b[0] + a[1] * b[1]; return [(a[0] + b[0]) / k, (a[1] + b[1]) / k]; });
+  return (u, o = 0) => {
+    const i = clamp(line.findIndex(p => p[0] > u) - 1, 0, line.length - 2), t = (u - line[i][0]) / (line[i + 1][0] - line[i][0]), { x, z } = yardAt(...[0, 1].map(k => line[i][k] + (line[i + 1][k] - line[i][k]) * t + (corner[i][k] + (corner[i + 1][k] - corner[i][k]) * t) * o));
+    return [x, z];
+  };
+})();
+/** Whether an edge of its outline lies along that front. */
+const isHotelFront = ({ a, b }) => { const p = along(a, b, 0.5); return [a, b, p].every(q => HOTEL_FRONT.line.slice(1).some((to, i) => { const [m, n] = [HOTEL_FRONT.line[i], to].map(([u, v]) => { const { x, z } = yardAt(u, v); return [x, z]; }), long = Math.hypot(n[0] - m[0], n[1] - m[1]), dx = q[0] - m[0], dz = q[1] - m[1], s = (dx * (n[0] - m[0]) + dz * (n[1] - m[1])) / long; return s > -0.1 && s < long + 0.1 && Math.abs(dx * (n[1] - m[1]) - dz * (n[0] - m[0])) / long < 0.1; })); };
+
+function hotelFront(out, prism) {
+  const TOP = prism.top, { from, columns, arch, porch, open, deep, low } = FRONT, W = HOTEL_WHITE, G = HOTEL_GREY, D = HOTEL_DARK, line = HOTEL_FRONT.line;
+  const spot = (u, o, y) => at(hotelFrontAt(u, o), y), level = (u, o = 0) => roadSurfaceHeightAt(...hotelFrontAt(u, Math.max(o, 2.6))) + 0.12;
+  /** A face that looks a given way, whatever the order of its corners. */
+  const face = (corners, uv, color, way) => {
+    const [a, b, c, d] = corners, p = c.map((v, i) => v - a[i]), q = d.map((v, i) => v - b[i]), n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    if (n[0] * way[0] + n[1] * way[1] + n[2] * way[2] >= 0) out.quad(corners, uv, color); else out.quad([b, a, d, c], [uv[2], uv[1], uv[0], uv[3]], color);
+  };
+  const UPWARD = [0, 1, 0], DOWNWARD = [0, -1, 0], outward = u => { const [a, b] = [hotelFrontAt(u, 0), hotelFrontAt(u, 1)]; return [b[0] - a[0], 0, b[1] - a[1]]; };
+  /** Render, in the part of its tile that a face of this size covers. */
+  const render = (long, tall, seed = 0) => { const wide = clamp(long / 6, 0.04, 1), high = clamp(tall / 6, 0.04, 1), shift = (Math.sin(seed * 12.9) * 0.5 + 0.5); return part('stucco', 1, 1, (1 - wide) * shift, (1 - high) * (1 - shift), wide, high); };
+  /** Pieces from left to right between two places, broken where the front turns. */
+  const pieces = (left, right, size) => { const stops = [left, ...line.map(p => p[0]).filter(u => u < left - 0.01 && u > right + 0.01).reverse(), right]; return stops.slice(1).flatMap((b, i) => { const a = stops[i], n = Math.max(1, Math.round((a - b) / size)); return Array.from({ length: n }, (_, k) => [a + (b - a) * k / n, a + (b - a) * (k + 1) / n]); }); };
+  const heightOf = (y, u) => typeof y === 'function' ? y(u) : y;
+  /** A band along the front from [out, height] to [out, height]. */
+  const strip = (left, right, [o0, y0], [o1, y1], color, { size = 5, tile, way } = {}) => pieces(left, right, size).forEach(([a, b], i) => {
+    const corners = [spot(a, o0, heightOf(y0, a)), spot(b, o0, heightOf(y0, b)), spot(b, o1, heightOf(y1, b)), spot(a, o1, heightOf(y1, a))];
+    face(corners, tile ? tile(i) : render(a - b, Math.hypot(o1 - o0, heightOf(y1, a) - heightOf(y0, a)), a), color, way ?? outward((a + b) / 2));
+  });
+  /** A block on the front, with its top, underside and ends. */
+  const block = (left, right, o0, o1, y0, y1, color) => {
+    strip(left, right, [o1, y0], [o1, y1], color);
+    strip(left, right, [o0, y1], [o1, y1], color.map(v => v * 0.9), { way: UPWARD }); strip(left, right, [o0, y0], [o1, y0], color.map(v => v * 0.55), { way: DOWNWARD });
+    for (const [u, sign] of [[left, 1], [right, -1]]) { const [p, q] = [hotelFrontAt(u + 0.1, o1), hotelFrontAt(u - 0.1, o1)], bottom = heightOf(y0, u); face([spot(u, o0, bottom), spot(u, o1, bottom), spot(u, o1, heightOf(y1, u)), spot(u, o0, heightOf(y1, u))], render(o1 - o0, heightOf(y1, u) - bottom, u), color.map(v => v * 0.8), [(p[0] - q[0]) * sign, 0, (p[1] - q[1]) * sign]); }
+  };
+  const column = (p, y0, y1, r = 0.48) => ring(out, p, 14, 0, [[r * 1.3, y0], [r * 1.3, y0 + 0.9], [r, y0 + 1], [r, y1 - 0.6], [r * 1.25, y1 - 0.45], [r * 1.25, y1]], render(3, 6, p[0]), G);
+  /** Wall over a segmental arch, and the underside of it back to `o1`. */
+  const arched = (left, right, o0, o1, spring, crown, top, color) => {
+    const N = 12, y = t => spring + (crown - spring) * (1 - (t * 2 - 1) ** 2);
+    for (let k = 0; k < N; k++) {
+      const [s, t] = [k / N, (k + 1) / N], [a, b] = [left + (right - left) * s, left + (right - left) * t];
+      face([spot(a, o0, y(s)), spot(b, o0, y(t)), spot(b, o0, top), spot(a, o0, top)], render(a - b, top - y(s), k), color, outward(a));
+      face([spot(a, o1, y(s)), spot(b, o1, y(t)), spot(b, o0, y(t)), spot(a, o0, y(s))], render(a - b, o0 - o1, k), color.map(v => v * 0.7), DOWNWARD);
+    }
+  };
+  const glassy = (tile, count) => i => part(tile, 4, 1, count === 4 ? 0 : i * count % 4, 0, count, 1), DARK = [1, 1, 1];
+
+  // ---- above, from the arches to the roof
+  const ALL = [line.at(-1)[0] - 5.2, low];
+  strip(...ALL, [0.35, 476], [0.35, 476.7], W); strip(...ALL, [0, 476], [0.35, 476], W.map(v => v * 0.55), { way: DOWNWARD });
+  block(...ALL, 0, 0.5, 476.7, 476.95, G);
+  strip(...ALL, [0, 476.95], [0, 479.2], W);
+  block(...ALL, 0, 0.3, 479.2, 479.5, G);
+  strip(...ALL, [-0.14, 479.5], [-0.14, 483], DARK, { size: 7.4, tile: glassy('hotelGlass', 4) });
+  strip(...ALL, [-0.14, 479.5], [0, 479.5], G, { way: UPWARD }); strip(...ALL, [-0.14, 483], [0, 483], D, { way: DOWNWARD });
+  strip(...ALL, [0, 483], [0, 485], G);
+  block(...ALL, 0, 0.55, 485, 485.4, D);
+  strip(...ALL, [0, 485.4], [0, 487.7], W);
+  block(...ALL, 0, 0.5, 487.7, 488.15, G);
+  strip(...ALL, [0.15, 488.15], [0.15, TOP + 0.35], G); strip(...ALL, [0.15, TOP + 0.35], [-0.2, TOP + 0.35], G, { way: UPWARD });
+  strip(...ALL, [-0.2, TOP], [-0.2, TOP + 0.35], G, { way: outward(60).map(v => -v) });
+  const piers = [];
+  for (let u = 152; u > low; u -= 8.65) piers.push(u);
+  for (const u of piers) {
+    block(u + 0.42, u - 0.42, -0.14, 0.08, 476.95, 487.7, G);
+    if (u - 8.65 > low) block(u - 4.325 + 0.09, u - 4.325 - 0.09, -0.14, 0, 479.5, 483, G);
+  }
+  // A thin rail along the edge of the roof.
+  for (const y of [TOP + 0.7, TOP + 1.05]) strip(...ALL, [0, y], [0, y + 0.06], D);
+  for (const [a] of pieces(...ALL, 2.6)) block(a, a - 0.07, -0.05, 0.02, TOP + 0.3, TOP + 1.1, D);
+
+  // ---- the duct in the corner beside Genting Grand
+  for (const [k, y0, y1] of [[0, 477.6, TOP + 0.6], [0.35, 476.2, 477.6]]) block(160.6 + k, 157.9 - k, 0, 1.15 + k, y0, y1, G);
+  for (let y = 478.6; y < TOP; y += 1.5) block(160.7, 157.8, 0, 1.24, y, y + 0.12, D);
+
+  // ---- the arcade: columns with arches before a white wall with a row of dark windows
+  const wall = -0.9, foot = u => level(u) - 1.2;
+  strip(ALL[0], open[0], [wall, foot], [wall, 471.9], W); strip(ALL[0], open[0], [wall, 474.7], [wall, 476], W.map(v => v * 0.85)); block(ALL[0], open[0], wall, wall + 0.12, 471.9, 472.15, G);
+  strip(ALL[0], open[0], [wall, 472.15], [wall, 474.7], DARK, { size: 4.2, tile: glassy('hotelGlass', 2) });
+  strip(ALL[0], open[0], [wall, 476], [0.35, 476], W.map(v => v * 0.6), { way: DOWNWARD });
+  strip(ALL[0], open[0], [wall, u => level(u)], [1, u => level(u)], HOTEL_FLOOR, { way: UPWARD }); strip(ALL[0], open[0], [1, foot], [1, u => level(u)], HOTEL_FLOOR);
+  // Dark shop windows below in the middle bay and beside it, and a vent.
+  strip(146.2, 139.2, [wall + 0.04, u => level(u) + 0.7], [wall + 0.04, 470.6], DARK, { size: 3.5, tile: glassy('hotelGlass', 2) }); strip(137.6, 131, [wall + 0.04, u => level(u) + 0.9], [wall + 0.04, 470.6], DARK, { size: 3.3, tile: glassy('hotelGlass', 2) });
+  block(154.6, 151, wall, wall + 0.05, 469.4, 469.75, D.map(v => v * 0.35));
+  const ends = [from, ...columns];
+  for (const u of columns) { column(hotelFrontAt(u, 0.15), level(u) - 0.6, 474.6); block(u + 0.55, u - 0.55, -0.35, 0.62, 474.6, 476.7, D); }
+  for (let i = 1; i < ends.length; i++) arched(ends[i - 1] - 0.55, ends[i] + 0.55, 0.3, wall, 474.6, 475.75, 476.01, W);
+  // Low troughs for hedges between the columns.
+  for (const [a, b] of HOTEL_TROUGHS) block(a, b, 0.15, 1.15, foot, u => level(u) + 0.38, HOTEL_FLOOR);
+
+  // ---- the room behind the wide arch and the porch: a coffered ceiling, and doors of rose-brown brick
+  const [left, right] = open, ceiling = 475.7;
+  strip(left, right, [-deep, u => level(u) - 0.3], [-deep, 471.6], DARK, { size: 8, tile: () => whole('hotelDoors') }); strip(left, right, [-deep, 471.6], [-deep, ceiling], DARK, { size: 5, tile: glassy('hotelGlass', 2) });
+  strip(left, right, [-deep, u => level(u)], [1, u => level(u)], HOTEL_FLOOR, { way: UPWARD }); strip(left, right, [1, foot], [1, u => level(u)], HOTEL_FLOOR);
+  strip(left, right, [-deep, ceiling], [0.35, ceiling], W.map(v => v * 0.8), { size: 5.6, tile: () => whole('coffer'), way: DOWNWARD });
+  strip(left, right, [0.35, ceiling], [0.35, 476.01], W);
+  for (const [u, sign] of [[left, -1], [right, 1]]) { const [p, q] = [hotelFrontAt(u + 0.1), hotelFrontAt(u - 0.1)]; face([spot(u, -deep, foot(u)), spot(u, 0.35, foot(u)), spot(u, 0.35, 476), spot(u, -deep, 476)], render(5, 6, u), W.map(v => v * 0.75), [(p[0] - q[0]) * sign, 0, (p[1] - q[1]) * sign]); }
+  arched(arch[0] - 0.55, arch[1] + 0.4, 0.36, -0.6, 472.9, 475.6, 476.01, W);
+
+  // ---- the porch: a straight front before the bend, on pairs of columns
+  const [l, r] = porch.map(p => { const { x, z } = yardAt(...p); return [x, z]; }), wide = Math.hypot(r[0] - l[0], r[1] - l[1]), d = [(r[0] - l[0]) / wide, (r[1] - l[1]) / wide], n = [-d[1], d[0]], N = [n[0], 0, n[1]], q = (s, o, y) => at(push(push(l, d, s), n, o), y);
+  const slab = (s0, s1, o0, o1, y0, y1, color) => {
+    for (let k = 0, count = Math.max(1, Math.round((s1 - s0) / 5)); k < count; k++) { const [a, b] = [k, k + 1].map(i => s0 + (s1 - s0) * i / count); face([q(a, o1, y0), q(b, o1, y0), q(b, o1, y1), q(a, o1, y1)], render(b - a, y1 - y0, a), color, N); face([q(a, o0, y1), q(b, o0, y1), q(b, o1, y1), q(a, o1, y1)], render(b - a, o1 - o0, a), color.map(v => v * 0.9), UPWARD); face([q(a, o0, y0), q(b, o0, y0), q(b, o1, y0), q(a, o1, y0)], render(b - a, o1 - o0, a), color.map(v => v * 0.55), DOWNWARD); }
+    for (const [s, sign] of [[s0, -1], [s1, 1]]) face([q(s, o0, y0), q(s, o1, y0), q(s, o1, y1), q(s, o0, y1)], render(o1 - o0, y1 - y0, s), color.map(v => v * 0.8), [d[0] * sign, 0, d[1] * sign]);
+  };
+  const BACK = -4, stand = Array.from({ length: 5 }, (_, i) => 0.8 + (wide - 1.6) * i / 4);
+  const under = s => roadSurfaceHeightAt(...push(push(l, d, s), n, 1)) + 0.12;
+  for (const s of stand) { column(push(push(l, d, s), n, -1), under(s) - 0.6, 473.9, 0.42); slab(s - 0.58, s + 0.58, -1.6, -0.35, 473.9, 474.4, G); }
+  for (const s of [0.8, wide - 0.8]) column(push(push(l, d, s), n, -3), under(s) - 0.6, 475, 0.46);
+  const STEPS = 10;
+  for (let i = 1; i < stand.length; i++) {
+    const [a, b] = [stand[i - 1] + 0.62, stand[i] - 0.62], y = t => 474.4 + 0.72 * (1 - (t * 2 - 1) ** 2);
+    if (b - a < 1) { slab(a, b, -1.5, -0.4, 473.9, 475.6, W); continue; }
+    for (let k = 0; k < STEPS; k++) { const [s, t] = [k / STEPS, (k + 1) / STEPS], [m0, m1] = [a + (b - a) * s, a + (b - a) * t]; face([q(m0, -0.4, y(s)), q(m1, -0.4, y(t)), q(m1, -0.4, 475.6), q(m0, -0.4, 475.6)], render(m1 - m0, 1, k), W, N); face([q(m0, -1.5, y(s)), q(m1, -1.5, y(t)), q(m1, -0.4, y(t)), q(m0, -0.4, y(s))], render(m1 - m0, 1.1, k), W.map(v => v * 0.65), DOWNWARD); }
+  }
+  for (const s of stand) slab(s - 0.62, s + 0.62, -1.5, -0.4, 474.4, 475.6, W);
+  slab(-0.2, wide + 0.2, BACK, 0.05, 475.6, 476, G); slab(0, wide, BACK, -0.15, 476, 478.3, W); slab(-0.35, wide + 0.35, BACK, 0.2, 478.3, 478.9, G);
+  // The name in gold.
+  { const long = 11.4, tall = long * 96 / 480; face([q((wide - long) / 2, -0.1, 477.15 - tall / 2), q((wide + long) / 2, -0.1, 477.15 - tall / 2), q((wide + long) / 2, -0.1, 477.15 + tall / 2), q((wide - long) / 2, -0.1, 477.15 + tall / 2)], whole('hotelName'), [1, 1, 1], N); }
+  // The gable: white between two thick grey rafters, which hang over it.
+  const eave = 478.9, peak = 484.2, half = wide / 2 + 0.35, rise = (peak - eave) / half, THICK = 0.85, over = (s, more = 0) => eave + (half - Math.abs(s - wide / 2)) * rise + more, PIECES = 8;
+  for (let k = 0; k < PIECES; k++) {
+    const [a, b] = [k, k + 1].map(i => -0.35 + half * 2 * i / PIECES), way = k < PIECES / 2 ? -1 : 1, slope = [d[0] * way * rise, 1, d[1] * way * rise];
+    face([q(a, -0.2, eave), q(b, -0.2, eave), q(b, -0.2, over(b)), q(a, -0.2, over(a))], render(b - a, 5, k), W, N);
+    face([q(a, 0.25, Math.max(eave, over(a, -THICK))), q(b, 0.25, Math.max(eave, over(b, -THICK))), q(b, 0.25, over(b, 0.25)), q(a, 0.25, over(a, 0.25))], render(b - a, 1.5, k), G, N);
+    face([q(a, -0.2, Math.max(eave, over(a, -THICK))), q(b, -0.2, Math.max(eave, over(b, -THICK))), q(b, 0.25, Math.max(eave, over(b, -THICK))), q(a, 0.25, Math.max(eave, over(a, -THICK)))], render(b - a, 0.5, k), D.map(v => v * 0.6), slope.map(v => -v));
+    face([q(a, 0.25, over(a, 0.25)), q(b, 0.25, over(b, 0.25)), q(b, BACK - 2, over(b, 0.25)), q(a, BACK - 2, over(a, 0.25))], render(b - a, 5, k), D, slope);
+  }
+
+  // ---- large windows with curtains to the right of the porch, behind a fence of upright grey slats
+  const [start, end] = [open[1], low];
+  strip(start, end, [0, u => Math.min(level(u) - 1.5, 463)], [0, 468.2], W); strip(start, end, [0, 472], [0, 476], W); block(start, end, 0, 0.2, 473.4, 473.7, G);
+  strip(start, end, [-0.3, 468.2], [-0.3, 472], DARK, { size: 8.65, tile: glassy('curtains', 4) }); strip(start, end, [-0.3, 468.2], [0, 468.2], G, { way: UPWARD }); strip(start, end, [-0.3, 472], [0, 472], D.map(v => v * 0.6), { way: DOWNWARD });
+  for (const u of piers) if (u < start - 1) { block(u + 0.75, u - 0.75, -0.3, 0.12, u2 => level(u2) - 1, 476, W); column(hotelFrontAt(u, 0.45), level(u) - 0.8, 475.2, 0.42); block(u + 0.5, u - 0.5, 0, 1, 475.2, 476.7, D); }
+  const fence = [start - 2, 1], y0 = u => level(u) - 0.5, y1 = u => level(u) + 1.75;
+  for (let u = fence[0]; u > fence[1]; u -= 0.42) block(u, u - 0.2, 1.02, 1.2, y0, y1, G);
+  strip(...fence, [1, y0], [1, y1], D.map(v => v * 0.55), { size: 3 });
+}
+
+/** The projecting grey cornice and shallow pediment above the Highlands Hotel window grid. */
+function highlandsTowerTrim(out, prism) {
+  const yard = yardAt(113, 20), edges = edgesOf(prism.loop);
+  const front = edges.filter(({ a, n, length }) => length > 65 && (yard.x - a[0]) * n[0] + (yard.z - a[1]) * n[1] > 0)
+    .sort((a, b) => b.length - a.length)[0];
+  if (!front) return;
+  const { a, d, n, length } = front, { top } = prism;
+  const point = (s, o, y) => at(push(push(a, d, s), n, o), y);
+  const grey = linear('#b4b4b3'), white = HOTEL_WHITE, glass = whole('hotelGlass');
+  for (let i = 0, count = Math.ceil(length / 12); i < count; i++) {
+    const from = length * i / count, to = length * (i + 1) / count;
+    out.quad([point(from, 0.12, top - 1.35), point(to, 0.12, top - 1.35), point(to, 0.12, top - 0.55), point(from, 0.12, top - 0.55)], whole('white'), grey);
+  }
+  const middle = length * 0.52, half = Math.min(12, length / 9), base = top - 3.1;
+  for (const side of [-1, 1]) {
+    const [from, to] = [middle + side * half, middle].sort((a, b) => a - b);
+    const rise = s => top - 0.25 - Math.abs(middle - s) * 2.8 / half;
+    out.quad([point(from, 0.16, base), point(to, 0.16, base), point(to, 0.16, rise(to)), point(from, 0.16, rise(from))], whole('white'), white);
+    out.quad([point(from, 0.32, rise(from) - 0.35), point(to, 0.32, rise(to) - 0.35), point(to, 0.32, rise(to) + 0.2), point(from, 0.32, rise(from) + 0.2)], whole('white'), grey);
+  }
+  for (const share of [0.33, 0.71]) {
+    const [from, to] = [length * share - 1.45, length * share + 1.45];
+    out.quad([point(from, 0.06, top - 12.5), point(to, 0.06, top - 12.5), point(to, 0.06, top - 1.6), point(from, 0.06, top - 1.6)], glass, linear('#c3c6c0'));
   }
 }
 
@@ -604,6 +835,7 @@ function rooftop(out, prism, tint, random) {
 }
 
 export function building(prism, context) {
+  if (prism.name === CARPARK_DECK.name) return roofCarpark(prism, context);
   const random = randomFrom(prism.name), out = new Geometry(), look = lookOf(prism.name), kind = prism.name === TEMPLE ? 'temple' : look.kind ?? styleOf(prism, random);
   if (prism.name === ARENA) { arena(out, prism, context); return out.data(prism.name); }
   if (kind === 'temple') templeHall(out, prism, context, random);
@@ -621,16 +853,19 @@ export function building(prism, context) {
   } else {
     const drawn = TINTS[kind][Math.floor(random() * TINTS[kind].length)], tint = linear(look.tint ?? drawn), four = prism.loop.length === 4, pitched = kind === 'shop' && four && prism.area < 420;
     const eaves = pitched ? prism.top - Math.min(2, prism.height * 0.2) : prism.top;
-    walls(out, prism, kind, { ...context, random, tint, look, top: eaves });
-    if (pitched) hippedRoof(out, prism.loop, eaves, prism.top, 1, 'clay', linear(['#a5563a', '#8f4a36', '#7b5a48'][Math.floor(random() * 3)]));
+    const isHotel = prism.name === HOTEL_FRONT.name;
+    walls(out, isHotel ? { ...prism, skip: isHotelFront } : prism, kind, { ...context, random, tint, look, top: eaves });
+    if (isHotel) { mappedRoof(out, prism, prism.top, linear(look.roof)); hotelFront(out, prism); }
+    else if (pitched) hippedRoof(out, prism.loop, eaves, prism.top, 1, 'clay', linear(['#a5563a', '#8f4a36', '#7b5a48'][Math.floor(random() * 3)]));
     else {
       const color = weather(tint, prism.base, prism.top + 40, 1);
       mappedRoof(out, prism, prism.top, linear(look.roof ?? '#c4c6ba'));
       parapet(out, prism.loop, prism.top, STYLES[kind].cornice ? 1.2 : 0.9, prism.plain ? 0 : STYLES[kind].cornice, look.trim ? () => linear(look.trim) : color);
-      if (prism.name === CARPARK_DECK.name) parkedCars(out, prism, random);
-      else if (prism.area > 130 && prism.height > 13 && prism.name !== GRAND_DRUM && !prism.plain) rooftop(out, prism, tint, random);
+      if (prism.area > 130 && prism.height > 13 && prism.name !== GRAND_DRUM && !prism.plain) rooftop(out, prism, tint, random);
     }
   }
+  if (prism.name === HOTEL_MOUTH.name) hotelMouth(out, prism);
+  if (prism.name === 'building_9b74b550-5be4-4891-9465-810f34c1b566_part_0') highlandsTowerTrim(out, prism);
   return out.data(prism.name);
 }
 
@@ -767,57 +1002,292 @@ function arena(out, prism, { ground }) {
   }
 }
 
-/** The map has eight storeys here, some below the ground; the source stands twice as high over it as in photos. */
-export const CARPARK_DECK = { name: 'building_148', top: 485 };
-const CAR_COLORS = ['#e8e9e8', '#c9ccce', '#e8e9e8', '#a9adb0', '#2a2d30', '#3b4046', '#a02a28', '#7d8388', '#5c1f22', '#30465c'];
-/** Bays, cars and stair huts on the top deck. */
-function parkedCars(out, prism, random) {
-  const { loop, top } = prism, main = edgesOf(loop).reduce((a, b) => b.length > a.length ? b : a), { a: origin, d } = main, n = [-main.n[0], -main.n[1]], place = (s, t) => push(push(origin, d, s), n, t);
-  const free = (p, r) => Array.from({ length: 8 }, (_, i) => polar(...p, r, i * Math.PI / 4)).every(q => inside(q, loop)), huts = [], line = linear('#dcdcd4');
-  for (const [s, t] of [[-20, 24], [32, 12], [55, 45], [12, 60], [-35, 50]]) {
-    const p = place(s, t);
-    if (!free(p, 7)) continue;
-    huts.push(p);
-    box(out, p, d, [7, 4.5, 3.2], top, 'white', linear('#f1e6c8'));
-    const corner = (x, y) => push(push(p, d, x * 3.5), n, y * 2.25), four = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
-    hippedRoof(out, areaOf(four) > 0 ? four.reverse() : four, top + 3.2, top + 5.2, 0.7, 'clay', linear('#b4543c'));
+/**
+ * The car park behind the garden. The map has eight storeys here, some below the ground; its roof is the deck that both ways in lead onto, so it lies at their height.
+ * `cuts` are the corners that gave way to those roads, in metres of `yardAt`; `slope` is where the deck rises from the one to the other, in metres along the line between them.
+ */
+export const CARPARK_DECK = {
+  name: 'building_148', slope: ROOF_FOLDS,
+  cuts: [
+    { gone: [[52.21, 71.75], [44.74, 51.5], [29.56, 56.47], [35.34, 76.71]], come: [[52.9, 74.55], [40, 78.6]] },
+    { gone: [[132.78, 119.37], [126.56, 102.91]], come: [[110.5, 131.55], [102.5, 118.75]] },
+  ],
+};
+/** Where a way in meets the deck: the last place of its road, the way it runs, the way to its right, and its width to the left and right of that. */
+const deckEnds = ['roofWest', 'roofEast'].map(name => { const s = roadLength(name), { x, z, tx, tz } = resortFrame(name, s); return { p: [x, z], t: [tx, tz], r: [-tz, tx], half: [halfAt(name, s, 1), halfAt(name, s, -1)], y: roadSurfaceHeightAt(x, z) }; });
+export { deckLevel };
+/** Cuts what was added to `out` since triangle `first` into pieces: `parts` makes of the corners of a face, each with its normal, place in the tile and colour behind its place, any number of polygons. */
+function recutFaces(out, first, parts) {
+  const old = out.indices.splice(first), corner = v => [...out.positions.slice(v * 3, v * 3 + 3), ...out.normals.slice(v * 3, v * 3 + 3), ...out.uvs.slice(v * 2, v * 2 + 2), ...out.colors.slice(v * 3, v * 3 + 3)];
+  for (let t = 0; t < old.length; t += 3) for (const polygon of parts([0, 1, 2].map(k => corner(old[t + k])))) {
+    const start = out.positions.length / 3;
+    for (const p of polygon) { out.positions.push(...p.slice(0, 3)); out.normals.push(...p.slice(3, 6)); out.uvs.push(...p.slice(6, 8)); out.colors.push(...p.slice(8)); }
+    for (let i = 2; i < polygon.length; i++) out.indices.push(start, start + i - 1, start + i);
   }
+}
+/** Removes what stands in upright blocks. */
+function carve(out, pieces) {
+  const mesh = openPieces(out, pieces);
+  for (const key of ['positions', 'normals', 'uvs', 'colors', 'indices']) out[key] = Array.from(mesh[key]);
+}
+/** A closed block of concrete, or of another tile, between two heights. */
+function crate(out, center, d, [long, deep], y0, y1, color, uv = concrete) {
+  const n = [-d[1], d[0]], p = (s, t) => push(push(center, d, s * long / 2), n, t * deep / 2), ring = [p(-1, 1), p(1, 1), p(1, -1), p(-1, -1)];
+  ring.forEach((a, i) => { const b = ring[(i + 1) % 4]; out.quad([at(a, y0), at(b, y0), at(b, y1), at(a, y1)], uv(i % 2 ? deep : long, y1 - y0), color); });
+  out.quad(ring.map(q => at(q, y1)), uv(long, deep), color);
+  out.quad([...ring].reverse().map(q => at(q, y0)), uv(long, deep), color);
+}
+
+function roofCarpark(prism, context) {
+  const out = new Geometry(), random = randomFrom(prism.name), look = lookOf(prism.name), tint = linear(look.tint), { loop, top } = prism, [from, to] = CARPARK_DECK.slope;
+  const folds = [from, to].map(d => ([x, , z]) => alongDeck(x, z) - d), away = side => p => -side(p);
+  const pieces = polygon => folds.reduce((list, side) => list.flatMap(p => [cut(p, side), cut(p, away(side))].filter(q => q.length > 2)), [polygon]);
+  // No ledges or pillars where the deck slopes along a wall, as those would end in the air, nor at the ways in.
+  const level = p => deckLevel(...p), bare = ({ a, b }) => Math.abs(level(a) - level(b)) > 0.01 || deckEnds.some(({ p }) => { const q = along(a, b, 0.5); return Math.hypot(q[0] - p[0], q[1] - p[1]) < 2; });
+  walls(out, { ...prism, level, bare }, 'carpark', { ...context, random, tint, look });
+  // Walls end at the deck.
+  recutFaces(out, 0, face => {
+    if (face.every(([x, y, z]) => y < deckLevel(x, z) + 0.06)) return [face];
+    return pieces(face).map(p => cut(p, ([x, y, z]) => deckLevel(x, z) - y)).filter(p => p.length > 2);
+  });
+
+  // All that lies on the deck is made at one height first, then let down onto its slope.
+  const first = out.indices.length, color = weather(tint, prism.base, top + 40, 1);
+  parapet(out, loop, top, 0.9, 0, color);
+  const POST = 0.5, GAP = 0.25;
+  carve(out, deckEnds.map(({ p, t, r, half }) => ({ corners: [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([s, h]) => push(push(p, t, s * 1.2), r, h * (half[(h + 1) / 2] + GAP))), low: top + 0.02, high: top + 3 })));
+  for (const { p, t, r, half } of deckEnds) {
+    // A post closes the upstand on either side, and a grooved strip in black and white covers the joint with the road.
+    for (const h of [-1, 1]) crate(out, push(p, r, h * (half[(h + 1) / 2] + GAP + POST / 2)), r, [POST, 0.6], top - 0.3, top + 1.15, color);
+    const wide = half[0] + half[1] + GAP * 2, count = Math.round(wide / 0.55);
+    for (let i = 0; i < count; i++) {
+      const [a, b] = [i, i + 1].map(k => push(p, r, -half[0] - GAP + wide * k / count)), corners = [[a, -0.3], [b, -0.3], [b, 0.35], [a, 0.35]].map(([q, s]) => at(push(q, t, s), top + 0.03));
+      out.quad(corners, concrete(0.6, 0.6), linear(i % 2 ? '#34363a' : '#e9e8e0'));
+      out.quad([[a, 0], [b, 0], [b, 0.03], [a, 0.03]].map(([q, y]) => at(push(q, t, -0.3), top + y)), concrete(0.6, 0.1), linear(i % 2 ? '#34363a' : '#e9e8e0'));
+    }
+  }
+  deckBays(out, prism);
+  recutFaces(out, first, face => pieces(face).map(p => p.map(([x, y, z, ...rest]) => [x, y + deckLevel(x, z) - top, z, ...rest])));
+  return out.data(prism.name);
+}
+
+/** Painted bays on the roof. The pavement itself is built with the roads. */
+function deckBays(out, prism) {
+  const { loop, top } = prism;
+  const { a: origin, d, n: outward } = edgesOf(loop).reduce((a, b) => b.length > a.length ? b : a);
+  const n = outward.map(v => -v), place = (s, t) => push(push(origin, d, s), n, t), line = linear('#dcdcd4');
   for (let row = 0; row < 16; row++) for (const half of [0, 1]) for (let k = -70; k < 70; k++) {
     const p = place(k * 2.6 + 1.3, 4.5 + row * 17 + half * 5);
-    if (!free(p, 3.2) || huts.some(h => Math.hypot(h[0] - p[0], h[1] - p[1]) < 7.5)) continue;
-    const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05), mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.06));
+    if (outsideRoof(...p) > -3.2 || deckEnds.some(({ p: end }) => Math.hypot(p[0] - end[0], p[1] - end[1]) < 13)) continue;
+    const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05);
+    const mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.025));
     out.quad(d[0] * n[1] - d[1] * n[0] > 0 ? mark.reverse() : mark, whole('white'), line);
-    if (random() > 0.72) continue;
-    const color = linear(CAR_COLORS[Math.floor(random() * CAR_COLORS.length)]), nose = random() < 0.5 ? 1 : -1, tall = random() < 0.15 ? 0.35 : 0;
-    box(out, p, n, [4.3, 1.75, 0.72], top + 0.22, 'white', corner => color.map(v => v * (corner[1] < top + 0.5 ? 0.55 : 1)), 'white', color);
-    box(out, push(p, n, nose * -0.2), n, [2.3 + tall * 2, 1.5, 0.5 + tall], top + 0.94, 'white', linear('#20272b'), 'white', color.map(v => v * 0.95));
   }
 }
 
-/** The round landing pad beside the car park, from the map; height, paint and rim by eye from photos and from above. */
-export const HELIPAD = { center: [829, -1624], radius: 21 };
-/** The ramp down from it: the way it runs, half its width, and where it starts and ends, in metres from the middle of the pad. */
-export const HELIPAD_RAMP = { way: [0.2, 0.9798], half: 2.1, from: 17, to: 33.5, apron: 2.2 };
-/** The guardhouse beside the foot of the ramp. */
-export const HELIPAD_HOUSE = { center: [842.4, -1594.4], long: 5, deep: 3.8 };
-function helipad(name, ground) {
-  const out = new Geometry(), { center, radius } = HELIPAD, around = Array.from({ length: 24 }, (_, i) => ground(polar(...center, radius, i * Math.PI / 12))), top = Math.max(...around) + 1.6, low = Math.min(...around) - 1.5;
-  const DRUM = radius - 5, DECK = radius - 3.6, EDGE = radius + 0.7, STEEL = linear('#3d4140');
-  // A white drum carries a deck of concrete, with an open steel rim round it.
-  ring(out, center, 48, 0, [[DRUM, low], [DRUM, top - 0.5]], 'blank', weather(linear('#f3f2ec'), low, top, 1));
-  ring(out, center, 48, 0, [[DRUM, top - 0.5], [DECK, top - 0.5], [DECK, top]], 'white', linear('#8d8d86'));
-  ring(out, center, 48, 0, [[DECK, top], [13.2, top]], 'white', ([x, , z]) => mix(linear('#6a625b'), linear('#4d4742'), 0.5 + 0.5 * Math.sin(x * 0.6) * Math.cos(z * 0.45)));
-  ring(out, center, 48, 0, [[13.2, top], [0.05, top]], 'white', ([x, , z]) => mix(linear('#a3a29a'), linear('#86867f'), 0.5 + 0.5 * Math.sin(x * 0.7 + 1) * Math.cos(z * 0.55)));
-  for (const [r, wide] of [[13.2, 0.45], [7, 0.3]]) ring(out, center, 48, 0, [[r, top + 0.05], [r - wide, top + 0.05]], 'white', linear('#dcdbd2'));
-  const BEAMS = 72;
-  for (let i = 0; i < BEAMS; i++) {
-    const angle = i / BEAMS * Math.PI * 2, d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], p = (r, s, y) => at(push(push(center, d, r), n, s * 0.09), y);
-    out.quad([p(DECK, 1, top - 0.02), p(EDGE, 1, top - 0.02), p(EDGE, -1, top - 0.02), p(DECK, -1, top - 0.02)], whole('white'), STEEL);
-    out.quad([p(DECK, -1, top - 0.6), p(EDGE, -1, top - 0.25), p(EDGE, 1, top - 0.25), p(DECK, 1, top - 0.6)], whole('white'), STEEL);
-    out.quad([p(EDGE, 1, top - 0.25), p(DECK, 1, top - 0.6), p(DECK, 1, top - 0.02), p(EDGE, 1, top - 0.02)].reverse(), whole('white'), STEEL);
-    out.quad([p(DECK, -1, top - 0.6), p(EDGE, -1, top - 0.25), p(EDGE, -1, top - 0.02), p(DECK, -1, top - 0.02)].reverse(), whole('white'), STEEL);
+/**
+ * Where the road under the hotels begins, in the block of Genting Grand beside Highlands Hotel. The road runs through it to Resort Hotel.
+ * `front` is where the road meets the wall, in metres along `passage`; `beside` is the room between its asphalt and the walls.
+ */
+export const HOTEL_MOUTH = { name: 'building_3be171ad-eda3-477c-8eca-b9b270a80236_part_2', front: 14.5, beside: 0.65, high: 3.5 };
+function hotelMouth(out, prism) {
+  const { front, beside, high } = HOTEL_MOUTH, f = resortFrame('passage', front), t = [f.tx, f.tz], r = [-f.tz, f.tx], start = [f.x, f.z], half = halfAt('passage', front) + beside, place = (s, o) => push(push(start, t, s), r, o);
+  const { a, d, n } = edgesOf(prism.loop).reduce((best, edge) => { const away = ({ a, d, n, length }) => Math.abs((start[0] - a[0]) * n[0] + (start[1] - a[1]) * n[1]) + (Math.abs((start[0] - a[0]) * d[0] + (start[1] - a[1]) * d[1] - length / 2) > length / 2 ? 1e3 : 0); return away(edge) < away(best) ? edge : best; });
+  /** Metres along the road to the wall, `o` metres beside its middle. */
+  const wall = o => { const p = place(0, o); return -((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]) / (t[0] * n[0] + t[1] * n[1]); };
+  const floor = Math.max(...[-half, half].map(o => roadSurfaceHeightAt(...place(0, o)))), roof = floor + high;
+  const OLD = linear('#d3d1c6'), WHITE = linear('#f1efe6');
+
+  // Round the opening a frame of concrete with a white band above it, and left of it the grey slat gates of the rest of the front.
+  const JAMB = 0.5, OUT = 0.3, REACH = 0.55, onWall = (o, more) => push(place(wall(o), o), n, more), [left, right] = [-half, half].map(o => { const p = onWall(o, 0); return (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]; }).sort((p, q) => p - q), at1 = (m, more) => push(push(a, d, m), n, more), { length } = edgesOf(prism.loop).find(e => e.a === a);
+  // Pillars of the front end on the band.
+  carve(out, [{ corners: [at1(left - JAMB, 0.03), at1(right + JAMB, 0.03), at1(right + JAMB, 2), at1(left - JAMB, 2)], low: floor - 1.5, high: roof + 0.7 }]);
+  // Concrete behind the wall shows no light through the joints of what was cut.
+  for (const [m0, m1, low] of [[0, left, floor - 1.5], [right, length, floor - 1.5], [left, right, roof]]) out.quad([at(at1(m0, -0.06), low), at(at1(m1, -0.06), low), at(at1(m1, -0.06), floor + 18), at(at1(m0, -0.06), floor + 18)], concrete(m1 - m0, 14), OLD);
+  for (const m of [left - JAMB / 2, right + JAMB / 2]) crate(out, at1(m, OUT / 2 - 0.05), d, [JAMB, OUT + 0.1], floor - 1.5, roof, OLD);
+  crate(out, at1((left + right) / 2, REACH / 2 - 0.05), d, [right - left + JAMB * 2, REACH + 0.1], roof, roof + 0.75, WHITE);
+  const gates = [[0.3, left - JAMB - 0.1], [right + JAMB + 0.1, length - 0.3]].reduce((p, q) => q[1] - q[0] > p[1] - p[0] ? q : p), count = Math.max(1, Math.round((gates[1] - gates[0]) / 2.7)), step = (gates[1] - gates[0]) / count, STEEL = linear('#a09f9c');
+  for (let i = 0; i < count; i++) {
+    const m = gates[0] + step * (i + 0.5);
+    crate(out, at1(m, 0.08), d, [step - 0.14, 0.12], floor + 0.08, floor + 2.9, STEEL, (long, tall) => part('zinc', 28, 2, 0, 0, clamp(Math.round(long * 8), 1, 28), tall > 1 ? 2 : 1));
+    crate(out, at1(gates[0] + step * i, 0.1), d, [0.12, 0.2], floor - 1, floor + 3.05, WHITE);
   }
-  for (const r of [DECK + 1.35, DECK + 2.7, EDGE]) ring(out, center, 48, 0, [[r - 0.12, top - 0.24], [r, top - 0.24], [r, top], [r - 0.12, top], [r - 0.12, top - 0.24]], 'white', STEEL);
+  crate(out, at1(gates[1], 0.1), d, [0.12, 0.2], floor - 1, floor + 3.05, WHITE);
+  crate(out, at1((gates[0] + gates[1]) / 2, 0.1), d, [gates[1] - gates[0], 0.22], floor + 3.05, floor + 3.3, WHITE);
+
+  // Above it all a glazed terrace: a white slab, tall panes with curtains between slim dark posts, a rail, and a flat dark roof that hangs over.
+  const OUTER = 1.6, y0 = roof + 1.45, [m0, m1] = [0.4, length - 0.4], count1 = Math.max(1, Math.round((m1 - m0) / 6)), FRAME = linear('#2b2c2c'), long1 = (m1 - m0) / count1;
+  crate(out, at1((m0 + m1) / 2, OUTER / 2), d, [m1 - m0, OUTER], y0, y0 + 0.45, WHITE);
+  for (let i = 0; i < count1; i++) {
+    const [p, q] = [i, i + 1].map(k => at1(m0 + long1 * k, OUTER - 0.12));
+    out.quad([at(p, y0 + 0.45), at(q, y0 + 0.45), at(q, y0 + 3.1), at(p, y0 + 3.1)], whole('curtains'), [0.85, 0.85, 0.83]);
+  }
+  for (let i = 0; i <= count1; i++) crate(out, at1(clamp(m0 + long1 * i, m0 + 0.06, m1 - 0.06), OUTER - 0.1), d, [0.12, 0.14], y0 + 0.45, y0 + 3.1, FRAME);
+  for (const m of [m0 + 0.03, m1 - 0.03]) crate(out, at1(m, OUTER / 2 - 0.1), d, [0.06, OUTER - 0.2], y0 + 0.45, y0 + 3.1, linear('#39444a'));
+  for (const y of [0.95, 1.5]) crate(out, at1((m0 + m1) / 2, OUTER - 0.03), d, [m1 - m0, 0.05], y0 + y, y0 + y + 0.05, STEEL);
+  crate(out, at1((m0 + m1) / 2, OUTER / 2 + 0.2), d, [m1 - m0 + 0.4, OUTER + 0.4], y0 + 3.1, y0 + 3.3, FRAME);
+}
+
+/**
+ * The round landing pad beside the car park, after photos of it and the picture from the air: a closed white drum, and a wide deck of concrete whose edge hangs over the way up.
+ * From the air it stands 6 m farther west, because its deck is that high; the middle here leaves the room between drum and road that the photos show.
+ * `radius` is the deck with half of its steel rim, which ends a metre farther out; `deck` is its concrete and `drum` the wall below.
+ */
+export const HELIPAD = { center: [835.5, -1623], radius: 21, deck: 20, drum: 15 };
+/** The ramp down from it: the way it runs, half its width, and where it starts and ends, in metres from the middle of the pad. */
+export const HELIPAD_RAMP = { way: [0.2, 0.9798], half: 2.1, from: 17, to: 41.4, apron: 2.2 };
+/** The guardhouse beside the foot of the ramp. */
+export const HELIPAD_HOUSE = { center: [848.9, -1593.4], long: 5, deep: 3.8 };
+/** The footway between the way up and the drum, in metres along that road; it begins behind the kerb, that many metres outside the asphalt. */
+export const HELIPAD_FOOTWAY = { from: 100, to: 145, kerb: 0.35, wide: 2.4 };
+/** Sides of everything round, four to each upright joint of the wall; thickness of the deck, and metres from there to the end of the rim. */
+const PAD_SIDES = 60, PAD_SLAB = 0.55, PAD_RIM = 2;
+/** Brackets below the deck: how far apart, how far they reach, and how deep they are at the wall. The way up is seen from below the two with stripes. */
+const PAD_BRACKETS = { first: 176, turn: 18, count: 20, reach: 3.7, deep: 1.5, tip: 0.15, thick: 0.34, striped: [0, 1] };
+/** Boards of chevrons on the wall, which point up the road: degrees at which they start, and how many arrows. */
+const PAD_BOARDS = [[-147, 11], [173, 7]], CHEVRON = { step: 0.85, high: 1, point: 0.42 };
+const AMBER = linear('#f7b22c'), BLACK = linear('#232427'), RADIAN = Math.PI / 180;
+/** Plain painted concrete, stained by rain, from the part of a tile that has no windows: pixels from its top left, 32 to the metre. */
+const plaster = (x, y, wide, high) => part('gable', 480, 480, x, y, Math.min(201 - x, wide), Math.min(480 - y, high));
+/** Grey concrete with joints, for something `long` and `high` metres in size. */
+const concrete = (long, high, from = 0.2) => part('blank', 15, 15, from, from, Math.min(14.6, Math.max(0.3, long)), Math.min(14.6, Math.max(0.3, high)));
+/** The same for what lies flat: a part without streaks of rain. */
+const paving = (long, wide, from = 0.2) => part('blank', 15, 15, from, 5.45, Math.min(3.5, Math.max(0.3, long)), Math.min(1.95, wide));
+/** Galvanized steel. */
+const steelwork = () => part('zinc', 14, 2, 2, 0, 1, 1);
+
+/** Height of the deck's underside: it clears the hill, and every road below keeps its height. */
+function padUnder(ground) {
+  const { center, deck, drum } = HELIPAD, { reach, deep } = PAD_BRACKETS;
+  let under = -Infinity;
+  for (let r = drum; r < deck + PAD_RIM + 0.5; r += 0.5) for (let i = 0; i < 180; i++) {
+    const p = polar(...center, r, i * 2 * RADIAN);
+    if (r < deck + 0.5) under = Math.max(under, ground(p) + 0.15);
+    if (outsideSideRoads(...p) < 0.5) under = Math.max(under, roadSurfaceHeightAt(...p) + 4.9 + deep * clamp(1 - (r - 0.5 - drum) / reach, 0, 1));
+  }
+  return under;
+}
+/** Makes the faces added since `first` look round instead of flat. */
+function rounded(out, [x, z], first) {
+  for (let i = first; i < out.positions.length; i += 3) {
+    const dx = out.positions[i] - x, dz = out.positions[i + 2] - z, long = Math.hypot(dx, dz);
+    out.normals[i] = dx / long; out.normals[i + 1] = 0; out.normals[i + 2] = dz / long;
+  }
+}
+function helipad(name, ground) {
+  const out = new Geometry(), { center, deck, drum } = HELIPAD, under = padUnder(ground), top = under + PAD_SLAB, end = deck + PAD_RIM, STEEL = linear('#94a097'), WHITE = linear('#fbfaf4'), PALE = linear('#f4f2ea'), RUST = linear('#7d6752');
+  /** An angle at a side of the drum. Sides run with the clock from above, so seen from outside the next one lies to the right. */
+  const sideAt = i => -i / PAD_SIDES * Math.PI * 2, stain = (x, z, scale = 1) => 0.5 + 0.5 * Math.sin(x * 0.65 * scale) * Math.cos(z * 0.5 * scale);
+
+  // The deck: a dark outer ring and a lighter middle, in panels of concrete.
+  const slab = part('blank', 4, 4, 0, 0, 1, 1);
+  ring(out, center, PAD_SIDES, 0, [[deck, top], [16.5, top], [13.2, top], [9, top], [4.5, top], [0.05, top]], slab, ([x, , z]) => Math.hypot(x - center[0], z - center[1]) > 13.3 ? mix(linear('#8a8178'), linear('#6a625b'), stain(x, z)) : mix(linear('#c3c1b8'), linear('#a3a299'), stain(x + 1.5, z)));
+
+  // The wall. Rain runs down it, and at its foot moss and mud reach up.
+  const rows = [-1.5, 0, 0.45, 2.2], firstWall = out.positions.length;
+  for (let i = 0; i < PAD_SIDES; i++) {
+    const [p, q] = [sideAt(i), sideAt(i + 1)].map(a => polar(...center, drum, a)), feet = [ground(p), ground(q)], high = (k, side) => k === rows.length ? under : Math.min(under, feet[side] + rows[k]);
+    for (let k = 0; k < rows.length; k++) {
+      const uv = plaster(i % 4 * 50.25, (under - Math.max(high(k + 1, 0), high(k + 1, 1))) * 32, 50.25, (high(k + 1, 0) - high(k, 0)) * 32);
+      out.quad([at(p, high(k, 0)), at(q, high(k, 1)), at(q, high(k + 1, 1)), at(p, high(k + 1, 0))], uv, ([x, y, z]) => {
+        const up = y - ground([x, z]), dirt = clamp(1 - up / (0.6 + 1.4 * stain(x, z, 3)), 0, 1);
+        return mix(WHITE, linear('#6f7263'), dirt * 0.75);
+      });
+    }
+  }
+  rounded(out, center, firstWall);
+  // Joints and stains run on from piece to piece: how far down its tile a corner lies follows from its height alone.
+  for (let i = firstWall / 3; i < out.positions.length / 3; i++) out.uvs[i * 2 + 1] = plaster(0, (under - out.positions[i * 3 + 1]) * 32, 1, 1)[1];
+
+  // The smooth underside, and the edge of the deck above it.
+  for (let i = 0; i < PAD_SIDES; i++) for (const [r0, r1] of [[drum - 0.1, 17.5], [17.5, deck]]) {
+    const [a, b] = [sideAt(i), sideAt(i + 1)], p = (r, angle) => at(polar(...center, r, angle), under);
+    out.quad([p(r0, a), p(r0, b), p(r1, b), p(r1, a)], plaster(i % 4 * 50.25, 250 + (r0 > 17 ? 80 : 0), 50.25, 78), ([x, , z]) => mix(PALE, linear('#a59a87'), clamp((Math.hypot(x - center[0], z - center[1]) - 17.4) / 2.6, 0, 1) * 0.55 * stain(x, z, 2.3)));
+  }
+  const firstEdge = out.positions.length;
+  for (let i = 0; i < PAD_SIDES; i++) { const [p, q] = [sideAt(i), sideAt(i + 1)].map(a => polar(...center, deck, a)); out.quad([at(p, under), at(q, under), at(q, top), at(p, top)], plaster(i % 4 * 50.25, 2, 50.25, 18), ([x, y, z]) => mix(linear('#c4bca9'), RUST, (y > top - 0.1 ? 0.35 : 0.1) + 0.45 * stain(x, z, 2.9))); }
+  rounded(out, center, firstEdge);
+  // A pipe hangs along it.
+  const PIPE = 0.075, pipeAt = [deck - 0.22, under - 0.11];
+  ring(out, center, PAD_SIDES, 0, Array.from({ length: 7 }, (_, k) => [pipeAt[0] + Math.sin(k / 6 * Math.PI * 2) * PIPE, pipeAt[1] - Math.cos(k / 6 * Math.PI * 2) * PIPE]), steelwork(), linear('#a89f7c'));
+
+  // Brackets of concrete between wall and deck.
+  const { first, turn, count, reach, deep, tip, thick, striped } = PAD_BRACKETS, root = drum - 0.05, bottom = r => under - tip - (deep - tip) * (1 - (r - root) / (drum + reach - root));
+  for (let i = 0; i < count; i++) {
+    const angle = (first - i * turn) * RADIAN, d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], far = drum + reach, p = (r, s, y) => at(push(push(center, d, r), n, s * thick / 2), y);
+    if (ground(push(center, d, drum)) > under - deep - 0.2) continue;
+    // Stripes slant across its sides and go straight across below.
+    const parts = striped.includes(i) ? 9 : 1, SLANT = parts > 1 ? 0.45 : 0, r = t => root + (far - root) * clamp(t, 0, 1);
+    for (let k = 0; k < parts; k++) {
+      const a = r(k / parts), b = r((k + 1) / parts), c = r((k + 1) / parts + (k + 1 < parts ? SLANT / reach : 0)), e = r(k / parts + (k ? SLANT / reach : 0)), color = parts > 1 ? k % 2 ? AMBER : BLACK : ([x, y]) => mix(PALE, RUST, 0.12 + (y < under - 0.3 ? 0.18 : 0) + 0.1 * Math.sin(x)), uv = plaster(4 + k * 18, 130, (b - a) * 32, 48);
+      out.quad([p(a, 1, bottom(a)), p(b, 1, bottom(b)), p(c, 1, under), p(e, 1, under)], uv, color);
+      out.quad([p(b, -1, bottom(b)), p(a, -1, bottom(a)), p(e, -1, under), p(c, -1, under)], uv, color);
+      out.quad([p(a, -1, bottom(a)), p(b, -1, bottom(b)), p(b, 1, bottom(b)), p(a, 1, bottom(a))], uv, color);
+    }
+    out.quad([p(far, 1, under - tip), p(far, 1, under), p(far, -1, under), p(far, -1, under - tip)].reverse(), plaster(4, 130, 11, 5), PALE);
+  }
+
+  // Boards of chevrons at eye level, painted on the wall. `along` runs to the right, up the road.
+  for (const [start, arrows] of PAD_BOARDS) {
+    const { step, high, point } = CHEVRON, long = arrows * step, angle = along => start * RADIAN - along / drum, end = polar(...center, drum, angle(long)), foot = Math.max(ground(end), roadSurfaceHeightAt(...end)) + 0.42;
+    const p = (along, up) => { const a = clamp(along, 0, long); return at(polar(...center, drum + 0.045, angle(a)), foot + up); };
+    for (let k = -1; k < arrows * 2; k++) for (const half of [0, 1]) {
+      const a = k * step / 2, b = a + step / 2, y0 = half * high / 2, y1 = y0 + high / 2, [low, up] = half ? [point, 0] : [0, point];
+      if (b + point <= 0) continue;
+      out.quad([p(a + low, y0), p(b + low, y0), p(b + up, y1), p(a + up, y1)], plaster((k + 1) % 8 * 14, 170 - half * 16, 13, 16), k % 2 ? AMBER : BLACK);
+    }
+  }
+
+  // Beyond the concrete a rim of steel: brackets, rails round them, and a mesh between, open to the sky.
+  const BEAMS = 72, metal = steelwork(), RISE = 0.12;
+  const level = r => top - 0.02 + RISE * (r - deck) / PAD_RIM;
+  for (let i = 0; i < BEAMS; i++) {
+    const angle = i / BEAMS * Math.PI * 2, d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], p = (r, s, y) => at(push(push(center, d, r), n, s * 0.07), y), low = [top - 0.42, level(end) - 0.16];
+    // On the ramp there is none.
+    if (onRamp(polar(...center, end, angle), 0.3)) continue;
+    out.quad([p(deck, 1, level(deck)), p(end, 1, level(end)), p(end, -1, level(end)), p(deck, -1, level(deck))], metal, STEEL);
+    out.quad([p(deck, -1, low[0]), p(end, -1, low[1]), p(end, 1, low[1]), p(deck, 1, low[0])], metal, STEEL);
+    out.quad([p(end, 1, low[1]), p(deck, 1, low[0]), p(deck, 1, level(deck)), p(end, 1, level(end))].reverse(), metal, STEEL);
+    out.quad([p(deck, -1, low[0]), p(end, -1, low[1]), p(end, -1, level(end)), p(deck, -1, level(deck))].reverse(), metal, STEEL);
+    out.quad([p(end, -1, low[1]), p(end, -1, level(end)), p(end, 1, level(end)), p(end, 1, low[1])], metal, STEEL);
+  }
+  /** A thin flat bar, seen from both sides. */
+  const wire = (a, b, c, d) => { out.quad([a, b, c, d], metal, STEEL); out.quad([d, c, b, a], metal, STEEL); };
+  for (let i = 0; i < BEAMS * 2; i++) {
+    const [a, b] = [i, i + 1].map(k => k / BEAMS * Math.PI);
+    if ([a, b].some(angle => onRamp(polar(...center, end, angle), 0.1))) continue;
+    for (const r of [deck + 0.4, deck + 0.8, deck + 1.2, deck + 1.6]) wire(...[[r, a], [r + 0.035, a], [r + 0.035, b], [r, b]].map(([long, angle]) => at(polar(...center, long, angle), level(long) - 0.03)));
+    if (i % 2) wire(...[[deck, a], [end, a], [end, a + 0.0016], [deck, a + 0.0018]].map(([long, angle]) => at(polar(...center, long, angle), level(long) - 0.03)));
+    const [p, q] = [a, b].map(angle => polar(...center, end, angle)), [m, o] = [a, b].map(angle => polar(...center, end - 0.09, angle)), y = level(end), low = y - 0.16;
+    out.quad([at(q, low), at(p, low), at(p, y), at(q, y)], metal, STEEL);
+    out.quad([at(m, low), at(o, low), at(o, y), at(m, y)], metal, STEEL);
+    out.quad([at(p, y), at(m, y), at(o, y), at(q, y)], metal, STEEL);
+    out.quad([at(m, low), at(p, low), at(q, low), at(o, low)], metal, STEEL);
+  }
+
+  // On the side away from the road a pier with a small landing, and pipes down the wall beside it.
+  {
+    const angle = -92 * RADIAN, d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], p = (r, s, y) => at(push(push(center, d, r), n, s), y), floor = under - 1.5, foot = ground(push(center, d, 16.4)) - 1.2;
+    const block = (r0, r1, s, y0, y1, tile, color) => {
+      out.quad([p(r1, s, y0), p(r1, -s, y0), p(r1, -s, y1), p(r1, s, y1)], tile, color);
+      for (const h of [-1, 1]) { const side = [p(r0, h * s, y0), p(r1, h * s, y0), p(r1, h * s, y1), p(r0, h * s, y1)]; out.quad(h < 0 ? side.map((_, i) => side[(5 - i) % 4]) : side, tile, color); }
+      out.quad([p(r0, s, y1), p(r1, s, y1), p(r1, -s, y1), p(r0, -s, y1)], tile, color);
+      out.quad([p(r0, -s, y0), p(r1, -s, y0), p(r1, s, y0), p(r0, s, y0)], tile, color);
+    };
+    block(drum - 0.2, 16.4, 1.1, foot, floor - 0.2, plaster(6, 100, 70, 120), weather(WHITE, foot + 1.2, under, 2));
+    block(drum - 0.2, 16.9, 1.5, floor - 0.2, floor, concrete(3, 0.3), linear('#b8a98e'));
+    // Its railing: posts and three rails along the front and both ends.
+    const DARK = STEEL.map(v => v * 0.4), spot = (r, a) => push(push(center, d, r), n, a);
+    for (const a of [-1.45, -0.87, -0.29, 0.29, 0.87, 1.45]) box(out, spot(16.84, a), d, [0.05, 0.05, 1.05], floor, 'zinc', DARK, 'zinc');
+    for (const y of [0.35, 0.7, 1.03]) {
+      box(out, spot(16.84, 0), n, [2.95, 0.04, 0.04], floor + y, 'zinc', DARK, 'zinc');
+      for (const a of [-1.45, 1.45]) box(out, spot(15.95, a), d, [1.75, 0.04, 0.04], floor + y, 'zinc', DARK, 'zinc');
+    }
+    for (const [a, color] of [[-100, '#6b4338'], [-101.5, '#a59f7d'], [-98.6, '#8f8b76']]) { const q = polar(...center, drum + 0.13, a * RADIAN); ring(out, q, 8, 0, [[0.09, ground(q) - 0.3], [0.09, under]], metal, linear(color)); }
+  }
+
+  helipadFootway(out, ground);
+  for (const [r, wide] of [[13.2, 0.45], [7, 0.3]]) ring(out, center, PAD_SIDES, 0, [[r, top + 0.05], [r - wide, top + 0.05]], 'white', linear('#dcdbd2'));
   const bar = (p, q, wide, y, color) => {
     const length = Math.hypot(q[0] - p[0], q[1] - p[1]), n = [-(q[1] - p[1]) / length * wide / 2, (q[0] - p[0]) / length * wide / 2];
     out.quad([push(p, n, 1), push(q, n, 1), push(q, n, -1), push(p, n, -1)].map(c => at(c, y)), whole('white'), linear(color));
@@ -829,53 +1299,95 @@ function helipad(name, ground) {
   helipadRamp(out, top, ground);
   return out.data(name);
 }
+/** Whether a place lies on the ramp, with `more` metres beside it. */
+function onRamp([x, z], more) {
+  const { center } = HELIPAD, { way, half } = HELIPAD_RAMP, dx = x - center[0], dz = z - center[1];
+  return dx * way[0] + dz * way[1] > 0 && Math.abs(dz * way[0] - dx * way[1]) < half + more;
+}
 
-/** A narrow slab between two white parapets, from the deck down to the ground. */
+/** Concrete on the left of the way up, from its kerb to the drum, or as wide as a footway where that is far. */
+function helipadFootway(out, ground) {
+  const { center, drum } = HELIPAD, { from, to, kerb, wide } = HELIPAD_FOOTWAY, STEP = 1.2, count = Math.ceil((to - from) / STEP), HIGH = 0.12;
+  const rows = Array.from({ length: count + 1 }, (_, i) => {
+    const s = from + (to - from) * i / count, { x, z, rx, rz } = resortFrame('up', s), n = [rx, rz], edge = halfAt('up', s, 1), p = push([x, z], n, edge + kerb), y = roadSurfaceHeightAt(...push([x, z], n, edge - 0.05)) + HIGH;
+    let across = wide;
+    for (let t = 0; t < wide; t += 0.02) if (Math.hypot(...push(p, n, t).map((v, k) => v - center[k])) < drum - 0.05) { across = t; break; }
+    // Where the hill rises behind it, it ends there.
+    while (across > 1.5 && ground(push(p, n, across)) > y) across -= 0.1;
+    return { y, p, q: push(p, n, across), across };
+  });
+  const color = ([x, y, z]) => mix(linear('#a8a498'), linear('#6e6b5c'), 0.5 + 0.5 * Math.sin(x * 1.1 + y) * Math.cos(z * 0.9));
+  for (let i = 1; i < rows.length; i++) {
+    const a = rows[i - 1], b = rows[i], uv = paving(1.2, a.across, 0.1 + i % 3 * 1.2), deep = 0.35, back = r => Math.min(r.y - 0.1, ground(r.q) - 0.4);
+    out.quad([at(a.p, a.y), at(b.p, b.y), at(b.q, b.y + 0.02), at(a.q, a.y + 0.02)], uv, color);
+    out.quad([at(a.p, a.y - deep), at(b.p, b.y - deep), at(b.p, b.y), at(a.p, a.y)], concrete(1.2, deep), color);
+    out.quad([at(b.q, back(b)), at(a.q, back(a)), at(a.q, a.y + 0.02), at(b.q, b.y + 0.02)], concrete(1.2, 0.6), color);
+  }
+  for (const [r, first] of [[rows[0], true], [rows.at(-1), false]]) {
+    const face = [at(r.p, r.y - 0.5), at(r.q, r.y - 0.5), at(r.q, r.y + 0.02), at(r.p, r.y)];
+    out.quad(first ? face.map((_, k) => face[(5 - k) % 4]) : face, concrete(r.across, 0.5), color);
+  }
+}
+
+/** A narrow slab between two white parapets, from the deck down to the ground, with a gate across it. */
 function helipadRamp(out, top, ground) {
-  const { center } = HELIPAD, { way, half, from, to, apron } = HELIPAD_RAMP, side = [-way[1], way[0]], PARTS = 10, THICK = 0.22, WALL = 0.95;
-  const place = (s, a) => push(push(center, way, s), side, a), foot = Math.max(...[-half, 0, half].map(a => ground(place(to, a)))) + 0.1;
-  const level = s => top + 0.02 + (foot - top) * Math.min(1, Math.max(0, (s - HELIPAD.radius - 0.7) / (to - HELIPAD.radius - 0.7))), white = weather(linear('#eceae3'), foot, top + WALL, 3);
-  // Faces turn to the side they are said to look to.
-  const face = (corners, [nx, ny, nz], color) => {
-    const [a, b, , d] = corners, u = b.map((v, i) => v - a[i]), v = d.map((w, i) => w - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    out.quad(n[0] * nx + n[1] * ny + n[2] * nz < 0 ? corners.toReversed() : corners, whole('white'), color);
+  const { center, deck } = HELIPAD, { way, half, from, to, apron } = HELIPAD_RAMP, side = [-way[1], way[0]], THICK = 0.24, WALL = 1, GATE = 30, inner = half - THICK, SPLIT = 4, STEP = 1.1, end = to + apron, brow = deck + 0.6;
+  const place = (s, a) => push(push(center, way, s), side, a), across = i => -half + half * 2 * i / SPLIT;
+  // Each line along it falls evenly from the deck to the ground at its end, but nowhere into the hill.
+  const lines = Array.from({ length: SPLIT + 1 }, (_, i) => {
+    const land = s => s > end - 0.1 ? ground(place(end, across(i))) + 0.03 : Math.max(...[-0.5, 0, 0.5].map(a => ground(place(s, clamp(across(i) + a, -half, half))))) + 0.04, foot = land(end);
+    return s => { let y = top + 0.02 + (foot - top) * clamp((s - brow) / (end - brow), 0, 1); if (s > brow) for (let t = end; t > s - 0.01; t -= 0.25) y = Math.max(y, land(t)); return Math.min(y, top + 0.02); };
+  });
+  const level = (s, h) => lines[h < 0 ? 0 : SPLIT](s), PAVING = linear('#8b9c98'), STONE = linear('#8d897c');
+  const white = ([x, y, z]) => mix(linear('#f7f5ee'), linear('#7a7c6c'), clamp(1 - (y - ground([x, z])) / 0.7, 0, 1) * 0.6);
+  // Faces turn to the side they are said to look to. The size of a face decides how much of its tile it shows.
+  const face = (corners, [nx, ny, nz], color, tile = 'plaster') => {
+    const [a, b, , d] = corners, u = b.map((v, i) => v - a[i]), v = d.map((w, i) => w - a[i]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], long = Math.hypot(...u), high = Math.hypot(...v);
+    out.quad(n[0] * nx + n[1] * ny + n[2] * nz < 0 ? corners.map((_, k) => corners[(5 - k) % 4]) : corners, tile === 'plaster' ? plaster(4, 100, long * 32, high * 32) : tile === 'paving' ? paving(long, high) : concrete(long, high), color);
   };
-  for (let i = 0; i < PARTS; i++) {
-    const s = from + (to - from) * i / PARTS, t = from + (to - from) * (i + 1) / PARTS, wall = Math.max(s, HELIPAD.radius - 3.6);
-    face([at(place(s, -half), level(s)), at(place(t, -half), level(t)), at(place(t, half), level(t)), at(place(s, half), level(s))], [0, 1, 0], linear('#77777a').map(v => v * 0.8));
-    if (t <= wall) continue;
+  const spans = Math.ceil((to - brow) / STEP), stops = [from, deck, ...Array.from({ length: spans }, (_, i) => brow + (to - brow) * i / spans), to, to + apron / 2, end];
+  for (let k = 1; k < stops.length; k++) {
+    const [s, t] = [stops[k - 1], stops[k]];
+    for (let i = 0; i < SPLIT; i++) face([[s, i], [t, i], [t, i + 1], [s, i + 1]].map(([q, j]) => at(place(q, across(j)), lines[j](q))), [0, 1, 0], PAVING, 'paving');
+    if (s < deck) continue;
     for (const h of [-1, 1]) {
-      const near = h * (half - THICK), far = h * half, out3 = [side[0] * h, 0, side[1] * h], low = q => Math.min(ground(place(q, far)) - 0.5, level(q) - 0.4), up = q => level(q) + WALL;
-      face([at(place(wall, far), low(wall)), at(place(t, far), low(t)), at(place(t, far), up(t)), at(place(wall, far), up(wall))], out3, white);
-      face([at(place(wall, near), level(wall)), at(place(t, near), level(t)), at(place(t, near), up(t)), at(place(wall, near), up(wall))], out3.map(v => -v), white);
-      face([at(place(wall, near), up(wall)), at(place(t, near), up(t)), at(place(t, far), up(t)), at(place(wall, far), up(wall))], [0, 1, 0], white);
+      const near = h * inner, far = h * half, out3 = [side[0] * h, 0, side[1] * h], low = q => Math.min(ground(place(q, far)), level(q, h)) - 0.5, up = q => level(q, h) + WALL;
+      // Past the walls the paving has a bare edge.
+      if (s >= to) { face([at(place(s, far), low(s)), at(place(t, far), low(t)), at(place(t, far), level(t, h)), at(place(s, far), level(s, h))], out3, STONE, 'concrete'); continue; }
+      face([at(place(s, far), low(s)), at(place(t, far), low(t)), at(place(t, far), up(t)), at(place(s, far), up(s))], out3, white);
+      face([at(place(s, near), level(s, h) - 0.1), at(place(t, near), level(t, h) - 0.1), at(place(t, near), up(t)), at(place(s, near), up(s))], out3.map(v => -v), white);
+      face([at(place(s, near), up(s)), at(place(t, near), up(t)), at(place(t, far), up(t)), at(place(s, far), up(s))], [0, 1, 0], white);
     }
   }
-  for (const [s, turn] of [[to, 1], [HELIPAD.radius - 3.6, -1]]) for (const h of [-1, 1]) {
-    const near = h * (half - THICK), far = h * half;
-    face([at(place(s, near), Math.min(ground(place(s, far)), level(s)) - 0.5), at(place(s, far), Math.min(ground(place(s, far)), level(s)) - 0.5), at(place(s, far), level(s) + WALL), at(place(s, near), level(s) + WALL)], [way[0] * turn, 0, way[1] * turn], white);
+  for (let i = 0; i < SPLIT; i++) face([[i, -0.5], [i + 1, -0.5], [i + 1, 0], [i, 0]].map(([j, y]) => at(place(end, across(j)), lines[j](end) + y)), [way[0], 0, way[1]], STONE, 'concrete');
+  // Seen from below the deck a wall closes its upper end.
+  const back = a => ground(place(deck, a)) - 0.5;
+  face([at(place(deck, -inner), back(-inner)), at(place(deck, inner), back(inner)), at(place(deck, inner), top - 0.03), at(place(deck, -inner), top - 0.03)], [-way[0], 0, -way[1]], white);
+  // At the deck the walls end bare; at the foot in a pillar of stone.
+  for (const h of [-1, 1]) {
+    const near = h * inner, far = h * half, low = Math.min(ground(place(deck, far)), top) - 0.5, foot = place(to - 0.05, h * (half - THICK / 2));
+    face([at(place(deck, near), low), at(place(deck, far), low), at(place(deck, far), top + WALL), at(place(deck, near), top + WALL)], [-way[0], 0, -way[1]], white);
+    box(out, foot, way, [0.5, THICK + 0.12, level(to, h) - ground(foot) + WALL + 0.58], ground(foot) - 0.5, 'blank', STONE, 'blank');
   }
-  // From its foot an apron runs out onto the slope, which falls towards the road.
-  const SPLIT = 4, end = to + apron, across = i => -half + half * 2 * i / SPLIT, land = i => ground(place(end, across(i))) + 0.03, paving = linear('#77777a').map(v => v * 0.8);
-  for (let i = 0; i < SPLIT; i++) {
-    const a = across(i), b = across(i + 1);
-    face([at(place(to, a), level(to)), at(place(end, a), land(i)), at(place(end, b), land(i + 1)), at(place(to, b), level(to))], [0, 1, 0], paving);
-    face([at(place(end, a), land(i) - 0.5), at(place(end, b), land(i + 1) - 0.5), at(place(end, b), land(i + 1)), at(place(end, a), land(i))], [way[0], 0, way[1]], white);
-  }
-  for (const [i, h] of [[0, -1], [SPLIT, 1]]) {
-    const a = across(i), low = s => ground(place(s, a)) - 0.5;
-    face([at(place(to, a), low(to)), at(place(end, a), low(end)), at(place(end, a), land(i)), at(place(to, a), level(to))], [side[0] * h, 0, side[1] * h], white);
+  // The gate, beside the guardhouse: two leaves of steel bars between posts.
+  const y = Math.max(...lines.map(line => line(GATE))), HIGH = 1.9, GREEN = linear('#7f9488');
+  const rail = (a, b, up) => box(out, place(GATE, (a + b) / 2), side, [b - a, 0.05, 0.06], y + up, 'zinc', GREEN, 'zinc');
+  for (const a of [-inner + 0.06, -0.05, 0.05, inner - 0.06]) box(out, place(GATE, a), way, [0.08, 0.08, HIGH + 0.4], y - 0.3, 'zinc', GREEN, 'zinc');
+  for (const [a, b] of [[-inner + 0.1, -0.09], [0.09, inner - 0.1]]) {
+    for (const up of [0.12, HIGH * 0.5, HIGH - 0.06]) rail(a, b, up);
+    const BARS = 11;
+    for (let i = 1; i < BARS; i++) box(out, place(GATE, a + (b - a) * i / BARS), way, [0.025, 0.025, HIGH - 0.12], y + 0.12, 'zinc', GREEN, 'zinc');
   }
 }
 
 export const polar = (x, z, r, a) => [x + Math.cos(a) * r, z + Math.sin(a) * r];
-/** Quads round an axis. Angles fall so that faces look outward. */
+/** Quads round an axis. Angles fall so that faces look outward. `tile` is a name, or a part of a tile. */
 export function ring(out, [x, z], sides, turn, profile, tile, color) {
   for (let i = 0; i < sides; i++) {
     const a = turn - i / sides * Math.PI * 2, b = turn - (i + 1) / sides * Math.PI * 2;
     for (let k = 1; k < profile.length; k++) {
       const [r0, y0] = profile[k - 1], [r1, y1] = profile[k];
-      out.quad([at(polar(x, z, r0, a), y0), at(polar(x, z, r0, b), y0), at(polar(x, z, r1, b), y1), at(polar(x, z, r1, a), y1)], whole(tile), color);
+      out.quad([at(polar(x, z, r0, a), y0), at(polar(x, z, r0, b), y0), at(polar(x, z, r1, b), y1), at(polar(x, z, r1, a), y1)], Array.isArray(tile) ? tile : whole(tile), color);
     }
   }
 }
@@ -1047,9 +1559,17 @@ export async function buildResort({ gltf, readPrimitive, heightAt }) {
   // The map holds this block twice, as a footprint and as a part.
   prisms.splice(prisms.findIndex(p => p.name === GRAND_TWIN), 1);
   const [walk] = prisms.splice(prisms.findIndex(p => p.name === COVERED_WALK), 1);
-  for (const { name, top } of [STATION_ROOF, CARPARK_DECK]) {
-    const i = prisms.findIndex(p => p.name === name), { loop, base } = prisms[i];
+  {
+    const { name, top } = STATION_ROOF, i = prisms.findIndex(p => p.name === name), { loop, base } = prisms[i];
     prisms[i] = makePrism({ name, outline: loop, base, top });
+  }
+  {
+    const { name, cuts } = CARPARK_DECK, i = prisms.findIndex(p => p.name === name), { loop, base } = prisms[i];
+    prisms[i] = makePrism({ name, outline: recut(loop, cuts), base, top: Math.max(...deckEnds.map(end => end.y)) });
+  }
+  {
+    const i = prisms.findIndex(p => p.name === HOTEL_FRONT.name), { name, loop, base } = prisms[i];
+    prisms[i] = makePrism({ name, outline: setBack(loop, HOTEL_FRONT.line), base, top: HOTEL_FRONT.top });
   }
   const meshes = raise(prisms, ground, (prism, context) => prism.name.startsWith('Landmark') ? firstWorldTower(prism, context, +prism.name.at(-1) - 1) : building(prism, context));
   meshes.push(coveredWalk(walk, ground), helipad('Landmark_Helipad', ground));
@@ -1057,5 +1577,8 @@ export async function buildResort({ gltf, readPrimitive, heightAt }) {
   meshes.push(pagoda('Landmark_ChinSwee_Pagoda', tower.center, tower.min[1], { ground }));
   const radius = (crown.max[0] - crown.min[0]) / 2, height = crown.max[1] - crown.min[1];
   meshes.push(grandCrown('Landmark_GentingGrand_Crown', crown.center, radius, crown.min[1], height, prisms.find(p => p.name === GRAND_DRUM).top), grandSign(sign, crown.center, radius + 1.25, crown.min[1] + 0.6));
-  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(openTunnels) };
+  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(mesh => {
+    const opened = openTunnels(mesh);
+    return mesh.name === CARPARK_DECK.name ? opened : openWorkshopRoads(opened);
+  }) };
 }

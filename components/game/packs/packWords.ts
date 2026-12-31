@@ -3,6 +3,15 @@ import type { News, PackId } from "./packMessages.ts";
 import type { Warning } from "./warning.ts";
 
 export const PACK_NAMES: Record<PackId, string> = { turbo: "Turbo", payung: "Payung", teh: "Teh tarik", kabus: "Kabus", monyet: "Monyet", durian: "Durian" };
+/** What it does, in a few words. */
+export const PACK_HELP: Record<PackId, string> = {
+  turbo: "Pushes your car for 2 seconds.",
+  payung: "An umbrella that stops one hit.",
+  teh: "Spills tea behind you. Whoever drives in slides.",
+  kabus: "Mist round the car ahead.",
+  monyet: "A monkey steals a pack for you.",
+  durian: "Rolls to the car ahead and spins it round.",
+};
 export const TAILWIND = "Tailwind";
 const NOBODY = "No one to hit", BROUGHT = "Monyet brought a Turbo";
 const AIMED: readonly PackId[] = ["kabus", "monyet", "durian"];

@@ -8,11 +8,13 @@ globalThis.window = win;
 globalThis.document = Object.assign(new EventTarget(), { hidden: false });
 globalThis.HTMLElement = class {};
 globalThis.HTMLButtonElement = class {};
+win.localStorage = { getItem: () => null, setItem: () => {} };
 globalThis.requestAnimationFrame = callback => { frame = callback; return 1; };
 globalThis.cancelAnimationFrame = () => { frame = null; };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads: () => [pad] } });
 
 const { useGameStore } = await import('../stores/useGameStore.ts');
+const { useTransmissionSettings } = await import('../stores/useTransmissionSettings.ts');
 const { drivingInput, listenToKeys } = await import('./useDrivingInput.ts');
 const { pollGamepad } = await import('./useGamepad.ts');
 const { closeDial, useRadioStore } = await import('../radio/useRadioStore.ts');
@@ -52,6 +54,76 @@ test('Space let go over a button still lets go of the handbrake', () => {
   win.dispatchEvent(Object.defineProperty(Object.assign(new Event('keyup', { cancelable: true }), { code: 'Space' }), 'target', { value: button }));
   assert.equal(drivingInput.handbrake, false);
   stop();
+});
+
+test('B looks back while held and a pause clears the hold', () => {
+  const stop = listenToKeys();
+  try {
+    key('keydown', 'KeyB');
+    assert.equal(drivingInput.lookBack, true);
+    key('keyup', 'KeyB');
+    assert.equal(drivingInput.lookBack, false);
+    key('keydown', 'KeyB');
+    key('keydown', 'Escape');
+    assert.equal(store().paused, true);
+    assert.equal(drivingInput.lookBack, false);
+    useGameStore.setState({ paused: false });
+    win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyB', repeat: true }));
+    assert.equal(drivingInput.lookBack, false);
+  } finally {
+    useGameStore.setState({ paused: false });
+    stop();
+  }
+});
+
+test('shift keys request one gear per press in Manual only', () => {
+  const stop = listenToKeys();
+  try {
+    key('keydown', 'KeyX');
+    assert.equal(drivingInput.shift, 0);
+    useTransmissionSettings.setState({ manual: true });
+    key('keydown', 'KeyX');
+    assert.equal(drivingInput.shift, 1);
+    drivingInput.shift = 0;
+    win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyX', repeat: true }));
+    assert.equal(drivingInput.shift, 0);
+    key('keydown', 'KeyZ');
+    assert.equal(drivingInput.shift, -1);
+    key('keydown', 'Escape');
+    assert.equal(drivingInput.shift, 0);
+  } finally {
+    useGameStore.setState({ paused: false });
+    useTransmissionSettings.setState({ manual: false });
+    stop();
+  }
+});
+
+test('the controller face buttons shift in Manual and the bumper still sets the handbrake', () => {
+  const press = (...buttons) => {
+    pad = { id: 'Xbox', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: buttons.includes(i), value: Number(buttons.includes(i)) })) };
+    frame(1e6);
+  };
+  const stop = pollGamepad();
+  try {
+    press(0);
+    assert.equal(drivingInput.controllerHandbrake, true);
+    assert.equal(drivingInput.shift, 0);
+    useTransmissionSettings.setState({ manual: true });
+    press();
+    press(0);
+    assert.equal(drivingInput.shift, 1);
+    assert.equal(drivingInput.controllerHandbrake, false);
+    drivingInput.shift = 0;
+    press(0);
+    assert.equal(drivingInput.shift, 0);
+    press(1, 5);
+    assert.equal(drivingInput.shift, -1);
+    assert.equal(drivingInput.controllerHandbrake, true);
+  } finally {
+    useTransmissionSettings.setState({ manual: false });
+    pad = null;
+    stop();
+  }
 });
 
 test('X on the gamepad turns the radio once per press and is no handbrake', () => {

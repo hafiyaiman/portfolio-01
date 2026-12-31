@@ -1,5 +1,5 @@
 import type { RapierRigidBody } from "@react-three/rapier";
-import { clamp, mountsOf, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
+import { clamp, engineBrakeTorque, mountsOf, Vehicle, type CarSpec, type PhysicsContext as Context, type VehicleInput } from "./vehicle.ts";
 
 // Drift-spec S15: stripped interior, extended arms/spacers, coilover drop, chromoly flywheel.
 // CG, inertia, balance and suspension/tire parameters are game-calibration estimates.
@@ -110,6 +110,7 @@ export function rpmForSpeed(
   throttle: number,
   grounded: number,
 ) {
+  if (gear === 0) return 950 + throttle * (7600 - 950);
   const ratio =
     gear === -1 ? S15.reverseRatio : S15.ratios[clamp(gear, 1, 6) - 1];
   const coupled =
@@ -129,6 +130,7 @@ export function rpmForSpeed(
 /** Shared by the game and headless Rapier tests; no React state or visual dependencies. */
 export class S15Vehicle extends Vehicle {
   readonly driven = [2, 3];
+  readonly forwardGears = S15.ratios.length;
   private readonly setup: Setup;
   /** How far full steering has eased the engine off. */
   private tuck = 0;
@@ -239,7 +241,7 @@ export class S15Vehicle extends Vehicle {
     this.suspend(body, world, rapier);
 
     const ratio =
-      input.gear === -1
+      input.gear === 0 ? 0 : input.gear === -1
         ? S15.reverseRatio
         : S15.ratios[clamp(input.gear, 1, 6) - 1];
     const engineSpeed = Math.max(
@@ -291,7 +293,7 @@ export class S15Vehicle extends Vehicle {
       const handbrake = rear && input.handbrake;
       wheel.grip +=
         ((handbrake ? 0.42 : setup.grip[rear ? 1 : 0]) * this.surface - wheel.grip) * (1 - Math.exp(-dt / 0.12));
-      let torque = rear ? driveTorque : 0;
+      let torque = rear ? driveTorque + engineBrakeTorque(input, wheel.omega, ratio * S15.finalDrive, 950) : 0;
       if (hold && rear) {
         const side = lateralGrip(wheel.slip, 1, 1, setup.stiffness);
         const most = wheel.load * wheel.grip * spec.radius * hold.drive * Math.sqrt(Math.max(0.2, 1 - side * side));
@@ -336,20 +338,22 @@ export class S15Vehicle extends Vehicle {
             ? 1
             : 0;
       const isBraking = brakeInput > 0 || handbrake;
+      let bite = 1;
       if (isBraking) {
+        if (brakeInput > 0 && !handbrake) bite = this.brakeBite();
         const maxBrake =
-          brakeInput > 0 ? (rear ? 3200 : 5000) * brakeInput : 3500;
+          brakeInput > 0 ? (rear ? 3200 : 5000) * brakeInput * bite : 3500;
         let most = maxBrake;
         if (hold && !handbrake) {
           // More brake for the axle that carries more, and never what the tire needs to hold the car in the bend.
           const [a, b, c, d] = this.wheels, side = lateralGrip(slip, 1, 1, setup.stiffness);
-          if (rear) most = 5000 * brakeInput * clamp((c.load + d.load) / Math.max(1, a.load + b.load), 0.1, 1);
-          most = Math.min(most, wheel.load * wheel.grip * Math.sqrt(Math.max(0.1, 1 - side * side)));
+          if (rear) most = 5000 * brakeInput * bite * clamp((c.load + d.load) / Math.max(1, a.load + b.load), 0.1, 1);
+          most = Math.min(most, wheel.load * wheel.grip * bite * Math.sqrt(Math.max(0.1, 1 - side * side)));
         }
         fx = -clamp((longitudinal * spec.mass) / (4 * dt), -most, most);
       }
       const limit = wheel.grip * wheel.load;
-      const scale = Math.min(1, limit / Math.max(0.001, Math.hypot(fx, fy)));
+      const scale = Math.min(1, limit / Math.max(0.001, Math.hypot(fx / bite, fy)));
       fx *= scale;
       fy *= scale * (rear ? 1 + (cornering - 1) * 1.25 : isBraking ? 1 : cornering); // Braking lifts the tail, so the nose may not turn in harder then.
       if (isBraking) wheel.omega = handbrake ? 0 : longitudinal / S15.radius;

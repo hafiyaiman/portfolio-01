@@ -86,16 +86,16 @@ export function grantWish() {
   startRace(wish.kind, wish.route, wish.road);
 }
 
-/** The menu opens on the Friends page, with the link to send. */
+/** The menu opens on the Friends page, with the code to share. */
 export function hostOnline() {
   createRoom();
   openScreen("friends");
   drive(true);
 }
 
-/** The code in an invite link, in a message around it, or on its own. */
+/** A room code however it was typed, or the one in a link. No code has a 1 or an l, so those were meant as an I. */
 export function roomCodeIn(text: string): string | null {
-  const code = /[?&]room=([^&#\s]+)/.exec(text)?.[1] ?? text.trim();
+  const code = (/[?&]room=([^&#\s]+)/.exec(text)?.[1] ?? text.replace(/[\s-]/g, "")).toLowerCase().replace(/[1l]/g, "i");
   return isRoomCode(code) ? code : null;
 }
 

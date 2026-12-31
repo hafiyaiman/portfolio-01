@@ -1,28 +1,16 @@
-.overlay { position: fixed; inset: 0; z-index: 999; display: grid; grid-template-rows: minmax(0, 1fr); align-items: center; padding: var(--safe); outline: none;
-  /* The HUD around it ignores the pointer and shades its text. */
-  pointer-events: auto; text-shadow: none; }
-/* Somebody asks for a race: a strip above the sign, which makes way. */
-.overlay:has(> section) { grid-template-rows: auto minmax(0, 1fr); row-gap: 4px; padding-top: max(8px, env(safe-area-inset-top, 0px)); }
-/* Over the stopped game: a slash of vermilion that runs out into dots. The rest of the road stays in sight. */
-.over { background: #06182066; }
-.over::before, .over::after { content: ""; position: absolute; z-index: -1; inset: -2% auto -2% -12%; width: max(62vw, 640px); background: var(--sun); transform: skewX(var(--slant)); }
-.over::after { left: calc(max(62vw, 640px) - 12%); width: 150px; background: radial-gradient(circle, var(--sun) 5px, #0000 5.6px) 0 0 / 15px 15px; mask-image: linear-gradient(90deg, #000 20%, #0000); }
-.sign { width: min(720px, calc(100% - 12px - max(12px, 5vw))); max-height: calc(100% - 24px); margin-left: max(12px, 5vw); }
-/* The pages keep the height of the sign, so that it does not jump from one to the next. */
-.page { height: 560px; }
-.wide { width: min(900px, calc(100% - 12px - max(12px, 5vw))); }
-.question { width: min(480px, calc(100% - 24px)); }
 .main { flex: 1; display: flex; flex-direction: column; }
 .main > * { flex-shrink: 0; }
 .action { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; gap: 12px; padding: 8px 14px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
 .action[aria-disabled=true] { cursor: default; }
+/* Read out to friends, so it is the biggest word of the list. */
+[data-row=copy] .value { font: 400 24px/1 var(--display); letter-spacing: .04em; }
 .value { margin-left: auto; flex-shrink: 0; font-size: var(--size-note); font-weight: 500; font-variant-numeric: tabular-nums; }
 .stepper { display: flex; flex-shrink: 0; align-items: center; }
 .stepper button { display: grid; place-items: center; width: var(--tap); height: var(--tap); border: 0; background: none; color: inherit; cursor: pointer; }
 .stepper button:hover { background: #0000001f; }
 .stepper button:active { background: #00000038; }
 .stepper span { width: 128px; font-size: var(--size-note); font-weight: 600; line-height: 1.2; text-align: center; font-variant-numeric: tabular-nums; }
-.picked :is(button, input):focus-visible { outline-color: var(--on-pick) !important; outline-offset: -5px !important; }
+.picked :is(button, input):focus-visible { outline-color: #fff2cd !important; outline-offset: -5px !important; }
 /* The whole row wears the ring of its button. */
 .row .action:focus-visible { outline: none !important; }
 .row:has(.action:focus-visible)::before { outline: 3px solid #fff; }
@@ -37,7 +25,7 @@
   .help { min-height: 3.4em; margin-top: 4px; padding-top: 5px; }
   .row, .action { min-height: 44px; }
 }
-@media (max-height: 300px) { .page { height: auto; } .keys { display: none; } .help { min-height: 0; } }
+@media (max-height: 300px) { .keys { display: none; } .help { min-height: 0; } }
 @media (max-width: 480px) {
   .action { padding-inline: 10px; }
   .stepper span { width: 84px; }
@@ -54,41 +42,54 @@
 
 /* Pause */
 .score { color: var(--pick); font: 400 1.2em/1 var(--display); }
-.pause { display: grid; gap: 14px; padding: 0 8px 8px; }
-.lead { justify-content: space-between; min-height: 76px; padding-inline: 28px; font: 400 30px/1.05 var(--display); text-align: left; }
-.lead:not(:focus) svg { opacity: 0; }
-.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.pause { display: grid; gap: 14px; max-width: 640px; padding: 2px 4px 8px; }
+.leads { display: grid; gap: 10px; }
+.leads:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lead { justify-content: space-between; min-height: 68px; padding-inline: 24px; font: italic 800 clamp(20px, 2.4vw, 26px)/1.05 var(--font-text), Arial, sans-serif; text-transform: uppercase; letter-spacing: .01em; text-align: left; }
+.leadLabel { display: flex; align-items: center; gap: 12px; }
+.leadArrow { flex: none; opacity: .7; transition: translate var(--quick) var(--out), opacity var(--quick) var(--out); }
+.lead:hover .leadArrow, .lead:focus .leadArrow { opacity: 1; translate: 3px 0; }
+.pausePanel { display: grid; gap: 10px; padding: 14px 16px 16px; }
+.pausePanel h2 { margin: 0; font-size: 13px; letter-spacing: .08em; color: var(--soft); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.grid button { justify-content: flex-start; min-height: 64px; padding-inline: 24px; text-align: left; }
-.grid .car { grid-column: span 2; justify-content: space-between; gap: 12px; }
-.car small { overflow: hidden; font-size: var(--size-note); font-weight: 500; text-align: right; }
-.grid button:focus { color: var(--on-pick); }
-.grid button:focus::before, .grid button:focus:hover::before, .lead:focus::before { border-color: var(--pick); background: var(--pick); box-shadow: 5px 5px 0 var(--sun); }
+.tile { justify-content: space-between; min-height: 54px; padding: 10px 16px; font-size: 16px; font-weight: 700; text-align: left; }
+.tile::before { transform: none; border-radius: 6px; }
+.tileLabel { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tileLabel svg { flex: none; color: var(--soft); }
+.grid .car { grid-column: 1 / -1; }
+.carTag { flex: none; padding: 3px 9px; border: 1px solid var(--control-line); border-radius: 4px; background: var(--ink-deep); color: var(--soft); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.grid button:hover .tileLabel svg, .grid button:focus .tileLabel svg { color: var(--pick); }
+.grid button:focus { color: #ffe5aa; }
+.grid button:focus::before, .grid button:focus:hover::before { border-color: var(--pick); background: var(--active-surface); box-shadow: inset 0 0 0 1px #ffc35436, 0 0 9px #ffc35428; }
+.grid button:focus .carTag { border-color: #ffc35480; color: #ffe5aa; }
+.lead:focus::before { border-color: var(--pick); background: var(--primary-surface); box-shadow: 0 0 9px #ffc35448; }
 .lead:focus { color: var(--on-pick); }
 /* One answer to what Enter does. */
 .pause:has(button:focus) .lead:not(:focus) { color: var(--text); }
-.pause:has(button:focus) .lead:not(:focus)::before { border-color: var(--control-line); background: var(--ink); box-shadow: none; }
+.pause:has(button:focus) .lead:not(:focus)::before { border-color: var(--control-line); background: var(--control-surface); box-shadow: none; }
 .answers { display: flex; flex-wrap: wrap; gap: 14px; padding: 4px 8px 8px; }
 
 /* Change car: seven rows, and the help is one line on a wide screen. */
 .carList .help { min-height: 0; margin-top: 0; padding-top: 3px; }
 
-/* Friends */
-.invite { margin-top: 16px; }
-.join { display: flex; align-items: end; gap: 14px; margin-top: 4px; }
-.join input { flex: 1; }
+/* Online room */
+.roomPanels { display: grid; gap: 12px; align-items: start; }
+.roomPanels:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr); }
+.roomPanels > :only-child { max-width: 560px; }
+.join { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 4px; }
+.join input { flex: 1 1 108px; }
+.join button { padding-inline: 12px; }
 
 @media (max-height: 480px) {
-  .pause, .grid { gap: 10px; }
-  .lead { min-height: 60px; font-size: 22px; }
-  .grid button { min-height: 52px; padding-inline: 18px; }
-  /* Join race and Resume */
-  .pause:has(.lead + .lead) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pause:has(.lead + .lead) .grid { grid-column: 1 / -1; }
-  .pause:has(.lead + .lead) .grid button { min-height: 44px; }
-  .invite { margin-top: 6px; }
+  .pause, .grid { gap: 8px; }
+  .lead { min-height: 54px; font-size: 19px; padding-inline: 18px; }
+  .pausePanel { padding: 10px 12px; gap: 6px; }
+  .tile { min-height: 44px; padding: 6px 12px; font-size: 14px; }
 }
-@media (max-height: 350px) { .lead { min-height: 48px; } .grid button { min-height: 44px; } }
+@media (max-height: 350px) { .lead { min-height: 46px; } .tile { min-height: 40px; } }
 @media (max-width: 560px) {
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .leads:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr); }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .roomPanels:has(> :nth-child(2)) { grid-template-columns: minmax(0, 1fr); }
 }

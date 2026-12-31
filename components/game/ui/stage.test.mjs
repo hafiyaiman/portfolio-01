@@ -34,7 +34,7 @@ test('solo drives off without a room', () => {
   assert.deepEqual([useStage.getState().stage, useGameStore.getState().paused, useRoomStore.getState().status, opened], ['drive', false, 'solo', null]);
 });
 
-test('a new room waits in the menu, where the invite link is', () => {
+test('a new room waits in the menu, where the room code is', () => {
   hostOnline();
   assert.deepEqual([useStage.getState().stage, useStage.getState().joining, useGameStore.getState().paused, useRoomStore.getState().status], ['drive', false, true, 'connecting']);
   assert.deepEqual(useMenu.getState().stack, ['friends']);
@@ -56,6 +56,11 @@ test('the room is found however the link was copied', () => {
   for (const text of [CODE, ` ${CODE}\n`, `https://example.com/game?room=${CODE}`, `example.com/game?x=1&room=${CODE}#top`, `Come drive! https://example.com/game?room=${CODE} now`])
     assert.equal(roomCodeIn(text), CODE, text);
   assert.equal(roomCodeIn(`https://example.com/game?room=${CODE}x`), null);
+});
+
+test('a short code is found however it was typed', () => {
+  for (const text of ['kim2xp', 'KIM2XP', ' KIM 2XP ', 'kim-2xp', 'K1M 2XP', 'klm2xp', 'https://example.com/game?room=kim2xp']) assert.equal(roomCodeIn(text), 'kim2xp', text);
+  for (const text of ['kim2x', 'kim2xpp', 'k0m2xp']) assert.equal(roomCodeIn(text), null, text);
 });
 
 test('going home keeps the run, and continuing goes back to it', () => {

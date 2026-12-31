@@ -130,3 +130,16 @@ test('the chosen road goes along, from the road and from Home', () => {
   startChosen({ kind: 'time', car: 'myvi', road: 'wet' }, 'half');
   assert.deepEqual([race().route, race().road], ['half', 'wet']);
 });
+
+test('Kelam Kabut opens on its own screen in Fun Play, and Race never on it', () => {
+  closeScreens();
+  openScreen('fun');
+  openRace({ kind: 'pack' });
+  assert.deepEqual([choice().kind, useMenu.getState().stack], ['pack', ['fun', 'pack']]);
+  closeScreens();
+  openRace();
+  assert.deepEqual([choice().kind, useMenu.getState().stack], ['time', ['race']]);
+  useRaceChoice.setState({ kind: 'drift' });
+  openRace();
+  assert.equal(choice().kind, 'drift', 'the event last driven');
+});

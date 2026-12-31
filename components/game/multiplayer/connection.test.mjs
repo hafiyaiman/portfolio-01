@@ -97,10 +97,32 @@ test('a damaged link is explained, an address without a room is not an invitatio
   assert.equal(sockets.length, 0);
 });
 
+test('ping is the latest room round trip and clears on disconnect', t => {
+  const tick = setup(t);
+  room.joinRoom(CODE);
+  const socket = latest();
+  socket.accept();
+  socket.say({ t: 'welcome', slot: 2, players: [] });
+  const ping = () => useRoomStore.getState().pingMs;
+  assert.equal(ping(), null);
+  const fast = socket.of('ping')[0].at;
+  tick(50);
+  socket.say({ t: 'pong', at: fast, server: fast + 1000 });
+  assert.equal(ping(), 50);
+  const slow = socket.of('ping').at(-1).at;
+  tick(200);
+  socket.say({ t: 'pong', at: slow, server: slow + 1000 });
+  assert.equal(ping(), 200);
+  assert.equal(room.serverClock.rtt, 50);
+  socket.end(1006);
+  assert.equal(status(), 'reconnecting');
+  assert.equal(ping(), null);
+});
+
 test('creating a room puts it in the address', t => {
   setup(t);
   room.createRoom();
-  assert.match(window.location.href, /\?perf=&room=[a-z2-9]{12}$/);
+  assert.match(window.location.href, /\?perf=&room=[a-z2-9]{6}$/);
   assert.equal(new URL(window.location.href).searchParams.get('room'), useRoomStore.getState().code);
 });
 

@@ -8,7 +8,7 @@ import { useGameStore } from "../stores/useGameStore.ts";
 import { useStage } from "../ui/stageStore.ts";
 import { localCar, stopLocalCar } from "./localCar.ts";
 import {
-  cleanName, CLOSE, decodeState, encodeState, isRoomCode, newRoomCode, parseServerMessage, PROTOCOL,
+  cleanName, CLOSE, decodeState, encodeState, isRoomCode, newId, newRoomCode, parseServerMessage, PROTOCOL,
   type CarState, type ClientMessage, type Player, type ServerMessage, type Status,
 } from "./protocol.ts";
 import type { RaceRequest } from "./raceMessages.ts";
@@ -82,7 +82,7 @@ let token: string | null = null;
 function ownToken() {
   token ??= read(() => sessionStorage, TOKEN_KEY);
   if (!token) {
-    token = newRoomCode() + newRoomCode();
+    token = newId() + newId();
     write(() => sessionStorage, TOKEN_KEY, token);
   }
   return token;
@@ -93,7 +93,7 @@ let playerKey: string | null = null;
 export function ownKey(): string {
   playerKey ??= read(() => localStorage, PLAYER_KEY);
   if (!isKey(playerKey)) {
-    playerKey = newRoomCode() + newRoomCode();
+    playerKey = newId() + newId();
     write(() => localStorage, PLAYER_KEY, playerKey);
   }
   return playerKey;
@@ -185,7 +185,13 @@ function receive(message: ServerMessage) {
   if (message.t === "pong") {
     clearTimeout(pongTimer);
     pongTimer = undefined;
-    serverClock.addSample(message.at, net.now(), message.server);
+    const now = net.now();
+    serverClock.addSample(message.at, now, message.server);
+    const elapsed = now - message.at;
+    if (get().status === "joined" && elapsed >= 0 && elapsed <= PONG_WITHIN_MS) {
+      const pingMs = Math.round(elapsed);
+      if (pingMs !== get().pingMs) set({ pingMs });
+    }
     showIfNew();
   } else if (message.t === "welcome") {
     clearTimeout(welcomeTimer);
@@ -249,7 +255,7 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, players: [] });
+  set({ status, slot: null, pingMs: null, players: [] });
   receiveRace(null);
 }
 
@@ -257,7 +263,7 @@ function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }
@@ -375,13 +381,6 @@ export function openInvite(): boolean {
   if (code === null) return false;
   set(isRoomCode(code) ? { status: "invited", code } : { status: "badlink", code: null });
   return true;
-}
-
-export function inviteLink(code: string): string {
-  const url = new URL(window.location.href);
-  url.search = `?room=${code}`;
-  url.hash = "";
-  return url.href;
 }
 
 export const buildOf = (player: Player) => decodeBuild(player.build);

@@ -2,13 +2,14 @@
 
 import { useEffect } from "react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore.ts";
-import { drivingInput } from "./useDrivingInput.ts";
+import { drivingInput, requestShift } from "./useDrivingInput.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
 import { turnRadio } from "../radio/useRadioStore.ts";
 import { raceKey } from "../race/useRaceKeys.ts";
 import { spendPack } from "../packs/packControl.ts";
 import { inPackRace } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
+import { shiftsByHand } from "./gears.ts";
 import { hunt, isHunting, useHuntStore } from "../hunt/huntControl.ts";
 import { HuntShake } from "../hunt/huntShake.ts";
 import { packNow } from "../packs/packControl.ts";
@@ -174,6 +175,7 @@ export function pollGamepad() {
   let shake: HuntShake | null = null, shaken = hunt.hunter;
   let packs: { cues: PackCues; shake: PackShake } | null = null;
   const previous = { pause: false, reset: false, camera: false, radio: false, yes: false, no: false, pack: false };
+  let previousShift: { up: boolean; down: boolean } | null = null;
   let animId: number;
 
   const onConnect = (e: GamepadEvent) => {
@@ -210,6 +212,7 @@ export function pollGamepad() {
 
     if (!gp) {
       shake = packs = null;
+      previousShift = null;
       if (useGameStore.getState().controllerConnected) {
         useGameStore.setState({
           controllerConnected: false,
@@ -246,6 +249,10 @@ export function pollGamepad() {
       useGameStore.getState().setPaused(true);
     }
     previous.pause = pausePressed;
+    const shift = { up: !!gp.buttons[0]?.pressed, down: !!gp.buttons[1]?.pressed };
+    const shiftUp = previousShift && shift.up && !previousShift.up;
+    const shiftDown = previousShift && shift.down && !previousShift.down;
+    previousShift = shift;
     if (useGameStore.getState().paused) {
       // Nothing overdue follows a pause.
       shake = packs = null;
@@ -321,15 +328,12 @@ export function pollGamepad() {
       drivingInput.brakeAxis = 0;
     }
 
-    // --- 4. Handbrake: A (0), B (1), or RB (5), which uses the pack in a pack race ---
-    const packPressed = !!gp.buttons[5]?.pressed, packing = inPackRace();
+    const packPressed = !!gp.buttons[5]?.pressed, packing = inPackRace(), manual = shiftsByHand();
     if (packing && packPressed && !previous.pack) spendPack();
     previous.pack = packPressed;
-    const handbrakePressed =
-      !!gp.buttons[0]?.pressed ||
-      !!gp.buttons[1]?.pressed ||
-      (packPressed && !packing);
-    drivingInput.controllerHandbrake = handbrakePressed;
+    // The right bumper is the handbrake, and uses the pack in a pack race. A/Cross and B/Circle shift in Manual, which a pack race does not have.
+    drivingInput.controllerHandbrake = (packPressed && !packing) || (!manual && (shift.up || shift.down));
+    if (manual && !!shiftUp !== !!shiftDown) requestShift(shiftUp ? 1 : -1);
     // Horn: LB (4).
     drivingInput.controllerHorn = !!gp.buttons[4]?.pressed;
 

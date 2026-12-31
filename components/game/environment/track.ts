@@ -1,6 +1,6 @@
 import { BufferGeometry, CatmullRomCurve3, Float32BufferAttribute, Vector3 } from "three";
 import { ROUTE_POINTS, ROUTE_INFO } from "./gentingRoute.mjs";
-import { driveLevel } from "./hotelDrive.ts";
+import { yardGround } from "./hotelDrive.ts";
 import { levelSideRoads, outsideSideRoads } from "./sideRoads.ts";
 import { SCREEN_AT } from "./papanSuhu.ts";
 
@@ -187,7 +187,7 @@ export const loopClearance = (x: number, z: number) => Math.min(nearestLoopPoint
 /** Foot of the screen's middle, the way to its right as seen from the cars, and the way it looks. */
 export function papanSuhuPlace() {
   const { x, z, facing } = SCREEN_AT, front = new Vector3(Math.sin(facing), 0, -Math.cos(facing));
-  return { origin: new Vector3(x, driveLevel(x, z), z), front, across: new Vector3(front.z, 0, -front.x) };
+  return { origin: new Vector3(x, yardGround(x, z), z), front, across: new Vector3(front.z, 0, -front.x) };
 }
 
 type JunctionPad = {

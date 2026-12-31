@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ROUTE_LENGTH } from '../environment/route.ts';
-import { cleanName, decodeState, encodeState, isRoomCode, newRoomCode, parseClientMessage, parseServerMessage, PROTOCOL, STATE_BYTES } from './protocol.ts';
+import { cleanName, decodeState, encodeState, isId, isRoomCode, newId, newRoomCode, showCode, parseClientMessage, parseServerMessage, PROTOCOL, STATE_BYTES } from './protocol.ts';
 
 const state = (change = {}) => ({
   slot: 3, status: 'driving', braking: true, reversing: false, handbrake: true, horn: true, highBeam: true, lightsOff: true, teleport: 200, time: 4294967000,
@@ -66,8 +66,20 @@ test('names are plain and short', () => {
 test('room codes', () => {
   const codes = new Set(Array.from({ length: 200 }, newRoomCode));
   assert.equal(codes.size, 200);
-  for (const code of codes) { assert.match(code, /^[a-km-np-z2-9]{12}$/); assert.ok(isRoomCode(code)); }
-  for (const bad of ['', 'abc', 'abcdefghijkl', 'ABCDEFGHJKMN', 'abcdefghijk/', null, 12]) assert.ok(!isRoomCode(bad), String(bad));
+  for (const code of codes) { assert.match(code, /^[a-km-np-z2-9]{6}$/); assert.ok(isRoomCode(code)); }
+  assert.ok(isRoomCode('abcdefghjkmn'), 'links from before the short codes');
+  for (const bad of ['', 'abc', 'abcdefg', 'abcde1', 'abcdefghijkl', 'ABCDEF', 'ABCDEFGHJKMN', 'abcdefghijk/', null, 12]) assert.ok(!isRoomCode(bad), String(bad));
+});
+
+test('a code is shown in capitals and in threes', () => {
+  assert.equal(showCode('k7m2xp'), 'K7M 2XP');
+  assert.equal(showCode('abcdefghjkmn'), 'ABC DEF GHJ KMN');
+});
+
+test('ids for players and runs stay long', () => {
+  assert.match(newId(), /^[a-km-np-z2-9]{12}$/);
+  assert.ok(isId(newId()));
+  assert.ok(!isId(newRoomCode()));
 });
 
 test('client messages are checked', () => {

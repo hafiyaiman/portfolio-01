@@ -5,6 +5,9 @@ import { since } from "../multiplayer/serverClock";
 import { useRaceStore, viewOf } from "../race/useRaceStore";
 import { useGameStore } from "../stores/useGameStore";
 import hud from "../ui/SimpleGameHUD.module.css";
+import { formatKeyCode, useKeyBindings } from "../stores/useKeyBindings";
+import { useTouchLayout } from "../stores/useTouchLayout";
+import { placeOf } from "../ui/touchLayout";
 import { useTouch } from "../ui/useTouch";
 import { ownEffect, ownTailwind, packNow, spendPack } from "./packControl";
 import type { PackId } from "./packMessages";
@@ -40,11 +43,13 @@ function useMoment(): Moment {
 
 function Slot() {
   const { race, own } = useRaceStore(), view = packsOf(usePackStore(state => state.view), race), { said, working, coming } = useMoment();
-  const touch = useTouch(), controller = useGameStore(state => state.controllerConnected), key = controller ? "RB" : touch ? null : "G";
+  const bound = useKeyBindings(({ bindings }) => formatKeyCode(bindings.usePack));
+  const layout = useTouchLayout();
+  const touch = useTouch(), controller = useGameStore(state => state.controllerConnected), key = controller ? "RB" : touch ? null : bound;
   const pack = own === null ? null : view?.held[own] ?? null;
   const target = pack && aimText(pack, view!.aim[own!], grid => race!.racers.find(racer => racer.grid === grid)?.name ?? "Somebody");
   return <>
-    {pack && <button type="button" key={pack} className={`${hud.packSlot} ${styles.slot}`} aria-label={`Use ${PACK_NAMES[pack]}${target ? `, ${target}` : ""}`}
+    {pack && <button type="button" key={pack} className={`${hud.packSlot} ${styles.slot}`} style={touch ? placeOf("pack", layout) : undefined} data-right={(touch && (layout.layout?.pack?.x ?? 0) > 0.5) || undefined} aria-label={`Use ${PACK_NAMES[pack]}${target ? `, ${target}` : ""}`}
       // At once, not when the finger lifts. A click without a pointer comes from a screen reader.
       onPointerDown={event => { event.preventDefault(); spendPack(); }} onMouseDown={event => event.preventDefault()} onClick={event => { if (event.detail === 0) spendPack(); }}>
       <PackPicture pack={pack} />

@@ -9,11 +9,11 @@ const course = JSON.parse(fs.readFileSync('public/maps/genting/world/manifest.js
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 /** A streamer on a manual clock, whose downloads take `delay` ms. */
-function setup({ manifest = course, delay = 0, fails = () => false, activate = () => {} } = {}) {
+function setup({ manifest = course, visualOnly = false, delay = 0, fails = () => false, activate = () => {} } = {}) {
   let time = 0, running = 0;
   const waiting = new Set(), log = { loads: [], activated: [], released: [], mostDownloads: 0 }, active = new Map();
   const streamer = new CellStreamer({
-    manifest, now: () => time,
+    manifest, visualOnly, now: () => time,
     load: entry => new Promise((resolve, reject) => {
       const attempt = log.loads.filter(l => l.key === entry.key).length + 1;
       log.loads.push({ key: entry.key, at: time });
@@ -89,6 +89,18 @@ test('collision and drawing of a cell activate in separate updates, collision fi
   assert.deepEqual(log.activated.map(a => [a.collide, a.draw]), [[true, false], [true, true]]);
   streamer.update(96, 96, 0, 0, 650);
   assert.equal(log.activated.length, 2);
+});
+
+test('the workshop loads visible scenery without activating driving collision', async () => {
+  const outOfView = { key: '2_0', x: 2, z: 0, file: '', bytes: 1, bounds: { min: [384, 0, 0], max: [576, 1, 192] } };
+  const { streamer, log, advance } = setup({ manifest: { ...one, cells: [...one.cells, outOfView] }, visualOnly: true });
+  streamer.update(96, 96, 0, 0, 250);
+  assert.equal(streamer.groundReady(96, 96), false);
+  await advance(1);
+  streamer.update(96, 96, 0, 0, 250);
+  assert.deepEqual(log.loads.map(({ key }) => key), ['0_0']);
+  assert.deepEqual(log.activated.map(({ collide, draw }) => [collide, draw]), [[false, true]]);
+  assert.equal(streamer.groundReady(96, 96), true);
 });
 
 test('collision that needs several updates is not ready until the last', async () => {

@@ -1,6 +1,6 @@
 import { CLIMB_POINTS, CLIMB_SPACING } from "../environment/climbRoute.mjs";
 import { ROUTE_POINTS } from "../environment/gentingRoute.mjs";
-import { RESORT_LINES, RING } from "../environment/resortLines.ts";
+import { RESORT_LINES, RING, YARD_LINES } from "../environment/resortLines.ts";
 import { FINISH_METRES, LOOP_METRES } from "../multiplayer/raceRoutes.ts";
 import { downAt } from "../environment/toll.ts";
 
@@ -23,8 +23,8 @@ const DOWN: Point[][] = [];
     run.push([x + dz / length * across, z - dx / length * across]);
   });
 }
-// The small roads round the resort. The overview is too small for them.
-const SMALL: (readonly Point[])[] = [...Object.values(RESORT_LINES), Array.from({ length: 25 }, (_, i): Point => [RING.x + RING.radius * Math.cos(i * Math.PI / 12), RING.z + RING.radius * Math.sin(i * Math.PI / 12)])];
+// The small roads round the resort, those of the car park too. The overview is too small for them.
+const SMALL: (readonly Point[])[] = [...Object.values(RESORT_LINES), ...Object.values(YARD_LINES), Array.from({ length: 25 }, (_, i): Point => [RING.x + RING.radius * Math.cos(i * Math.PI / 12), RING.z + RING.radius * Math.sin(i * Math.PI / 12)])];
 const ALL = LINES.flat();
 const edge = (pick: (...values: number[]) => number, axis: 0 | 1) => ALL.reduce((best, p) => pick(best, p[axis]), ALL[0][axis]);
 const [WEST, EAST, NORTH, SOUTH] = [edge(Math.min, 0), edge(Math.max, 0), edge(Math.min, 1), edge(Math.max, 1)];

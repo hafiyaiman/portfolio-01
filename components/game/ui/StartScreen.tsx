@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChevronRight, Users } from "lucide-react";
+import { ChevronRight, Flag, Gamepad2, Play, Settings, Trophy, Users, Wrench, type LucideIcon } from "lucide-react";
 import { useGarageStore } from "../garage/useGarageStore";
+import type { CarId } from "../garage/catalog";
 import { LoadBoundary } from "../models/LoadBoundary";
-import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
-import { openRace } from "../race/raceChoice";
+import { useRoomStore } from "../multiplayer/useRoomStore";
+import { openRace, shownCar, useRaceChoice } from "../race/raceChoice";
 import { RaceInvitation } from "../race/RaceInvitation";
 import { othersRace, useRaceStore } from "../race/useRaceStore";
 import { useGameStore } from "../stores/useGameStore";
@@ -17,8 +18,8 @@ import { HomeScreenTip } from "./HomeScreenTip";
 import { Logo } from "./Logo";
 import { MapCredits } from "./MapCredits";
 import { MenuScreens } from "./MenuScreens";
+import { MenuStatus } from "./MenuStatus";
 import { led, openScreen, useMenu, type Screen } from "./menuStore";
-import { Poster } from "./Poster";
 import { continueDriving, homeLead, playSolo, useStage } from "./stage";
 import { followPointer, useMenuKeys } from "./useMenuKeys";
 import menu from "./menu.module.css";
@@ -26,20 +27,13 @@ import styles from "./StartScreen.module.css";
 
 const CarStage = dynamic(() => import("../garage/CarStage"), { ssr: false });
 
-/** The player's own car, sliding in as soon as it is there. */
-function Hero() {
-  const car = useGarageStore(state => state.build.car);
-  const [shown, setShown] = useState<string>();
-  return <div key={car} className={`${styles.hero} ${shown === car ? styles.here : ""}`} aria-hidden="true">
-    <svg viewBox="0 0 900 420" className={styles.smoke}>
-      <pattern id="smoke-dots" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><circle cx="8" cy="8" r="4.5" fill="#ff8f6b" /></pattern>
-      {[0, 1].map(top => <g key={top} fill={top ? "url(#smoke-dots)" : "#fff1dc"}>
-        <circle cx="560" cy="300" r="78" /><circle cx="650" cy="262" r="92" /><circle cx="742" cy="226" r="84" /><circle cx="820" cy="258" r="96" /><circle cx="700" cy="318" r="80" /><circle cx="860" cy="330" r="82" />
-      </g>)}
-    </svg>
-    <div className={styles.shade} />
-    <LoadBoundary files={[]}><CarStage onShown={() => setShown(car)} /></LoadBoundary>
-  </div>;
+/** The player's own car, driving in along the road of the photo. */
+function Hero({ raceCar }: { raceCar?: CarId }) {
+  const saved = useGarageStore(state => state.build.car);
+  return <>
+    <div className={styles.hero} data-car-place />
+    <div className={styles.stage}><LoadBoundary files={[]}><CarStage previewCar={raceCar ?? saved} /></LoadBoundary></div>
+  </>;
 }
 
 /** Home slides in once. Coming back to it must not make anyone wait. */
@@ -49,7 +43,7 @@ let seen = false;
 function Home({ onGarage }: { onGarage: () => void }) {
   const root = useRef<HTMLDivElement>(null), [entering] = useState(!seen);
   const waiting = useStage(state => state.waiting), startPoint = useGameStore(state => state.startPoint);
-  const raceOn = useRaceStore(othersRace), badge = useRoomStore(room => homeBadge(room, raceOn)), together = useRoomStore(({ status }) => inRoom(status));
+  const raceOn = useRaceStore(othersRace), badge = useRoomStore(room => homeBadge(room, raceOn));
   const { title, text } = homeLead({ waiting, startPoint });
   useMenuKeys(root);
   useEffect(() => {
@@ -57,21 +51,26 @@ function Home({ onGarage }: { onGarage: () => void }) {
     (find(`[data-opens=${useMenu.getState().used}]`) ?? find("[data-first]"))?.focus({ preventScroll: true });
     seen = true;
   }, []);
-  const go = (title: string, opens: Screen | "workshop", run: () => void) => <button type="button" data-item data-opens={opens} className={`${menu.button} ${styles.go}`} onClick={() => { led(opens); run(); }}>{title}</button>;
+  const go = (title: string, Icon: LucideIcon, opens: Screen | "workshop", run: () => void) =>
+    <button type="button" data-item data-opens={opens} className={`${menu.button} ${styles.go}`} onClick={() => { led(opens); run(); }}>
+      <Icon size={21} aria-hidden="true" /> <span>{title}</span>
+    </button>;
   return <div ref={root} className={`${styles.content} ${entering ? styles.entering : ""}`} onMouseMove={followPointer}>
     <div className={styles.invitation}><RaceInvitation /></div>
+    <MenuStatus />
     <Logo className={styles.name} />
     <div className={styles.home}>
       <button type="button" data-item data-first className={`${menu.button} ${styles.go} ${styles.lead}`} onClick={waiting ? continueDriving : playSolo}>
+        <Play size={24} fill="currentColor" aria-hidden="true" />
         <span>{title} <small>{text}</small></span>
-        <ChevronRight size={28} aria-hidden="true" />
+        <ChevronRight size={24} aria-hidden="true" />
       </button>
-      {go("Race", "race", () => openRace())}
-      {go(together ? "Yellow Car: alone only" : "Yellow Car", "hunt", () => openScreen(together ? "friends" : "hunt"))}
-      {go("Friends", "friends", () => openScreen("friends"))}
-      {go("Workshop", "workshop", onGarage)}
-      {go("Leaderboard", "leaderboard", () => openScreen("leaderboard"))}
-      {go("Settings", "settings", () => openScreen("settings"))}
+      {go("Race", Flag, "race", () => openRace())}
+      {go("Fun Play", Gamepad2, "fun", () => openScreen("fun"))}
+      {go("Online Room", Users, "friends", () => openScreen("friends"))}
+      {go("Workshop", Wrench, "workshop", onGarage)}
+      {go("Leaderboard", Trophy, "leaderboard", () => openScreen("leaderboard"))}
+      {go("Settings", Settings, "settings", () => openScreen("settings"))}
       {badge && <p className={`${menu.strip} ${styles.room}`}><Users size={16} aria-hidden="true" /> {badge}</p>}
     </div>
     <CarField className={styles.carPlace} />
@@ -86,8 +85,11 @@ function Home({ onGarage }: { onGarage: () => void }) {
 
 /** The first screen of the game, and the hub of its menus. */
 export function StartScreen({ onGarage }: { onGarage: () => void }) {
+  const screen = useMenu(({ stack }) => stack.at(-1));
+  const racing = screen === "race" || screen === "pack";
+  const car = useRaceChoice(shownCar);
   return <div className={styles.screen}>
-    <div className={styles.backdrop}><Poster><div className={styles.ground} /></Poster><Hero /></div>
+    <div className={`${styles.backdrop} ${screen ? styles.eventBackdrop : ""}`} data-home-photo aria-hidden="true"><Hero raceCar={racing ? car : undefined} /></div>
     <MenuScreens root={<Home onGarage={onGarage} />} />
   </div>;
 }

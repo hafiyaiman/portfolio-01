@@ -17,7 +17,7 @@ export type RaceChoice = { kind: RaceKind; car: CarId; road: Road };
 /** What the Race screen shows. It is a draft until the race is started. The route is remembered in useRaceStore. */
 export const useRaceChoice = create<RaceChoice>(() => ({ kind: "time", car: "s15", road: "dry" }));
 
-/** The leaderboard shares the choice, and has no list of pack races. */
+/** The Race screen and the leaderboard share the choice, and have no pack race. */
 export const listedKind = (kind: RaceKind): ScoredKind => (isScoredKind(kind) ? kind : "time");
 
 /** Only the S15 scores drift points. */
@@ -27,11 +27,12 @@ export function turnCar(by: 1 | -1) {
   useRaceChoice.setState(({ car }) => ({ car: CAR_IDS[(CAR_IDS.indexOf(car) + by + CAR_IDS.length) % CAR_IDS.length] }));
 }
 
-/** Begins with the player's own car, the event of the last race and the road as it is now, where none is named. */
+/** Kelam Kabut has its own screen in Fun Play, which opens only when it is named. Begins with the player's own car, the event of the last race and the road as it is now, where none is named. */
 export function openRace(wanted: { kind?: RaceKind; route?: RaceRouteId; road?: Road } = {}) {
+  const kind = wanted.kind ?? listedKind(useRaceChoice.getState().kind);
   if (isRoute(wanted.route)) chooseRoute(wanted.route);
-  useRaceChoice.setState({ car: useGarageStore.getState().build.car, road: wanted.road ?? roadNow(), ...(wanted.kind && { kind: wanted.kind }) });
-  openScreen("race");
+  useRaceChoice.setState({ car: useGarageStore.getState().build.car, road: wanted.road ?? roadNow(), kind });
+  openScreen(kind === "pack" ? "pack" : "race");
 }
 
 /** Fits the car and starts. When that cannot be, nothing changes. */

@@ -3,6 +3,7 @@
 .routeMessage { position: absolute; top: 24px; left: 24px; }
 /* Nothing of the drive shows on the picture of the first load. The menu may. */
 [data-cover] ~ .hud > :not([role=dialog]):not(.pause) { visibility: hidden; }
+[data-cover] ~ .hud > .lookBack { visibility: hidden; }
 .routeMessage p, .score, .toll p { text-shadow: var(--edge); }
 .pause { isolation: isolate; }
 .pause::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: #15252ca3; }
@@ -28,8 +29,15 @@
 .pause:active::before { background: #0b1417e6; box-shadow: inset 0 0 0 2px var(--pick); }
 .radio { right: 76px; }
 .radio[data-on] { color: var(--pick); }
+.lookBack { display: none; right: 128px; touch-action: none; user-select: none; }
 .corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .room, .fps, .enableSound { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border-radius: 16px; background: #15252ca3; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Tiny, in the very corner, and faint until the connection is worse. */
+.signal { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; font-weight: 600; line-height: 12px; font-variant-numeric: tabular-nums; text-shadow: var(--edge); }
+.signal svg { filter: drop-shadow(0 0 1px #0b1417) drop-shadow(0 0 3px #0b1417cc); }
+.signal[data-signal=good] { opacity: .65; }
+.signal:is([data-signal=slow], [data-signal=poor]) { color: #ffcf6b; }
+.signal[data-signal=lost] { color: var(--limit); }
 .enableSound { min-height: 32px; color: white; font-family: inherit; border: 0; pointer-events: auto; cursor: pointer; }
 .enableSound:hover { background: #15252ce6; }
 .minimap { position: absolute; left: 25px; bottom: 24px; width: clamp(140px, 17vw, 218px); }
@@ -40,12 +48,16 @@
 .gauge > svg { display: block; width: 100%; overflow: visible; }
 /* Touch pads. The group reaches a little past its pads, so that a thumb landing beside one still presses it. */
 .pads { display: none; position: absolute; bottom: 0; padding: 20px 14px 14px; gap: 8px; pointer-events: auto; touch-action: none; }
+.layer { position: absolute; inset: 0; pointer-events: none; }
 .steering { left: 0; align-items: end; }
 .signals { left: calc(2 * var(--steer-width) + 36px); flex-direction: column; }
 .horn, .highBeam { width: 52px; height: 52px; }
 /* The pack in the hand. With a finger it is a pad above the lights and the horn, for the thumb that steers. */
 .packSlot { position: absolute; left: calc(50% - 42px); bottom: 34px; width: 84px; height: 84px; }
 .pedals { right: 0; grid-template: "handbrake handbrake" auto "brake gas" auto / auto auto; justify-items: end; align-items: end; }
+.shifts { display: none; position: absolute; right: calc(var(--gas-width) + 22px); bottom: calc(var(--gas) + 22px); gap: 6px; pointer-events: auto; touch-action: none; }
+.shifts button { width: 44px; height: 44px; border: 1px solid #ffffff8c; border-radius: 50%; background: #15252ca3; color: white; font: 600 21px/1 var(--font-text), sans-serif; touch-action: none; }
+.shifts button:active { color: var(--pick); border-color: currentColor; }
 .pad { display: block; padding: 0; border: 0; background: none; color: #fff; touch-action: none; }
 .pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .pad text { fill: currentColor; stroke: #0b1417; stroke-width: 2.5; paint-order: stroke; font-size: 15px; font-weight: 600; font-style: italic; text-anchor: middle; text-shadow: none; }
@@ -78,6 +90,7 @@
   .scoreNumber { font-size: 24px; }
   .pause { right: 16px; top: 18px; }
   .radio { right: 68px; }
+  .lookBack { right: 120px; }
   .corner { right: 12px; top: 67px; }
   .minimap { left: 8px; width: 130px; }
   .gauge { right: 8px; width: 170px; }
@@ -85,13 +98,20 @@
 }
 @media (pointer: coarse) {
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
+  .lookBack { display: grid; }
   .steering, .signals { display: flex; }
   .packSlot { left: calc(2 * var(--steer-width) + 50px); bottom: 150px; width: 68px; height: 68px; }
   .pedals { display: grid; }
+  .shifts { display: flex; }
+  /* Each button stands in the place its player gave it, and brings along the reach that its group had. */
+  [data-placed] :is(.pads, .shifts) { display: contents; }
+  [data-placed] .pad { pointer-events: auto; }
+  [data-placed] .pad::before { content: ""; position: absolute; inset: -14px; }
   /* The map stands on the steering, the dial on the brake, beside the gas and the handbrake. */
   .minimap { left: 14px; bottom: calc(var(--low) + 24px); display: flex; align-items: flex-end; gap: 6px; }
   .minimap .overview { order: 1; margin: 0; }
   .gauge { right: calc(var(--gas-width) + 26px); bottom: calc(var(--low) + 20px); }
+  [data-manual] .gauge { right: calc(var(--gas-width) + 124px); }
   /* One small line between the thumbs, not tappable by accident. The pause menu has every source and link. */
   .mapCredits { left: 50%; transform: translateX(-50%); padding: 0; background: none; font-size: 9px; line-height: 14px; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
   .mapCredits > :nth-child(n + 3), .mapCreditsRest { display: none; }
@@ -103,10 +123,10 @@
   .routeMessage p .area { font-size: 14px; }
   .routeMessage p span { margin-top: 1px; font-size: 12px; }
   .routeMessage small { display: none; }
-  /* Beside the pause button, out of reach of the thumb on the handbrake. */
-  .corner { top: 18px; right: 78px; }
+  /* One line below the row of pause, above the thumb on the handbrake. */
+  .corner { top: 62px; flex-direction: row-reverse; align-items: center; }
   .pause { top: 14px; }
-  .radio { top: 64px; right: 24px; }
+  .signal { top: 1px; }
   /* Under the place name, clear of the dial. */
   .toll { top: 64px; left: 20px; transform: none; }
   .toll p { font-size: 12px; line-height: 1.3; text-wrap: balance; max-width: 170px; white-space: normal; }
@@ -116,6 +136,7 @@
   .minimap { width: 149px; }
   .minimap .overview { width: 33px; }
   .gauge { width: 140px; }
+  [data-manual] .gauge { width: min(140px, 26vw); }
   .score { top: 10px; }
   .scoreNumber { font-size: 22px; }
   }

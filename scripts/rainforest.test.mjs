@@ -5,7 +5,8 @@ import { readAccessor, readGlb } from './lib/glb.mjs';
 import { AREAS, averageColor, sideView } from './build-rainforest.mjs';
 
 const { gltf, views, byteLength } = await readGlb('public/maps/genting/scenery/rainforest.glb');
-const image = sharp(views[gltf.images[0].bufferView]);
+const base = gltf.images[0];
+const image = sharp(`public/maps/genting/scenery/${base.extras.highDetail}`);
 const { data: pixels, info } = await image.ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const TREE = { Near: 2600, Mid: 700, Far: 130 }, SMALL = { Near: 900, Mid: 260, Far: 60 }, CLUMP = { Mid: 260, Far: 70 };
 const PLANTS = [[14, TREE], [19, TREE], [12, TREE], [16, TREE], [4.2, SMALL], [6, SMALL], [2.4, SMALL], [3.5, SMALL],
@@ -43,9 +44,10 @@ test('every plant detail exists, at the right height, within its triangle limit'
   });
 });
 
-test('one double-sided alpha-cut material and one texture, under 1.8 MB', () => {
+test('one double-sided alpha-cut material and one texture, under 1.8 MB', async () => {
   assert.equal(gltf.materials.length, 1);
   assert.equal(gltf.images.length, 1);
+  assert.equal((await sharp(views[base.bufferView]).metadata()).width, 512);
   assert.equal(info.width, 1024);
   const [material] = gltf.materials;
   assert.equal(material.name, 'Rainforest');

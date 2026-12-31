@@ -36,9 +36,9 @@ function usePress() {
   });
 }
 
-export function RadioButton({ className }: { className: string }) {
+export function RadioButton({ className, style }: { className: string; style?: CSSProperties }) {
   const taken = useTaken(), dial = useRadioStore(state => state.dial) && !taken, station = useRadioStore(state => stationOf(state.station)), press = usePress();
-  return <button type="button" className={className} data-radio-button data-on={station ? "" : undefined} disabled={taken} aria-expanded={dial} title="Radio (Q, E)"
+  return <button type="button" className={className} style={style} data-radio-button data-on={station ? "" : undefined} disabled={taken} aria-expanded={dial} title="Radio (Q, E)"
     aria-label={`Radio, ${station?.name ?? "off"}`} {...press(dial ? closeDial : openDial)}><Radio size={20} aria-hidden="true" /></button>;
 }
 

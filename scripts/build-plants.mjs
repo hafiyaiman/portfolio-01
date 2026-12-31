@@ -1,28 +1,59 @@
 // Places canopy clumps, small trees, roadside ferns and verge plants around the loop. build-climb-forest.mjs adds the climb's.
 // Run both again after a change to scenery/, climb/ or rainforest.glb: plants keep clear of signs and walls.
 // Run: node --experimental-strip-types scripts/build-plants.mjs
+// With --hill only the plants round the car park of the Papan Suhu and the roads up to it are placed anew. All others stay as the last run left them.
 import { HELIPAD, HELIPAD_HOUSE, HELIPAD_RAMP } from './scenery/resort.mjs';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { DRIVE_LENGTH, driveFrame, YARD_EDGE } from '../components/game/environment/hotelDrive.ts';
-import { resortFrame, ROAD_NAMES, roadLength } from '../components/game/environment/resortRoads.ts';
+import { outsideYard, YARD_EDGE } from '../components/game/environment/hotelDrive.ts';
+import { HILL_ROADS, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, WORKSHOP_ROADS } from '../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
-import { PLAZA } from '../components/game/environment/papanSuhu.ts';
+import { PLAZA, SCREEN } from '../components/game/environment/papanSuhu.ts';
 import { papanSuhuPlace, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
-import { CLUMPS, crownRadius, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
+import { CLUMPS, crownRadius, readPlants, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { POSITION_STEP } from '../components/game/world/climbForest.ts';
+import { terraceOfYard } from './climb/ground.mjs';
 import { billboardFeet, CLIMB_REACH, fitLoopTrees, inTheWay, LOOP_REACH, readSite, slopeLookup } from './climb/site.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 
 const COURSE = 'public/maps/genting/blender/course.glb';
 const FOREST = 'public/maps/genting/blender/forest.json';
 const OUTPUT = process.env.LOOP_PLANTS ?? 'public/maps/genting/scenery/plants.bin';
+/** The plants --hill starts from. */
+const LAST = 'public/maps/genting/scenery/plants.bin';
 const BLOCKED = 'components/game/world/blockedTrees.ts';
 const RAIL = RAIL_OFFSET;
 /** Nearest to a centreline that any crown may reach: the rail, and room for a hand behind it. */
 export const BEHIND_RAIL = RAIL + 0.6;
 /** Nearest to a centreline that trees and clumps may stand. */
 export const TREE_LINE = RAIL + 5, CLUMP_LINE = RAIL + 8;
+
+/** Metres from the car park and the roads up to it that --hill plants anew, and beyond which it must not have changed anything. */
+const AROUND_HILL = 55, FAR_FROM_HILL = 150;
+/** Trees leave this much room beside those roads. */
+const ROOM = 5;
+/** Metres outside the asphalt of the roads up to the car park, or Infinity when far away. */
+const editedRoads = new Set([...HILL_ROADS, ...WORKSHOP_ROADS]);
+const outsideHillRoads = (x, z) => resortPlaces(x, z).reduce((best, place) => editedRoads.has(place.name) ? Math.min(best, outsideOf(place)) : best, Infinity);
+export const isAroundHill = (x, z) => Math.min(outsideYard(x, z), outsideHillRoads(x, z)) < AROUND_HILL;
+
+const hillPoints = [...YARD_EDGE.filter((_, i) => i % 5 === 0), ...Array.from(editedRoads).flatMap(name => Array.from({ length: Math.floor(roadLength(name) / 5) }, (_, i) => resortFrame(name, i * 5)))];
+const farFromHill = (x, z) => hillPoints.every(p => Math.hypot(p.x - x, p.z - z) > FAR_FROM_HILL);
+
+/** What stands far from the hill from `old`, and what stands round it from `made`, without crowns that would grow into each other at the seam. */
+export function replantHill(old, made) {
+  const kept = old.filter(([x, , z]) => !isAroundHill(x, z)), isTall = ([, , , , , variant]) => TREES.includes(variant) || CLUMPS.includes(variant), reach = ([, , , scale, , variant]) => crownRadius(variant) * scale;
+  const seam = kept.filter(plant => isTall(plant) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => isAroundHill(plant[0] + a * 25, plant[2] + b * 25)));
+  return [...kept, ...made.filter(plant => isAroundHill(plant[0], plant[2]) && !(isTall(plant) && seam.some(other => Math.hypot(other[0] - plant[0], other[2] - plant[2]) < 0.6 * (reach(other) + reach(plant)))))];
+}
+
+/** Stops when a plant far from the hill is not as before. */
+export function checkFarPlants(old, plants) {
+  const far = list => list.filter(([x, , z]) => !isAroundHill(x, z) && farFromHill(x, z)).map(plant => plant.map(value => Math.round(value * 1000) / 1000).join()).sort();
+  const [before, after] = [far(old), far(plants)];
+  if (before.length !== after.length || before.some((plant, i) => plant !== after[i])) throw new Error('Plants far from the hill have changed');
+  return `${before.length} plants more than ${FAR_FROM_HILL} m from the hill are as before`;
+}
 
 export function seeded(seed) {
   return () => {
@@ -80,8 +111,8 @@ export async function readCourse() {
   };
 
   const road = Array.from({ length: Math.ceil(ROAD_LENGTH / 2) }, (_, i) => roadFrame(i * 2 / ROAD_LENGTH).point);
-  for (let s = 0; s < DRIVE_LENGTH; s += 2) { const { x, z } = driveFrame(s); road.push({ x, y: roadSurfaceHeightAt(x, z), z }); }
-  for (const name of [...ROAD_NAMES, 'ring']) for (let s = 0; s < roadLength(name); s += 2) { const { x, z } = resortFrame(name, s); road.push({ x, y: roadSurfaceHeightAt(x, z), z }); }
+  // The lanes up the hill are narrow, so the distance to them counts from their edge alone.
+  for (const name of [...ROAD_NAMES, 'ring']) for (let s = 0; s < roadLength(name); s += 2) { const { x, z } = resortFrame(name, s); road.push({ x, y: roadSurfaceHeightAt(x, z), z, lane: HILL_ROADS.includes(name) }); }
   const bins = new Map();
   for (const p of road) {
     const key = Math.floor(p.x / 40) * 100003 + Math.floor(p.z / 40);
@@ -92,7 +123,7 @@ export async function readCourse() {
   const roadDistance = (x, z, reach = 40) => {
     let best = Infinity;
     const n = Math.ceil(reach / 40), bx = Math.floor(x / 40), bz = Math.floor(z / 40);
-    for (let ix = -n; ix <= n; ix++) for (let iz = -n; iz <= n; iz++) for (const p of bins.get((bx + ix) * 100003 + bz + iz) ?? []) best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2);
+    for (let ix = -n; ix <= n; ix++) for (let iz = -n; iz <= n; iz++) for (const p of bins.get((bx + ix) * 100003 + bz + iz) ?? []) if (!p.lane) best = Math.min(best, (p.x - x) ** 2 + (p.z - z) ** 2);
     const away = Math.min(Math.sqrt(best), ROAD_WIDTH / 2 + outsideSideRoads(x, z));
     return away <= reach ? away : Infinity;
   };
@@ -106,7 +137,15 @@ export async function readCourse() {
     }
     return height;
   };
-  return { nearBuilding, roadDistance, roadHeight, bounds: [-945, -2427, 2247, 687] };
+  /** Whether trees stay away from a place with ground at `y`: close beside the ways up to the car park, in the dig at Genting Grand, and between the screen and those who look at it. */
+  const isOpen = (x, z, y) => {
+    if (outsideHillRoads(x, z) < ROOM || outsideYard(x, z) < ROOM) return true;
+    const { level, share } = terraceOfYard(x, z);
+    if (share > 0.5 && y > level - 0.3) return true;
+    const dx = x - origin.x, dz = z - origin.z, ahead = dx * front.x + dz * front.z;
+    return Math.abs(dx * across.x + dz * across.z) < SCREEN.width / 2 + 12 && ahead > 0 && ahead < 30;
+  };
+  return { nearBuilding, isOpen, roadDistance, roadHeight, bounds: [-945, -2427, 2247, 687] };
 }
 
 /** Signs, lamps, chevrons and posts of the loop with the drivers' view of them, and the concrete slopes. */
@@ -151,11 +190,11 @@ export function createCover([minX, minZ, maxX, maxZ], step = 2) {
 }
 
 /** Rows of forest.json that now stand on the road, in a concrete slope or a building. */
-async function blockedTrees(site, { nearBuilding, roadDistance }) {
+async function blockedTrees(site, { nearBuilding, isOpen, roadDistance }) {
   const { slopeAt } = readRoadside(site);
   return JSON.parse(await fs.readFile(FOREST, 'utf8')).flatMap(([x, , z], index) => {
     const slope = roadDistance(x, z) < 60 ? slopeAt(x, z) : null;
-    return roadDistance(x, z) < RAIL_OFFSET + 0.3 || nearBuilding(x, z, 0) || slope && (slope.behind <= 0.5 || slope.top - site.heightAt(x, z) >= 0.9) ? [index] : [];
+    return roadDistance(x, z) < RAIL_OFFSET + 0.3 || nearBuilding(x, z, 0) || isOpen(x, z, site.heightAt(x, z)) || slope && (slope.behind <= 0.5 || slope.top - site.heightAt(x, z) >= 0.9) ? [index] : [];
   });
 }
 
@@ -209,7 +248,7 @@ export function plantRoadside(site, { random, lowCover, add }) {
 }
 
 export async function placePlants(site, course) {
-  const { nearBuilding, roadDistance, roadHeight, bounds } = course, { heightAt, hidesCorner } = site;
+  const { nearBuilding, isOpen, roadDistance, roadHeight, bounds } = course, { heightAt, hidesCorner } = site;
   const { furniture, signView, slopeAt } = readRoadside(site);
   const random = seeded(20416), plants = [];
   const add = (x, y, z, scale, variant) => plants.push([x, y, z, scale, random() * Math.PI * 2, variant]);
@@ -243,7 +282,7 @@ export async function placePlants(site, course) {
     const radius = crownRadius(variant) * scale;
     // Steep ground shows more of itself between crowns, so they stand closer there.
     if (cover.share(x, z, radius) > 0.45 + Math.min(0.2, slope * 0.3)) continue;
-    if (nearBuilding(x, z, radius + 1) || (wall && wall.behind < radius * 0.8) || furniture(x, z, radius + 1) || signView(x, z, radius + 1) || inTheWay(site, x, z, radius, base + treeTop(variant) * scale, y) || hidesCorner(x, base, z, scale, variant)) continue;
+    if (isOpen(x, z, heightAt(x, z)) || nearBuilding(x, z, radius + 1) || (wall && wall.behind < radius * 0.8) || furniture(x, z, radius + 1) || signView(x, z, radius + 1) || inTheWay(site, x, z, radius, base + treeTop(variant) * scale, y) || hidesCorner(x, base, z, scale, variant)) continue;
     // Lawns and drop-off areas around the resort stay open.
     if (y > 380 && distance < 160 && roll < 0.6 && nearBuilding(x, z, 32)) continue;
     cover.add(x, z, radius);
@@ -260,7 +299,7 @@ export async function placePlants(site, course) {
     if (roll > 0.75 || distance < TREE_LINE || scale < 0.5 || site.climbDistance(x, z) < CLIMB_REACH || wall || site.bare(x, z) || cover.share(x, z, radius * 0.75) > 0.3) continue;
     const land = heightAt(x, z), y = land - site.sink(x, z, variant, scale), top = y + treeTop(variant) * scale;
     if (top > limitAt(x, land, z) || hidesCorner(x, y, z, scale, variant) || nearBuilding(x, z, radius + 2) || land > 380 && nearBuilding(x, z, 32)) continue;
-    if (furniture(x, z, radius + 1) || signView(x, z, radius + 1) || inTheWay(site, x, z, radius, top, land)) continue;
+    if (isOpen(x, z, land) || furniture(x, z, radius + 1) || signView(x, z, radius + 1) || inTheWay(site, x, z, radius, top, land)) continue;
     cover.add(x, z, radius);
     lowCover.add(x, z, radius * 0.7);
     add(x, y, z, scale, variant);
@@ -287,7 +326,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.log(`${blocked.length} trees left out of walls and buildings; run this script once more to place the plants`);
     process.exit(0);
   }
-  const plants = await placePlants(site, course);
+  let plants = await placePlants(site, course);
+  if (process.argv.includes('--hill')) {
+    const { buffer, byteOffset, byteLength } = await fs.readFile(LAST), old = readPlants(buffer.slice(byteOffset, byteOffset + byteLength));
+    plants = replantHill(old, plants);
+    console.log(checkFarPlants(old, plants));
+  }
   const bytes = Buffer.from(Float32Array.from(plants.flat()).buffer);
   await fs.mkdir('public/maps/genting/scenery', { recursive: true });
   await fs.writeFile(OUTPUT, bytes);

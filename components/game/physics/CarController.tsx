@@ -21,6 +21,7 @@ import { isHunting } from "../hunt/huntControl";
 import { countJump, honk, localCar, stopLocalCar, turnBeam } from "../multiplayer/localCar";
 import { spotAt, spotFrame } from "../environment/parkingSpot";
 import { carBody, carPlace, movedCar } from "./carBody";
+import { shiftsByHand } from "./gears";
 import { GroundHold } from "./groundHold";
 import { RoadGrip } from "./roadGrip";
 import { ParkingBrake } from "./parkingBrake";
@@ -30,7 +31,7 @@ import { showCrash } from "./crashJokes";
 import { CrashWatch } from "./crashWatch";
 import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
-import { drivingInput } from "./useDrivingInput";
+import { drivingInput, steering } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
@@ -44,7 +45,7 @@ import { gripUnder, pushCar, SpinOut, strengthOf } from "../packs/packDrive";
 import { safeSpeed } from "../packs/safeSpeed";
 import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
-import { resolveDrive } from "./driveDirection";
+import { Transmission } from "./transmission";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
 import { TireSmoke } from "../effects/TireSmoke";
@@ -101,10 +102,7 @@ export function CarController({ route }: Props) {
   const [runStart] = useState(() => startFrame(useGameStore.getState().runStart).spawn);
   // The last place where the car stood on something, for when it has fallen.
   const lastStood = useRef(SPAWN.clone());
-  const direction = useRef<{ direction: 1 | -1; stoppedFor: number }>({
-    direction: 1,
-    stoppedFor: 0,
-  });
+  const [transmission] = useState(() => new Transmission());
   const [resumed] = useState(() => {
     const { softResetId, resumeAt } = useGameStore.getState();
     return { softResetId, score: resumeAt?.score ?? 0 };
@@ -113,8 +111,6 @@ export function CarController({ route }: Props) {
   const sim = useRef({
     duration: 0,
     score: resumed.score,
-    gear: 1,
-    shiftCooldown: 0,
     routeStep: 0,
     digitalThrottle: 0,
     digitalBrake: 0,
@@ -217,12 +213,11 @@ export function CarController({ route }: Props) {
     if (!v) return;
     v.rest();
     spinOut.stop();
-    direction.current = { direction: 1, stoppedFor: 0 };
+    transmission.rest();
+    drivingInput.shift = 0;
     sim.current = {
       duration: 0,
       score,
-      gear: 1,
-      shiftCooldown: 0,
       routeStep: 0,
       digitalThrottle: 0,
       digitalBrake: 0,
@@ -330,43 +325,18 @@ export function CarController({ route }: Props) {
 
     if (waiting) rawBrake = 0;
     if (spinning) rawThrottle = rawBrake = 0;
-    const drive = resolveDrive(
-      direction.current,
-      rawThrottle,
-      rawBrake,
-      v.forwardSpeed,
-      v.speed,
-      dt,
-    );
-    direction.current = {
-      direction: drive.direction,
-      stoppedFor: drive.stoppedFor,
-    };
-    state.shiftCooldown = Math.max(0, state.shiftCooldown - dt);
-    if (drive.direction === -1) state.gear = -1;
-    else if (state.gear === -1) {
-      state.gear = 1;
-      state.shiftCooldown = v.shift.wait;
-    }
-    if (drive.direction === 1 && state.shiftCooldown === 0 && v.grounded >= 3) {
-      const gear = waiting ? 1 : v.nextGear(v.speed, state.gear, drive.throttle);
-      if (gear !== state.gear) {
-        state.gear = gear;
-        state.shiftCooldown = v.shift.wait;
-      }
-    }
+    const manual = shiftsByHand();
+    const drive = transmission.step(v, { throttle: rawThrottle, brake: rawBrake }, manual, drivingInput.shift, waiting, dt);
+    drivingInput.shift = 0;
 
-    // Prefer analog stick steering; fallback to digital keys
-    const steer = spinning ? 0 :
-      Math.abs(drivingInput.steerAxis) > 0.02
-        ? drivingInput.steerAxis
-        : Number(drivingInput.left) - Number(drivingInput.right);
+    const steer = spinning ? 0 : steering();
 
     const isHandbrake = !spinning &&
       (drivingInput.handbrake || drivingInput.controllerHandbrake);
 
     controls.current.throttle = drive.throttle;
-    controls.current.braking = drive.braking || isHandbrake;
+    // The handbrake lights no brake lamps.
+    controls.current.braking = drive.braking;
     controls.current.handbrake = isHandbrake;
 
     const { turbo, slide } = effect;
@@ -383,8 +353,9 @@ export function CarController({ route }: Props) {
         direction: drive.direction,
         braking: spinning ? 0 : parking.step(touched, drive.braking ? drive.brakeAmount || 1 : 0, v.speed),
         handbrake: isHandbrake,
-        gear: state.gear,
-        shifting: state.shiftCooldown > v.shift.wait - v.shift.gap,
+        gear: transmission.gear,
+        shifting: transmission.isShifting(v.shift),
+        engineBraking: manual,
         assistLevel: useGameStore.getState().assistLevel,
       },
       dt,
@@ -424,7 +395,7 @@ export function CarController({ route }: Props) {
       speed: v.speed * 3.6,
       signedSpeed: v.forwardSpeed,
       braking: drive.braking || isHandbrake,
-      gear: state.gear,
+      gear: transmission.gear,
       rpm: v.rpm,
       boost: v.boost,
       throttle: drive.throttle,
@@ -459,7 +430,7 @@ export function CarController({ route }: Props) {
     state.handbrake = controls.current.handbrake;
     honk(drivingInput.horn || drivingInput.controllerHorn, performance.now());
     turnBeam(drivingInput.highBeam || drivingInput.controllerHighBeam, performance.now(), isHunting());
-    state.reversing = sim.current.gear === -1;
+    state.reversing = transmission.gear === -1;
     state.routeDistance = tracker ? tracker.distance : null;
     if (localCar.held || useGameStore.getState().paused) {
       stopLocalCar();

@@ -62,11 +62,13 @@ function CarAssembly({
   body,
   wheelObjects,
   wheels,
+  parked = false,
 }: {
   car: Car;
   body: Object3D;
   wheelObjects: Object3D[];
   wheels: Wheels;
+  parked?: boolean;
 }) {
   const mounts = mountsOf(spec);
   return (
@@ -77,7 +79,7 @@ function CarAssembly({
         position={[0, -spec.cgHeight, 0]}
         scale={bodyScale}
       />
-      <VehicleLights height={beam.y - spec.cgHeight} front={beam.z} />
+      {!parked && <VehicleLights height={beam.y - spec.cgHeight} front={beam.z} />}
       {wheelObjects.map((wheel, index) => (
         <group
           key={index}
@@ -104,8 +106,8 @@ function CarAssembly({
   );
 }
 
-/** The complete, unmerged car. Its renderer is separate from the game's, so it does not use carEnvironment. */
-function GarageCar({ wheels, build }: { wheels: Wheels; build: Build }) {
+/** The complete, unmerged car for the home and workshop previews. */
+function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; outdoors: boolean }) {
   const car = carOf(build), files = useGLTF(car.files.full);
   const lights = useRef<Lamp[]>([]);
   // Clone transforms only: cached geometry/materials are shared safely across resets.
@@ -115,32 +117,41 @@ function GarageCar({ wheels, build }: { wheels: Wheels; build: Build }) {
     for (const scene of alternatives) clone.add(scene.clone(true));
     const lights: Lamp[] = [];
     const paints: MeshStandardMaterial[] = [];
-    const initialSelection = selectedParts(build);
-    clone.traverse((node) => {
+    const initialSelection = selectedParts(build), materials = new Map<MeshStandardMaterial, MeshStandardMaterial>();
+    const wheels = Array.from({ length: 4 }, () => wheel.clone(true));
+    const prepare = (node: Object3D) => {
       if (!(node instanceof Mesh)) return;
       if (CUSTOM_PARTS.has(node.userData.sourcePart)) node.visible = initialSelection.has(node.userData.sourcePart);
       if (!(node.material instanceof MeshStandardMaterial)) return;
-      if (node.material.name === car.paint) {
-        node.material = node.material.clone();
-        paints.push(node.material);
-      } else if (LAMP_ROLES.has(node.userData.role)) {
-        node.material = node.material.clone();
-        lights.push({ material: node.material, role: node.userData.role });
+      const base = node.material, paint = base.name === car.paint, lamp = LAMP_ROLES.has(node.userData.role);
+      if (!outdoors && !paint && !lamp) return;
+      // Lamps can share an authored material across different roles.
+      let material = lamp ? undefined : materials.get(base);
+      if (!material) {
+        material = base.clone();
+        if (outdoors) wetCar(material);
+        if (paint) paints.push(material);
+        if (lamp) lights.push({ material, role: node.userData.role });
+        else materials.set(base, material);
       }
-    });
+      node.material = material;
+      if (outdoors) node.castShadow = !material.transparent;
+    };
+    clone.traverse(prepare);
+    if (outdoors) for (const wheel of wheels) wheel.traverse(prepare);
     return {
       body: clone,
       lights,
       paints,
-      wheels: Array.from({ length: 4 }, () => wheel.clone(true)),
+      wheels,
+      materials: [...materials.values(), ...lights.map(({ material }) => material)],
     };
   });
   useEffect(() => {
     lights.current = parts.lights;
     return () => {
       lights.current = [];
-      parts.lights.forEach(({ material }) => material.dispose());
-      parts.paints.forEach(material => material.dispose());
+      parts.materials.forEach(material => material.dispose());
     };
   }, [parts]);
   useEffect(() => {
@@ -150,11 +161,19 @@ function GarageCar({ wheels, build }: { wheels: Wheels; build: Build }) {
     });
     parts.paints.forEach(material => material.color.set(build.paint));
   }, [build, parts]);
+  useEffect(() => {
+    if (!outdoors) return;
+    const reflect = () => setCarEnvironment(parts, carEnvironment.texture);
+    reflect();
+    carEnvironment.listeners.add(reflect);
+    return () => { carEnvironment.listeners.delete(reflect); };
+  }, [parts, outdoors]);
   useFrame(() => {
     const { braking, gear } = useGameStore.getState();
-    updateLampMaterials(lights.current, braking, gear);
+    if (outdoors) updateLampMaterials(lights.current, false, 0, "off");
+    else updateLampMaterials(lights.current, braking, gear);
   });
-  return <CarAssembly car={car} body={parts.body} wheelObjects={parts.wheels} wheels={wheels} />;
+  return <CarAssembly car={car} body={parts.body} wheelObjects={parts.wheels} wheels={wheels} parked={outdoors} />;
 }
 
 type DrivingCar = {
@@ -224,8 +243,12 @@ function setCarShadows(car: DrivingCar, cast: boolean) {
   for (const mesh of car.meshes) mesh.castShadow = cast && !(mesh.material as MeshStandardMaterial).transparent;
 }
 
-function setCarEnvironment(car: DrivingCar, texture: Texture | null) {
-  for (const material of car.materials) material.envMap = texture;
+function setCarEnvironment(car: Pick<DrivingCar, "materials">, texture: Texture | null) {
+  for (const material of car.materials) {
+    if (material.envMap === texture) continue;
+    material.envMap = texture;
+    material.needsUpdate = true;
+  }
 }
 
 function MergedCar({ detail, build, wheels }: { detail: CarDetail; build: Build; wheels: Wheels }) {
@@ -251,8 +274,8 @@ function MergedCar({ detail, build, wheels }: { detail: CarDetail; build: Build;
   }, [car, invalidate]);
 
   useFrame(() => {
-    const { braking, gear } = useGameStore.getState();
-    updateLampMaterials(car.lights, braking, gear, lightsOf(localCar.state));
+    const { gear } = useGameStore.getState();
+    updateLampMaterials(car.lights, localCar.state.braking, gear, lightsOf(localCar.state));
     // The previous car keeps its shaders alive until this one has used them.
     if (drawn.current === car) disposeOtherCars(car);
     drawn.current = car;
@@ -290,6 +313,6 @@ function DrivenCar({ wheels }: { wheels: Wheels }) {
 }
 
 /** Pass build to preview it on the full car, as the garage does; otherwise the saved build is drawn at the graphics detail level. */
-export function CarModel({ wheels, build }: { wheels: Wheels; build?: Build }) {
-  return build ? <GarageCar key={build.car} wheels={wheels} build={build} /> : <DrivenCar wheels={wheels} />;
+export function CarModel({ wheels, build, outdoors = false }: { wheels: Wheels; build?: Build; outdoors?: boolean }) {
+  return build ? <GarageCar key={build.car} wheels={wheels} build={build} outdoors={outdoors} /> : <DrivenCar wheels={wheels} />;
 }

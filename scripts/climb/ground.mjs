@@ -2,12 +2,13 @@
 import { clearLegs, CLIMB_LENGTH, CLIMB_WIDTH_HALF, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { plazaExtra } from '../../components/game/environment/toll.ts';
 import { terraceAt } from '../../components/game/environment/papanSuhu.ts';
-import { DRIVE_HALF, DRIVE_LENGTH, driveFrame, outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
+import { outsideYard, YARD_EDGE, yardAt, yardLevel } from '../../components/game/environment/hotelDrive.ts';
 import { RING } from '../../components/game/environment/resortLines.ts';
-import { halfAt, RESORT_HALF, resortFrame, ROAD_NAMES, roadLength } from '../../components/game/environment/resortRoads.ts';
+import { halfAt, HILL_ROADS, outsideResort, RESORT_HALF, resortFrame, ROAD_NAMES, roadLength } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads, sideLevel } from '../../components/game/environment/sideRoads.ts';
 import { loopLegs, nearestLoopPoint, ROAD_LENGTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { CELL_SIZE, cellKey } from '../../components/game/world/cells.ts';
+import { bedAt } from './beds.mjs';
 import { lawnAt } from './entrance.mjs';
 import { LOOP_AREA, readLand, STEP } from './land.mjs';
 import { cutUnderpass, UNDERPASS_LENGTH, underpassAt, underpassFrame } from './underpass.mjs';
@@ -20,6 +21,8 @@ const HALF = CLIMB_WIDTH_HALF, REACH = 64;
 const FINE = 2, FINE_ROAD = 17;
 /** Metres below the road surface: under the pavement, and on the shelf beside the concrete ledge. */
 const UNDER = 0.65, SHELF = 0.2;
+/** Metres the ground stays below the beds between the lanes of the hill, which road.mjs builds. */
+const UNDER_BED = 0.12;
 /** Distances from the centreline: where the ground leaves the road's underside, where it reaches the shelf, where hill or slope begins. */
 const RISE = HALF + 0.2, FLAT = HALF + 2.4, LEVEL = HALF + 5.5;
 /** Foot of a retaining wall that stands on the shelf behind a drain. In front of it the ground stays level. */
@@ -36,6 +39,18 @@ const smooth = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t
 const bed = away => UNDER + (SHELF - UNDER) * smooth((away - RISE) / (FLAT - RISE));
 /** Highest ground beside a road, from its surface: below the pavement, the ledge and the drain, and below the top of a wall at WALL_FOOT. */
 export const groundLimit = away => away < HALF ? -0.25 : away < HALF + 1.3 ? -0.12 : away <= WALL_FOOT ? -0.1 : 0.6;
+
+/** The dig at Genting Grand: level ground beside the road, metres it rises per metre behind that, and how far it can reach. */
+const DIG = { level: 6, rise: 1.09, reach: 40 };
+const corner = yardAt(0, 0), alongRows = yardAt(1, 0);
+/**
+ * terraceOfYard(x, z) -> { level, share }: the highest the land may be round the end of the car park at Genting Grand, and how much of that counts. The real road past the hotel lies in the plane of the
+ * car park, where the old land stood up to 12 m higher. Beside the road it is level, then it rises to the old land at less than 50 degrees.
+ */
+export function terraceOfYard(x, z) {
+  const past = outsideYard(x, z), u = (x - corner.x) * (alongRows.x - corner.x) + (z - corner.z) * (alongRows.z - corner.z), share = past < DIG.reach ? smooth((u - 136) / 14) : 0;
+  return share ? { level: yardLevel(x, z) - SHELF + DIG.rise * Math.max(0, past - DIG.level), share } : { level: 0, share: 0 };
+}
 
 /** Distance to a line of points on a 24 m raster, exact enough for wide fades. */
 function distanceField(points, reach) {
@@ -121,12 +136,19 @@ export async function readGround() {
     // The plaza below the Papan Suhu is cut level into the slope.
     const terrace = beside ? terraceAt(x, z) : { share: 0 };
     if (terrace.share) height += (terrace.level - height) * terrace.share;
+    const dig = beside ? terraceOfYard(x, z) : { share: 0 };
+    if (dig.share && height > dig.level) height += (dig.level - height) * dig.share;
     // The lawn before the name at Genting Sempah is filled up to the road.
     const lawn = beside ? { share: 0 } : lawnAt(x, z);
     if (lawn.share) height += (lawn.level - height) * lawn.share;
     // The loop's old shelf lies 1.8 m below its road and is wider than the new one; a slope of 10 m joins them.
-    for (const { away, road } of edges) height += (road - SHELF - height) * (1 - smooth((away - LEVEL) / 10));
-    for (const { away, road } of [...shelves, ...edges]) if (away < LEVEL) height = Math.min(height, road - bed(away));
+    // In the dig its own slope does that, except beside another road.
+    const own = dig.share && dig.share * smooth((outsideResort(x, z) - outsideYard(x, z)) / 6);
+    for (const { away, road } of edges) height += (road - SHELF - height) * (1 - smooth((away - LEVEL) / 10)) * (height > road - SHELF ? 1 - own : 1);
+    // Between two lanes of the hill the land has a shape of its own, below the line from one to the other.
+    const bedded = past < 17 && past > 0 ? bedAt(x, z) : null;
+    if (bedded) height = Math.min(height + (bedded.level - UNDER_BED - height) * bedded.share, bedded.level - UNDER_BED);
+    for (const { away, road } of [...shelves, ...edges]) if (away < LEVEL && !(bedded && away > HALF + 0.6)) height = Math.min(height, road - bed(away));
     return terrace.share === 1 ? Math.min(height, terrace.level) : height;
   }
 
@@ -311,7 +333,7 @@ export async function readGround() {
   /** Places across both roads up to WALL_FOOT, with the greatest height the ground may have there. */
   function roadside() {
     const places = [], across = [0, 2, 4, HALF - 0.1, HALF + 0.6, HALF + 1.2, HALF + 1.8, HALF + 2.4, HALF + 3, WALL_FOOT, WALL_FOOT + 0.5];
-    /** Surface beside the drive. On the loop, whose own places count there, nothing is asked. */
+    /** Surface beside a small road. On the loop, whose own places count there, nothing is asked. */
     const clearOfLoop = (x, z) => nearestLoopPoint(x, z).away < LEVEL ? Infinity : roadSurfaceHeightAt(x, z);
     const add = ({ point, right }, surface, extra = () => 0) => {
       const put = (offset, away) => {
@@ -327,10 +349,15 @@ export async function readGround() {
     };
     for (let d = 0; d <= CLIMB_LENGTH; d += 0.5) add(climbFrame(d), (x, z) => climbSurfaceAt(d, x, z), side => plazaExtra(d, side));
     for (let d = 0; d < ROAD_LENGTH; d += 0.5) add(roadFrame(d / ROAD_LENGTH), roadSurfaceHeightAt);
-    // The drive to the hotel, and its yard: across the edge, and a net of places inside.
-    for (let s = 6; s < DRIVE_LENGTH; s += 0.5) { const { x, z, rx, rz } = driveFrame(s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, () => DRIVE_HALF - HALF); }
-    for (const name of [...ROAD_NAMES, 'ring']) for (let s = 0; s <= roadLength(name); s += 0.5) { const { x, z, rx, rz } = resortFrame(name, s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, () => halfAt(name, s) - HALF); }
+    // The small roads, and the car park: across its edge, and a net of places inside.
+    for (const name of [...ROAD_NAMES, 'ring']) for (let s = 0; s <= roadLength(name); s += 0.5) { const { x, z, rx, rz } = resortFrame(name, s); add({ point: { x, z }, right: { x: rx, z: rz } }, clearOfLoop, side => halfAt(name, s, side) - HALF); }
     for (const { x, z, ox, oz } of YARD_EDGE) add({ point: { x, z }, right: { x: ox, z: oz } }, roadSurfaceHeightAt, side => side > 0 ? -HALF : -Infinity);
+    // The land between two lanes of the hill, in a net as fine as the beds are narrow.
+    const [hx, hz] = ['x', 'z'].map(axis => HILL_ROADS.flatMap(name => [0, 0.25, 0.5, 0.75, 1].map(t => resortFrame(name, t * roadLength(name))[axis])));
+    for (let x = Math.min(...hx) - 20; x < Math.max(...hx) + 20; x += 0.5) for (let z = Math.min(...hz) - 20; z < Math.max(...hz) + 20; z += 0.5) {
+      const out = outsideSideRoads(x, z), bedded = out > 0.1 && out < 8.5 && nearestLoopPoint(x, z).away > LEVEL ? bedAt(x, z) : null;
+      if (bedded) places.push({ x, z, most: bedded.level - UNDER_BED / 2 });
+    }
     const xs = YARD_EDGE.map(p => p.x), zs = YARD_EDGE.map(p => p.z);
     for (let x = Math.min(...xs); x < Math.max(...xs); x += 2) for (let z = Math.min(...zs); z < Math.max(...zs); z += 2) if (outsideYard(x, z) < 0) places.push({ x, z, most: roadSurfaceHeightAt(x, z) + groundLimit(0) });
     for (let s = 9; s < UNDERPASS_LENGTH - 9; s++) for (let o = -4; o <= 4; o++) { const { x, z, rx, rz } = underpassFrame(s); places.push({ x: x + rx * o, z: z + rz * o, most: underpass.floorAt(s) - 0.1 }); }

@@ -6,9 +6,12 @@ import { useGraphicsStore } from "../graphics/useGraphicsStore.ts";
 import { connectDualSenseHID } from "../physics/useGamepad.ts";
 import { stationOf } from "../radio/stations.ts";
 import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
+import { shiftsByHand } from "../physics/gears.ts";
 import { drivesLevelled, useRaceStore } from "../race/useRaceStore.ts";
 import { useControllerSettings } from "../stores/useControllerSettings.ts";
 import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
+import { formatKeyCode, useKeyBindings } from "../stores/useKeyBindings.ts";
+import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
 import { useWeatherStore } from "../weather/useWeatherStore.ts";
 import { buildGraphicsRows, timeRow, weatherRow } from "./graphicsRows.ts";
 import { inputHints } from "./inputHints.ts";
@@ -44,22 +47,34 @@ type Around = {
   road: boolean;
   /** Opens the controller test. */
   test: () => void;
+  /** Opens the editor of the buttons on a touch screen. */
+  arrange: () => void;
+  /** Opens custom keyboard bindings. */
+  keys?: () => void;
   /** Tells how it went, in the line under the rows. */
   say: (text: string) => void;
 };
 
 /** Every setting of the game as it is now. They count at once. */
-export function settingsRows({ touch, pad, road, test, say }: Around): SettingsRows {
+export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, say }: Around): SettingsRows {
   const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode: camera, toggleMode } = useCameraStore.getState();
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
+  const levelled = drivesLevelled(useRaceStore.getState()), manual = shiftsByHand();
+  const bind = useKeyBindings.getState().bindings;
+  const k = (id: keyof typeof bind) => formatKeyCode(bind[id]);
+  const shiftHelp = pad.connected ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake."
+    : touch ? "Tap + to shift up and − to shift down." : `${k("shiftUp")} shifts up and ${k("shiftDown")} shifts down.`;
   const { rows, advanced } = buildGraphicsRows(graphics, graphics);
   // Before the first drive there is nothing to unlock yet.
   const locked = audio.status === "locked" && road;
   return {
     Driving: { rows: [
-      drivesLevelled(useRaceStore.getState()) ? { label: "Handling", note: "Go-kart", help: "In Kelam Kabut every car steers like a go-kart, the same for everybody.", unavailable: true, run: nothing } : turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
+      levelled ? { label: "Handling", note: "Go-kart", help: "In Kelam Kabut every car steers like a go-kart, the same for everybody.", unavailable: true, run: nothing } : turning("Handling", HANDLING[assistLevel], (drifts ? DRIFT_CAR_HELP : ROAD_CAR_HELP)[assistLevel], by => setAssistLevel(LEVELS[(LEVELS.indexOf(assistLevel) + by + LEVELS.length) % LEVELS.length])),
+      levelled ? { label: "Transmission", note: "Automatic", help: "In Kelam Kabut every car changes gear by itself.", unavailable: true, run: nothing } : turning("Transmission", manual ? "Manual" : "Automatic", manual
+        ? `${shiftHelp} Lift off in gear for engine braking. Stop and shift down through N to R, then use the gas to reverse.`
+        : "The car shifts for you. Hold the brake at a stop to reverse.", () => useTransmissionSettings.setState(state => ({ manual: !state.manual }))),
       turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),
@@ -84,10 +99,11 @@ export function settingsRows({ touch, pad, road, test, say }: Around): SettingsR
       ] },
     },
     Controls: { rows: [
-      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "WASD or arrows", unavailable: true, run: nothing, help: "W gas, S brake and reverse, A and D steer. Space handbrake, H horn, F lights: normal, high, off, or hold to flash, Q and E radio, R recover the car, G or Enter use a pack in Kelam Kabut, Esc pause. J and N answer when a race asks." }]),
+      ...(touch ? [{ label: "Touch layout", note: "Arrange", run: arrange, help: "Move the buttons, the map and the speedometer, change their size, or make them fainter." }] : []),
+      ...(touch && !pad.connected ? [] : [{ label: "Keyboard", note: "Customise", run: keys, help: `${k("throttle")} gas, ${k("brake")} brake${manual ? `, ${k("shiftUp")} shift up, ${k("shiftDown")} shift down` : " and reverse"}, ${k("left")} and ${k("right")} steer. ${k("handbrake")} handbrake, ${k("horn")} horn, ${k("highBeam")} lights, ${k("lookBack")} look back, ${k("radioPrev")} and ${k("radioNext")} radio, ${k("recover")} recover, ${k("usePack")} or Enter use a pack in Kelam Kabut, ${k("recenterCamera")}/${k("toggleCamera")} camera, Esc pause. J and N answer when a race asks.` }]),
       {
         label: "Controller", note: hints.status, run: test,
-        help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. Press the right stick to join a race. Press this row to test it.` : hints.help,
+        help: pad.name ? `${pad.name}. Right trigger gas, left trigger brake, left stick steer, LB horn, press the left stick for the lights, hold it to flash, X or square radio. ${manual ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake. " : ""}Press the right stick to join a race. Press this row to test it.` : hints.help,
       },
       turning("D-pad steering", onOff(dpadSteering), "Steer with the D-pad as well as the left stick.", () => useControllerSettings.setState({ dpadSteering: !dpadSteering })),
       turning("Vibration", onOff(vibration), "The controller shakes on kerbs, bumps and slides.", () => useControllerSettings.setState({ vibration: !vibration })),

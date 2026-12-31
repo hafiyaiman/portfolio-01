@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { Color, IcosahedronGeometry, Vector3 } from 'three';
 import { createGlb, writeGlb } from './lib/glb.mjs';
+import { splitAtlas } from './lib/textureTiers.mjs';
 
 const OUTPUT = 'public/maps/genting/scenery/rainforest.glb';
 const SIZE = 1024;
@@ -853,6 +854,7 @@ export async function writeRainforest(output) {
   Object.assign(gltf, { images: [{ name: 'Rainforest', mimeType: 'image/webp', bufferView: views.length - 1 }], extensionsUsed: ['EXT_texture_webp'], extensionsRequired: ['EXT_texture_webp'],
     samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 }], textures: [{ sampler: 0, extensions: { EXT_texture_webp: { source: 0 } } }] });
   await fs.mkdir(path.dirname(output), { recursive: true });
+  await splitAtlas(path.dirname(output), 'rainforest', gltf.images[0], views, 2);
   const bytes = await writeGlb(output, gltf, views);
   for (const [name, mesh] of Object.entries(meshes)) console.log(`${name.padEnd(8)} ${mesh.indices.length / 3} triangles`);
   console.log(`${output}: ${(bytes / 1024).toFixed(0)} KiB, texture ${(image.length / 1024).toFixed(0)} KiB`);

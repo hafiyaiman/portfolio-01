@@ -231,7 +231,6 @@ const TOLL_PANELS = {
   height21: [128, 128, () => plate(128, 128, '#7a7f84', `<circle cx="64" cy="64" r="62" fill="${RED}"/><circle cx="64" cy="64" r="46" fill="${PAPER}"/>${text('2.1m', 64, 76, 34, { fill: INK })}<path d="M54 32 H74 L64 44 Z M54 98 H74 L64 86 Z" fill="${INK}"/>`)],
   tollNose: [144, 120, () => zigzag(144, 120, 17, INK, '#f08a12')],
   tollKerb: [120, 24, () => plate(120, 24, '#f0a012', `<path d="M0 0 H30 V24 H0 Z M60 0 H90 V24 H60 Z" fill="${INK}"/>`)],
-  hotelName: [480, 53, () => plate(480, 53, '#efece2', text('HIGHLANDS HOTEL', 240, 41, 42, { fill: '#6b4a1c', spacing: 5 }))],
   // The strip below the picture of the Papan Suhu: four metal panels with raised letters.
   suhuName: [800, 252, () => plate(800, 252, '#8f9694', `${[200, 400, 600].map(x => `<rect x="${x - 2}" width="3" height="252" fill="#4d5352"/>`).join('')}${
     [['Selamat Datang ke', 84, 58], ['Genting Highlands', 180, 82]].map(([line, y, size]) => [['#4a504e', 4], ['#f6f6f1', 0]].map(([fill, off]) =>
@@ -305,9 +304,11 @@ export async function createAtlas(guides, posts, faces = []) {
 }
 
 /** The same for the toll plaza, whose picture the rest of the road does without. */
+/** Old road paint, 2.5 m of a line half a metre wide: thin in places, with chips and cracks where the asphalt shows. */
+const WORN = [248, 56, () => paint(248, 56, (x, y) => { const thin = step(0.5, 0.8, fbm(x / 26, y / 18, 611)), chip = step(0.66, 0.7, fbm(x / 7, y / 6, 621)), crack = step(0.045, 0.015, Math.abs(noise(x / 21, y / 24, 631) - 0.5)); return mix(mix([252, 252, 250], [176, 176, 172], thin), [58, 60, 62], Math.max(chip, crack * 0.75)).map(v => v + grain(x, y, 641) * 0.8); })];
 export function createTollAtlas() {
   const { white, concrete, metal, back } = SURFACES;
-  return pack({ white, concrete, metal, back, ...TOLL_PANELS }, 512, true);
+  return pack({ white, concrete, metal, back, worn: WORN, ...TOLL_PANELS }, 512, true);
 }
 
 /** With `nested`, small tiles also fill the room below shorter ones. */

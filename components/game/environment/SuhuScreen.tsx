@@ -6,7 +6,7 @@ import { CanvasTexture, LinearFilter, type Group, type MeshBasicMaterial, Repeat
 import { serverClock } from "../multiplayer/connection";
 import { frameStats } from "../graphics/frameStats";
 import { daylight } from "../graphics/nightLights";
-import { temperatureNow } from "../weather/useWeatherStore";
+import { serverNow, temperatureNow } from "../weather/useWeatherStore";
 import { PICTURES, pictureAt, SCREEN, segmentsOf, tickerAt } from "./papanSuhu";
 import { papanSuhuPlace } from "./track";
 
@@ -145,7 +145,7 @@ function drawNews({ context: c, texture }: ReturnType<typeof makeTexture>) {
 }
 
 /** The lit parts of the Papan Suhu: three pictures in turn, a line of running text below them, and the temperature there. The frame around them belongs to the world cells. */
-export function SuhuScreen() {
+export function SuhuScreen({ workshop = false }: { workshop?: boolean } = {}) {
   const group = useRef<Group>(null), shown = useRef<number | null>(null);
   const picture = useMemo(() => {
     const { context, texture } = makeTexture(WIDE, HIGH * PICTURES);
@@ -188,7 +188,7 @@ export function SuhuScreen() {
     const near = camera.position.distanceToSquared(origin) < SEEN * SEEN;
     group.current!.visible = near;
     if (!near) return;
-    const now = serverClock.ready ? serverClock.now(frameStats.now) : Date.now();
+    const now = workshop ? serverNow() : serverClock.ready ? serverClock.now(frameStats.now) : Date.now();
     turnTo(picture.texture, pictureAt(now, still.matches));
     runTo(news.texture, tickerAt(now, STRIP / DENSE, still.matches));
     // By day the sun washes the lamps out; at night they are the brightest thing around.

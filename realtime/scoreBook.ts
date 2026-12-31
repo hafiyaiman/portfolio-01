@@ -1,5 +1,5 @@
 import type { CarId } from "../components/game/garage/catalog.ts";
-import { newRoomCode } from "../components/game/multiplayer/protocol.ts";
+import { newId } from "../components/game/multiplayer/protocol.ts";
 import type { ScoredKind, Road } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, BOARDS, finishOf, kindOf, roadOf, routeOf, START_METRES, type BoardId, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
 import type { ListReply, OwnerRequest, ScoreList, ScoreLists, ScoreNews, ScoreRow, Standing } from "../components/game/multiplayer/scoreMessages.ts";
@@ -185,7 +185,7 @@ export class ScoreBook {
   }
 
   start(key: string, kind: ScoredKind, car: CarId, now: number, route: RouteId = "full", road: Road = "dry"): string {
-    const id = newRoomCode();
+    const id = newId();
     // This reads every run, so not each time.
     if (now - this.swept >= SWEEP_EVERY_MS) {
       this.swept = now;

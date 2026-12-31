@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** `restart` and `leave` ask before something is lost. */
-export type Screen = "race" | "hunt" | "car" | "friends" | "settings" | "leaderboard" | "restart" | "leave";
+export type Screen = "race" | "fun" | "pack" | "hunt" | "car" | "friends" | "settings" | "leaderboard" | "restart" | "leave";
 /** The screens over Home or over pause. The last one is shown, and Back takes it away. */
 export const useMenu = create<{
   stack: Screen[];

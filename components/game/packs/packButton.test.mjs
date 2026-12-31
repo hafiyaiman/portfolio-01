@@ -21,6 +21,9 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const { drivingInput, listenToKeys } = await import('../physics/useDrivingInput.ts');
 const { pollGamepad } = await import('../physics/useGamepad.ts');
+const { useKeyBindings } = await import('../stores/useKeyBindings.ts');
+const { useTransmissionSettings } = await import('../stores/useTransmissionSettings.ts');
+const { shiftsByHand } = await import('../physics/gears.ts');
 const { receivePacks } = await import('./usePackStore.ts');
 
 let socket;
@@ -114,4 +117,30 @@ test('the controller shakes for a warning and harder for a hit, and nothing over
   useGameStore.setState({ paused: false });
   assert.equal(strongest(1), 0);
   delete pad.vibrationActuator;
+});
+
+test('the key for packs can be chosen, and Enter bound to something else uses none', () => {
+  racing();
+  useKeyBindings.getState().bindKey('usePack', 'KeyT');
+  press('KeyG');
+  assert.equal(spent(), 0);
+  press('KeyT'); press('Enter');
+  assert.equal(spent(), 2);
+  useKeyBindings.getState().bindKey('radioNext', 'Enter');
+  press('Enter');
+  assert.equal(spent(), 2);
+  useKeyBindings.getState().resetKeyBindings();
+});
+
+test('with Manual chosen a pack race still shifts by itself: RB uses the pack and A stays the handbrake', () => {
+  useTransmissionSettings.setState({ manual: true });
+  assert.equal(shiftsByHand(), true);
+  racing();
+  assert.equal(shiftsByHand(), false);
+  step();
+  pad.buttons[5].pressed = true; step();
+  pad.buttons[0].pressed = true; step();
+  press('KeyX');
+  assert.deepEqual([spent(), drivingInput.controllerHandbrake, drivingInput.shift], [1, true, 0]);
+  useTransmissionSettings.setState({ manual: false });
 });

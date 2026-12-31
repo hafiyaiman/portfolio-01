@@ -8,6 +8,10 @@ test('invalid saved builds fall back safely', () => {
   assert.deepEqual(validateBuild({ parts: { front: 999, bonnet: -1, skirts: 0.5 }, paint: 'not-a-color' }), DEFAULT_BUILD);
   assert.equal(validateBuild({ parts: { bonnet: 2 } }).parts.bonnet, 2);
 });
+test('any colour is kept, and what is not one is not', () => {
+  assert.equal(validateBuild({ paint: '#ff7a12' }).paint, '#ff7a12');
+  for (const paint of ['#fff', 'red', '#ff7a12ff', '#gg0000', 'url(#ff7a12)', 7, ['#ff7a12']]) assert.equal(validateBuild({ paint }).paint, DEFAULT_BUILD.paint);
+});
 test('a car that does not exist falls back, and an older save with an engine still opens', () => {
   assert.deepEqual(validateBuild({ car: 'toString' }), DEFAULT_BUILD);
   assert.deepEqual(validateBuild({ car: 's70', engine: 1 }), { ...DEFAULT_BUILD, car: 's70' });

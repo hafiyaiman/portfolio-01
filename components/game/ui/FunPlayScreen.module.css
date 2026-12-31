@@ -1,0 +1,36 @@
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.card {
+  composes: panel from './MenuLayout.module.css';
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  justify-items: start;
+  align-items: start;
+  gap: 10px;
+  min-height: 215px;
+  padding: clamp(12px, 2.3vw, 28px);
+}
+.kart {
+  background: repeating-linear-gradient(135deg, #89a6b40b 0 1px, transparent 1px 7px), var(--panel-surface);
+}
+.horror {
+  border-color: #c19b5d92;
+  background: radial-gradient(ellipse at top right, #bb793f35, transparent 76%), var(--panel-surface);
+}
+.mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--soft);
+  font-size: var(--size-note);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.horror .mode svg { color: var(--pick); }
+.card h2 { margin: 0; color: var(--text); font: italic 800 clamp(24px, 3vw, 37px)/1 var(--font-text), Arial, sans-serif; text-transform: uppercase; }
+.card p { margin: 0; color: var(--soft); font-size: var(--size-body); line-height: 1.35; }
+.card button { align-self: end; margin-top: 4px; padding-inline: 12px; white-space: normal; }
+@media (max-height: 480px) {
+  .card { min-height: 175px; padding: 12px; gap: 6px; }
+  .card h2 { font-size: 24px; }
+}
+@media (max-width: 540px) { .modes { grid-template-columns: minmax(0, 1fr); } }

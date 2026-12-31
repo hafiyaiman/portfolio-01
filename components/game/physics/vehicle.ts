@@ -5,6 +5,9 @@ export type PhysicsContext = ReturnType<typeof useRapier>;
 export const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
 
+/** In a straight line the brake pedal pulls this much harder than the tires really could. */
+const BRAKE_BITE = 0.07;
+
 /** Sizes, weights and springs of a car. Pairs are front, then rear. */
 export type CarSpec = {
   mass: number;
@@ -47,8 +50,18 @@ export type VehicleInput = {
   handbrake: boolean;
   gear: number;
   shifting: boolean;
+  engineBraking?: boolean;
   assistLevel?: "arcade" | "sport" | "pro";
 };
+
+/** Torque at one driven wheel from the closed throttle. It drops out near idle as the clutch opens. */
+export function engineBrakeTorque(input: VehicleInput, omega: number, ratio: number, idle: number) {
+  if (!input.engineBraking || ratio === 0 || input.shifting || input.braking || input.handbrake) return 0;
+  const rpm = Math.abs(omega) * ratio * 30 / Math.PI;
+  const overrun = clamp((rpm - idle) / 4000, 0, 1);
+  const lift = clamp(1 - input.throttle / 0.15, 0, 1);
+  return -Math.sign(omega) * ratio * (18 + 22 * overrun) * overrun * lift / 2;
+}
 function wheelState(length: number) {
   return {
     length,
@@ -103,6 +116,7 @@ export abstract class Vehicle {
   shift = { wait: 0.45, gap: 0.2 };
   /** The two wheels the engine turns. */
   abstract readonly driven: readonly number[];
+  abstract readonly forwardGears: number;
   readonly mounts;
   private lengths;
   readonly spec: CarSpec;
@@ -116,6 +130,11 @@ export abstract class Vehicle {
 
   /** The gear for this speed, one step from the current one. */
   abstract nextGear(speed: number, current: number, throttle: number): number;
+
+  /** How much of the grip along the car the brake pedal finds. Nothing extra in a bend, where a lighter tail would come round. */
+  protected brakeBite() {
+    return 1 + BRAKE_BITE * (1 - clamp(Math.abs(this.angular.dot(this.up)) * this.speed / 3, 0, 1));
+  }
 
   /** Stops everything that turns, for a car that is put somewhere else. */
   rest() {

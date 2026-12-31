@@ -1,5 +1,5 @@
 import type { Vector3 } from "three";
-import { inTunnel, resortPlaces, TUNNEL, TUNNELS, halfAt } from "../environment/resortRoads.ts";
+import { inTunnel, outsideOf, resortPlaces, TUNNEL, TUNNELS, tunnelClear } from "../environment/resortRoads.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
 
 /** Metres that the camera keeps from walls and roof, and the thickness of both that nothing is seen through. */
@@ -9,11 +9,14 @@ const NEAR = 32;
 
 /** Whether a place lies in the concrete of a tunnel, or too close to it. */
 function isBlocked(x: number, y: number, z: number) {
-  const roads = resortPlaces(x, z).filter(({ name, s }) => inTunnel(name, s)).map(({ name, s, away }) => away - halfAt(name, s));
+  const places = resortPlaces(x, z);
+  const openPavement = places.some(place => outsideOf(place) < -0.15 && !inTunnel(place.name, place.s));
+  const roads = places.filter(place => inTunnel(place.name, place.s) && (!openPavement || outsideOf(place) <= 0));
   if (!roads.length) return false;
-  const outside = Math.min(...roads), up = y - roadSurfaceHeightAt(x, z);
-  if (outside < TUNNEL.wall - GAP) return up > TUNNEL.clear - GAP && up < TUNNEL.clear + THICK;
-  return outside < TUNNEL.wall + THICK && up < TUNNEL.clear + THICK;
+  const road = roads.reduce((nearest, here) => outsideOf(here) < outsideOf(nearest) ? here : nearest);
+  const outside = outsideOf(road), up = y - roadSurfaceHeightAt(x, z), clear = tunnelClear(road.name);
+  if (outside < TUNNEL.wall - GAP) return up > clear - GAP && up < clear + THICK;
+  return outside < TUNNEL.wall + THICK && up < clear + THICK;
 }
 
 /** Moves the camera towards the car until no wall or roof of a tunnel is between them. */

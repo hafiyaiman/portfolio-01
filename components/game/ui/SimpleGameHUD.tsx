@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, type Ref } from "react";
-import { Pause, Users, Volume2 } from "lucide-react";
+import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
+import { Pause, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
-import { clearDrivingInput } from "../physics/useDrivingInput";
+import { useTouchLayout } from "../stores/useTouchLayout";
+import { useShiftsByHand } from "../physics/gears";
+import { clearDrivingInput, drivingInput } from "../physics/useDrivingInput";
 import { FpsCounter } from "./FpsCounter";
 import { MapCredits } from "./MapCredits";
 import { MenuScreens } from "./MenuScreens";
@@ -29,7 +31,9 @@ import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
 import { CrashSign } from "./CrashSign";
 import { TollNotice } from "./TollNotice";
-import { TouchPads } from "./TouchPads";
+import { TouchPads, type Dress } from "./TouchPads";
+import { placeOf, type Control } from "./touchLayout";
+import { useTouch } from "./useTouch";
 import { hudInterval, writeAttribute, writeText } from "./hudWrite";
 import { localCar } from "../multiplayer/localCar";
 import { HIGH_BEAM } from "./highBeamSign";
@@ -101,7 +105,7 @@ const AidLamp = ({ ref, name, x }: { ref: Ref<SVGGElement>; name: string; x: num
   <text x={x + 14} y="140.5" textAnchor="middle" fill="#11262c" fontSize="10" fontWeight="700" style={{ textShadow: "none" }}>{name}</text>
 </g>;
 
-function RacingTelemetry() {
+function RacingTelemetry({ dress }: { dress: Dress }) {
   const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   // The race puts its own words where the score is.
@@ -191,7 +195,7 @@ function RacingTelemetry() {
       <span ref={score} className={styles.scoreNumber}>0</span>
       <span ref={multiplier} className={styles.scoreLabel}>Drift points</span>
     </div>}
-    <div className={styles.minimap}>
+    <div className={styles.minimap} style={dress("map").style}>
       <svg className={styles.overview} viewBox={`0 0 ${OVERVIEW.width} ${OVERVIEW.height}`} role="img" aria-label={`Whole route from Genting Sempah at the bottom to the resort loop at the top. Your car is the cyan dot.${accompanied ? " Friends are the numbered dots." : ""}`}>
         <rect x=".5" y=".5" width={OVERVIEW.width - 1} height={OVERVIEW.height - 1} rx="7" fill="#16272a" fillOpacity=".2" stroke="white" strokeOpacity=".3" strokeWidth=".7" />
         <path d={overviewPath} fill="none" stroke="#1c282a" strokeOpacity=".5" strokeWidth="3.2" strokeLinejoin="round" />
@@ -215,7 +219,7 @@ function RacingTelemetry() {
         <g ref={car}><path d="m100 88 8 19-8-4-8 4Z" fill="#37e5e7" stroke="white" strokeWidth="2" /></g>
       </svg>
     </div>
-    <div className={styles.gauge}>
+    <div className={styles.gauge} style={dress("dial").style}>
       <svg viewBox="0 0 225 210" role="img" aria-label="Speedometer">
         <desc ref={description}>Speed in kilometres per hour, gear, engine RPM and turbo boost in bar.</desc>
         <g transform={boostTransform} aria-hidden="true">
@@ -249,8 +253,55 @@ function RacingTelemetry() {
   </>;
 }
 
+const SIGNALS = {
+  good: { Icon: Wifi, label: "Connection: good" }, slow: { Icon: WifiHigh, label: "Connection: slow" },
+  poor: { Icon: WifiLow, label: "Connection: very slow" }, lost: { Icon: WifiOff, label: "Connection: lost" },
+};
+
+/** How well the room is reached. Nothing when driving alone. */
+function Signal() {
+  const status = useRoomStore(room => room.status), pingMs = useRoomStore(room => room.pingMs);
+  const signal = status === "reconnecting" ? "lost" : status !== "joined" || pingMs === null ? null : pingMs < 150 ? "good" : pingMs < 300 ? "slow" : "poor";
+  if (!signal) return null;
+  const { Icon, label } = SIGNALS[signal];
+  return <p className={styles.signal} data-signal={signal}><Icon size={12} strokeWidth={3} role="img" aria-label={label} />{signal !== "lost" && <span>{pingMs}ms</span>}</p>;
+}
+
+function LookBackButton({ style }: { style?: CSSProperties }) {
+  const release = () => { drivingInput.lookBackButton = false; };
+  useEffect(() => () => { drivingInput.lookBackButton = false; }, []);
+  return <button
+    type="button"
+    className={`${styles.pause} ${styles.lookBack}`}
+    style={style}
+    aria-label="Hold to look back"
+    aria-keyshortcuts="B"
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drivingInput.lookBackButton = true;
+    }}
+    onPointerUp={release}
+    onPointerCancel={release}
+    onLostPointerCapture={release}
+    onBlur={release}
+    onKeyDown={event => {
+      if (event.key !== " " && event.key !== "Enter") return;
+      event.preventDefault();
+      if (!event.repeat) drivingInput.lookBackButton = true;
+    }}
+    onKeyUp={event => {
+      if (event.key === " " || event.key === "Enter") release();
+    }}
+  ><Undo2 size={20} aria-hidden="true" /></button>;
+}
+
 export function SimpleGameHUD() {
   const paused = useGameStore(state => state.paused);
+  const manual = useShiftsByHand();
+  const touchLayout = useTouchLayout(), touch = useTouch();
+  const dress = (id: Control) => ({ style: touch ? placeOf(id, touchLayout) : undefined });
   const audioStatus = useAudioStore(state => state.status);
   const raceOn = useRaceStore(othersRace), race = useRaceStore(viewOf);
   const badge = useRoomStore(room => roomBadge(room, raceOn));
@@ -261,18 +312,21 @@ export function SimpleGameHUD() {
     // However the game went on, pause opens at its buttons the next time.
     else closeScreens();
   }, [paused]);
-  return <div className={styles.hud} data-race={race ?? undefined}>
+  return <div className={styles.hud} data-race={race ?? undefined} data-manual={manual || undefined} data-placed={(touch && touchLayout.layout !== null) || undefined}>
     {!paused && <>
-      <RacingTelemetry />
+      <RacingTelemetry dress={dress} />
       <TollNotice />
+      {/* Pause comes last and so lies over the others: wherever they are put, it can be pressed. */}
+      <TouchPads manual={manual} dress={dress} />
+      <LookBackButton {...dress("lookBack")} />
+      <RadioButton className={`${styles.pause} ${styles.radio}`} {...dress("radio")} />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause" title="Pause (Esc)"><Pause size={20} /></button>
-      <RadioButton className={`${styles.pause} ${styles.radio}`} />
+      <Signal />
       <div className={styles.corner}>
         {badge && <p className={styles.room}><Users size={14} aria-hidden="true" /> {badge}</p>}
         {showFps && <FpsCounter />}
         {audioStatus === "locked" && <button className={styles.enableSound} onClick={() => { useAudioStore.setState({ muted: false }); window.dispatchEvent(new Event("genting-enable-audio")); }}><Volume2 size={14} /> Enable sound</button>}
       </div>
-      <TouchPads />
       <RadioDial />
       <RaceHud />
       <PackHud />
