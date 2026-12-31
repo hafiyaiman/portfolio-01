@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { outsideSolids } from '../components/game/environment/papanSuhu.ts';
 import { halfAt, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, tunnelAt, tunnelClear, TUNNELS } from '../components/game/environment/resortRoads.ts';
-import { outsideRoof, roofLevel } from '../components/game/environment/roofDeck.ts';
+import { floorLevel, FLOORS, isStrip } from '../components/game/environment/parkingFloors.ts';
+import { outsideBuilding, outsideRoof, roofLevel } from '../components/game/environment/roofDeck.ts';
 import { nearestLoopPoint, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 import { cellDistance } from '../components/game/world/cells.ts';
 import { openTunnels, tunnelLamps, tunnelPieces } from './climb/tunnels.mjs';
@@ -37,8 +38,7 @@ const places = function* (step) { for (const name of ALL) for (let s = 0.3; s < 
 const clearOver = (x, z) => {
   const near = resortPlaces(x, z).find(p => {
     const span = TUNNELS[p.name];
-    const end = p.name === 'roofLower' ? roadLength(p.name) - 35 : span?.[1];
-    return span && outsideOf(p) < 0.65 && p.s >= span[0] - 1 && p.s <= end + 1;
+    return span && outsideOf(p) < 0.65 && p.s >= span[0] - 1 && p.s <= span[1] + 1;
   });
   return near ? Math.min(4.5, tunnelClear(near.name) - 0.22) : 4.5;
 };
@@ -76,18 +76,19 @@ test('a tunnel has a roof all the way, and light on its road', () => {
   for (const { x, y, z } of lamps) assert.ok(Math.abs(y - roadSurfaceHeightAt(x, z) - tunnelClear(tunnelAt(x, z).name)) < 0.1);
 });
 
-test('the roof deck has pavement above the approach, and the opening leaves headroom', () => {
+test('the roof deck has pavement, and the car park below it is hollow', () => {
   let surface = 0;
   for (let x = 850; x < 999; x += 3) for (let z = -1670; z < -1550; z += 3) {
-    if (outsideRoof(x, z) > -0.4) continue;
+    // In place of the strip behind it, RaisedStrip.tsx draws the floor.
+    if (outsideRoof(x, z) > -0.4 || isStrip(x, z)) continue;
     assert.ok(above(x, z).some(([mesh, y]) => mesh === 'Pavement' && Math.abs(y - roofLevel(x, z)) < 0.04), `roof at ${x}, ${z}`);
     surface++;
   }
-  assert.ok(surface > 600);
-  const end = roadLength('roofLower');
-  for (let s = end - 37; s < end - 1; s += 2) {
-    const { x, z } = resortFrame('roofLower', s), y = roadSurfaceHeightAt(x, z);
-    assert.ok(outsideRoof(x, z) > 0 && !above(x, z).some(([mesh, height]) => mesh === 'Pavement' && height > y + 0.12 && height < y + 3.25), `ramp at ${s} m`);
+  assert.ok(surface > 450);
+  // Its floors are no part of the world: CarParkLevels.tsx draws them. Only the road comes in, by 2 m.
+  for (let x = 848; x < 1000; x += 1.7) for (let z = -1676; z < -1564; z += 1.7) {
+    if (outsideBuilding(x, z) > -0.8 || resortPlaces(x, z).some(place => outsideOf(place) < 0.5)) continue;
+    for (const [mesh, y] of above(x, z)) assert.ok(y < floorLevel(FLOORS, x, z) || y < 445 || y > roofLevel(x, z) - 0.5, `${mesh} ${(y - roofLevel(x, z)).toFixed(1)} m from the roof at ${x.toFixed(1)}, ${z.toFixed(1)}`);
   }
 });
 

@@ -8,6 +8,7 @@ import { CLIMB_LENGTH } from '../components/game/environment/climb.ts';
 import { START_POINTS } from '../components/game/environment/route.ts';
 import { LAYBYS, PLAZA_REACH } from '../components/game/environment/toll.ts';
 import { papanSuhuPlace } from '../components/game/environment/track.ts';
+import { parkingLamps } from '../components/game/environment/parkingFloors.ts';
 import { tunnelLamps } from './climb/tunnels.mjs';
 import { readGround } from './climb/ground.mjs';
 import { planRoute } from './scenery/climbRoadside.mjs';
@@ -38,8 +39,8 @@ export async function planLights(ground) {
   }
   const toll = buildToll(NOWHERE);
   lamps.push(...twins.lamps, ...toll.lamps, ...buildPapanSuhu(NOWHERE, ground.heightAt).lamps);
-  // Lamps in the tunnels light the cars. The walls have their light painted on.
-  lamps.push(...tunnelLamps().map(({ x, y, z }) => ({ p: new Vector3(x, y, z), arms: [] })));
+  // Lamps in the tunnels and in the car park light the cars. The walls have their light painted on.
+  lamps.push(...[...tunnelLamps(), ...parkingLamps()].map(({ x, y, z }) => ({ p: new Vector3(x, y, z), arms: [] })));
   // The Papan Suhu lights the ground in front of it.
   const { origin, front } = papanSuhuPlace(), screen = origin.clone().addScaledVector(front, 7).setY(origin.y + 6);
   lamps.push({ p: screen, arms: [] });

@@ -3,6 +3,7 @@
 import sharp from 'sharp';
 import { ShapeUtils, Vector2 } from 'three';
 import { alongRoof as alongDeck, outsideRoof, ROOF_FOLDS, roofLevel as deckLevel } from '../../components/game/environment/roofDeck.ts';
+import { STRIP } from '../../components/game/environment/roofStrip.ts';
 import { yardAt } from '../../components/game/environment/hotelDrive.ts';
 import { halfAt, resortFrame, roadLength } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
@@ -1078,7 +1079,7 @@ function deckBays(out, prism) {
   const n = outward.map(v => -v), place = (s, t) => push(push(origin, d, s), n, t), line = linear('#dcdcd4');
   for (let row = 0; row < 16; row++) for (const half of [0, 1]) for (let k = -70; k < 70; k++) {
     const p = place(k * 2.6 + 1.3, 4.5 + row * 17 + half * 5);
-    if (outsideRoof(...p) > -3.2 || deckEnds.some(({ p: end }) => Math.hypot(p[0] - end[0], p[1] - end[1]) < 13)) continue;
+    if (outsideRoof(...p) > -3.2 || p[0] < STRIP.east + 2 && p[1] < STRIP.front + 2.5 || deckEnds.some(({ p: end }) => Math.hypot(p[0] - end[0], p[1] - end[1]) < 13)) continue;
     const edge = push(p, d, 1.3), l = push(edge, d, -0.05), r = push(edge, d, 0.05);
     const mark = [push(l, n, -2.3), push(r, n, -2.3), push(r, n, 2.3), push(l, n, 2.3)].map(q => at(q, top + 0.025));
     out.quad(d[0] * n[1] - d[1] * n[0] > 0 ? mark.reverse() : mark, whole('white'), line);
@@ -1577,8 +1578,5 @@ export async function buildResort({ gltf, readPrimitive, heightAt }) {
   meshes.push(pagoda('Landmark_ChinSwee_Pagoda', tower.center, tower.min[1], { ground }));
   const radius = (crown.max[0] - crown.min[0]) / 2, height = crown.max[1] - crown.min[1];
   meshes.push(grandCrown('Landmark_GentingGrand_Crown', crown.center, radius, crown.min[1], height, prisms.find(p => p.name === GRAND_DRUM).top), grandSign(sign, crown.center, radius + 1.25, crown.min[1] + 0.6));
-  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(mesh => {
-    const opened = openTunnels(mesh);
-    return mesh.name === CARPARK_DECK.name ? opened : openWorkshopRoads(opened);
-  }) };
+  return { material: { name: 'Resort', texture: await buildAtlas(), mimeType: 'image/webp', roughness: 0.82, doubleSided: false }, meshes: meshes.map(mesh => openWorkshopRoads(openTunnels(mesh))) };
 }

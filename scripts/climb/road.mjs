@@ -5,7 +5,8 @@ import { bandAt, downAt, ISLANDS, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_H
 import { outsideYard, YARD_EDGE } from '../../components/game/environment/hotelDrive.ts';
 import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, tunnelClear, TUNNELS } from '../../components/game/environment/resortRoads.ts';
-import { alongRoof, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
+import { alongRoof, PARKING_RAMP, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
+import { STRIP } from '../../components/game/environment/roofStrip.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopClearance, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
@@ -99,6 +100,8 @@ class Mesh {
   }
 }
 
+/** What of the deck is there: in place of the strip behind it, half a storey higher, the car park is open. RaisedStrip.tsx draws that. */
+const deckParts = piece => [cut(piece, ([, , z]) => z - STRIP.front), cut(cut(piece, ([, , z]) => STRIP.front - z), ([x]) => x - STRIP.east)].filter(part => part.length >= 3);
 function buildRoofDeck({ Pavement, CollisionRail, Rail }) {
   const loops = [ROOF_OUTLINE, ROOF_OPENING], points = loops.flat();
   const triangles = ShapeUtils.triangulateShape(ROOF_OUTLINE.map(p => new Vector2(...p)), [ROOF_OPENING.map(p => new Vector2(...p))]);
@@ -106,7 +109,7 @@ function buildRoofDeck({ Pavement, CollisionRail, Rail }) {
     const strips = ROOF_FOLDS.reduce((pieces, fold) => {
       const side = ([x, , z]) => alongRoof(x, z) - fold;
       return pieces.flatMap(piece => [cut(piece, side), cut(piece, p => -side(p))].filter(part => part.length >= 3));
-    }, [face.map(i => [points[i][0], 0, points[i][1]])]);
+    }, deckParts(face.map(i => [points[i][0], 0, points[i][1]])));
     for (const strip of strips) {
       const row = strip.map(([x, , z]) => Pavement.point(x, roofLevel(x, z), z));
       for (let i = 2; i < row.length; i++) Pavement.triangle(row[0], row[i - 1], row[i], true);
@@ -114,23 +117,27 @@ function buildRoofDeck({ Pavement, CollisionRail, Rail }) {
   }
   const ends = ROOF_ENTRANCES.map(name => {
     const s = roadLength(name);
-    return { name, s, ...resortFrame(name, s) };
+    return { half: side => halfAt(name, s, side), ...resortFrame(name, s) };
   });
-  for (const { name, s, x, z, tx, tz, rx, rz } of ends) {
+  for (const { half, x, z, tx, tz, rx, rz } of ends) {
     const row = along => [-1, 1].map(side => {
-      const across = side * halfAt(name, s, side), px = x + tx * along + rx * across, pz = z + tz * along + rz * across;
+      const across = side * half(side), px = x + tx * along + rx * across, pz = z + tz * along + rz * across;
       return Pavement.point(px, roofLevel(px, pz), pz);
     });
     Pavement.quad(...row(-0.08), ...row(0.7), true);
   }
+  // The ramp from the floors below comes out here; CarParkLevels.tsx draws it.
+  ends.push({ half: () => PARKING_RAMP.half, x: PARKING_RAMP.top, z: PARKING_RAMP.z, tx: 1, tz: 0, rx: 0, rz: 1 });
   for (const [ring, loop] of loops.entries()) for (let i = 0; i < loop.length; i++) {
     const a = loop[i], b = loop[(i + 1) % loop.length], count = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
     const at = t => a.map((value, axis) => value + (b[axis] - value) * t);
     for (let k = 0; k < count; k++) {
       const [x, z] = at((k + 0.5) / count);
-      if (ends.some(({ name, s, x: ex, z: ez, tx, tz, rx, rz }) => {
+      // The end wall of the strip stands there.
+      if (ring && x < STRIP.east + 0.01) continue;
+      if (ends.some(({ half, x: ex, z: ez, tx, tz, rx, rz }) => {
         const along = (x - ex) * tx + (z - ez) * tz, across = (x - ex) * rx + (z - ez) * rz;
-        return Math.abs(along) < 1.2 && Math.abs(across) < halfAt(name, s, Math.sign(across)) + 0.45;
+        return Math.abs(along) < 1.2 && Math.abs(across) < half(Math.sign(across)) + 0.45;
       })) continue;
       for (const [mesh, low, high] of ring ? [[CollisionRail, -0.1, 1.6], [Rail, 0.05, 0.95]] : [[CollisionRail, -0.1, 1.6]]) {
         const row = t => { const [px, pz] = at(t), y = roofLevel(px, pz); return [mesh.point(px, y + low, pz), mesh.point(px, y + high, pz)]; };
@@ -351,7 +358,13 @@ const lidAt = (x, z) => resortPlaces(x, z).reduce((lid, place) => {
   return Math.min(lid, roadSurfaceHeightAt(f.x + (x - f.x) * share, f.z + (z - f.z) * share) - 0.04);
 }, Infinity);
 
-/** Places for the posts of the guard rail, `gap` metres apart along it: { p, out, tangent, side, road, d }. `side` is 1 on the side of the frame's `right`. */
+/** The deck carries on across the end of each access lane, and the lowest floor of the car park across that of the way in below. */
+const isInside = ({ road, end, d, ox, oz }) => {
+  if (!end || road !== 'roofLower' && !ROOF_ENTRANCES.includes(road)) return false;
+  const { tx, tz } = resortFrame(road, d);
+  return tx * ox + tz * oz > 0.15;
+};
+/** Places for the posts of the guard rail, `gap` metres apart along it: { p, out, tangent, side, road, d, open }. `open` ones would stand in a way into a building: they count, so that every second one after them keeps its reflector, but are not built. `side` is 1 on the side of the frame's `right`. */
 export function railPosts(gap = 9) {
   const posts = [];
   for (const { places } of pavedEdge()) {
@@ -365,7 +378,7 @@ export function railPosts(gap = 9) {
         // Where the pavement widens for the toll or a junction, the rail runs at an angle to the road.
         if (place.road === 'climb' && (plazaExtra(place.d, 1) || plazaExtra(before.d, 1)) || [place, before].some(p => widerAt(p.road, p.d, 1) || widerAt(p.road, p.d, -1))) out.set(z - bz, 0, bx - x).multiplyScalar((z - bz) * place.ox + (bx - x) * place.oz < 0 ? -1 : 1).normalize();
         const road = ROADS[place.road], side = road && out.x * between(road, place.d).rx + out.z * between(road, place.d).rz < 0 ? -1 : 1;
-        posts.push({ p: new Vector3(bx + (x - bx) * t, before.y + (place.y - before.y) * t, bz + (z - bz) * t), out, tangent: new Vector3(-out.z * side, 0, out.x * side), side, road: place.road, d: place.d });
+        posts.push({ p: new Vector3(bx + (x - bx) * t, before.y + (place.y - before.y) * t, bz + (z - bz) * t), out, tangent: new Vector3(-out.z * side, 0, out.x * side), side, road: place.road, d: place.d, open: isInside(place) });
       }
     });
   }
@@ -553,12 +566,6 @@ function build({ heightAt, underpass }) {
   for (const [a, b, c] of ShapeUtils.triangulateShape(YARD_EDGE.map(({ x, z }) => new Vector2(x, z)), [])) Pavement.triangle(yard[a], yard[b], yard[c], true);
   buildRoofDeck(meshes);
 
-  /** The deck carries on across the end of each access lane. */
-  const isInside = ({ road, end, d, ox, oz }) => {
-    if (!end || !ROOF_ENTRANCES.includes(road)) return false;
-    const { tx, tz } = resortFrame(road, d);
-    return tx * ox + tz * oz > 0.15;
-  };
   /** Yellow and black from the toll up to the resort, white and black elsewhere. Between the way up and the way down, and beside the pale ways up to the roof, it is plain. */
   const kerbAt = place => {
     const { road, d, x, z, ox, oz, block, end } = place;
@@ -692,7 +699,7 @@ function build({ heightAt, underpass }) {
     const rim = p => [-0.02, 0.5].map(o => Pavement.point(p.x + p.ox * o, p.y - 0.003, p.z + p.oz * o));
     places.forEach((p, i) => { const q = places.at(i - 1); if (isPlain(p) && isPlain(q)) { const [a, b] = rim(q), [c, d] = rim(p); Pavement.quad(a, c, b, d, true); } });
     strip(meshes.CollisionRail, places, p => [[p.rail, p.y - 0.1], [p.rail, p.y + p.barrier]], i => !isInside(places[i]) && !isInside(places.at(i - 1)));
-    strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [p.rail + o, p.y + 0.4 + k * 0.1]), i => hasRail(places[i]) && !walled(i));
+    strip(meshes.Rail, places, p => [0, 0.05, 0, 0.05, 0].map((o, k) => [p.rail + o, p.y + 0.4 + k * 0.1]), i => hasRail(places[i]) && !walled(i) && !isInside(places[i]) && !isInside(places.at(i - 1)));
   }
   /** Paint on a small road: rows of [metres along it, from and to across it], pinned to its surface. */
   const paint = (mesh, name, rows) => {

@@ -6,6 +6,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, Quaterni
 import { daylight, LAMPS, LIT, litLamps, nightUniforms } from "./nightLights";
 import { carBody } from "../physics/carBody";
 import { localCar } from "../multiplayer/localCar";
+import { isIndoors } from "../environment/parkingFloors";
 import { tunnelAt } from "../environment/resortRoads";
 import { addTail, showGlints } from "./wetRoad";
 import { addBeacon, BeaconCast } from "./beaconCast";
@@ -54,7 +55,7 @@ void main() {
 `;
 
 const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 45;
-/** In a tunnel the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
+/** In a tunnel and in the car park the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
 const CAR = 9;
 let reach = AHEAD;
 
@@ -63,7 +64,7 @@ function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number
   if (anchor) ahead.set(anchor.x, anchor.y, anchor.z);
   else {
     camera.getWorldDirection(ahead).setY(0).normalize();
-    const inside = tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
+    const inside = isIndoors(camera.position.x, camera.position.y, camera.position.z) || tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
     // Glides from one to the other, so that no lamp jumps.
     reach += ((inside ? CAR : AHEAD) - reach) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
     ahead.multiplyScalar(reach).add(camera.position);

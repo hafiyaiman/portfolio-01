@@ -1,5 +1,6 @@
 import type { Vector3 } from "three";
 import { betweenWays } from "../environment/climb.ts";
+import { inCarPark } from "../environment/parkingSpot.ts";
 import { isBesideRoads } from "../environment/route.ts";
 
 // By RouteTracker.off, where height counts three times: 60 m aside or 20 m below the road.
@@ -39,6 +40,7 @@ export class StrayWatch {
     this.rest.since += dt;
     if (this.rest.since < STILL_FOR) return false;
     this.rest.since = 0;
+    if (inCarPark(position)) return false;
     // Against every leg, not only the one the tracker follows.
     return isBesideRoads(position.x, position.z, OUTSIDE) || betweenWays(position.x, position.z) > OUTSIDE;
   }

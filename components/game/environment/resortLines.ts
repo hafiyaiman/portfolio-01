@@ -91,10 +91,9 @@ export const RESORT_LINES = {
   resortDriveway: [[929.2, -1326.9], [908.2, -1329.2], [895.5, -1337], [883.1, -1345.5], [874.9, -1352.7]],
   /** Way 1213633502, the short drive branching from the Resort Hotel road. */
   resortHotelSlip: [[928.9, -1291.9], [929.9, -1286.8], [932.9, -1282.8], [937.9, -1282.4], [943.3, -1283.6]],
-  /** Way 1213658550 to the lower entrance, then an estimated ramp within the car park. */
+  /** Way 1213658550 to the lower entrance of the car park. Inside, parkingFloors.ts takes over. */
   roofLower: [
-    [784.8, -1679.8], [794.4, -1673], [805.3, -1667.4], [813.5, -1663.7], [823.5, -1662.9], [836, -1666.6], [846.6, -1667.6], [851.4, -1666.8],
-    [866, -1660], [888, -1649], [907, -1634], [938, -1610], [962, -1611], [984, -1621],
+    [784.8, -1679.8], [794.4, -1673], [805.3, -1667.4], [813.5, -1663.7], [823.5, -1662.9], [836, -1666.6], [846.6, -1667.6], [851.4, -1666.8], [853.4, -1666.2],
   ],
 } as const satisfies Record<string, readonly Place[]>;
 export type ResortRoad = keyof typeof RESORT_LINES;

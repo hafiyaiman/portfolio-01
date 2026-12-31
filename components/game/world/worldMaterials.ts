@@ -524,8 +524,8 @@ const SOURCE_NAMES = ["Terrain", "Verge", "Pavement", "Flat"] as const;
 /** What wears the other materials. */
 const WEAR: Record<string, Wear> = { "Galvanized steel": "steel", Roadside: "sheet", Toll: "sheet", Resort: "facade" };
 
-/** No daylight falls into the tunnels: the light of their lamps is in the vertex colours. */
-function tunnelMaterial(ground: Texture) {
+/** No daylight falls into the tunnels and the car park: the light of their lamps is in the vertex colours. */
+export function tunnelMaterial(ground: Texture) {
   const material = new MeshBasicMaterial({ name: "Tunnel", vertexColors: true, side: DoubleSide });
   material.onBeforeCompile = shader => {
     shader.uniforms.groundMap = { value: ground };

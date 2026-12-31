@@ -8,7 +8,7 @@ export const RESORT_HALF = 4.75;
 export type RoadName = ResortRoad | "ring";
 /** The roads between the main road and the car park of the Papan Suhu. */
 export const HILL_ROADS: readonly ResortRoad[] = ["rampIn", "rampOut", "hill", "up", "down", "service"];
-/** Roads added with the hotel passage and the three ways to the roof car park. */
+/** Roads added with the hotel passage and the three ways into the car park. */
 export const WORKSHOP_ROADS: readonly ResortRoad[] = [
   "passage", "resortTunnelIn", "resortTunnelOut", "resortTunnelLink", "resortHotel", "resortDriveway", "resortHotelSlip", "roofWest", "roofEast", "roofLower",
 ];
@@ -92,7 +92,8 @@ const HEIGHTS: Record<ResortRoad, readonly number[]> = {
   resortHotel: [452.05, 451.4, 449.6, 447.7, 446, 444.2, 442.6, 441.1, 439.6, 438.3, 437.25, 436.86],
   resortDriveway: [454.45, 455.45, 456.3, 456.75, 456.85, 456.85],
   resortHotelSlip: [445.74, 445.5, 445.2, 444.75],
-  roofLower: [447.54, 450.3, 452.4, 454.55, 456.45, 459.5, 462.6, 465.7, 468.8, 471.9, 474.95, 476.26],
+  // A finger below the lowest floor of the car park at its end, which covers it there.
+  roofLower: [447.54, 449.7, 451.75, 453.75, 455.55, 455.66],
 };
 /** The roundabout lies in one plane that falls a little with the land. */
 const ringLevel = (x: number, z: number) => 414 - 0.04 * (x - RING.x) - 0.03 * (z - RING.z);
@@ -122,11 +123,11 @@ const WIDTHS: Partial<Record<RoadName, readonly Width[]>> = {
 };
 /** Metres along a road between which it runs under the hotels. */
 export const TUNNELS: Partial<Record<RoadName, readonly [from: number, to: number]>> = {
-  tunnel: [300, 627], arcade: [0, 250], passage: [13, 72], resortTunnelIn: [3, 68], resortTunnelOut: [24.5, 90], roofLower: [72, 178],
+  tunnel: [300, 627], arcade: [0, 250], passage: [13, 72], resortTunnelIn: [3, 68], resortTunnelOut: [24.5, 90],
 };
 /** Clear height of the tunnels, and metres from the edge of the asphalt to their walls. */
 export const TUNNEL = { clear: 5.2, wall: 0.65 };
-export const tunnelClear = (name: RoadName) => name === "passage" || name === "roofLower" ? 3.5 : name === "resortTunnelIn" || name === "resortTunnelOut" ? 4.1 : TUNNEL.clear;
+export const tunnelClear = (name: RoadName) => name === "passage" ? 3.5 : name === "resortTunnelIn" || name === "resortTunnelOut" ? 4.1 : TUNNEL.clear;
 
 export const ROAD_NAMES = Object.keys(RESORT_LINES) as ResortRoad[];
 type Road = { length: number; count: number; points: Vector3[]; heights: Float64Array };

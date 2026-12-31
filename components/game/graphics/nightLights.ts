@@ -6,7 +6,7 @@ import { allowPlain } from "./plainShading.ts";
 import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
-export const LAMPS = "/maps/genting/scenery/lamps.json?v=9";
+export const LAMPS = "/maps/genting/scenery/lamps.json?v=10";
 /** How many lamps light the road at once, and how far one reaches. */
 export const LIT = 6, REACH = 32;
 /** Metres that the reverse lamps reach. */

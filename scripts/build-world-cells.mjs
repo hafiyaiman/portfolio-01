@@ -12,6 +12,7 @@ import { buildTowns } from './scenery/towns.mjs';
 import { buildRouteRoadside, buildTollPlaza } from './scenery/climbRoadside.mjs';
 import { readGround } from './climb/ground.mjs';
 import { buildRoads, YELLOW_PAINT } from './climb/road.mjs';
+import { outsideCarpark } from './climb/tunnels.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 
 const input = 'public/maps/genting/blender/course.glb', output = process.argv[2] ?? 'public/maps/genting/world/';
@@ -155,7 +156,7 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
   distribute(built, () => 'Flat');
   distribute(turf, () => 'Mat_Verge');
   const typed = ({ positions, normals, indices }) => ({ positions: Float32Array.from(positions), normals: Float32Array.from(normals), indices: Uint32Array.from(indices) });
-  for (const { mesh, far, corners } of ground.cells) for (const [name, part] of Object.entries({ Terrain_0: mesh, Terrain_far: far, Terrain_corners: corners })) distribute(typed(part), () => name);
+  for (const { mesh, far, corners } of ground.cells) for (const [name, part] of Object.entries({ Terrain_0: mesh, Terrain_far: far, Terrain_corners: corners })) distribute(outsideCarpark(part), () => name);
 }
 
 // Each bar is one flat quad across the lanes, so on a banked bend its middle would float over the road or sink into it.

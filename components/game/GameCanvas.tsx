@@ -10,6 +10,7 @@ import { carOf } from "./garage/cars";
 import { useGarageStore } from "./garage/useGarageStore";
 import { RoadBillboards } from "./environment/RoadBillboards";
 import { CableCars } from "./environment/CableCars";
+import { RoofCircuit } from "./environment/RoofCircuit";
 import { SuhuScreen } from "./environment/SuhuScreen";
 import { TollGates } from "./environment/TollGates";
 import { RemoteCars } from "./multiplayer/RemoteCars";
@@ -84,6 +85,7 @@ export default function GameCanvas() {
           <Forest />
           <TollGates />
           <SuhuScreen />
+          <RoofCircuit />
           <CableCars />
           <RoadBillboards />
           <FinishLine />

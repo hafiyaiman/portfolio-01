@@ -631,7 +631,8 @@ function buildLamps(mesh, lamps, course) {
 }
 
 function buildRailPosts(mesh, posts) {
-  for (const [i, { p, out, tangent, side }] of posts.entries()) {
+  for (const [i, { p, out, tangent, side, open }] of posts.entries()) {
+    if (open) continue;
     const z = out.clone().negate(), x = UP.clone().cross(z);
     if (![0.06, 0.2].every(r => [-0.06, 0.06].every(s => isClear(p.clone().addScaledVector(out, r).addScaledVector(x, s), CLEARANCE - 0.02)))) continue;
     mesh.box({ origin: p, x, z }, [-0.06, 0.06], [-0.6, 0.77], [-0.2, -0.06], 'metal', [0.72, 0.75, 0.75], { skip: 'bottom' });

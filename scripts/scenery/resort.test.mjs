@@ -8,6 +8,7 @@ import { outsideYard, yardAt } from '../../components/game/environment/hotelDriv
 import { halfAt, outsideRoad, resortFrame, resortPlaces, roadLength, tunnelAt } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { outsideRoof } from '../../components/game/environment/roofDeck.ts';
+import { isStrip } from '../../components/game/environment/parkingFloors.ts';
 import { buildRoads } from '../climb/road.mjs';
 import { readGround, terraceOfYard } from '../climb/ground.mjs';
 import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, deckLevel, HELIPAD, HELIPAD_FOOTWAY, HELIPAD_HOUSE, HELIPAD_RAMP, HOTEL_FRONT, HOTEL_MOUTH, fanColor, inside } from './resort.mjs';
@@ -237,13 +238,14 @@ test('the deck of the roof car park is whole, clear of the land, and level with 
   const loop = [[55.58, 70.93], [52.9, 74.55], [40, 78.6], [32.37, 79.64], [14.1, 107.7], [2.7, 113.2], [-22.9, 109.2], [-27.3, 128.6], [37.9, 144.5], [89.4, 202.5], [127, 176.2], [106.1, 146.6], [127.66, 130.28], [124.75, 124.79], [110.5, 131.55], [102.5, 118.75], [110.51, 112.08], [92.09, 91.77]].map(p => { const { x, z } = yardAt(...p); return [x, z]; });
   let places = 0;
   for (let x = min[0]; x < max[0]; x += 2.3) for (let z = min[2]; z < max[2]; z += 2.3) {
-    if (outsideRoof(x, z) > -0.4 || ![[0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]].every(([i, k]) => inside([x + i, z + k], loop))) continue;
+    // In place of the strip behind it, RaisedStrip.tsx draws the floor.
+    if (outsideRoof(x, z) > -0.4 || isStrip(x, z) || ![[0.3, 0.3], [0.3, -0.3], [-0.3, 0.3], [-0.3, -0.3]].every(([i, k]) => inside([x + i, z + k], loop))) continue;
     places++;
     const y = deckLevel(x, z), ray = meet(over(x, z), new Vector3(x, y + 0.03, z), stands);
     assert.ok(ray && ray.t < 0.06, `a hole in the deck at ${inYard(x, z)}`);
     assert.ok(heightAt(x, z) < y - 0.05, `the hill comes through the deck by ${(heightAt(x, z) - y).toFixed(2)} m at ${inYard(x, z)}`);
   }
-  assert.ok(places > 1500, `${places} places`);
+  assert.ok(places > 1100, `${places} places`);
   const faces = [...facesNear(872.2, -1586.6, 14), ...facesNear(948.9, -1578.2, 14)];
   for (const name of ['roofWest', 'roofEast']) {
     const end = roadLength(name), f = resortFrame(name, end), at = (s, o, y) => new Vector3(f.x + f.tx * s + f.rx * o, y, f.z + f.tz * s + f.rz * o), road = roadSurfaceHeightAt(f.x, f.z);

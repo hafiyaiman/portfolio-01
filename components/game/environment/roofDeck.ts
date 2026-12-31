@@ -1,4 +1,4 @@
-import { halfAt, resortFrame, roadLength } from "./resortRoads.ts";
+import { resortFrame, roadLength } from "./resortRoads.ts";
 
 type Point = readonly [x: number, z: number];
 
@@ -11,7 +11,7 @@ export const ROOF_OUTLINE: readonly Point[] = [
   [956.237755, -1579.916255], [941.510875, -1576.605375],
 ];
 
-export const ROOF_ENTRANCES = ["roofWest", "roofEast", "roofLower"] as const;
+export const ROOF_ENTRANCES = ["roofWest", "roofEast"] as const;
 const west = resortFrame("roofWest", roadLength("roofWest"));
 const east = resortFrame("roofEast", roadLength("roofEast"));
 const span = Math.hypot(east.x - west.x, east.z - west.z);
@@ -24,14 +24,13 @@ export function roofLevel(x: number, z: number) {
   return 471.9 + (476.26 - 471.9) * Math.max(0, Math.min(1, (alongRoof(x, z) - from) / (to - from)));
 }
 
-/** Opening over the last 39 m of the interior ramp, starting where a car needs headroom. */
-const rampEnd = roadLength("roofLower");
-const rampSides = [-1, 1].map(side => Array.from({ length: 27 }, (_, i): Point => {
-  const s = rampEnd - 39 * (1 - i / 26), { x, z, rx, rz } = resortFrame("roofLower", s);
-  const offset = side * (halfAt("roofLower", s, side) + 0.45);
-  return [x + rx * offset, z + rz * offset];
-}));
-export const ROOF_OPENING: readonly Point[] = [...rampSides[0], ...rampSides[1].toReversed()];
+/** The car park has split levels: behind the deck lies a strip half a storey higher, and so on every floor below. These ramps lead from the strip of one floor up to the deck of the next, each from its foot in the west to its top in the east, one above the other. The last one comes out onto the roof beside the end of the raised strip, where a photo from September 2023 shows it. */
+export const PARKING_RAMP = { foot: 939.5, top: 957.5, z: -1638, half: 3.2 } as const;
+/** The opening in the deck above them. */
+export const ROOF_OPENING: readonly Point[] = [
+  [PARKING_RAMP.foot, PARKING_RAMP.z - PARKING_RAMP.half], [PARKING_RAMP.top, PARKING_RAMP.z - PARKING_RAMP.half],
+  [PARKING_RAMP.top, PARKING_RAMP.z + PARKING_RAMP.half], [PARKING_RAMP.foot, PARKING_RAMP.z + PARKING_RAMP.half],
+];
 
 function distanceToRing(x: number, z: number, ring: readonly Point[]) {
   let inside = false, distance = Infinity;
@@ -44,6 +43,8 @@ function distanceToRing(x: number, z: number, ring: readonly Point[]) {
   return inside ? -distance : distance;
 }
 
+/** Metres outside the building, whatever the height; negative in it. */
+export const outsideBuilding = (x: number, z: number) => x < 840 || x > 1005 || z < -1682 || z > -1540 ? Infinity : distanceToRing(x, z, ROOF_OUTLINE);
 export function outsideRoof(x: number, z: number) {
   if (x < 840 || x > 1005 || z < -1682 || z > -1540) return Infinity;
   return Math.max(distanceToRing(x, z, ROOF_OUTLINE), -distanceToRing(x, z, ROOF_OPENING));
