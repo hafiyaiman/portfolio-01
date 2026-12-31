@@ -79,6 +79,28 @@ test('the horn is sent at once, and a quick tap still sounds', () => {
   assert.equal(localCar.state.horn, false, 'pausing ends it');
 });
 
+test('in a police car a tap turns the siren and holding sounds the horn', () => {
+  const clock = new SendClock(), tap = now => { honk(true, now, true); assert.equal(localCar.state.horn, false); honk(false, now + 80, true); return localCar.state.siren; };
+  honk(false, 10000, true);
+  assert.equal(localCar.state.siren, 1, 'it starts with the lights on');
+  assert.equal(tap(11000), 2);
+  assert.equal(decodeState(encodeState(localCar.state)).siren, 2);
+  stopLocalCar();
+  assert.equal(localCar.state.siren, 1, 'no noise while paused');
+  honk(false, 12000, true);
+  assert.equal(localCar.state.siren, 2, 'and back afterwards');
+  honk(true, 13000, true); honk(true, 13400, true);
+  assert.equal(localCar.state.horn, true);
+  honk(false, 13416, true);
+  assert.deepEqual([localCar.state.horn, localCar.state.siren], [false, 2]);
+  assert.equal(tap(14000), 0);
+  assert.equal(tap(15000), 1);
+  honk(false, 16000);
+  assert.equal(localCar.state.siren, 0, 'other cars have none');
+  assert.ok(clock.due(0, parked({ siren: 0 })));
+  assert.ok(clock.due(66, parked({ siren: 2 })), 'sent at once');
+});
+
 test('a tap goes from low to high to off, and holding only flashes', () => {
   const at = (down, now) => { turnBeam(down, now); return lightsOf(localCar.state); };
   const tap = now => { at(true, now); return at(false, now + 80); };

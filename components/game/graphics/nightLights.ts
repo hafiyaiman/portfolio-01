@@ -11,6 +11,8 @@ export const LAMPS = "/maps/genting/scenery/lamps.json?v=9";
 export const LIT = 6, REACH = 32;
 /** Metres that the reverse lamps reach. */
 export const REVERSE_REACH = 12;
+/** How many police cars light their surroundings at once, and how far the flash of one reaches. */
+export const BEACONS = 2, BEACON_REACH = 55;
 
 /** Shared by every material that lamps light. StreetLamps.tsx updates it every frame. */
 export const nightUniforms = {
@@ -20,6 +22,8 @@ export const nightUniforms = {
   /** The reverse lamps of the player's car: their place and strength, and the way they shine. VehicleLights.tsx writes them. */
   uReverse: { value: new Vector4() },
   uReverseWay: { value: new Vector3() },
+  /** Roof lights of police cars that shine now, by day too: place and strength. beaconCast.ts writes them. */
+  uBeacons: { value: Array.from({ length: BEACONS }, () => new Vector4()) },
 };
 
 /** The light of now. Lighting.tsx writes it every frame. */
@@ -28,6 +32,7 @@ export const daylight = { night: 0, dusk: 0, cover: 0, gloom: 0, haze: 0, storm:
 export const daylightStep = () => [daylight.night * 8, daylight.dusk * 8, daylight.cover * 5, daylight.gloom * 5, daylight.haze * 5]
   .reduce((sum, part) => sum * 9 + Math.round(part), sunlight.step);
 
+const BEACON_POWER = 36;
 const GROW = 20, best = new Float64Array(LIT + 1), index = new Int32Array(LIT + 1);
 
 /** Writes the lamps nearest to a place as x, y, z and strength. The last ones fade before others take their turn. */
@@ -126,14 +131,45 @@ float lampsAt(vec3 place) {
 }
 `;
 
+const BEACON = /* glsl */ `
+uniform vec4 uBeacons[${BEACONS}];
+const vec3 beaconBlue = vec3(0.03, 0.2, 1.0);
+/** The way to a roof light, and in w how much of its flash arrives. */
+vec4 beaconLight(int i, vec3 place) {
+  vec4 lamp = uBeacons[i];
+  vec3 way = lamp.xyz - place;
+  float squared = dot(way, way);
+  if (lamp.w <= 0.0 || squared > ${(BEACON_REACH ** 2).toFixed(1)}) return vec4(0.0);
+  float edge = 1.0 - squared / ${(BEACON_REACH ** 2).toFixed(1)};
+  return vec4(way / sqrt(squared + 0.01), lamp.w * edge * edge * ${BEACON_POWER.toFixed(1)} / (squared * 0.12 + 7.0));
+}
+`;
+/** For plants and rain, once per corner: float beaconsAt(vec3 place), to be coloured with beaconBlue. */
+export const BEACONS_AT = /* glsl */ `${BEACON}
+float beaconsAt(vec3 place) {
+  float sum = 0.0;
+  for (int i = 0; i < ${BEACONS}; i++) sum += beaconLight(i, place).w;
+  return sum * 0.5;
+}
+`;
+// So strong a light also shows on red and yellow things, which would swallow pure blue.
+const BEACON_SHINE = /* glsl */ `
+for (int i = 0; i < ${BEACONS}; i++) {
+  if (uBeacons[i].w <= 0.0) continue;
+  vec4 flash = beaconLight(i, cameraPosition - vViewPosition * mat3(viewMatrix));
+  float facing = max(0.0, 0.12 + 0.88 * dot(inverseTransformDirection(normal, viewMatrix), flash.xyz));
+  reflectedLight.directDiffuse += flash.w * facing * beaconBlue * mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.333))), 0.4);
+}
+`;
+
 type Shader = { uniforms: Record<string, unknown>; fragmentShader: string };
 
 /** Adds the light of the lamps to a shader of three's lit materials. */
 export function addLamps(shader: Shader, glow = "") {
   if (!shader.fragmentShader.includes("#include <lights_fragment_end>")) throw new Error("This material is not lit");
   Object.assign(shader.uniforms, nightUniforms);
-  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}\nuniform vec4 uReverse;\nuniform vec3 uReverseWay;`)
-    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE}${REVERSE}${glow}`);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}${BEACON}\nuniform vec4 uReverse;\nuniform vec3 uReverseWay;`)
+    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE}${REVERSE}${BEACON_SHINE}${glow}`);
 }
 
 // Glass in the pictures of the resort is the only dark blue grey there. A third of the rooms have light, some of it cold.

@@ -19,13 +19,15 @@ import { LoadBoundary } from "./LoadBoundary";
 import { VehicleLights } from "./VehicleLights";
 import { mountsOf, staticLengthOf } from "../physics/vehicle";
 import { carOf, type Car } from "../garage/cars";
-import { CUSTOM_PARTS, selectedParts, type Build } from "../garage/catalog";
+import { OPTIONAL_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { daylight } from "../graphics/nightLights";
 import { wetCar } from "../graphics/wetCar";
 import { useQuality } from "../graphics/useGraphicsStore";
+import { beaconLight, calmBeacons, isBeacon, type Siren } from "./beacons";
 import { HEAD_LIGHT, LAMP_LIGHT } from "./carFit";
+import { dress } from "./livery";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
 
 type Wheels = MutableRefObject<(Group | null)[]>;
@@ -37,6 +39,7 @@ function updateLampMaterials(
   braking: boolean,
   gear: number,
   headlights: Lights = "low",
+  siren: Siren = 0,
 ) {
   for (const { material, role } of lights) {
     if (role === "head") material.emissiveIntensity = HEAD_LIGHT[headlights];
@@ -44,6 +47,7 @@ function updateLampMaterials(
     else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight - LAMP_LIGHT.tail) * (headlights === "off" ? 0 : daylight.night);
     else if (role === "reverse")
       material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
+    else if (isBeacon(role)) material.emissiveIntensity = beaconLight(role, siren, performance.now() / 1000, calmBeacons());
   }
 }
 
@@ -121,7 +125,7 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
     const wheels = Array.from({ length: 4 }, () => wheel.clone(true));
     const prepare = (node: Object3D) => {
       if (!(node instanceof Mesh)) return;
-      if (CUSTOM_PARTS.has(node.userData.sourcePart)) node.visible = initialSelection.has(node.userData.sourcePart);
+      if (OPTIONAL_PARTS.has(node.userData.sourcePart)) node.visible = initialSelection.has(node.userData.sourcePart);
       if (!(node.material instanceof MeshStandardMaterial)) return;
       const base = node.material, paint = base.name === car.paint, lamp = LAMP_ROLES.has(node.userData.role);
       if (!outdoors && !paint && !lamp) return;
@@ -140,6 +144,7 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
     clone.traverse(prepare);
     if (outdoors) for (const wheel of wheels) wheel.traverse(prepare);
     return {
+      dress: car.police && dress(paints),
       body: clone,
       lights,
       paints,
@@ -152,14 +157,16 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
     return () => {
       lights.current = [];
       parts.materials.forEach(material => material.dispose());
+      parts.dress?.dispose();
     };
   }, [parts]);
   useEffect(() => {
     const selected = selectedParts(build);
     parts.body.traverse(node => {
-      if (node instanceof Mesh && CUSTOM_PARTS.has(node.userData.sourcePart)) node.visible = selected.has(node.userData.sourcePart);
+      if (node instanceof Mesh && OPTIONAL_PARTS.has(node.userData.sourcePart)) node.visible = selected.has(node.userData.sourcePart);
     });
     parts.paints.forEach(material => material.color.set(build.paint));
+    parts.dress?.wear(build);
   }, [build, parts]);
   useEffect(() => {
     if (!outdoors) return;
@@ -214,6 +221,8 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     mesh.material = material;
     return material;
   });
+  const dressed = carOf(build).police && dress(materials.filter(({ name }) => name === carOf(build).paint));
+  dressed?.wear(build);
   const wheels = Array.from({ length: 4 }, () => merged[1].group.clone(true));
   const car: DrivingCar = {
     key,
@@ -225,6 +234,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     dispose() {
       merged.forEach(part => part.dispose());
       materials.forEach(material => material.dispose());
+      dressed?.dispose();
     },
   };
   builtCars.set(key, car);
@@ -275,7 +285,7 @@ function MergedCar({ detail, build, wheels }: { detail: CarDetail; build: Build;
 
   useFrame(() => {
     const { gear } = useGameStore.getState();
-    updateLampMaterials(car.lights, localCar.state.braking, gear, lightsOf(localCar.state));
+    updateLampMaterials(car.lights, localCar.state.braking, gear, lightsOf(localCar.state), localCar.state.siren);
     // The previous car keeps its shaders alive until this one has used them.
     if (drawn.current === car) disposeOtherCars(car);
     drawn.current = car;

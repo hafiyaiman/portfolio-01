@@ -135,7 +135,7 @@ function isSilent(socket: WebSocket) {
   return typeof since === "number" && Date.now() - since > HELLO_WITHIN_MS;
 }
 /** What others may know. The token and the key stay here. */
-const playerOf = ({ slot, name, build }: Seat): Player => ({ slot, name, build });
+const playerOf = ({ slot, name, build, plate }: Seat): Player => ({ slot, name, build, ...(plate && { plate }) });
 
 function send(socket: WebSocket, message: ServerMessage | ArrayBuffer) {
   try {
@@ -387,13 +387,13 @@ export class Room extends DurableObject<Env> {
       const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
       if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
       if (message.t !== "profile") return this.hearRace(socket, seat, message);
-      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build };
+      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build, plate: message.plate };
       socket.serializeAttachment(changed);
       this.tellOthers(socket, { t: "profile", player: playerOf(changed) });
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, race, key, wet }: { token: string; name: string; build: string; race?: number; key?: string; wet?: true }) {
+  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true }) {
     const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
     let place = find();
     if (place && !place.replaces) {
@@ -409,7 +409,7 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(key && { key }), ...(wet && { wet }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }) };
     const players = this.seated().map(other => playerOf(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);

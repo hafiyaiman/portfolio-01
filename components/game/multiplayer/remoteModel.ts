@@ -6,15 +6,17 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { selectedParts, type Build } from "../garage/catalog.ts";
 import type { Car } from "../garage/cars.ts";
 import { wetCar } from "../graphics/wetCar.ts";
+import { BEACON_LIGHT, beaconLight, type BeaconRole, type Siren } from "../models/beacons.ts";
 import { HEAD_LIGHT, LAMP_LIGHT } from "../models/carFit.ts";
+import { dress } from "../models/livery.ts";
 import { mergeCar } from "../models/mergeCar.ts";
 import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
 import type { Lights } from "./protocol.ts";
 
 const GHOST_OPACITY = 0.35;
-const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0 };
+const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0, beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
 
-/** What all remote cars of one kind share. Four meshes per car instead of eighteen, because
+/** What all remote cars of one kind share. At most four meshes per car instead of eighteen, because
  * draw calls are what the game has least of. */
 export type RemoteParts = {
   car: Car;
@@ -86,6 +88,7 @@ export type RemoteBody = {
   paint: MeshStandardMaterial;
   lamps: Mesh;
   setLamps(braking: boolean, reversing: boolean, night?: boolean, headlights?: Lights): void;
+  setBeacons(siren: Siren, seconds: number, still?: boolean): void;
   setGhost(on: boolean): void;
   dispose(): void;
 };
@@ -126,11 +129,15 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const paintGhost = ghostOf(paint);
   // Copies do not keep it.
   for (const material of [paint, paintGhost]) { wetCar(material); parts.painted.add(material); }
+  const dressed = parts.car.police && dress([paint, paintGhost]);
+  dressed?.wear(build);
   const solid = { paint, trim: parts.trim, glass: parts.glass, lamps: parts.lamps };
   const ghost = { paint: paintGhost, trim: parts.trimGhost, glass: parts.glassGhost, lamps: parts.lampsGhost };
   const names = ["paint", "trim", "glass", "lamps"] as const;
   const group = new Group();
-  const meshes = names.map(name => {
+  // The Civic has nothing see-through.
+  const shown = names.filter(name => sorted[name].length);
+  const meshes = shown.map(name => {
     const geometry = mergeGeometries(sorted[name]);
     geometry.applyMatrix4(fit);
     const mesh = new Mesh<BufferGeometry, Material>(geometry, solid[name]);
@@ -139,7 +146,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   });
   merged.dispose();
 
-  const lamps = meshes[3], colors = lamps.geometry.attributes.color as BufferAttribute, color = new Color();
+  const lamps = meshes[shown.indexOf("lamps")], colors = lamps.geometry.attributes.color as BufferAttribute, color = new Color();
   const light = (role: string, strength: number) => {
     for (const part of switched) if (part.role === role) {
       color.copy(part.light).multiplyScalar(strength).add(part.base);
@@ -148,6 +155,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
     }
   };
   let tail: number = LAMP_LIGHT.tail, reversing = false, head: Lights = "low";
+  const beacons: Record<BeaconRole, number> = { beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
   return {
     group, paint, lamps,
     setLamps(brake, reverse, night = false, headlights = "low") {
@@ -158,10 +166,17 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       if (headlights === "off" || head === "off") light("signal", headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal);
       light("head", HEAD_LIGHT[head = headlights]);
     },
-    setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[names[i]]; }); },
+    setBeacons(siren, seconds, still) {
+      for (const role of ["beaconLeft", "beaconRight"] as const) {
+        const now = beaconLight(role, siren, seconds, still);
+        if (now !== beacons[role]) light(role, beacons[role] = now);
+      }
+    },
+    setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[shown[i]]; }); },
     dispose() {
       for (const { geometry } of meshes) geometry.dispose();
       for (const material of [paint, paintGhost]) { material.dispose(); parts.painted.delete(material); }
+      dressed?.dispose();
     },
   };
 }

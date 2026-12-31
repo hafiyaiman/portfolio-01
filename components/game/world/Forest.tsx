@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
 import { invalidate, useFrame, useLoader } from "@react-three/fiber";
 import { BufferGeometry, DoubleSide, DynamicDrawUsage, FileLoader, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, MeshLambertMaterial, ShaderChunk, Vector2, Vector3, type Camera, type MeshStandardMaterial } from "three";
-import { LAMPS_AT, nightUniforms } from "../graphics/nightLights";
+import { BEACONS_AT, LAMPS_AT, nightUniforms } from "../graphics/nightLights";
 import { BytesLoader } from "./BytesLoader";
 import type { Level, Quality } from "../graphics/quality";
 import { useQuality } from "../graphics/useGraphicsStore";
@@ -59,7 +59,8 @@ class PlantMaterial extends MeshLambertMaterial {
           uniform float plantTime;
           uniform vec2 plantReach;
           varying float vPlantLamp;
-          ${LAMPS_AT}`)
+          varying float vPlantBeacon;
+          ${LAMPS_AT}${BEACONS_AT}`)
         .replace("#include <color_vertex>", `#include <color_vertex>
           vec2 plantSpot = instanceMatrix[3].xz;
           vec3 plantMix = fract(plantSpot.xyx * 0.1031);
@@ -74,14 +75,18 @@ class PlantMaterial extends MeshLambertMaterial {
             float plantEnd = fadeGroup > 1.5 ? plantReach.y : plantReach.x;
             transformed *= 1.0 - smoothstep(0.75 * plantEnd, plantEnd, distance(instanceMatrix[3].xyz, cameraPosition));
           }
-          vPlantLamp = lampsAt((instanceMatrix * vec4(transformed, 1.0)).xyz);`);
+          vec3 plantPlace = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+          vPlantLamp = lampsAt(plantPlace);
+          vPlantBeacon = beaconsAt(plantPlace);`);
       // Leaf cards carry the normals of the whole crown, which must not turn over on their back faces.
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>
           uniform vec3 uLampColor;
-          varying float vPlantLamp;`)
+          varying float vPlantLamp, vPlantBeacon;`)
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-          reflectedLight.directDiffuse += vPlantLamp * uLampColor * material.diffuseColor;`)
+          reflectedLight.directDiffuse += vPlantLamp * uLampColor * material.diffuseColor;
+          // Leaves hold little blue of their own.
+          reflectedLight.directDiffuse += vPlantBeacon * vec3(0.03, 0.2, 1.0) * mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.333))), 0.6);`)
         .replace("#include <color_fragment>", `#include <color_fragment>
           float plantLight = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb = 0.86 * mix(plantLight * vec3(1.04, 1.0, 0.86), diffuseColor.rgb, 0.78);`)
@@ -91,7 +96,7 @@ class PlantMaterial extends MeshLambertMaterial {
   }
 
   customProgramCacheKey() {
-    return "rainforest-3";
+    return "rainforest-4";
   }
 }
 

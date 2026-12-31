@@ -2,6 +2,7 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { routeFrame } from "../environment/route.ts";
 import { drivingOffset, plazaOpen } from "../environment/toll.ts";
 import { encodeBuild } from "../garage/buildCode.ts";
+import type { Siren } from "../models/beacons.ts";
 import { CAR_IDS, CARS } from "../garage/cars.ts";
 import { DEFAULT_BUILD, PAINTS, type CarId } from "../garage/catalog.ts";
 import { decodeState, encodeState, type CarState, type Player } from "./protocol.ts";
@@ -28,7 +29,7 @@ export function botState(index: number, start: number, time: number): CarState {
   };
   const rotation = facing(here), slide = Math.cos(here.phase);
   return {
-    slot: index, status: "driving", braking: Math.abs(slide) < 0.25, reversing: false, handbrake: false, horn: index === 1 && time % 5000 < 600, highBeam: index === 0 && time % 4000 < 500, lightsOff: index === 2, teleport: 0, time,
+    slot: index, status: "driving", braking: Math.abs(slide) < 0.25, reversing: false, handbrake: false, horn: index === 1 && time % 5000 < 600, siren: (CARS[carAt(index)].police ? 2 : index % 3) as Siren, highBeam: index === 0 && time % 4000 < 500, lightsOff: index === 2, teleport: 0, time,
     position: here.point.toArray(), rotation: [rotation.x, rotation.y, rotation.z, rotation.w], velocity: velocity.toArray(),
     spin: [0, -0.6 * 0.9 * Math.sin(here.phase), 0], steer: -0.6 * slide, contacts: 15,
     rpm: 4500 + 1500 * slide, throttle: 0.8, rearOmega: SPEED / CARS[carAt(index)].spec.radius + 15 * Math.abs(slide), routeDistance: here.distance,
@@ -36,7 +37,7 @@ export function botState(index: number, start: number, time: number): CarState {
 }
 
 export const botPlayers = (count: number): Player[] => Array.from({ length: count }, (_, i) => ({
-  slot: i + 1, name: `Bot ${i + 1}`, build: encodeBuild({ ...DEFAULT_BUILD, car: carAt(i + 1), paint: PAINTS[i % PAINTS.length].color }),
+  slot: i + 1, name: `Bot ${i + 1}`, build: encodeBuild({ ...DEFAULT_BUILD, car: carAt(i + 1), paint: PAINTS[i % PAINTS.length].color }), plate: `BOT ${i + 1}`,
 }));
 
 /** Drivers for `?perf&bots=7`. Their packets are encoded, delayed and shaken like real ones. */

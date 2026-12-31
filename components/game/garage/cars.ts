@@ -3,6 +3,7 @@ import type { CarDetail } from "../models/mergeCar.ts";
 import { S15, S15Vehicle } from "../physics/s15Physics.ts";
 import { FrontDriveVehicle, type FrontDriveCar } from "../physics/frontDrive.ts";
 import { AXIA, MYVI, SAGA, X50 } from "../physics/malaysianCars.ts";
+import { CIVIC } from "../physics/civicPhysics.ts";
 import { S70 } from "../physics/s70Physics.ts";
 import type { CarSpec, Vehicle } from "../physics/vehicle.ts";
 import type { Build, CarId, SetupId } from "./catalog.ts";
@@ -28,6 +29,8 @@ export type Car = {
   files: Record<CarDetail, string[]>;
   /** Name of the material that takes the chosen paint. */
   paint: string;
+  /** It can wear a livery and a number plate. This is the place of its roof lights, which only the police livery has. */
+  police?: { x: number; y: number; z: number };
   bodyScale: Size;
   wheelScale: Size;
   /** Middle of the body along its length, from the middle of the mass. */
@@ -136,6 +139,18 @@ export const CARS: Record<CarId, Car> = {
     middle: -0.24,
     floor: { half: [0.8, 0.12, 1.86], y: -0.12 }, cabin: { half: [0.6, 0.22, 1.2], y: 0.54, z: -0.7 },
     beam: { y: 0.72, z: 1.44 },
+  },
+  civic: {
+    ...frontDriven("civic", "Civic Type R", 8, CIVIC), maker: "Honda", short: "Civic",
+    engine: { name: "2.0 VTEC turbo", detail: "320 PS / 400 Nm, 6-speed manual", redline: 7000, cylinders: 4 },
+    setups: [
+      { id: "stock", name: "Stock", detail: "Road tires and springs. More power than the front wheels can always use." },
+      { id: "modded", name: "Modded", detail: "Soft tires, stiff springs and a limited-slip front axle. The fastest of the front-driven cars." },
+    ],
+    paint: "Civic paint", police: { x: 0.36, y: 1.5, z: -0.63 },
+    middle: -0.32,
+    floor: { half: [0.88, 0.12, 2.2], y: -0.12 }, cabin: { half: [0.64, 0.2, 1.1], y: 0.52, z: -0.5 },
+    beam: { y: 0.69, z: 1.75 },
   },
 };
 export const CAR_IDS = Object.keys(CARS) as CarId[];

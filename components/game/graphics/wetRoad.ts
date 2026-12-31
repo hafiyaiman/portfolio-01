@@ -2,7 +2,7 @@ import { Color, MathUtils, Vector2, Vector3, Vector4, type Quaternion } from "th
 import { SCREEN, SCREEN_AT } from "../environment/papanSuhu.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
 import type { Air } from "./lightingSettings.ts";
-import { LIT, TOLL_ROOF } from "./nightLights.ts";
+import { BEACONS, LIT, TOLL_ROOF } from "./nightLights.ts";
 import { PLAIN } from "./plainShading.ts";
 
 /** Lights near the road that shine back from it at night: the nearest rear lights, and last the Papan Suhu. */
@@ -158,6 +158,14 @@ vec3 wetMirror(vec3 p, vec3 face, vec3 even, vec2 water) {
     vec4 ceiling = tollLight(p);
     lights += ceiling.w * 240.0 * pow(max(dot(reflect(look, face), ceiling.xyz), 0.0), 24.0) * vec3(0.9, 0.97, 1.0);
     shine += lights * mix(0.35, 1.0, water.y) * uNight;
+  }
+  // The roof lights of police cars draw long blue streaks.
+  for (int i = 0; i < ${BEACONS}; i++) {
+    if (uBeacons[i].w <= 0.0) continue;
+    vec4 flash = beaconLight(i, p);
+    vec3 half_ = normalize(flash.xyz - look);
+    float straight = max(dot(half_, face), 0.02), tilt = 1.0 / (straight * straight) - 1.0;
+    shine += flash.w * 9.0 * exp(-tilt / mix(0.016, 0.0016, water.y)) * (0.04 + 0.96 * pow(1.0 - clamp(dot(half_, -look), 0.0, 1.0), 5.0)) * beaconBlue;
   }
 #endif
   return shine * mirror;

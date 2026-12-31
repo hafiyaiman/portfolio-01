@@ -146,7 +146,11 @@ export function sendRace(message: RaceRequest) {
   sendProfile();
   say(message);
 }
-const profile = () => ({ name: get().name, build: ownBuild() });
+const ownPlate = () => {
+  const { car, plate } = useGarageStore.getState().build;
+  return car === "civic" && plate ? { plate } : {};
+};
+const profile = () => ({ name: get().name, build: ownBuild(), ...ownPlate() });
 
 function sendProfile() {
   clearTimeout(profileTimer);
@@ -407,4 +411,4 @@ export function openInvite(): boolean {
   return true;
 }
 
-export const buildOf = (player: Player) => decodeBuild(player.build);
+export const buildOf = (player: Player) => ({ ...decodeBuild(player.build), plate: player.plate ?? "" });

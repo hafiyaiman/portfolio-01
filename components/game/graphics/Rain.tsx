@@ -7,7 +7,7 @@ import { underRoof } from "../environment/roofs";
 import { localCar } from "../multiplayer/localCar";
 import { carBody } from "../physics/carBody";
 import { EFFECTS } from "./lightingSettings";
-import { LAMPS_AT, nightUniforms, TOLL_ROOF } from "./nightLights";
+import { BEACONS_AT, LAMPS_AT, nightUniforms, TOLL_ROOF } from "./nightLights";
 import type { Quality } from "./quality";
 import { BOX, LOOP, rainGeometry, STREAK } from "./rainDrops";
 import type { SkyUniforms } from "./Sky";
@@ -26,8 +26,9 @@ uniform vec3 uPass, uBeamAt, uBeamWay;
 uniform float uLoop, uOpen, uPixel, uBeam;
 varying float vStrength;
 varying float vLit;
+varying float vBeacon;
 varying vec2 vPlace;
-${LAMPS_AT}
+${LAMPS_AT}${BEACONS_AT}
 void main() {
   const vec3 box = vec3(${BOX.x.toFixed(1)}, ${BOX.y.toFixed(1)}, ${BOX.z.toFixed(1)});
   vec3 low = cameraPosition - box * 0.5, way = vec3(falls.y, -falls.x, falls.z), place = (drop.xyz + way * uLoop) * box;
@@ -54,6 +55,7 @@ void main() {
   float real = 0.0035 + 0.0075 * drop.w, wide = max(real, 0.75 * uPixel * d);
   vStrength *= min(1.0, 0.45 + 0.55 * real / wide);
   vLit = lampsAt(place);
+  vBeacon = beaconsAt(place);
   vec3 lamp = place - uBeamAt;
   float far = length(lamp);
   vLit += uBeam * smoothstep(0.86, 0.985, dot(lamp / max(far, 0.1), uBeamWay)) * exp(-far * 0.14) * 1.6;
@@ -66,12 +68,13 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uHaze, uCloud, uLampColor;
 varying float vStrength;
 varying float vLit;
+varying float vBeacon;
 varying vec2 vPlace;
 void main() {
   // Rounder at its head, thin at its tail, and lit like water: bright along the middle.
   float body = (1.0 - vPlace.x * vPlace.x) * smoothstep(0.0, 0.25, vPlace.y) * smoothstep(1.0, 0.45, vPlace.y);
-  vec3 color = mix(uHaze, vec3(0.92, 0.96, 0.98) * uCloud, 0.7) + vLit * uLampColor;
-  gl_FragColor = vec4(color, min(1.0, body * vStrength * (0.7 + 0.8 * min(vLit, 1.0))));
+  vec3 color = mix(uHaze, vec3(0.92, 0.96, 0.98) * uCloud, 0.7) + vLit * uLampColor + vBeacon * vec3(0.03, 0.2, 1.0);
+  gl_FragColor = vec4(color, min(1.0, body * vStrength * (0.7 + 0.8 * min(vLit + vBeacon, 1.0))));
   #include <colorspace_fragment>
 }
 `;

@@ -1,3 +1,4 @@
+import type { Siren } from "../models/beacons.ts";
 import type { CarState, Lights } from "./protocol.ts";
 
 /** This player's car as others should see it. CarController fills it every frame;
@@ -7,7 +8,7 @@ export const localCar: { state: CarState; ready: boolean; held: boolean } = {
   /** Waiting for the ground to load. */
   held: false,
   state: {
-    slot: 0, status: "driving", braking: false, reversing: false, handbrake: false, horn: false, highBeam: false, lightsOff: false, teleport: 0, time: 0,
+    slot: 0, status: "driving", braking: false, reversing: false, handbrake: false, horn: false, highBeam: false, lightsOff: false, siren: 0, teleport: 0, time: 0,
     position: [0, 0, 0], rotation: [0, 0, 0, 1], velocity: [0, 0, 0], spin: [0, 0, 0],
     steer: 0, contacts: 0, rpm: 950, throttle: 0, rearOmega: 0, routeDistance: null,
   },
@@ -22,13 +23,27 @@ export function stopLocalCar() {
   state.rearOmega = 0;
   state.contacts = 0;
   state.horn = false;
+  // The lights go on flashing beside the road, without the noise.
+  if (state.siren) state.siren = 1;
 }
 
 const SHORTEST_HONK_MS = 150;
 let pressed = false, honkUntil = -Infinity;
 
-/** Call every frame. A quick tap still sounds, here and for friends. */
-export function honk(down: boolean, now: number) {
+const SIREN_TAP_MS = 250;
+let siren: Siren = 1, pressedSince = 0;
+
+/** Call every frame. A quick tap still sounds, here and for friends.
+ * In a police car a tap goes from the flashing lights to lights and siren to nothing, and only holding it sounds the horn. */
+export function honk(down: boolean, now: number, police = false) {
+  localCar.state.siren = police ? siren : 0;
+  if (police) {
+    if (down && !pressed) pressedSince = now;
+    if (!down && pressed && now - pressedSince <= SIREN_TAP_MS) localCar.state.siren = siren = (siren + 1) % 3 as Siren;
+    pressed = down;
+    localCar.state.horn = down && now - pressedSince > SIREN_TAP_MS;
+    return;
+  }
   if (down && !pressed) honkUntil = now + SHORTEST_HONK_MS;
   pressed = down;
   localCar.state.horn = down || now < honkUntil;
@@ -75,6 +90,7 @@ export class SendClock {
   private horn = false;
   private highBeam = false;
   private lightsOff = false;
+  private siren: Siren = 0;
 
   due(now: number, state: CarState): boolean {
     if (state.status !== "driving") return false;
@@ -82,7 +98,7 @@ export class SendClock {
     const parked = Math.hypot(...state.velocity) < 0.1 && state.throttle < 0.02 && Math.abs(state.steer) < 0.02;
     const interval = parked ? PARKED_MS : MOVING_MS;
     // `next` runs on its own beat, so the rate does not depend on the frame rate.
-    const due = now >= Math.min(this.next, this.sentAt + interval) || state.teleport !== this.teleport || state.horn !== this.horn || state.highBeam !== this.highBeam || state.lightsOff !== this.lightsOff;
+    const due = now >= Math.min(this.next, this.sentAt + interval) || state.teleport !== this.teleport || state.horn !== this.horn || state.highBeam !== this.highBeam || state.lightsOff !== this.lightsOff || state.siren !== this.siren;
     if (!due) return false;
     this.next = Math.max(this.next + interval, now);
     if (this.next > now + interval) this.next = now + interval;
@@ -92,6 +108,7 @@ export class SendClock {
     this.horn = state.horn;
     this.highBeam = state.highBeam;
     this.lightsOff = state.lightsOff;
+    this.siren = state.siren;
     return true;
   }
 }

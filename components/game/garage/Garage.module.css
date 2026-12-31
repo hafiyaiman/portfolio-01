@@ -204,6 +204,7 @@
 .slider input:focus-visible::-moz-range-thumb,
 .slider input:active::-moz-range-thumb { background: var(--pick); }
 
+.plate { margin-top: 8px; text-transform: uppercase; letter-spacing: 0.06em; }
 .note { margin-top: 12px; }
 .foot { flex: 1; }
 .foot:last-child { flex: 2; font-size: 20px; }

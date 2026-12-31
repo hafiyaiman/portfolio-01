@@ -1,10 +1,10 @@
 import { BufferAttribute, BufferGeometry, Group, Matrix3, Matrix4, Mesh, Vector3, type InterleavedBufferAttribute, type Material, type MeshStandardMaterial, type Object3D } from "three";
-import { CATALOG, CUSTOM_PARTS } from "../garage/catalog.ts";
+import { CATALOG, OPTIONAL_PARTS } from "../garage/catalog.ts";
 import type { Level } from "../graphics/quality.ts";
 
 export type CarDetail = "full" | "medium" | "low";
 
-export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail", "reverse"]);
+export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail", "reverse", "beaconLeft", "beaconRight"]);
 
 // Strut brace, turbo, engine, intake, and the fittings around them. Under either
 // bonnet only slivers show through panel gaps, yet they are many triangles.
@@ -17,7 +17,7 @@ export function carDetail(vegetation: Level): CarDetail {
 }
 
 export function isPartShown(part: number, selected: ReadonlySet<number>): boolean {
-  if (CUSTOM_PARTS.has(part)) return selected.has(part);
+  if (OPTIONAL_PARTS.has(part)) return selected.has(part);
   return !(ENGINE_BAY.has(part) && BONNETS.some(id => selected.has(id)));
 }
 

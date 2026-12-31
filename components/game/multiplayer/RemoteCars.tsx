@@ -8,10 +8,11 @@ import { frameStats } from "../graphics/frameStats";
 import { blobTexture, borrowSky, returnSky, useDaylightStep } from "../graphics/Lighting";
 import { pavementHeightAt, placeBlob } from "../graphics/lightingSettings";
 import { daylight } from "../graphics/nightLights";
+import { addBeacon } from "../graphics/beaconCast";
 import { addTail } from "../graphics/wetRoad";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { CAR_IDS, CARS } from "../garage/cars";
-import type { CarId } from "../garage/catalog";
+import { isPolice, type CarId } from "../garage/catalog";
 import { LoadBoundary } from "../models/LoadBoundary";
 import { carBody } from "../physics/carBody";
 import { Bots, botPlayers } from "./bots";
@@ -20,6 +21,7 @@ import { FriendLights, fogDensity } from "./friendLights";
 import { localCar } from "./localCar";
 import { lightsOf, MAX_PLAYERS, numberedName } from "./protocol";
 import { newPose, RemoteTrack } from "./remoteTrack";
+import { calmBeacons } from "../models/beacons";
 import { buildRemoteBody, createRemoteParts, wheelMatrix, type RemoteBody, type RemoteParts } from "./remoteModel";
 import { WarmCars } from "./WarmCars";
 import { ghosted, nearest, shownAt } from "./remoteView";
@@ -32,6 +34,8 @@ const POTATO_CARS = 4;
 type Shown = {
   remote: Remote;
   build: string;
+  plate?: string;
+  police: boolean;
   kind: CarId;
   body: RemoteBody;
   rolled: [front: number, rear: number];
@@ -197,7 +201,7 @@ function Cars({ bots: botCount }: { bots: number }) {
 
     for (const [slot, car] of cars) {
       const remote = remotes.get(slot);
-      if (remote === car.remote && remote.player.build === car.build) continue;
+      if (remote === car.remote && remote.player.build === car.build && remote.player.plate === car.plate) continue;
       car.body.group.removeFromParent();
       car.body.dispose();
       cars.delete(slot);
@@ -213,7 +217,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       const build = !car && remote.drawn && !built ? buildOf(remote.player) : null, ready = build && kinds.current.get(build.car);
       if (build && ready) {
         built = true;
-        car = { remote, build: remote.player.build, kind: build.car, body: buildRemoteBody(ready.parts, build), rolled: [0, 0], ghost: false };
+        car = { remote, build: remote.player.build, plate: remote.player.plate, police: isPolice(build), kind: build.car, body: buildRemoteBody(ready.parts, build), rolled: [0, 0], ghost: false };
         cars.set(slot, car);
         parent.add(car.body.group);
       }
@@ -233,6 +237,10 @@ function Cars({ bots: botCount }: { bots: number }) {
       group.position.copy(pose.position);
       group.quaternion.copy(pose.rotation);
       car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3, lightsOf(state));
+      if (car.police) {
+        car.body.setBeacons(state.siren, performance.now() / 1000, calmBeacons());
+        addBeacon(pose.position, pose.rotation, model, state.siren);
+      }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
       const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position);
       if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));

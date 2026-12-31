@@ -43,16 +43,27 @@ export const PAINTS = [
 /** A paint is one of these or any other colour, as `#rrggbb` in small letters. */
 const isPaint = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 /** The parts above fit the S15 only. */
-export type CarId = "s15" | "s70" | "saga" | "x50" | "axia" | "myvi";
+export type CarId = "s15" | "s70" | "saga" | "x50" | "axia" | "myvi" | "civic";
 /** How a car is set up to drive. Each car keeps its own choice. The first one is what a new player gets.
  *  Drift needs driven rear wheels, so a front-driven car never has it. */
 export type SetupId = "stock" | "modded" | "drift";
 const FRONT_DRIVEN = ["modded", "stock"] satisfies SetupId[];
-export const SETUPS = { s15: ["drift", "stock", "modded"], s70: FRONT_DRIVEN, saga: FRONT_DRIVEN, x50: FRONT_DRIVEN, axia: FRONT_DRIVEN, myvi: FRONT_DRIVEN } satisfies Record<CarId, SetupId[]>;
+export const SETUPS = { s15: ["drift", "stock", "modded"], s70: FRONT_DRIVEN, saga: FRONT_DRIVEN, x50: FRONT_DRIVEN, axia: FRONT_DRIVEN, myvi: FRONT_DRIVEN, civic: FRONT_DRIVEN } satisfies Record<CarId, SetupId[]>;
 export const isCar = (value: unknown): value is CarId => typeof value === "string" && Object.hasOwn(SETUPS, value);
 export type Setups = { [car in CarId]: (typeof SETUPS)[car][number] };
-export type Build = { car: CarId; setups: Setups; parts: Record<Category, number>; paint: string };
-export const DEFAULT_BUILD: Build = { car: "s15", setups: { s15: "drift", s70: "modded", saga: "modded", x50: "modded", axia: "modded", myvi: "modded" }, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color };
+/** What is painted over the colour of the Civic. Friends get the position in this list, so new ones go at the end. */
+export const LIVERIES = ["normal", "polis", "spoon"] as const;
+export type Livery = (typeof LIVERIES)[number];
+export const MAX_PLATE = 10;
+/** Capitals, digits and single spaces, while typing. */
+export const typedPlate = (text: string) => text.toUpperCase().replace(/[^A-Z0-9 ]/g, "").replace(/ +/g, " ").trimStart().slice(0, MAX_PLATE);
+/** The text of a number plate. "" is no plate. */
+export const cleanPlate = (text: unknown) => typeof text === "string" ? typedPlate(text).trimEnd() : "";
+/** Parts of the Civic that not every build has, numbered like the parts above. */
+export const CIVIC_PARTS = { roofBar: 3001, plate: 3002, letters: 3003 };
+/** The livery and the plate are for the Civic. */
+export type Build = { car: CarId; setups: Setups; parts: Record<Category, number>; paint: string; livery: Livery; plate: string };
+export const DEFAULT_BUILD: Build = { car: "s15", setups: { s15: "drift", s70: "modded", saga: "modded", x50: "modded", axia: "modded", myvi: "modded", civic: "modded" }, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color, livery: "polis", plate: "" };
 export function validateBuild(value: unknown): Build {
   const input = value as Partial<Build> | null;
   const parts = { ...DEFAULT_BUILD.parts };
@@ -62,10 +73,18 @@ export function validateBuild(value: unknown): Build {
   }
   const car = isCar(input?.car) ? input.car : DEFAULT_BUILD.car;
   const setupOf = <T extends CarId>(id: T) => (SETUPS[id] as Setups[T][]).find(setup => setup === input?.setups?.[id]) ?? DEFAULT_BUILD.setups[id];
-  return { car, setups: { s15: setupOf("s15"), s70: setupOf("s70"), saga: setupOf("saga"), x50: setupOf("x50"), axia: setupOf("axia"), myvi: setupOf("myvi") }, parts, paint: isPaint(input?.paint) ? input.paint : DEFAULT_BUILD.paint };
+  return { car, setups: { s15: setupOf("s15"), s70: setupOf("s70"), saga: setupOf("saga"), x50: setupOf("x50"), axia: setupOf("axia"), myvi: setupOf("myvi"), civic: setupOf("civic") }, parts, paint: isPaint(input?.paint) ? input.paint : DEFAULT_BUILD.paint, livery: LIVERIES.find(livery => livery === input?.livery) ?? DEFAULT_BUILD.livery, plate: cleanPlate(input?.plate) };
 }
+/** Whether it has roof lights and a siren. */
+export const isPolice = ({ car, livery }: Build) => car === "civic" && livery === "polis";
 export function selectedParts(build: Build) {
   const valid = validateBuild(build);
-  return new Set(CATEGORIES.flatMap(category => CATALOG[category].options[valid.parts[category]].parts));
+  const parts = new Set(CATEGORIES.flatMap(category => CATALOG[category].options[valid.parts[category]].parts));
+  if (isPolice(valid)) parts.add(CIVIC_PARTS.roofBar);
+  if (valid.car === "civic" && valid.livery === "spoon") parts.add(CIVIC_PARTS.letters);
+  if (valid.car === "civic" && valid.plate) parts.add(CIVIC_PARTS.plate);
+  return parts;
 }
 export const CUSTOM_PARTS = new Set(CATEGORIES.flatMap(category => CATALOG[category].options.flatMap(option => option.parts)));
+/** Every part that some builds leave out, in all cars. */
+export const OPTIONAL_PARTS = new Set([...CUSTOM_PARTS, ...Object.values(CIVIC_PARTS)]);

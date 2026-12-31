@@ -31,6 +31,15 @@ The original GLB was supplied by the user. Its embedded asset metadata identifie
 
 Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`: left out the cabin; scaled the car to the wheelbase of a real Beetle and turned it round; kept one wheel, which the game draws four times; kept the pictures of the paint and the wheel, saved again as JPEG; replaced all other materials with plain ones; made the windows dark and solid; split the lamps into headlights, tail lights, indicators and covers. The game darkens the paint. The creator does not endorse these modifications or this game.
 
+# Honda Civic Type R
+
+- **Body:** "Honda Civic Type R 2018 police norwegian" for GTA V, supplied by the user. Its readme names CSR2 as the source of the model, Harut1234 for the conversion to GTA V, tiki le kiwi for the police version, skyrix for the plates and Rockstar for the lights. Source: https://www.gta5-mods.com/vehicles/honda-civic-type-r-2018-norwegian-police-noels-els
+- **Polis livery:** "Malaysia Police PDRM Honda Civic Type R 2019" v0.1 by Henshimura (MaizHasyimi), supplied by the user.
+- **Spoon Sports livery:** "[2018 Honda Civic Type-R (FK8)] Spoon Sports livery" for GTA V, supplied by the user. Its picture names 意淫大师 as the author, and its readme thanks [YCA]Vsoreny, the author of the car it was made for.
+- **License:** neither archive states one. CSR2 is a commercial game, and the car carries Honda's badges and the crest of the Royal Malaysia Police. Permission has not been cleared.
+
+Changes for this game, made by `scripts/build-civic.mjs` into `civic-full.glb`, `civic-medium.glb` and `civic-low.glb`: left out the cabin and the engine; made the number plates blank, for the player's own text; made the windows dark and solid; put the lamps and badges on one picture and the liveries on their own, `civic-polis.webp` and `civic-spoon.webp`; laid the Spoon Sports livery, made for another model of the car, on this body and its windows, with deeper colours (`scripts/build-civic-liveries.mjs`); split the roof bar into two blue lights; used the rear indicators as reverse lamps. The siren is synthesised in `components/game/audio/siren.ts`. None of the people and companies named here endorse these modifications or this game.
+
 # Buildings Along the Climb
 
 The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/scenery/towns.mjs`. Their walls, signs and textures are drawn in `scripts/scenery/resort.mjs`; no photograph, logo or other model was used.

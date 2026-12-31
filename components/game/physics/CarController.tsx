@@ -33,6 +33,7 @@ import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput, steering } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
+import { isPolice } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
@@ -409,7 +410,7 @@ export function CarController({ route }: Props) {
     state.rpm = v.rpm;
     state.braking = controls.current.braking;
     state.handbrake = controls.current.handbrake;
-    honk(drivingInput.horn || drivingInput.controllerHorn, performance.now());
+    honk(drivingInput.horn || drivingInput.controllerHorn, performance.now(), isPolice(useGarageStore.getState().build));
     turnBeam(drivingInput.highBeam || drivingInput.controllerHighBeam, performance.now(), isHunting());
     state.reversing = transmission.gear === -1;
     state.routeDistance = tracker ? tracker.distance : null;

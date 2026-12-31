@@ -5,6 +5,7 @@ import { Quaternion, Vector3 } from 'three';
 import { S15Vehicle } from './s15Physics.ts';
 import { engineTorque, FrontDriveVehicle } from './frontDrive.ts';
 import { AXIA, MYVI, SAGA, X50 } from './malaysianCars.ts';
+import { CIVIC } from './civicPhysics.ts';
 import { S70 } from './s70Physics.ts';
 import { Transmission } from './transmission.ts';
 
@@ -16,7 +17,7 @@ const dt = 1 / 120;
 function rig(vehicle, slope = 0) {
   const world = new R.World({ x: 0, y: -9.81 * Math.cos(slope * Math.PI / 180), z: -9.81 * Math.sin(slope * Math.PI / 180) });
   world.timestep = dt;
-  world.createCollider(R.ColliderDesc.cuboid(3000, 1, 3000).setTranslation(0, -1, 0));
+  world.createCollider(R.ColliderDesc.cuboid(6000, 1, 6000).setTranslation(0, -1, 0));
   const { mass, inertia, cgHeight } = vehicle.spec;
   const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(0, cgHeight + 0.05, 0).setAngularDamping(0.15).setCanSleep(false));
   world.createCollider(R.ColliderDesc.cuboid(0.8, 0.1, 2.1).setMassProperties(mass, { x: 0, y: 0, z: 0 }, inertia, { x: 0, y: 0, z: 0, w: 1 }), body);
@@ -53,6 +54,7 @@ const CARS = {
   X50: { car: X50, power: [177, 5500], torque: 255, sprint: 7.9, top: 205 },
   Axia: { car: AXIA, power: [68, 6000], torque: 91, sprint: 14.5, top: 155 },
   Myvi: { car: MYVI, power: [103, 6000], torque: 137, sprint: 10, top: 180 },
+  Civic: { car: CIVIC, power: [320, 6500], torque: 400, sprint: 5.8, top: 272 },
 };
 
 const manualCars = {

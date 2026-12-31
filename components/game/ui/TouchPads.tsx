@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type HTMLAttributes, type PointerEvent, type ReactNode } from "react";
+import { isPolice } from "../garage/catalog";
+import { useGarageStore } from "../garage/useGarageStore";
 import { drivingInput, requestShift, type DrivingAction } from "../physics/useDrivingInput";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
 import { HIGH_BEAM } from "./highBeamSign";
@@ -58,8 +60,8 @@ function Pad({ action, name, width, height, dress, children }: { action: Driving
 }
 
 /** Steering for the left thumb, pedals and the handbrake for the right one. Plain shapes, filled like the round map.
- * The horn is there for friends, so only in a room. The lights are a switch and a flash in one. */
-export function PadShapes({ dress, horn }: { dress: Dress; horn: boolean }) {
+ * The horn is there for friends, so only in a room, but in a police car it also turns the siren. The lights are a switch and a flash in one. */
+export function PadShapes({ dress, horn, police = false }: { dress: Dress; horn: boolean; police?: boolean }) {
   return <>
     <div className={`${styles.pads} ${styles.steering}`}>
       <Pad action="left" name="Steer left" width={76} height={76} dress={dress}><circle className={styles.shape} cx="38" cy="38" r="35" /><path className={styles.icon} d="M43 25 30 38 43 51" /></Pad>
@@ -67,7 +69,7 @@ export function PadShapes({ dress, horn }: { dress: Dress; horn: boolean }) {
     </div>
     <div className={`${styles.pads} ${styles.signals}`}>
       <Pad action="highBeam" name="Lights. Tap for high beam or off, hold to flash" width={52} height={52} dress={dress}><circle className={styles.shape} cx="26" cy="26" r="24.5" /><path className={styles.icon} d={HIGH_BEAM} transform="translate(12 13)" /></Pad>
-      {horn && <Pad action="horn" name="Horn" width={52} height={52} dress={dress}><circle className={styles.shape} cx="26" cy="26" r="24.5" /><text x="26" y="31">Horn</text></Pad>}
+      {horn && <Pad action="horn" name={police ? "Siren. Tap for roof lights, siren or off, hold for the horn" : "Horn"} width={52} height={52} dress={dress}><circle className={styles.shape} cx="26" cy="26" r="24.5" /><text x="26" y="31">{police ? "Siren" : "Horn"}</text></Pad>}
     </div>
     <div className={`${styles.pads} ${styles.pedals}`}>
       {/* The parking brake lamp of a real dashboard. */}
@@ -89,9 +91,9 @@ export function PadShapes({ dress, horn }: { dress: Dress; horn: boolean }) {
 
 /** The driving buttons of a touch screen. */
 export function TouchPads({ manual, dress }: { manual: boolean; dress: Dress }) {
-  const together = useRoomStore(state => inRoom(state.status));
+  const together = useRoomStore(state => inRoom(state.status)), police = useGarageStore(state => isPolice(state.build));
   return <>
-    <PadLayer><PadShapes dress={dress} horn={together} /></PadLayer>
+    <PadLayer><PadShapes dress={dress} horn={together || police} police={police} /></PadLayer>
     {manual && <Shifts dress={dress} />}
   </>;
 }
