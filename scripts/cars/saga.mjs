@@ -76,7 +76,7 @@ export default {
   tire: 'Material #1445', tireWidth: 0.185,
   /** The painted shell without the mirrors, and its published width. */
   shell: mesh => mesh.material === '00 - BODY' && !mesh.name.startsWith('MC2.026'), width: 1.689, tall: 0.95,
-  plate: mesh => mesh.material === 'Material #1456.001', letters: 'SAGA',
+  plate: mesh => mesh.material === 'Material #1456.001',
   levels: {
     full: { kinds: { paint: { error: 0.00015, bend: 0.4 }, trim: { error: 0.0008, bend: 0.005 } } },
     low: {

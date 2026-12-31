@@ -28,6 +28,7 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import { beaconLight, calmBeacons, isBeacon, type Siren } from "./beacons";
 import { HEAD_LIGHT, LAMP_LIGHT } from "./carFit";
 import { dress } from "./livery";
+import { numberPlates } from "./numberPlate";
 import { carDetail, LAMP_ROLES, mergeCar, type CarDetail } from "./mergeCar";
 
 type Wheels = MutableRefObject<(Group | null)[]>;
@@ -144,7 +145,7 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
     clone.traverse(prepare);
     if (outdoors) for (const wheel of wheels) wheel.traverse(prepare);
     return {
-      dress: car.police && dress(paints),
+      dress: dress(paints, car),
       body: clone,
       lights,
       paints,
@@ -157,7 +158,7 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
     return () => {
       lights.current = [];
       parts.materials.forEach(material => material.dispose());
-      parts.dress?.dispose();
+      parts.dress.dispose();
     };
   }, [parts]);
   useEffect(() => {
@@ -166,8 +167,13 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
       if (node instanceof Mesh && OPTIONAL_PARTS.has(node.userData.sourcePart)) node.visible = selected.has(node.userData.sourcePart);
     });
     parts.paints.forEach(material => material.color.set(build.paint));
-    parts.dress?.wear(build);
-  }, [build, parts]);
+    parts.dress.wear(build);
+    const plates = numberPlates(carOf(build), build, parts.paints[0]);
+    if (!plates) return;
+    plates.castShadow = outdoors;
+    parts.body.add(plates);
+    return () => { plates.removeFromParent(); plates.geometry.dispose(); };
+  }, [build, parts, outdoors]);
   useEffect(() => {
     if (!outdoors) return;
     const reflect = () => setCarEnvironment(parts, carEnvironment.texture);
@@ -206,8 +212,13 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
   const { body, wheel, alternatives } = carAssemblies(scenes);
   const root = new Group();
   for (const part of [body, ...alternatives]) root.add(part.clone(true));
-  const selected = selectedParts(build);
+  const selected = selectedParts(build), model = carOf(build);
+  let paint: MeshStandardMaterial | undefined;
+  root.traverse(node => { if (node instanceof Mesh && node.material.name === model.paint) paint = node.material; });
+  const plates = paint && numberPlates(model, build, paint);
+  if (plates) root.add(plates);
   const merged = [mergeCar(root, selected), mergeCar(wheel, selected)];
+  plates?.geometry.dispose();
   const meshes = merged.flatMap(({ group }) => group.children as Mesh[]);
   const lights: Lamp[] = [];
   // Cached source materials are shared with the garage, so the car changes its own copies.
@@ -221,8 +232,8 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     mesh.material = material;
     return material;
   });
-  const dressed = carOf(build).police && dress(materials.filter(({ name }) => name === carOf(build).paint));
-  dressed?.wear(build);
+  const dressed = dress(materials.filter(({ name }) => name === model.paint), model);
+  dressed.wear(build);
   const wheels = Array.from({ length: 4 }, () => merged[1].group.clone(true));
   const car: DrivingCar = {
     key,
@@ -234,7 +245,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     dispose() {
       merged.forEach(part => part.dispose());
       materials.forEach(material => material.dispose());
-      dressed?.dispose();
+      dressed.dispose();
     },
   };
   builtCars.set(key, car);

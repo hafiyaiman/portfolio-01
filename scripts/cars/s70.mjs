@@ -16,7 +16,7 @@ export default {
   tire: 'CAR_TYRE', tireWidth: 0.215,
   /** The painted shell without the mirrors, and its published width. */
   shell: mesh => mesh.material === '00 - BODY' && !mesh.path.includes('DOOR_'), width: 1.809,
-  plate: mesh => mesh.name === 'DEALERPLATE', letters: 'S70 R3',
+  plate: mesh => mesh.name === 'DEALERPLATE',
   /** Some names have a word in front that says nothing about the part. */
   split: mesh => [{ ...mesh, name: mesh.name.replace(/^\w+(?=\.proton\.)/, '') }],
 };

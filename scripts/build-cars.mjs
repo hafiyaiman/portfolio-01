@@ -1,12 +1,7 @@
 // Converts a car model into public/models/<car>-{full,medium,low}.glb. What differs from car to car is in scripts/cars/<car>.mjs.
 // Only the outside is used: no cabin, no textures. The original files stay out of this repository.
 // Run: node --experimental-strip-types scripts/build-cars.mjs <car> <car.kn5> [--out=folder] [level ...]
-import fs from 'node:fs/promises';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { BoxGeometry } from 'three';
-import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
-import { FontLoader } from 'three/addons/loaders/FontLoader.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CARS } from '../components/game/garage/cars.ts';
 import { createGlb, writeGlb } from './lib/glb.mjs';
 import { readKn5 } from './cars/kn5.mjs';
@@ -18,7 +13,6 @@ const MATERIALS = {
   trim: { name: 'black trim', color: [0.012, 0.013, 0.015], metal: 0, rough: 0.6 },
   chrome: { name: 'chrome', color: [0.62, 0.63, 0.65], metal: 0.95, rough: 0.16 },
   red: { name: 'red', color: [0.32, 0.006, 0.008], metal: 0.1, rough: 0.18 },
-  white: { name: 'plate letters', color: [0.8, 0.8, 0.8], metal: 0, rough: 0.5 },
   // Nothing is modelled behind the windows, so they are not see-through.
   glass: { name: 'dark glass', color: [0.006, 0.008, 0.01], metal: 0.4, rough: 0.06 },
   lens: { name: 'lamp covers', color: [0.75, 0.8, 0.85, 0.13], metal: 0.1, rough: 0.05 },
@@ -30,11 +24,11 @@ const MATERIALS = {
   reverse: { name: 'reverse lights', color: [0.66, 0.75, 0.81], metal: 0, rough: 0.4, light: [0.79, 0.89, 1], role: 'reverse' },
 };
 // Surface error in metres, and the error that a normal pointing the wrong way counts for. Ripples show most in
-// the paint, where a small "bend" makes the car look dented, and least in the black trim. "curves" is the number of steps in a bend of a plate letter.
+// the paint, where a small "bend" makes the car look dented, and least in the black trim.
 const LEVELS = {
-  full: { error: 0.0004, wheelError: 0.0005, bend: 0.01, curves: 3, kinds: { paint: { error: 0.00012, bend: 0.045 }, glass: { error: 0.0003, bend: 0.03 } } },
-  medium: { error: 0.0016, wheelError: 0.0022, bend: 0.005, curves: 2, kinds: { paint: { error: 0.0008, bend: 0.6 }, trim: { error: 0.0025, bend: 0.002 } } },
-  low: { error: 0.008, wheelError: 0.009, bend: 0.0008, curves: 1, kinds: { paint: { error: 0.0025, bend: 0.8 }, gloss: { error: 0.003, bend: 0.2 }, trim: { error: 0.013, bend: 0.0002 } } },
+  full: { error: 0.0004, wheelError: 0.0005, bend: 0.01, kinds: { paint: { error: 0.00012, bend: 0.045 }, glass: { error: 0.0003, bend: 0.03 } } },
+  medium: { error: 0.0016, wheelError: 0.0022, bend: 0.005, kinds: { paint: { error: 0.0008, bend: 0.6 }, trim: { error: 0.0025, bend: 0.002 } } },
+  low: { error: 0.008, wheelError: 0.009, bend: 0.0008, kinds: { paint: { error: 0.0025, bend: 0.8 }, gloss: { error: 0.003, bend: 0.2 }, trim: { error: 0.013, bend: 0.0002 } } },
 };
 // Each material of a wheel is drawn four times, so simpler cars share them.
 const SHARED = { full: {}, medium: { disc: 'gloss' }, low: { disc: 'gloss', rubber: 'gloss' } };
@@ -97,13 +91,6 @@ function simplified(mesh, error, bend) {
   return { positions: pick(positions), normals: pick(normals), indices };
 }
 
-const fromGeometry = geometry => {
-  const g = geometry.clone();
-  g.deleteAttribute('uv');
-  const merged = mergeVertices(g, 1e-5);
-  return { positions: Float32Array.from(merged.attributes.position.array), normals: Float32Array.from(merged.attributes.normal.array), indices: Uint32Array.from(merged.index.array) };
-};
-
 const args = process.argv.slice(2), out = args.find(arg => arg.startsWith('--out='))?.slice(6) ?? 'public/models';
 const [id, source, ...wanted] = args.filter(arg => !arg.startsWith('--'));
 if (!CARS[id] || !source) throw new Error('Give a car of garage/cars.ts and the path of its model.');
@@ -145,26 +132,21 @@ const wheel = seenOnly(wheelOf('LF').map(mesh => ({ ...mesh, kind: kindOf(mesh, 
   .map(mesh => place(mesh, (x, y, z) => [(x - fore.middle[0]) * wide, (y - fore.middle[1]) * round, (z - fore.middle[2]) * round], [wide, round, round])));
 console.log(`wheel: ${triangles(wheel)} triangles`);
 
-// Number plates of our own, where the original has its plates.
-const font = new FontLoader().parse(JSON.parse(await fs.readFile(new URL('../node_modules/three/examples/fonts/helvetiker_bold.typeface.json', import.meta.url), 'utf8')));
+// The game draws the number plates itself, where the original has its plates. These numbers go into garage/cars.ts, seen from the ground under the middle of the mass.
 const original = all.filter(facts.plate).flatMap(mesh => [...place(mesh, onCar, [across, tall, along]).positions]);
-const plates = [true, false].map(nose => {
+for (const nose of [true, false]) {
   const points = [];
   for (let v = 0; v < original.length; v += 3) if (original[v + 2] > 0 === nose) points.push(...original.slice(v, v + 3));
-  const { low, high, middle } = boxOf(points), [width, height, deep] = high.map((v, i) => v - low[i]), lean = -Math.atan2(Math.max(0, deep - 0.012), height);
-  return { width, height, put: geometry => fromGeometry(geometry.rotateX(lean).rotateY(nose ? 0 : Math.PI).translate(...middle)) };
-});
-const platesFor = curveSegments => plates.flatMap(({ width, height, put }) => [
-  { kind: 'gloss', ...put(new BoxGeometry(width, height, 0.01)) },
-  { kind: 'white', ...put(new TextGeometry(facts.letters, { font, size: 0.066, depth: 0.004, curveSegments, bevelEnabled: false }).center().translate(0, 0, 0.007)) },
-]);
+  const { low, high, middle } = boxOf(points), [width, height, deep] = high.map((v, i) => v - low[i]);
+  console.log(`${nose ? 'front' : 'rear'} plate: ${width.toFixed(3)} x ${height.toFixed(3)} at ${middle.map(v => v.toFixed(3)).join(', ')}, leaning ${Math.atan2(Math.max(0, deep - 0.012), height).toFixed(3)}`);
+}
 
 for (const [level, usual] of Object.entries(LEVELS)) {
-  const { error, wheelError, bend, curves, kinds: special } = { ...usual, ...facts.levels?.[level], kinds: { ...usual.kinds, ...facts.levels?.[level]?.kinds } };
+  const { error, wheelError, bend, kinds: special } = { ...usual, ...facts.levels?.[level], kinds: { ...usual.kinds, ...facts.levels?.[level]?.kinds } };
   if (wanted.length && !wanted.includes(level)) continue;
   const glb = createGlb(), used = new Map(), totals = {};
   const car = glb.addNode({ name: id.toUpperCase(), extras: { source: 'scripts/build-cars.mjs' } });
-  for (const [part, meshes, most, share] of [['Body', [...outside, ...platesFor(curves)], error, {}], ['Wheel', wheel, wheelError, SHARED[level]]]) {
+  for (const [part, meshes, most, share] of [['Body', outside, error, {}], ['Wheel', wheel, wheelError, SHARED[level]]]) {
     const parent = glb.addNode({ name: part, parent: car }), kinds = new Map();
     for (const mesh of meshes) {
       const kind = share[mesh.kind] ?? mesh.kind;

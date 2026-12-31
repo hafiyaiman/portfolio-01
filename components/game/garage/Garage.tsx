@@ -66,7 +66,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
-  const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(car.police ? [{ id: "livery" as const, label: "Livery" }] : []), ...(car.police && build.livery !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), ...(car.police ? [{ id: "plate" as const, label: "Plate" }] : []), ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(car.police ? [{ id: "livery" as const, label: "Livery" }] : []), ...(car.police && build.livery !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), { id: "plate", label: "Plate" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
   const options = page === "car"
     ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"

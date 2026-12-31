@@ -51,7 +51,7 @@ export default {
   tire: 'EXT_tyre__Gomma_Base_dds', tireWidth: 0.215,
   /** The painted shell, and its published width. The mirrors are black. */
   shell: mesh => mesh.material === '00 - BODY', width: 1.8, tall: 0.886,
-  plate: mesh => mesh.material === 'Material #1456.001', letters: 'X50',
+  plate: mesh => mesh.material === 'Material #1456.001',
   // The bumper and the doors are nearly flat, where the smallest ripple shows; the wide wheel arches are black trim.
   levels: {
     full: { kinds: { paint: { error: 0.00003, bend: 0.15 }, trim: { error: 0.0004, bend: 0.03 } } },

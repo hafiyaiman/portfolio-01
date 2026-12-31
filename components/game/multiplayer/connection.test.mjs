@@ -349,6 +349,12 @@ test('a new name or build is passed on', t => {
   assert.equal(useRoomStore.getState().name, 'Siti');
   useGarageStore.setState({ build: { ...DEFAULT_BUILD, parts: { ...DEFAULT_BUILD.parts, front: 2 } } });
   assert.equal(latest().of('profile').at(-1).build, '1200000000');
+  for (const car of ['s15', 's70', 'saga', 'x50', 'axia', 'myvi', 'civic']) {
+    useGarageStore.setState({ build: { ...DEFAULT_BUILD, car, plate: 'WXY 1234' } });
+    assert.equal(latest().of('profile').at(-1).plate, 'WXY 1234', car);
+  }
+  useGarageStore.setState({ build: DEFAULT_BUILD });
+  assert.equal(latest().of('profile').at(-1).plate, undefined);
   latest().say({ t: 'profile', player: { ...ali, name: 'Abu' } });
   assert.equal(useRoomStore.getState().players[0].name, 'Abu');
   assert.equal(room.remotes.get(0).player.name, 'Abu');

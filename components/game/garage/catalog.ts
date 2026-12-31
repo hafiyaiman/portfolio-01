@@ -61,7 +61,7 @@ export const typedPlate = (text: string) => text.toUpperCase().replace(/[^A-Z0-9
 export const cleanPlate = (text: unknown) => typeof text === "string" ? typedPlate(text).trimEnd() : "";
 /** Parts of the Civic that not every build has, numbered like the parts above. */
 export const CIVIC_PARTS = { roofBar: 3001, plate: 3002, letters: 3003 };
-/** The livery and the plate are for the Civic. */
+/** The livery is for the Civic. The plate goes on every car. */
 export type Build = { car: CarId; setups: Setups; parts: Record<Category, number>; paint: string; livery: Livery; plate: string };
 export const DEFAULT_BUILD: Build = { car: "s15", setups: { s15: "drift", s70: "modded", saga: "modded", x50: "modded", axia: "modded", myvi: "modded", civic: "modded" }, parts: { front: 0, rear: 0, bonnet: 0, skirts: 0, spoiler: 0, trunk: 0, fenders: 0, widebody: 0 }, paint: PAINTS[0].color, livery: "polis", plate: "" };
 export function validateBuild(value: unknown): Build {

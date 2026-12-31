@@ -10,6 +10,7 @@ import { BEACON_LIGHT, beaconLight, type BeaconRole, type Siren } from "../model
 import { HEAD_LIGHT, LAMP_LIGHT } from "../models/carFit.ts";
 import { dress } from "../models/livery.ts";
 import { mergeCar } from "../models/mergeCar.ts";
+import { numberPlates } from "../models/numberPlate.ts";
 import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
 import type { Lights } from "./protocol.ts";
 
@@ -22,6 +23,8 @@ export type RemoteParts = {
   car: Car;
   scene: Object3D;
   paint: MeshStandardMaterial;
+  /** The one of the model, which "paint" is a copy of. */
+  modelPaint: Material;
   trim: MeshStandardMaterial; trimGhost: MeshStandardMaterial;
   glass: MeshStandardMaterial; glassGhost: MeshStandardMaterial;
   lamps: MeshBasicMaterial; lampsGhost: MeshBasicMaterial;
@@ -42,12 +45,12 @@ function ghostOf<T extends Material>(material: T): T {
 }
 
 export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
-  let paint: MeshStandardMaterial | undefined;
+  let paint: MeshStandardMaterial | undefined, modelPaint: Material | undefined;
   scene.traverse(node => {
-    if (node instanceof Mesh && node.material.name === car.paint) paint = node.material.clone();
+    if (node instanceof Mesh && node.material.name === car.paint) paint = (modelPaint = node.material as MeshStandardMaterial).clone();
   });
   const wheel = scene.getObjectByName("Wheel");
-  if (!paint || !wheel) throw new Error("The low car model has no paint or wheel.");
+  if (!paint || !modelPaint || !wheel) throw new Error("The low car model has no paint or wheel.");
   // Three.js would otherwise draw double-sided glass twice.
   paint.forceSinglePass = true;
   const trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.45, side: DoubleSide });
@@ -65,7 +68,7 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   for (const material of lit) wetCar(material);
   const painted = new Set<MeshStandardMaterial>();
   return {
-    car, scene, paint, ...parts, wheels, painted,
+    car, scene, paint, modelPaint, ...parts, wheels, painted,
     setEnvironment(texture) { for (const material of [...lit, ...painted]) material.envMap = texture; },
     dispose() {
       for (const material of [...lit, lamps, parts.lampsGhost]) material.dispose();
@@ -100,7 +103,10 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const { spec, bodyScale } = parts.car, fit = new Matrix4().compose(new Vector3(0, -spec.cgHeight, 0), new Quaternion(), new Vector3(...bodyScale));
   const root = new Group();
   root.add(body.clone(true));
+  const plates = numberPlates(parts.car, build, parts.modelPaint);
+  if (plates) root.add(plates);
   const merged = mergeCar(root, selectedParts(build));
+  plates?.geometry.dispose();
 
   const sorted: Record<"paint" | "trim" | "glass" | "lamps", BufferGeometry[]> = { paint: [], trim: [], glass: [], lamps: [] };
   const switched: { role: string; from: number; count: number; base: Color; light: Color }[] = [];
@@ -129,8 +135,8 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const paintGhost = ghostOf(paint);
   // Copies do not keep it.
   for (const material of [paint, paintGhost]) { wetCar(material); parts.painted.add(material); }
-  const dressed = parts.car.police && dress([paint, paintGhost]);
-  dressed?.wear(build);
+  const dressed = dress([paint, paintGhost], parts.car);
+  dressed.wear(build);
   const solid = { paint, trim: parts.trim, glass: parts.glass, lamps: parts.lamps };
   const ghost = { paint: paintGhost, trim: parts.trimGhost, glass: parts.glassGhost, lamps: parts.lampsGhost };
   const names = ["paint", "trim", "glass", "lamps"] as const;
@@ -176,7 +182,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
     dispose() {
       for (const { geometry } of meshes) geometry.dispose();
       for (const material of [paint, paintGhost]) { material.dispose(); parts.painted.delete(material); }
-      dressed?.dispose();
+      dressed.dispose();
     },
   };
 }

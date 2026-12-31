@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { Box3, Matrix4, Vector3 } from 'three';
+import { Box3, DoubleSide, Group, Matrix4, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CARS } from '../components/game/garage/cars.ts';
-import { DEFAULT_BUILD, LIVERIES, selectedParts } from '../components/game/garage/catalog.ts';
+import { CATALOG, DEFAULT_BUILD, LIVERIES, selectedParts } from '../components/game/garage/catalog.ts';
 import { mergeCar } from '../components/game/models/mergeCar.ts';
+import { numberPlates } from '../components/game/models/numberPlate.ts';
 import { buildRemoteBody, createRemoteParts, wheelMatrix } from '../components/game/multiplayer/remoteModel.ts';
 
 // GLTFLoader opens pictures only with these.
@@ -49,12 +50,13 @@ test(`${id}: a friend in it is at most four meshes, standing on its own wheels`,
   const { scene } = await load(car, 'low'), parts = createRemoteParts(scene, car), friend = buildRemoteBody(parts, { ...build, paint: '#af2029' });
   assert.equal(friend.group.children.length, id === 'civic' ? 3 : 4);
   assert.equal(friend.paint.color.getHexString(), 'af2029');
+  const size = options => buildRemoteBody(parts, { ...build, ...options }).group.children.reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0);
+  assert.ok(size({ plate: 'WXY 1234' }) > size({ plate: '' }));
+  assert.equal(buildRemoteBody(parts, { ...build, plate: 'WXY 1234' }).group.children.length, friend.group.children.length, 'plates are no extra draw call');
   if (car.police) {
     assert.ok(friend.paint.map, 'the lamps, the badges and the places of the livery and the plate');
-    const size = options => buildRemoteBody(parts, { ...build, ...options }).group.children.reduce((sum, { geometry }) => sum + geometry.index.count / 3, 0);
     assert.ok(size({ livery: 'normal' }) < size({ livery: 'polis' }), 'only the police car has the roof lights');
     assert.ok(size({ livery: 'spoon' }) > size({ livery: 'normal' }), 'letters on the windows');
-    assert.ok(size({ plate: 'WXY 1234' }) > size({ plate: '' }));
     const colors = friend.lamps.geometry.attributes.color, dark = colors.array.slice();
     friend.setBeacons(1, 0);
     const left = colors.array.filter((value, i) => value > dark[i]).length;
@@ -67,3 +69,39 @@ test(`${id}: a friend in it is at most four meshes, standing on its own wheels`,
   assert.ok(hub.z > 0 && hub.x < 0);
 });
 }
+
+/** How far the middle and the ends of the visible side of a plate stand out from the car behind it. */
+function clearances(car, body, build, level) {
+  const root = new Group(), place = new Group();
+  root.add(place);
+  place.scale.set(...car.bodyScale);
+  place.add(body.clone(true));
+  const { group } = mergeCar(root, selectedParts(build));
+  for (const mesh of group.children) mesh.material = new MeshBasicMaterial({ side: DoubleSide });
+  const { width, front, rear } = car.plates;
+  return [[front[build.parts.front] ?? front[0], 1], [rear, -1]].flatMap(([{ y, z, lean }, way]) => [-0.45, 0, 0.45].map(share => {
+    const [hit] = new Raycaster(new Vector3(share * width, y, way * 5), new Vector3(0, 0, -way)).intersectObjects(group.children);
+    assert.ok(hit, `${car.id} ${level}: nothing is behind the plate`);
+    return way * (z - hit.point.z) + 0.005 / Math.cos(lean);
+  }));
+}
+
+for (const car of Object.values(CARS).filter(({ plates }) => plates)) for (const level of car.id === 's15' ? ['medium'] : Object.keys(LIMITS)) test(`${car.id} ${level}: its number plates lie on the car and face out`, async () => {
+  const { body } = await load(car, level);
+  for (let front = 0; front < (car.id === 's15' ? CATALOG.front.options.length : 1); front++) for (let rear = 0; rear < (car.id === 's15' ? CATALOG.rear.options.length : 1); rear++) {
+    const build = { ...DEFAULT_BUILD, car: car.id, plate: 'WXY 1234', parts: { ...DEFAULT_BUILD.parts, front, rear } };
+    const out = clearances(car, body, build, level);
+    assert.ok(out.every(gap => gap > 0 && gap < 0.2), `bumpers ${front} and ${rear}: ${out.map(gap => gap.toFixed(3)).join(' ')}`);
+    const { geometry } = numberPlates(car, build, new MeshBasicMaterial()), { normal, plateUv } = geometry.attributes;
+    const ways = new Set();
+    for (let v = 0; v < plateUv.count; v++) {
+      assert.ok(plateUv.getX(v) >= 1);
+      if (plateUv.getX(v) === 2) ways.add(Math.sign(normal.getZ(v)));
+    }
+    assert.deepEqual(ways, new Set([1, -1]));
+  }
+});
+
+test('no text is no plate', () => {
+  for (const car of Object.values(CARS)) assert.equal(numberPlates(car, { ...DEFAULT_BUILD, car: car.id, plate: '' }, new MeshBasicMaterial()), null);
+});

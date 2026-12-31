@@ -155,8 +155,8 @@ export function sendRace(message: RaceRequest) {
   say(message);
 }
 const ownPlate = () => {
-  const { car, plate } = useGarageStore.getState().build;
-  return car === "civic" && plate ? { plate } : {};
+  const { plate } = useGarageStore.getState().build;
+  return plate ? { plate } : {};
 };
 const profile = () => ({ name: get().name, build: ownBuild(), ...ownPlate() });
 
