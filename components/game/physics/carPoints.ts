@@ -50,7 +50,7 @@ export function gripOf({ car, setup }: Ride) {
 export const FIT = { scale: 313.43, base: 6.4626, power: -0.1015, grip: -0.2296 };
 
 /** Seconds for the three stretches together, by the formula. */
-export const formulaTime = (ride: Ride) => Math.exp(FIT.base + FIT.power * Math.log(powerOf(ride)) + FIT.grip * Math.log(gripOf(ride)));
+export const formulaTime = (ride: Ride, { base, power, grip }: Omit<typeof FIT, "scale"> = FIT) => Math.exp(base + power * Math.log(powerOf(ride)) + grip * Math.log(gripOf(ride)));
 export const pointsFor = (seconds: number) => Math.round(1000 * (FIT.scale / seconds) ** 2);
 export const formulaPoints = (ride: Ride) => pointsFor(formulaTime(ride));
 export const classFor = (points: number) => (Object.keys(LEAST) as (keyof typeof LEAST)[]).find(name => points >= LEAST[name])!;

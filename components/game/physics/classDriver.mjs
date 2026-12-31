@@ -66,7 +66,7 @@ async function emptyRoad(from, to) {
 }
 
 /** Drives a stretch once from a standstill at the speeds of a profile. `lost` is where the car was lost, or null.
- *  It stops when it takes longer than `most` seconds. */
+ *  After `most` seconds it stops, which is `late`: not finished either, and `lost` is how far it got. */
 export async function drive({ car: id, setup }, stretch, profile, most = 600) {
   const [from, to] = stretch, way = wayOf(stretch), world = await roadOf(stretch);
   world.timestep = dt;
@@ -83,11 +83,13 @@ export async function drive({ car: id, setup }, stretch, profile, most = 600) {
     }
     driver.towards(drivingFrame(distance + way * (7 + vehicle.speed * 0.45), way).point, pace);
   }
+  const late = lost === null && way * (to - driver.tracker.distance) > 0;
+  if (late) lost = driver.tracker.distance;
   // The place on the road is known ten times a second, so at the end the car is already a little past it.
   const past = Math.max(0, way * (driver.tracker.distance - to)), seconds = steps * dt - past / Math.max(1, vehicle.speed);
   driver.remove();
   world.free();
-  return { seconds: Math.round(seconds * 100) / 100, lost };
+  return { seconds: Math.round(seconds * 100) / 100, lost, late };
 }
 
 /** The best time of a ride, and the speeds that give it. The same search for every ride. */
@@ -102,6 +104,8 @@ export async function bestTime(ride, stretch) {
         break;
       }
       lost = run.lost;
+      // Slower than the best so far, and slowing down would not help.
+      if (run.late) break;
       const at = Math.abs(lost - stretch[0]);
       profile = brakeInTime(change(profile, at - BEFORE, at, SLOWER), sideways * BRAKING);
     }
