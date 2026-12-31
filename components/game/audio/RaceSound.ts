@@ -1,4 +1,5 @@
 import { countdownSign, type Sign } from "../race/raceSteps.ts";
+import { tandemSign } from "../tandem/TandemSound.ts";
 import { elapsed } from "../race/raceControl.ts";
 import { isRacing } from "../race/useRaceStore.ts";
 
@@ -16,7 +17,7 @@ export class RaceSound {
   }
 
   update() {
-    const sign = isRacing() ? countdownSign(elapsed()) : null;
+    const sign = isRacing() ? countdownSign(elapsed()) : tandemSign();
     if (sign === this.last) return;
     this.last = sign;
     if (sign) this.beep(sign === "Go" ? 880 : 440, sign === "Go" ? 0.35 : 0.12);

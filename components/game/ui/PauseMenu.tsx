@@ -6,6 +6,7 @@ import { useGarageStore } from "../garage/useGarageStore";
 import { joinFromMenu } from "../race/answerInMenu";
 import { openRace } from "../race/raceChoice";
 import { leaveHunt, startHunt, useHuntStore } from "../hunt/huntControl";
+import { leaveTandem, restartPair, useTandemStore } from "../tandem/tandemControl";
 import { EVENTS } from "../race/raceText";
 import { isSolo, useRaceStore, viewOf } from "../race/useRaceStore";
 import { RACE_ROUTES } from "../multiplayer/raceRoutes";
@@ -27,26 +28,28 @@ const RUN: Record<PauseButton, () => void> = {
   restart: () => openScreen("restart"), leave: () => openScreen("leave"), friends: () => openScreen("friends"), settings: () => openScreen("settings"),
   "restart-race": () => { restartRace(); resume(); },
   "hunt-again": () => { startHunt(); resume(); }, "hunt-leave": () => { leaveHunt(); resume(); },
+  "tandem-again": () => { restartPair(); resume(); }, "tandem-leave": () => { leaveTandem(); resume(); },
 };
 const NAMES: Record<Exclude<PauseButton, "resume">, string> = {
-  join: "Join race", race: "Race", car: "Workshop", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Online room", settings: "Settings", home: "Main menu", "hunt-again": "Start again", "hunt-leave": "Leave the hunt",
+  join: "Join race", race: "Race", car: "Workshop", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Online room", settings: "Settings", home: "Main menu", "hunt-again": "Start again", "hunt-leave": "Leave the hunt", "tandem-again": "Start again", "tandem-leave": "Leave the tandem",
 };
 const ICONS: Record<Exclude<PauseButton, "resume">, typeof Flag> = {
-  join: Flag, race: Flag, car: Car, restart: RotateCcw, "restart-race": RotateCcw, recover: Wrench, leave: Home, friends: Users, settings: Settings, home: Home, "hunt-again": RotateCcw, "hunt-leave": Home,
+  join: Flag, race: Flag, car: Car, restart: RotateCcw, "restart-race": RotateCcw, recover: Wrench, leave: Home, friends: Users, settings: Settings, home: Home, "hunt-again": RotateCcw, "hunt-leave": Home, "tandem-again": RotateCcw, "tandem-leave": Home,
 };
 
 /** What is needed in the middle of a drive, one press away. */
 export function PauseMenu() {
   const state = useRaceStore(), { race } = state, view = viewOf(state), inRace = view === "racing" || view === "waiting", hunted = useHuntStore(({ view }) => view !== "off"), night = useHuntStore(({ night }) => night);
   const car = carOf(useGarageStore(({ build }) => build)), score = useGameStore(state => Math.floor(state.score));
-  const buttons = pauseButtons({ view, solo: !!race && isSolo(race), hunted }), leads = buttons.slice(0, buttons[0] === "join" ? 2 : 1), rest = buttons.slice(leads.length);
+  const partner = useTandemStore(({ view, partner }) => (view === "off" || view === "asking" || view === "invited" ? null : partner));
+  const buttons = pauseButtons({ view, solo: !!race && isSolo(race), hunted, tandem: partner?.kind }), leads = buttons.slice(0, buttons[0] === "join" ? 2 : 1), rest = buttons.slice(leads.length);
   const used = useMenu(({ used }) => used), first = buttons.find(button => button === used) ?? buttons[0];
   const press = (button: PauseButton) => () => {
     led(button);
     RUN[button]();
   };
   return <MenuScreen split title="Paused" onBack={resume} back="Resume" recover={recover}
-    about={hunted ? `Yellow Car Horror · Night ${night}` : inRace ? `${EVENTS[race!.kind]}, ${RACE_ROUTES[race!.route].label}` : <>Free drive, {car.maker} {car.name}{(car.drifts || score > 0) && <>. <b className={styles.score}>{score.toLocaleString("en-US")}</b> points</>}</>}>
+    about={partner ? `Tandem drift with ${partner.name}` : hunted ? `Yellow Car Horror · Night ${night}` : inRace ? `${EVENTS[race!.kind]}, ${RACE_ROUTES[race!.route].label}` : <>Free drive, {car.maker} {car.name}{(car.drifts || score > 0) && <>. <b className={styles.score}>{score.toLocaleString("en-US")}</b> points</>}</>}>
     <div className={styles.pause}>
       <div className={styles.leads}>
         {leads.map((button, i) => <button key={button} type="button" data-item data-first={button === first || undefined} className={`${menu.button} ${styles.lead} ${i ? "" : menu.primary}`} onClick={press(button)}>
@@ -58,7 +61,7 @@ export function PauseMenu() {
         </button>)}
       </div>
       <div className={`${layout.panel} ${styles.pausePanel}`}>
-        <h2>{inRace ? "Race options" : hunted ? "Hunt options" : "Session"}</h2>
+        <h2>{inRace ? "Race options" : hunted ? "Hunt options" : partner ? "Tandem options" : "Session"}</h2>
         <div className={`${styles.grid} ${rest.length === 4 ? styles.four : ""}`}>
           {rest.map(button => {
             const Icon = ICONS[button as keyof typeof ICONS];

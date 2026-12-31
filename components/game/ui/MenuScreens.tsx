@@ -5,6 +5,7 @@ import { CarScreen } from "../garage/CarScreen";
 import { HuntScreen } from "../hunt/HuntScreen";
 import { RaceScreen } from "../race/RaceScreen";
 import { LeaderboardScreen } from "../scores/LeaderboardScreen";
+import { TandemScreen } from "../tandem/TandemScreen";
 import { FriendsScreen } from "./FriendsScreen";
 import { FunPlayScreen } from "./FunPlayScreen";
 import { LeaveSign } from "./LeaveSign";
@@ -19,6 +20,7 @@ export function MenuScreens({ root }: { root: ReactNode }) {
     case "race": return <RaceScreen onBack={backScreen} />;
     case "fun": return <FunPlayScreen onBack={backScreen} />;
     case "hunt": return <HuntScreen onBack={backScreen} />;
+    case "tandem": return <TandemScreen onBack={backScreen} />;
     case "car": return <CarScreen onBack={backScreen} />;
     case "friends": return <FriendsScreen onBack={backScreen} />;
     case "settings": return <SettingsScreen onBack={backScreen} />;

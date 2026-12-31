@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BARRIER, BARRIERS_ON_ROOF, BENDS, CIRCUIT, CIRCUIT_HALF, CIRCUIT_LENGTH, CIRCUIT_PAINT, CONES, inGate, LANE_HALF, outsideCircuitSolids, outsideTrack, RUN_UP, TYRE_STACKS } from './circuitLayout.ts';
+import { BARRIER, BARRIERS_ON_ROOF, BENDS, CIRCUIT, CIRCUIT_FINISH, CIRCUIT_HALF, CIRCUIT_LENGTH, CIRCUIT_PAINT, circuitAt, CLIPS, CONES, inGate, LANE_HALF, outsideCircuitSolids, outsideTrack, RUN_UP, START_BOXES, TYRE_STACKS, ZONES } from './circuitLayout.ts';
 import { barrierGeometry, coneGeometry, paintGeometry, tyreGeometry } from './roofCircuitModels.ts';
 import { BACK_AFTER, makeCones, stepCones } from './roofCones.ts';
 import { spotAt } from './parkingSpot.ts';
@@ -17,8 +17,9 @@ test('the lap is one closed line without a jump or a kink', () => {
   assert.ok(CIRCUIT_LENGTH > 200 && new Set(BENDS.map(b => b.turn)).size === 2, 'bends both ways');
 });
 
-test('two cars fit side by side in every bend for drifting, after a long run-up', () => {
-  assert.ok(RUN_UP > 70, `${RUN_UP} m`);
+test('two cars fit side by side in every bend for drifting, after a run-up that does not make them too fast for it', () => {
+  // From standstill 40 to 55 m give the 70 to 80 km/h at which a slide into the first bend holds. After 70 m cars ran wide.
+  assert.ok(RUN_UP > 40 && RUN_UP < 55, `${RUN_UP} m`);
   for (const { from, to } of BENDS) for (const p of CIRCUIT) if (p.s >= from && p.s <= to) assert.ok(p.half * 2 >= 12, `${p.half * 2} m at ${p.x}, ${p.z}`);
 });
 
@@ -33,6 +34,42 @@ test('the track keeps clear of the edge, the opening, the strip and its own othe
 test('nothing solid stands on the track, off the deck or in a way in', () => {
   for (const { x, z } of [...BARRIERS_ON_ROOF, ...TYRE_STACKS]) assert.ok(outsideTrack(x, z) > 0.6 && outsideRoof(x, z) < -0.6 && !inGate(x, z) && raisedBy(x, z) === 0, `${x}, ${z}`);
   for (const [x, z] of CONES) assert.ok(outsideTrack(x, z) > 0.2 && outsideRoof(x, z) < -0.5 && !inGate(x, z) && raisedBy(x, z) === 0);
+});
+
+test('the bends link: long enough to settle a slide, and a short way between opposite ones', () => {
+  assert.deepEqual(BENDS.map(b => b.turn), [-1, 1, -1]);
+  for (const [i, b] of BENDS.entries()) {
+    assert.ok(b.radius >= 13 && b.radius <= 20 && b.to - b.from > 20, `bend ${i}`);
+    if (i) { const way = b.from - BENDS[i - 1].to; assert.ok(way >= 6 && way <= 12, `${way} m before bend ${i}`); }
+  }
+  assert.ok(CIRCUIT_FINISH > BENDS[2].to && CIRCUIT_FINISH < BENDS[2].to + 3);
+});
+
+test('zones lie outside in the bends and clips inside', () => {
+  for (const { from, to, side } of ZONES) assert.ok(BENDS.some(b => b.from < from && b.to > to && b.turn === -side));
+  for (const { s, side } of CLIPS) assert.ok(BENDS.some(b => b.from < s && b.to > s && b.turn === side));
+});
+
+test('both cars of a run stand free, apart and on level ground, and the way in to every box is open', () => {
+  const { lead, chase } = START_BOXES;
+  assert.ok(Math.hypot(lead.x - chase.x, lead.z - chase.z) > 9);
+  for (const { x, z, tx, tz } of [lead, chase]) for (const along of [-2.6, 0, 2.6]) for (const aside of [-1.2, 1.2]) {
+    const px = x + tx * along - tz * aside, pz = z + tz * along + tx * aside;
+    assert.ok(outsideRoof(px, pz) < -1 && outsideCircuitSolids(px, pz) > 1 && outsideStripSolids(px, pz) > 1 && raisedBy(px, pz) === 0 && CONES.every(([a, b]) => Math.hypot(a - px, b - pz) > 0.5), `${px}, ${pz}`);
+    assert.ok(Math.abs(roofLevel(px, pz) - roofLevel(x, z)) < 0.05);
+  }
+});
+
+test('a car gets from the west entrance to the other ways in, the start and the middle without passing a barrier', () => {
+  const step = 0.5, free = (x, z) => outsideRoof(x, z) < -1.4 && outsideCircuitSolids(x, z) > 1.4 && outsideStripSolids(x, z) > 1.4;
+  const seen = new Set(['874.5,-1590']), open = [[874.5, -1590]];
+  while (open.length) {
+    const [x, z] = open.pop();
+    for (const [a, b] of [[step, 0], [-step, 0], [0, step], [0, -step]]) { const next = [x + a, z + b], key = String(next); if (seen.has(key) || !free(...next)) continue; seen.add(key); open.push(next); }
+  }
+  for (const [name, x, z] of [['east entrance', 948, -1583], ['ramp from below', 961, -1638], ['foot of the strip ramp', 876.5, -1628], ['start', 957, -1621.5], ['middle of the bowl', 909, -1602], ['waiting place', 990, -1625]]) assert.ok(seen.has(`${x},${z}`), name);
+  const { x, z } = circuitAt(CIRCUIT_FINISH + 5);
+  assert.ok(free(x, z));
 });
 
 test('the strip lies above the deck, with a ramp at its west end that starts and ends level', () => {

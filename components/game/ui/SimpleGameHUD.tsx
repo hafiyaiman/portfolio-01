@@ -23,6 +23,8 @@ import { carBody } from "../physics/carBody";
 import { temperatureNow } from "../weather/useWeatherStore";
 import { wetWords } from "../physics/roadGrip";
 import { HuntHud } from "../hunt/HuntHud";
+import { TandemHud } from "../tandem/TandemHud";
+import { useTandemStore } from "../tandem/tandemControl";
 import { useHuntStore } from "../hunt/huntControl";
 import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
@@ -109,7 +111,7 @@ function RacingTelemetry({ dress }: { dress: Dress }) {
   const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   // The race puts its own words where the score is.
-  const hunted = useHuntStore(({ view }) => view !== "off"), racing = useRaceStore(state => viewOf(state) !== null) || hunted;
+  const hunted = useHuntStore(({ view }) => view !== "off"), paired = useTandemStore(({ view }) => view !== "off"), racing = useRaceStore(state => viewOf(state) !== null) || hunted || paired;
   const accompanied = useRoomStore(state => state.players.length > 0);
   const overviewFriends = useRef<SVGGElement>(null), mapFriends = useRef<SVGGElement>(null);
   const area = useRef<HTMLSpanElement>(null), kilometre = useRef<HTMLElement>(null), temperature = useRef<HTMLElement>(null);
@@ -332,6 +334,7 @@ export function SimpleGameHUD() {
       <RoomEmotes />
       <RaceHud />
       <HuntHud />
+      <TandemHud />
       <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}

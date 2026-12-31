@@ -9,6 +9,7 @@ import { HuntSound } from "../hunt/HuntSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
+import { TandemSound } from "../tandem/TandemSound";
 import { VehicleSound } from "./VehicleSound";
 import { WeatherSound } from "./WeatherSound";
 
@@ -21,6 +22,7 @@ export function GameAudio() {
     let room: RoomSound | undefined;
     let race: RaceSound | undefined;
     let hunted: HuntSound | undefined;
+    let doors: TandemSound | undefined;
     let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
@@ -35,6 +37,7 @@ export function GameAudio() {
       sound?.setTires(settings.tires * (hunt.hush || hunt.silent ? 0.2 : 1));
       room?.update(id, settings.friends, sound?.tireLoop);
       race?.update();
+      doors?.update(useGameStore.getState().paused || document.hidden);
       hunted?.update(useGameStore.getState().paused || document.hidden);
       weather?.update(useGameStore.getState().speed, settings.weather);
     };
@@ -48,6 +51,7 @@ export function GameAudio() {
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
+          doors = new TandemSound(context, sound.output);
           hunted = new HuntSound(context, sound.output);
           weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {

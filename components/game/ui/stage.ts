@@ -5,6 +5,8 @@ import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
 import { clearDrivingInput } from "../physics/useDrivingInput.ts";
 import { leaveHunt, startHunt } from "../hunt/huntControl.ts";
+import { askFriend, leaveTandem, meetComputer } from "../tandem/tandemControl.ts";
+import type { Level } from "../tandem/levels.ts";
 import type { Night } from "../hunt/nights.ts";
 import { closeResult, leaveRace, startRace } from "../race/raceControl.ts";
 import { canStart, useRaceStore } from "../race/useRaceStore.ts";
@@ -33,6 +35,7 @@ export const playSolo = () => drive(false);
 export function goHome() {
   clearDrivingInput();
   leaveHunt();
+  leaveTandem();
   // Someone who joined and is not back in time would start from here.
   if (useRaceStore.getState().own !== null && !canStart()) leaveRace();
   closeResult();
@@ -45,6 +48,7 @@ export function goHome() {
 export function openWorkshop() {
   clearDrivingInput();
   leaveHunt();
+  leaveTandem();
   closeResult();
   useGameStore.getState().park(carPlace.read());
   useGarageStore.getState().setOpen(true);
@@ -60,6 +64,7 @@ export function continueDriving() {
 
 /** From Home to the start line. A room's countdown does not wait for a slow phone, so there the others are asked by `grantWish`. */
 export function driveToRace(wish: RaceWish) {
+  leaveTandem();
   if (useRoomStore.getState().status === "joined") useStage.setState({ wish });
   else startRace(wish.kind, wish.route, wish.road);
   drive(false);
@@ -67,7 +72,16 @@ export function driveToRace(wish: RaceWish) {
 
 /** From the Yellow Car screen to the hunt. False for a locked night, and in a room, because it is for one player. */
 export function driveToHunt(night: Night): boolean {
+  leaveTandem();
   if (!startHunt(night)) return false;
+  closeScreens();
+  drive(false);
+  return true;
+}
+
+/** From the tandem screen to the roof, with a computer driver at once and with a friend once they say yes. */
+export function driveToTandem(whom: { level: Level } | { slot: number }): boolean {
+  if (!("level" in whom ? meetComputer(whom.level) : askFriend(whom.slot))) return false;
   closeScreens();
   drive(false);
   return true;

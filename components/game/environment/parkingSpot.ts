@@ -3,7 +3,7 @@ import { outsideClimb } from "./climb.ts";
 import { outsideYard } from "./hotelDrive.ts";
 import { outsideSolids, sameSide } from "./papanSuhu.ts";
 import { BARRIERS, outsideOf, outsideResort, resortFrame, resortPlaces, type RoadPlace } from "./resortRoads.ts";
-import { outsideCircuitSolids } from "./circuitLayout.ts";
+import { inGate, outsideCircuitSolids } from "./circuitLayout.ts";
 import { floorLevel, outsideParkingSolids, outsideShaft, outsideWest, parkingAt } from "./parkingFloors.ts";
 import { outsideBuilding, outsideRoof } from "./roofDeck.ts";
 import { outsideStripSolids, roofSurface } from "./roofStrip.ts";
@@ -50,8 +50,8 @@ function isOnRoof({ x, y, z }: Flat & { y: number }) {
   const outside = outsideRoof(x, z);
   if (outside >= 0.5) return false;
   const distance = Math.abs(y - roofSurface(x, z)), ground = roadSurfaceHeightAt(x, z);
-  // At the ends of the ways up both have the same height. Farther in, no road is near.
-  return distance < 2.2 && (outside < -3 || !Number.isFinite(ground) || distance < Math.abs(y - ground));
+  // At the ends of the ways up both have the same height. Farther in, and beside them, no road is near.
+  return distance < 2.2 && (outside < (inGate(x, z) ? -3 : -1.2) || !Number.isFinite(ground) || distance < Math.abs(y - ground));
 }
 
 /** Whether a car at a place is in the car park of the resort: on one of its floors, a ramp or the roof. */
