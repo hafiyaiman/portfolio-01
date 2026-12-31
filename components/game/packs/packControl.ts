@@ -62,6 +62,9 @@ export function dummyPose(): DummyPose | null {
   return { ...place, progress, spin: spin ? since(now, spin.from) / since(spin.until, spin.from) : null };
 }
 
+/** Whether the referee can hear this page. In a room the clock is not known at once after coming back. */
+const heard = () => isSolo(useRaceStore.getState().race!) || serverClock.ready;
+
 function ask(request: PackRequest) {
   const { race } = useRaceStore.getState();
   if (!race) return;
@@ -83,7 +86,7 @@ let last: { race: number; metres: number; across: number } | null = null, claime
 export function followPacks(metres: number, across: number, now: number) {
   const { race, own } = useRaceStore.getState(), before = last, view = ownPacks();
   last = race && { race: race.id, metres, across };
-  if (!race || own === null || !view || !isRacing() || race.phase !== "racing" || before?.race !== race.id) {
+  if (!race || own === null || !view || !isRacing() || race.phase !== "racing" || before?.race !== race.id || !heard()) {
     claimedAt = null;
     return;
   }
@@ -123,7 +126,7 @@ const under = new Set<number>();
 export function followHits({ x, z }: Spot, across: number, now: number) {
   const { race, own } = useRaceStore.getState(), before = seen, view = ownPacks();
   seen = race && { race: race.id, x, z };
-  if (!race || own === null || !view || !isRacing() || race.phase !== "racing" || before?.race !== race.id) return under.clear();
+  if (!race || own === null || !view || !isRacing() || race.phase !== "racing" || before?.race !== race.id || !heard()) return under.clear();
   const from = Math.hypot(x - before.x, z - before.z) > JUMP ? { x, z } : before;
   const wet = view.spills.filter(spill => beside({ x: spill.at[0], z: spill.at[2] }, from, { x, z }) <= WHEEL && since(now, spill.until) < 0 && since(now, spill.from) >= (spill.by === own ? PACK.spillOwn : 0));
   for (const id of under) if (!wet.some(spill => spill.id === id)) under.delete(id);

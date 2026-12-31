@@ -162,6 +162,7 @@ export class RoomRace {
     if (metres <= entrant.progress && points <= entrant.points) return false;
     this.watch(entrant, metres, points, now);
     entrant.progress = Math.max(entrant.progress, metres);
+    this.referee?.drove(entrant.grid, metres);
     entrant.points = Math.max(entrant.points, points);
     if (entrant.progress - entrant.mark >= MOVES_METRES) {
       entrant.mark = entrant.progress;

@@ -199,6 +199,21 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
 
+## Pack races
+
+Kelam Kabut: one lap of the resort loop for up to eight friends, who take packs on the road and use them on each other. It opens from Fun Play (`packs/PackScreen.tsx`). For fun only: no leaderboard, no best time.
+
+- **The rules** are all in `PackGame` (`packs/packRules.ts`), which knows neither network nor graphics. The room server runs one for each race and sends its whole state (`PackView`, `packs/packMessages.ts`) after each change, so a lost message does no harm. Alone, the page runs one itself (`packs/packControl.ts`), with a straw dummy ahead to hit (`packs/dummy.ts`).
+- **The numbers** are in the table `PACK` in the same file: how long an umbrella holds, how wide tea spills, how long a driver is safe after a hit. `TABLE` below it says who gets which pack, in percent by place. **Tune there.** The server has its own copy of both, so a change needs the server and the site.
+- **Where packs lie:** `packs/packRows.ts`, in metres after the start line. The line itself is `LOOP_LINE` in `multiplayer/raceRoutes.ts`. **A change of the loop moves both:** set them again and run `packRows.test.mjs` and `raceRoutes.test.mjs`.
+- **What a hit does to a car** happens only in that driver's own game: `packs/packDrive.ts` (Turbo, tailwind, tea, the spin) and `graphics/thickMist.ts`. The driver's game tells the server when it drives into tea or whether a durian met it; without a word within a second the durian hits.
+- **The cars** are equally fast and steer like go-karts in this mode only (`packs/levelled.ts` and its test). They push each other softly (`packs/bump.ts`), each game only its own car.
+- **What is seen:** `packs/PackField.tsx` and `packs/drawThings.ts` draw it, the models and their painted pictures are in `packs/models`. `packs/PackHud.tsx` is the button, the warnings and the news.
+- **The evening's score** (`realtime/evening.ts`) adds up points by place until the room is empty.
+- A page from before pack races stays in its room, is told "Reload to join.", and hears nothing else of them.
+
+`node --experimental-strip-types realtime/smoke-packs.mjs ws://localhost:8787` drives eight in a race on a running server, in about three minutes. A number after the address makes the line that many ms slower each way. **Deploy the room server before the website:** an older server does not know these races.
+
 ## Leaderboards
 
 A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, all cars or one car, and everyone or this room. The result card says where a run stands and who is next to beat.

@@ -131,6 +131,15 @@ export class PackGame {
     return this.told(now);
   }
 
+  /** What the driver's own game reports, which knows about parts left out. After a gap in the states it is the way back into sight. */
+  drove(grid: number, metres: number) {
+    const driver = this.driver(grid);
+    if (!driver || driver.gone === "finished" || driver.gone === "out" || metres <= driver.farthest) return;
+    const before = this.order().join();
+    driver.farthest = metres;
+    if (this.order().join() !== before) this.changed = true;
+  }
+
   /** Who is lost comes back when their car is seen. The others do not. */
   gone(grid: number, why: Gone, now: number): boolean {
     this.settle(now);

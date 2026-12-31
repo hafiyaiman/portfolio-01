@@ -551,3 +551,23 @@ test('a restarted server goes on with the packs as they were', () => {
   assert.ok(again.pack({ t: 'race-pack-use', id }, 't0', now + 100));
   assert.equal('packs' in racing(2).room.saved, false, 'other races are saved as before');
 });
+
+test('a driver the referee has lost sight of is back with the next report', () => {
+  const at = metres => ({ status: 'driving', teleport: 0, position: [0, 0, 0], routeDistance: placeOf('loop', LAP_START + metres) }), [{ metres: ROW }] = PACK_ROWS;
+  const silences = {
+    'nothing heard since Go': () => {},
+    // What stood in the line arrives together, and the car is far on.
+    'a line that stood still': (room, go) => { room.see('t1', at(0), go + 1000); room.see('t1', at(ROW - 100), go + 1001); },
+  };
+  for (const [name, silence] of Object.entries(silences)) {
+    const { room, id, go } = packRace('racing'), claim = now => { room.pack({ t: 'race-pack-claim', id, row: 0, box: 0 }, 't1', now); return room.packs.held[1]; };
+    silence(room, go);
+    // It drives on, and its states come as always.
+    let now = go + 1002, far = ROW - 40;
+    for (; far < ROW; far += 2, now += 67) room.see('t1', at(far), now);
+    assert.equal(claim(now), null, `${name}: too far to believe`);
+    room.progress(id, 't1', LAP_START + far, 0, now);
+    room.see('t1', at(far + 2), now + 67);
+    assert.ok(claim(now + 68), name);
+  }
+});

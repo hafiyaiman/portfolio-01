@@ -242,3 +242,41 @@ test('a name stands higher above an open Payung, and while a monkey jumps on the
   packs({ flights: [{ id: 1, pack: 'monyet', by: 0, to: 1, used: 1000, lands: 2500, mark: null }] });
   assert.deepEqual([1500, 2150, 2300, 2500].map(now => slotTopped(slot, now)), [false, false, true, true]);
 });
+
+test('nothing about packs is sent before the room has let this player back in', t => {
+  const { say } = racing(t);
+  packs({ held: ['kabus', null], aim: [1, null] });
+  const { race: before } = useRaceStore.getState();
+  socket.onclose({ code: 1006 });
+  t.mock.timers.tick(5000);
+  socket.readyState = 1;
+  socket.onopen();
+  assert.equal(useRaceStore.getState().race, before, 'the race stays on the page');
+  spendPack();
+  assert.deepEqual(asked(), [], 'the server closes a connection that asks before it has a seat');
+  say({ t: 'welcome', slot: 0, players: [], race: before });
+  say({ t: 'pong', at: clock, server: clock });
+  useRaceStore.setState({ own: 0 });
+  packs({ held: ['kabus', null], aim: [1, null] });
+  spendPack();
+  assert.deepEqual(asked().map(({ t: what }) => what), ['race-pack-use']);
+});
+
+test('a pack driven through before the clock is known again does not stop later ones', t => {
+  const { say } = racing(t);
+  const { race: before } = useRaceStore.getState();
+  // Half way through its round, the server's clock is farther than half a round from 0.
+  const server = 3_000_000_000;
+  socket.onclose({ code: 1006 });
+  t.mock.timers.tick(5000);
+  socket.readyState = 1;
+  socket.onopen();
+  say({ t: 'welcome', slot: 0, players: [], race: before });
+  useRaceStore.setState({ own: 0 });
+  packs({});
+  for (let metres = ROW - 5; metres <= ROW + 5; metres++) followPacks(metres, FIRST, packNow());
+  say({ t: 'pong', at: clock, server });
+  const [, { metres: NEXT, across: [there] }] = PACK_ROWS;
+  for (let metres = NEXT - 5; metres <= NEXT + 5; metres++) { clock += 16; followPacks(metres, there, packNow()); }
+  assert.deepEqual(asked().map(({ row }) => row), [1]);
+});

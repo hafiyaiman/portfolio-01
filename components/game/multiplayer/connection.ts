@@ -120,8 +120,9 @@ const ownBuild = () => encodeBuild(useGarageStore.getState().build);
 function say(message: ClientMessage) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
 }
-/** The car first, which may have changed just now. */
+/** The car first, which may have changed just now. The server closes a connection that asks before its welcome, also while coming back. */
 export function sendRace(message: RaceRequest) {
+  if (get().status !== "joined") return;
   sendProfile();
   say(message);
 }
