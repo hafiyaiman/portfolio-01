@@ -195,7 +195,7 @@ export function report(run: RaceRun) {
   }
   if (isSolo(race)) {
     if (gone && isScored(run)) followSolo(run, reported.ride!, useRoomStore.getState().name);
-    return reportSolo(run, points, metres);
+    return reportSolo(run, points, metres, reported.ride);
   }
   // Not stored as told while there is no connection, so it goes out with the next one.
   if (net.now() - reported.at < REPORT_EVERY_MS || useRoomStore.getState().status !== "joined") return;
@@ -209,12 +209,12 @@ export function report(run: RaceRun) {
   reported.at = net.now();
 }
 
-function reportSolo(run: RaceRun, points: number, progress: number) {
+function reportSolo(run: RaceRun, points: number, progress: number, ride: Ride | null) {
   const { race } = get(), finished = run.time !== null;
   if (!finished && (race!.phase === "racing" || elapsed() < 0)) return;
   const [me] = race!.racers;
   set({
-    race: { ...race!, phase: finished ? "finished" : "racing", racers: [{ ...me, progress, points, time: finished ? Math.round(run.time!) : null, outcome: finished ? "finished" : "racing" }] },
+    race: { ...race!, phase: finished ? "finished" : "racing", racers: [{ ...me, progress, points, time: finished ? Math.round(run.time!) : null, outcome: finished ? "finished" : "racing", ...(finished && ride), ...(finished && run.mode && { mode: run.mode }) }] },
     resultOpen: finished,
   });
   if (finished) endSolo();

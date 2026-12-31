@@ -111,6 +111,11 @@ export function viewOf(state: RaceState): RaceScreenView | null {
   if (state.race?.phase === "joining") return state.own !== null ? "waiting" : state.answered ? null : "asking";
   return racing(state) ? "racing" : state.resultOpen && ownRacer(state) ? "result" : null;
 }
+// A notice about the race before must not wait behind this one, to be read after it.
+useRaceStore.subscribe((now, was) => {
+  const view = viewOf(now);
+  if (view && view !== viewOf(was) && now.notice) useRaceStore.setState({ notice: null });
+});
 /** Car and setup are those the player joined with, until the race is over for them. */
 export function rideFixed(state: RaceState): boolean {
   const view = viewOf(state);

@@ -13,6 +13,8 @@ globalThis.window = Object.assign(target(), { location: { href: 'http://localhos
 globalThis.document = Object.assign(target(), { hidden: false });
 globalThis.history = { state: null, replaceState() {} };
 process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
+// The real one answers late, in the middle of another test.
+globalThis.fetch = async () => { throw new TypeError('offline'); };
 
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { loadGarageBuild, useGarageStore } = await import('../garage/useGarageStore.ts');
@@ -363,6 +365,22 @@ test('a pack race alone is practice: no best is kept and no leaderboard hears of
   await new Promise(done => setImmediate(done));
   assert.deepEqual([state().race.phase, state().race.racers[0].outcome, state().resultOpen, state().newBest], ['finished', 'finished', true, false]);
   assert.deepEqual([asked, useScoreStore.getState().news, [...stored.keys()].filter(key => /best/i.test(key))], [[], null, []]);
+});
+
+test('alone: the result card knows the car, the setup and the easiest mode of the run', t => {
+  alone(t);
+  useGarageStore.setState({ build: { ...DEFAULT_BUILD, car: 'myvi', setups: { ...DEFAULT_BUILD.setups, myvi: 'modded' } } });
+  control.startRace('time', 'full', 'dry');
+  control.armSolo();
+  clock = 4000;
+  const run = new RaceRun('time', 'full', FINISH_METRES - 5);
+  run.follow(FINISH_METRES - 4, 30, 1);
+  run.noteMode('sport'); run.noteMode('arcade'); run.noteMode('pro');
+  control.report(run);
+  run.follow(FINISH_METRES, 30, 400_000);
+  control.report(run);
+  const { car, setup, mode } = ownRacer(state());
+  assert.deepEqual([car, setup, mode], ['myvi', 'modded', 'arcade']);
 });
 
 test('the car and setup at Go hold to the end of a run, for the server and for both bests', async t => {

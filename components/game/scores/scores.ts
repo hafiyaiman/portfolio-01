@@ -10,6 +10,10 @@ import { forgetRoomScore, useScoreStore, type News, type Trouble } from "./useSc
 export { hearRoomScore, waitForRoomScore } from "./useScoreStore.ts";
 
 const ANSWER_WITHIN_MS = 8000, REPORT_EVERY_METRES = 1000;
+/** Turned again within this time, a list is not asked for. */
+const SETTLED_MS = 300;
+/** The server allows 60 questions in a minute. After so many lists the next ones come at a distance. */
+const MOST_LISTS = 20, MINUTE_MS = 60_000, SPARING_MS = 2000;
 const set = useScoreStore.setState;
 
 class ScoreError extends Error {
@@ -68,19 +72,30 @@ export function followSolo(run: ScoredRun, ride: Ride, name: string) {
       if (solo !== mine) return;
       set({ news });
       if (!news || typeof news === "string" || !news.counted || !news.global) return;
-      const { improved } = news.global, lists = await fetchList(null, run.route, improved ? undefined : ride.car, run.road);
+      const { global: { improved }, inClass } = news;
+      // The better run stands there, and the line on the card says so.
+      if (inClass && !inClass.global?.improved) return;
+      const lists = await fetchList(null, run.route, inClass || improved ? undefined : ride.car, run.road, inClass?.cls);
       if (solo !== mine || !lists) return;
       const list = lists.global[run.kind];
-      set({ around: { all: improved ? list : null, inCar: improved ? null : list } });
+      set({ around: inClass ? { all: null, inCar: null, inClass: list } : { all: improved ? list : null, inCar: improved ? null : list } });
     });
 }
 
 /** A race in a room has begun, so no answer about a run alone belongs on its card. */
 export const endSoloScore = () => { solo = null; };
 
-let loading = 0, loaded = "";
+let loading = 0, turnedAt = -Infinity, askedAt: number[] = [];
 /** What the page looks at now. */
-let looksAt: { room: string | null; route: RouteId; car?: CarId; road?: Road } = { room: null, route: "full" };
+let looksAt: Parameters<typeof loadScores> = [null, "full"];
+
+/** How long to wait before the next list is asked for. */
+function pause(now: number) {
+  const quick = now - turnedAt < SETTLED_MS;
+  turnedAt = now;
+  askedAt = askedAt.filter(at => now - at < MINUTE_MS);
+  return Math.max(quick ? SETTLED_MS : 0, askedAt.length < MOST_LISTS ? 0 : Math.min(SPARING_MS, askedAt.at(-1)! + SPARING_MS - now));
+}
 
 async function askList(room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls?: CarClass | null): Promise<ListReply> {
   const lists = parseListReply(await ask({ t: "list", key: ownKey(), route, road, ...(room && { room }), ...(car && { car }), ...(cls && { cls }) }));
@@ -94,17 +109,24 @@ const fits = (lists: ListReply, road: Road, cls: CarClass | null = null) => (lis
 /** Only fetches, for who shows a list of their own. Null when the server cannot be reached or has no such list. */
 export const fetchList = (room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls: CarClass | null = null): Promise<ListReply | null> => askList(room, route, car, road, cls).then(lists => (fits(lists, road, cls) ? lists : null), () => null);
 
-/** Both leaderboards of a route, or only the global one without a room. With a car, only the results in it. */
-export async function loadScores(room: string | null, route: RouteId, car?: CarId, road: Road = "dry") {
-  const turn = ++loading, wanted = `${room} ${route} ${car} ${road}`;
-  set({ status: "loading", ...(wanted !== loaded && { lists: null }) });
-  loaded = wanted;
-  looksAt = { room, route, car, road };
-  try {
-    const lists = await askList(room, route, car, road), known = { perCar: lists.global.time.of !== undefined, roads: lists.road !== undefined };
+export const listKey = (room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls: CarClass | null = null) => `${room} ${route} ${car} ${road} ${cls}`;
+
+/** Both leaderboards of a route, or only the global one without a room. With a car, only the results in it, and with a class, only those of its cars. */
+export async function loadScores(room: string | null, route: RouteId, car?: CarId, road: Road = "dry", cls: CarClass | null = null) {
+  const turn = ++loading, wanted = listKey(room, route, car, road, cls), wait = pause(Date.now());
+  set({ status: "loading", wanted, ...(wanted !== useScoreStore.getState().wanted && { lists: null }) });
+  looksAt = [room, route, car, road, cls];
+  if (wait) {
+    await new Promise(done => setTimeout(done, wait));
     if (turn !== loading) return;
-    // Without wet lists the page turns to the dry ones, and asks again.
-    set(fits(lists, road) ? { status: "ready", lists, ...known } : { lists: null, ...known });
+  }
+  askedAt.push(Date.now());
+  try {
+    const lists = await askList(room, route, car, road, cls);
+    const known = { perCar: lists.global.time.of !== undefined, roads: lists.road !== undefined, classes: !!lists.classes && (lists.cls ?? null) === cls };
+    if (turn !== loading) return;
+    // Without wet lists the page turns to the dry ones, and without classes to the open ones, and asks again.
+    set(fits(lists, road, cls) ? { status: "ready", lists, ...known } : { lists: null, ...known });
   } catch (error) {
     if (turn === loading) set({ status: troubleOf(error) });
   }
@@ -128,6 +150,6 @@ export async function showMe(show: boolean): Promise<boolean> {
     telling = false;
   }
   // The page may have turned to another route while the server was told.
-  await loadScores(looksAt.room, looksAt.route, looksAt.car, looksAt.road);
+  await loadScores(...looksAt);
   return true;
 }

@@ -236,7 +236,7 @@ Two cars slide door to door on the roof circuit (Fun Play, Tandem drift). A pair
 
 ## Leaderboards
 
-A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, all cars or one car, and everyone or this room. The result card says where a run stands and who is next to beat.
+A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, the class of a time attack, all cars or one car, and everyone or this room. Times show the handling mode, the setup and, in the open list, the class. Results from before the classes have none of these. The result card says where a run stands, in its class first, and who is next to beat.
 
 The server also keeps the best result per car (table `car_results`), and sends the number of drivers (`of`) and the rows around the player (`near`). **Deploy the server before the site.** A new page on an older server shows all cars only.
 

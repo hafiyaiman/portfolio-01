@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FINISH_METRES } from '../multiplayer/raceMessages.ts';
 import { finishOf } from '../multiplayer/raceRoutes.ts';
-import { EVENTS, formatTime, listRows, popupText, clockText, eveningLine, funnyLine, resultRows, resultTitle, toGo } from './raceText.ts';
+import { EVENTS, formatTime, listRows, popupText, clockText, eveningLine, funnyLine, MODE_TEXT, resultRows, resultTitle, toGo } from './raceText.ts';
 
 const racer = (grid, more = {}) => ({ grid, slot: grid, name: `Driver ${grid}`, progress: 5000, points: 0, time: null, outcome: 'racing', ...more });
 const race = (racers, more = {}) => ({ id: 7, kind: 'time', route: 'full', phase: 'racing', by: 'Ali', closes: 12_000, go: 20_000, racers, ...more });
@@ -121,4 +121,11 @@ test('an invitation names the class, and the car where it is not the own one', (
   assert.deepEqual(popupText(asked, 0, modded, modded), { title: 'Ali wants to race: Time attack, class B', text: 'Sempah to the resort. Starts in 12 s', join: 'Join' });
   assert.equal(popupText(asked, 0, myvi, modded).join, 'Join in the Myvi Modded');
   assert.equal(popupText(asked, 0, s15, { car: 'x50', setup: 'stock' }).join, 'Join in the X50 Stock');
+});
+
+test('class and mode stand in the rows of a time attack only', () => {
+  const racers = [racer(0, { car: 'myvi', setup: 'modded', mode: 'sport', outcome: 'finished', time: 500_000 }), racer(1, { car: 's15', setup: 'drift' }), racer(2, { car: 's15' })];
+  for (const rows of [resultRows(race(racers), 0), listRows(race(racers), 0, 8)]) assert.deepEqual(rows.map(({ cls, mode }) => [cls, mode]), [['B', 'sport'], ['A', null], [null, null]]);
+  for (const kind of ['drift', 'pack']) for (const rows of [resultRows(race(racers, { kind }), 0), listRows(race(racers, { kind }), 0, 8)]) assert.ok(rows.every(({ cls, mode }) => cls === null && mode === null), kind);
+  assert.deepEqual(MODE_TEXT, { arcade: 'Arcade', sport: 'Sport', pro: 'Pro' });
 });

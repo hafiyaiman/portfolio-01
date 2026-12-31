@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { rideOf } from "../garage/carClass";
-import { carOf } from "../garage/cars";
+import { ClassLetter } from "../garage/ClassLetter";
+import { CARS } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { net, serverClock } from "../multiplayer/connection";
@@ -21,7 +22,7 @@ import { activeRun } from "./raceRun";
 import { placeText } from "../packs/packWords";
 import { ownPacks, packsOf, usePackStore } from "../packs/usePackStore";
 import { countdownSign } from "./raceSteps";
-import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, inRide, listRows, popupText, resultRows, resultTitle, startsIn } from "./raceText";
+import { clockText, eveningLine, EVENTS, formatPoints, formatTime, funnyLine, inRide, listRows, MODE_TEXT, popupText, resultRows, resultTitle, startsIn } from "./raceText";
 import { joinRace, raceAgain, useRaceKeys } from "./useRaceKeys";
 import { canTurnOffer, offerIn, ownRacer, rideInto, startable, turnOffer, useRaceStore, viewOf } from "./useRaceStore";
 import styles from "./RaceHud.module.css";
@@ -93,7 +94,7 @@ function aim({ kind, route, racers }: RaceView) {
 function Racing({ race, own }: { race: RaceView; own: number }) {
   const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
-  const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race);
+  const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race), classes = kind === "time" && !race.cls;
   const order = usePackStore(({ view }) => packsOf(view, race)?.order ?? null);
   useEffect(() => {
     const interval = hudInterval(effects);
@@ -118,9 +119,9 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
   return <>
     <div className={styles.clock}><strong ref={main} /><span ref={detail} /></div>
     <div ref={sign} className={styles.sign} aria-hidden="true" />
-    {gone && race.racers.length > 1 && <ol className={styles.list} aria-label="Drivers in this race">
-      {listRows(race, own, small ? 4 : 8, order).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
-        <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
+    {gone && race.racers.length > 1 && <ol className={`${styles.list} ${classes ? styles.classed : ""}`} aria-label="Drivers in this race">
+      {listRows(race, own, small ? 4 : 8, order).map(({ grid, place, name, detail, you, cls }) => <li key={grid} className={you ? styles.you : undefined}>
+        <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span>{classes && <ClassLetter cls={cls} />}<span>{detail}</span>
       </li>)}
     </ol>}
     <div className={styles.missed} role="status" data-missed={missed || undefined}>{missed && <p>{MISSED}</p>}</div>
@@ -138,8 +139,8 @@ function Notice() {
       clearTimeout(show);
       clearTimeout(end);
       setShown(null);
-      // Pause or the next race takes its place. Afterwards it would be read out once more.
-      if (useGameStore.getState().paused || viewOf(useRaceStore.getState())) useRaceStore.setState({ notice: null });
+      // Pause takes its place. Afterwards it would be read out once more.
+      if (useGameStore.getState().paused) useRaceStore.setState({ notice: null });
     };
   }, [notice, covered]);
   return <div className={`${styles.missed} ${styles.notice}`} role="status" data-missed={shown !== null || undefined}>{shown && <p>{shown}</p>}</div>;
@@ -205,24 +206,25 @@ function PackPlaces({ race, own, evening }: { race: RaceView; own: number; eveni
 }
 
 function Result({ race, own, newBest, standing, score }: { race: RaceView; own: number; newBest: boolean; standing: Standings | null; score: string | null }) {
-  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), build = useGarageStore(state => state.build), { short } = carOf(build);
+  const [yes, no] = useKeyHints(), free = useRaceStore(startable), connected = useConnected(), build = useGarageStore(state => state.build);
   const me = race.racers.find(({ grid }) => grid === own), alone = race.racers.length === 1 && me?.outcome === "finished", hits = funny(race);
+  const rows = resultRows(race, own), mine = rows.find(({ you }) => you), timed = race.kind === "time", { short } = CARS[me?.car ?? build.car];
   return <section className={styles.result} aria-label="Result of the race">
     <h2>{resultTitle(race, own, newBest)}</h2>
-    <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
+    <p className={styles.small}>{EVENTS[race.kind]}, {wayOf(race.route)}, {short}{alone && mine?.cls && `, class ${mine.cls}`}{alone && mine?.mode && `, ${MODE_TEXT[mine.mode]}`}{newBest && race.racers.length > 1 ? ". Your new best" : ""}</p>
     {alone ? <Own race={race} result={race.kind === "drift" ? me.points : me.time!} newBest={newBest} standing={standing} score={score} /> : <>
       {score && <p className={styles.score}>{score}</p>}
       {hits && <p className={styles.score}>{hits}</p>}
-      {race.evening ? <PackPlaces race={race} own={own} evening={race.evening} /> : <ol className={styles.places} tabIndex={0} aria-label="Places">
-        {resultRows(race, own).map(({ grid, place, name, detail, you }) => <li key={grid} className={you ? styles.you : undefined}>
-          <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}</span><span>{detail}</span>
+      {race.evening ? <PackPlaces race={race} own={own} evening={race.evening} /> : <ol className={`${styles.places} ${timed ? styles.classed : ""}`} tabIndex={0} aria-label="Places">
+        {rows.map(({ grid, place, name, detail, you, cls, mode }) => <li key={grid} className={you ? styles.you : undefined}>
+          <span>{place ?? <span aria-hidden="true">-</span>}</span><span className={styles.name}>{you ? "You" : name}{mode && <small>{MODE_TEXT[mode]}</small>}</span>{timed && <ClassLetter cls={cls} />}<span>{detail}</span>
         </li>)}
       </ol>}
     </>}
     <div className={styles.choices}>
       <Choice yes unavailable={!free || !connected} hint={yes} run={raceAgain}>{!connected ? "Reconnecting" : !free ? "Waiting for the others" : `Race again${inRide(race.kind, rideOf(build), rideInto(race))}`}</Choice>
-      <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
       <Choice hint={no} run={control.closeResult}>Keep driving</Choice>
+      <Choice hint={null} run={() => changeRace(race)}>{race.kind === "pack" ? "Change race" : "Change car or route"}</Choice>
     </div>
   </section>;
 }

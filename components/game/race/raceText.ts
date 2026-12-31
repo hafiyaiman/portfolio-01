@@ -1,10 +1,11 @@
-import { sameRide, type Ride } from "../garage/carClass.ts";
+import { classOf, readRide, sameRide, type CarClass, type Ride } from "../garage/carClass.ts";
 import { CARS, setupIn } from "../garage/cars.ts";
 import { finishOf, FINISH_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes.ts";
-import type { EveningRow, HitTotals, RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
+import type { EveningRow, HitTotals, Mode, RaceKind, Racer, RaceView } from "../multiplayer/raceMessages.ts";
 import { since } from "../multiplayer/serverClock.ts";
 
 export const EVENTS = { time: "Time attack", drift: "Drift race", pack: "Kelam Kabut" } as const;
+export const MODE_TEXT = { arcade: "Arcade", sport: "Sport", pro: "Pro" } as const satisfies Record<Mode, string>;
 
 export const formatPoints = (points: number) => Math.round(points).toLocaleString("en-US");
 
@@ -44,7 +45,12 @@ export function clockText(kind: RaceKind, { elapsed, time, points, farthest, fin
   return kind !== "drift" ? [clock, time === null ? left : "Finished"] : [formatPoints(points), `${clock}, ${time === null ? left : "finished"}`];
 }
 
-type Row = { grid: number; name: string; detail: string; you: boolean };
+type Row = { grid: number; name: string; detail: string; you: boolean; /** This and `mode` are for a time attack only, and null where they are not known. */ cls: CarClass | null; mode: Mode | null };
+
+function driven(kind: RaceKind, { car, setup, mode }: Racer): Pick<Row, "cls" | "mode"> {
+  const ride = kind === "time" ? readRide(car, setup) : null;
+  return { cls: ride && classOf(ride), mode: kind === "time" ? mode ?? null : null };
+}
 
 /** Who is where while driving. With room for four: the first, and those around you. `order` is that of the referee of a pack race, who sees every car many times a second. What the players report themselves is seconds older, so no distances stand beside it. */
 export function listRows({ kind, racers: told }: RaceView, own: number, most: 4 | 8, order: readonly number[] | null = null): (Row & { place: number })[] {
@@ -59,19 +65,20 @@ export function listRows({ kind, racers: told }: RaceView, own: number, most: 4 
     const metres = Math.round(progress - mine.progress);
     return grid === own ? "" : `${metres < 0 ? "" : "+"}${metres} m`;
   };
-  const rows = racers.map((racer, i) => ({ grid: racer.grid, place: i + 1, name: racer.name, detail: detail(racer), you: racer.grid === own }));
+  const rows = racers.map((racer, i) => ({ grid: racer.grid, place: i + 1, name: racer.name, detail: detail(racer), you: racer.grid === own, ...driven(kind, racer) }));
   if (rows.length <= most) return rows;
   const from = Math.max(1, Math.min(at - 1, rows.length - (most - 1)));
   return [rows[0], ...rows.slice(from, from + most - 1)];
 }
 
 export function resultRows({ kind, route, racers }: RaceView, own: number | null): (Row & { place: number | null })[] {
-  return racers.map(({ grid, name, outcome, time, points, progress }, i) => {
+  return racers.map((racer, i) => {
+    const { grid, name, outcome, time, points, progress } = racer;
     const out = outcome === "out" || (outcome === "late" && (kind === "time" || (kind === "pack" && racers.length === 1)));
     const detail = out ? "Did not finish"
       : kind === "drift" ? `${formatPoints(points)}${outcome === "late" ? " (did not finish)" : ""}`
       : time !== null ? formatTime(time) : toGo(finishOf(route) - progress);
-    return { grid, place: out ? null : i + 1, name, detail, you: grid === own };
+    return { grid, place: out ? null : i + 1, name, detail, you: grid === own, ...driven(kind, racer) };
   });
 }
 

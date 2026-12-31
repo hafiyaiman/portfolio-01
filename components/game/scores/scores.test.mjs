@@ -9,8 +9,8 @@ process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
 
 const { ownKey } = await import('../multiplayer/connection.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
-const { fetchList, followSolo, hearRoomScore, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
-const { useScoreStore } = await import('./useScoreStore.ts');
+const { fetchList, followSolo, hearRoomScore, listKey, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
+const { boardOf, useScoreStore } = await import('./useScoreStore.ts');
 
 const s15 = { car: 's15', setup: 'drift' }, s70 = { car: 's70', setup: 'stock' };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -270,4 +270,63 @@ test('a list of one class is asked for, and another answer is not taken for it',
   assert.equal('cls' in asked.at(-1), false);
   server({ list: { global: lists, shown: true, road: 'dry' } });
   assert.equal(await fetchList(null, 'half', undefined, 'dry', 'B'), null);
+});
+
+const knowing = ({ cls, road }) => ({ global: { ...lists, time: { rows: [{ place: 1, name: cls ?? 'Open', number: 1, car: 's15', result: 1 }], own: null, of: 1 } }, shown: true, road, classes: true, ...(cls && { cls }) });
+const leader = () => state().lists?.global.time.rows[0].name;
+test('the leaderboard of a class is asked for, and a server without classes is remembered', async () => {
+  server({ list: knowing });
+  await loadScores(null, 'half', undefined, 'dry', 'B');
+  assert.deepEqual([asked[0].cls, leader(), state().classes], ['B', 'B', true]);
+  await showMe(false);
+  assert.deepEqual(asked.filter(({ t }) => t === 'list').map(({ cls }) => cls), ['B', 'B'], 'hiding keeps the class');
+  server({ list: { global: lists, shown: true, road: 'dry' } });
+  await loadScores(null, 'half', undefined, 'dry', 'B');
+  assert.deepEqual([state().lists, state().classes], [null, false], 'the open list is not that of class B');
+  await loadScores(null, 'half');
+  assert.deepEqual([!!state().lists, state().classes, state().status], [true, false, 'ready']);
+});
+
+test('a late answer does not take the place of a newer one, and is never shown under another heading', async () => {
+  const answers = [];
+  server({ list: message => new Promise(done => { answers.push(() => done(knowing(message))); }) });
+  const shown = cls => boardOf(state(), listKey(null, 'full', undefined, 'dry', cls));
+  const isAsked = async count => { while (answers.length < count) await new Promise(done => setTimeout(done, 20)); };
+  const first = loadScores(null, 'full', undefined, 'dry', 'S');
+  await isAsked(1);
+  const second = loadScores(null, 'full', undefined, 'dry', 'A');
+  await isAsked(2);
+  answers[1](); await second;
+  answers[0](); await first;
+  assert.equal(leader(), 'A');
+  assert.equal(shown('A').lists.global.time.rows[0].name, 'A');
+  assert.deepEqual(shown('B'), { status: 'loading', lists: null }, 'chosen, and not asked for yet');
+});
+
+test('turning quickly asks only for the list it stops at, and slow turning stays within the limit of the server', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 600_000 });
+  server({ list: knowing });
+  const turn = cls => { loadScores(null, 'full', undefined, 'dry', cls); };
+  turn('S');
+  assert.equal(asked.length, 1, 'the first at once');
+  for (const cls of ['A', 'B', 'C']) { t.mock.timers.tick(100); await settle(); turn(cls); }
+  t.mock.timers.tick(300); await settle();
+  assert.deepEqual(asked.map(({ cls }) => cls), ['S', 'C']);
+  t.mock.timers.tick(60_000);
+  const from = asked.length;
+  for (let ms = 0; ms < 60_000; ms += 500) { turn(ms % 1000 ? 'A' : 'B'); t.mock.timers.tick(500); await settle(); }
+  assert.ok(asked.length - from > 30 && asked.length - from <= 50, `${asked.length - from} in a minute`);
+  t.mock.timers.tick(5000); await settle();
+  assert.equal(asked.at(-1).cls, 'A', 'the last one is asked for in any case');
+});
+
+test('after a run alone the list of its class is asked for, unless the best there stands', async () => {
+  const within = improved => ({ ...counted, inClass: { cls: 'S', global: { place: 1, best: 500_000, improved }, room: null } });
+  for (const improved of [true, false]) {
+    server({ start: { run: 'abcdefghjkmn' }, finish: within(improved), list: knowing });
+    followSolo({ kind: 'time', route: 'half', road: 'dry', farthest: 9000, time: 500_000, points: 0 }, s15, 'Ali');
+    for (let i = 0; i < 6; i++) await settle();
+    assert.deepEqual(asked.filter(({ t }) => t === 'list').map(({ cls, car }) => [cls, car]), improved ? [['S', undefined]] : []);
+    assert.equal(state().around?.inClass?.rows[0].name, improved ? 'S' : undefined);
+  }
 });

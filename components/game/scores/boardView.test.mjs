@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardEmpty, boardMessage, boardView, gapText, standingText } from './boardView.ts';
+import { boardEmpty, boardMessage, boardView, firstClass, gapText, rowWords, standingText } from './boardView.ts';
 
 const row = (place, you) => ({ place, name: `P${place}`, number: place, car: 's15', result: 480_000 + place * 1000, ...(you && { you: true }) });
 const list = (of, own) => { const rows = Array.from({ length: Math.min(50, of) }, (_, i) => row(i + 1, i + 1 === own)); return { rows, own: own > 50 ? row(own, true) : null, of, ...(own > 50 && { near: [own - 2, own - 1, own, own + 1, own + 2].filter(p => p <= of).map(p => row(p, p === own)) }) }; };
@@ -71,4 +71,27 @@ test('an empty wet list asks for a wet race', () => {
   assert.equal(wet({ kind: 'drift' }), 'No wet points yet. Finish a wet drift race to be the first.');
   assert.equal(wet({ place: 'room' }), 'No wet times yet in this room. Finish a wet race to be the first.');
   assert.equal(wet({ car: 'myvi' }), 'No wet times in the Myvi yet. Set the first one.');
+});
+
+test('an empty list of a class says which car it needs', () => {
+  const none = more => boardEmpty(now({ cls: 'C', lists: { global: { time: empty, drift: empty }, room: { time: empty, drift: empty }, shown: true }, ...more }));
+  assert.equal(none(), 'No times in class C yet. Finish a time attack in a class C car to be the first.');
+  assert.equal(none({ place: 'room' }), 'No times in class C yet in this room. Finish a time attack in a class C car to be the first.');
+  assert.equal(none({ road: 'wet' }), 'No wet times in class C yet. Finish a wet race in a class C car to be the first.');
+});
+
+test('a row says class, setup and mode where they are known, and nothing else', () => {
+  assert.deepEqual(rowWords({ ...row(1), car: 'myvi', setup: 'modded', mode: 'sport' }), { cls: 'B', setup: 'Modded', mode: 'Sport' });
+  assert.deepEqual(rowWords(row(1)), { cls: null, setup: '', mode: '' });
+  assert.deepEqual(rowWords({ ...row(1), mode: 'pro' }), { cls: null, setup: '', mode: 'Pro' });
+});
+
+test('the leaderboard opens on the class of the race just driven, else on that of the Race screen', () => {
+  const driven = { kind: 'time', phase: 'finished', cls: 'B' }, at = more => firstClass({ race: driven, own: 0, chosen: 'C', fromRace: false, ...more });
+  assert.equal(at(), 'B');
+  assert.equal(at({ race: { ...driven, cls: undefined } }), null, 'it was open to all');
+  for (const more of [{ race: null }, { race: { ...driven, kind: 'drift' } }, { race: { ...driven, phase: 'racing' } }, { own: null }]) assert.equal(at(more), 'C', JSON.stringify(more));
+  assert.equal(at({ fromRace: true }), 'C', 'just chosen on the Race screen');
+  assert.equal(at({ fromRace: true, chosen: null }), 'B', 'the Race screen always begins on Open');
+  assert.equal(at({ race: null, chosen: null }), null);
 });

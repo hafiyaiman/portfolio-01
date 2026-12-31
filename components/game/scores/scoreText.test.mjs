@@ -70,3 +70,27 @@ test('otherwise the line of before is shown', () => {
     { news: slower, inCar: null },
   ]) assert.equal(standing(more), null, JSON.stringify(more));
 });
+
+const inB = (global, room = null) => ({ cls: 'B', global, room });
+test('the place in the class comes first', () => {
+  const said = (inClass, global, room = null, more) => scoreLine({ counted: true, global, room, inClass, ...more }, 'time');
+  assert.equal(said(inB(at(3, 500_000)), at(41, 500_000)), 'Class B: 3rd. Global: 41st.');
+  assert.equal(said(inB(at(3, 500_000), at(1, 500_000)), at(41, 500_000), at(2, 500_000)), 'Class B: 3rd. Global: 41st. Room: 2nd.');
+  assert.equal(said(inB(at(3, 500_000, false)), at(41, 500_000, false)), 'Your best in class B is still 08:20.0, 3rd. Global: 41st.');
+  assert.equal(said(inB(at(3, 500_000)), at(12, 470_000, false)), 'Class B: 3rd. Global: still 12th, with 07:50.0.', 'faster before in a car of another class');
+  assert.equal(said(inB(null, at(1, 500_000)), null, at(2, 470_000, false), { missed: true }), 'Class B: 1st in this room. Room: 2nd. The global leaderboard did not answer.');
+  assert.equal(said(inB(null), null), 'You are hidden from the global leaderboard.');
+});
+
+const classNews = (improved, global = { place: 41, best: 541_200, improved: true }) => ({ counted: true, global, room: null, inClass: inB({ place: 7, best: 541_200, improved }) });
+test('a run alone stands on the list of its class', () => {
+  const inClass = { rows: [placed(6, 536_800, { name: 'Farah' }), placed(7, 541_200, mine), placed(8, 544_000)], own: null, of: 23 };
+  const all = { rows: [placed(41, 541_200, mine)], own: null, of: 90 };
+  const { heading, place, rows, line } = standing({ news: classNews(true), inClass, all });
+  assert.deepEqual([heading, place, rows.map(row => row.place), line], ['Class B', '7th of 23', [6, 7, 8], 'Class B: 7th. Global: 41st. Next to beat: Farah, 4.4 s ahead.']);
+  const first = standing({ news: classNews(true), inClass: { rows: [placed(1, 541_200, mine)], own: null, of: 1 } });
+  assert.match(first.line, /Nobody in class B is faster\.$/);
+  assert.equal(standing({ news: classNews(true, { place: 2, best: 1, improved: false }), inClass }).heading, 'Class B', 'the best of all cars may be of another class');
+  assert.equal(standing({ news: classNews(true), all }).heading, null, 'without the list of the class');
+  assert.equal(standing({ news: classNews(false), inClass: { ...inClass, rows: [placed(7, 500_000, mine)] } }), null, 'the line says it');
+});

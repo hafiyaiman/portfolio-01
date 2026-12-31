@@ -27,8 +27,11 @@ export function scoreLine(news: News, kind: ScoredKind): string | null {
   if (news === "sending") return "Checking your place on the leaderboard.";
   if (news === "unanswered") return "The server has not answered yet. Look at the leaderboard later.";
   if (typeof news === "string" || !news.counted) return `Not on the leaderboard: ${WHY_NOT[typeof news === "string" ? news : news.why]}`;
-  const { global, room } = news, parts: string[] = [];
-  if (global) parts.push(global.improved ? `Global: ${ordinal(global.place)}.` : `Your best is still ${inWords(kind, global.best)}, ${ordinal(global.place)}.`);
+  const { global, room, inClass } = news, within = inClass?.global, parts: string[] = [];
+  if (within) parts.push(within.improved ? `Class ${inClass.cls}: ${ordinal(within.place)}.` : `Your best in class ${inClass.cls} is still ${inWords(kind, within.best)}, ${ordinal(within.place)}.`);
+  else if (inClass?.room) parts.push(`Class ${inClass.cls}: ${ordinal(inClass.room.place)} in this room.`);
+  // The best of all cars may be from another class, and then it is not this run that stands there.
+  if (global) parts.push(global.improved || (within && !within.improved) ? `Global: ${ordinal(global.place)}.` : within ? `Global: still ${ordinal(global.place)}, with ${inWords(kind, global.best)}.` : `Your best is still ${inWords(kind, global.best)}, ${ordinal(global.place)}.`);
   if (room) parts.push(`Room: ${ordinal(room.place)}.`);
   if (news.missed) parts.push("The global leaderboard did not answer.");
   return parts.join(" ") || "You are hidden from the global leaderboard.";
@@ -61,16 +64,18 @@ export type Standings = {
 };
 
 /** Where a run alone stands among the others. Null when only `scoreLine` can be said, as with an older server. */
-export function resultStanding({ news, kind, car, result, all, inCar }: { news: News; kind: ScoredKind; car: CarId; result: number; all: ScoreList | null; inCar: ScoreList | null }): Standings | null {
+export function resultStanding({ news, kind, car, result, all, inCar, inClass }: { news: News; kind: ScoredKind; car: CarId; result: number; all: ScoreList | null; inCar: ScoreList | null; inClass?: ScoreList }): Standings | null {
   if (!news || typeof news === "string" || !news.counted || !news.global || news.room) return null;
-  const { improved } = news.global, list = improved ? all : inCar, rows = list ? everyRow(list) : [], at = rows.findIndex(({ you }) => you), mine = rows[at];
+  const cls = inClass && news.inClass?.cls, { improved } = news.global, list = cls ? inClass : improved ? all : inCar, rows = list ? everyRow(list) : [], at = rows.findIndex(({ you }) => you), mine = rows[at];
   if (!mine || list?.of === undefined) return null;
   const place = `${ordinal(mine.place)} of ${list.of}`, name = CARS[car].short;
-  if (mine.result !== result) return improved ? null : { heading: null, place: null, rows: [], line: `Your best in the ${name} is still ${inWords(kind, mine.result)}, ${place}.` };
-  const above = rows[at - 1];
+  if (mine.result !== result) return cls || improved ? null : { heading: null, place: null, rows: [], line: `Your best in the ${name} is still ${inWords(kind, mine.result)}, ${place}.` };
+  const above = rows[at - 1], most = `Nobody${cls ? ` in class ${cls}` : ""} ${kind === "time" ? "is faster" : "has more points"}.`;
+  const next = mine.place === 1 ? most : above ? `Next to beat: ${showName(above, rows)}, ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} ahead.` : "";
   return {
-    heading: improved ? null : `In the ${name}`, place,
+    heading: cls ? `Class ${cls}` : improved ? null : `In the ${name}`, place,
     rows: rows.filter(row => Math.abs(row.place - mine.place) <= 1),
-    line: mine.place === 1 ? (kind === "time" ? "Nobody is faster." : "Nobody has more points.") : above ? `Next to beat: ${showName(above, rows)}, ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} ahead.` : "",
+    // The list is that of the class, so the place among all cars needs words.
+    line: cls ? `${scoreLine(news, kind)} ${next}`.trim() : next,
   };
 }
