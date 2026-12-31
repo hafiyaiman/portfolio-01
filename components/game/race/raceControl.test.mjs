@@ -15,8 +15,8 @@ globalThis.history = { state: null, replaceState() {} };
 process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
 
 const { useGameStore } = await import('../stores/useGameStore.ts');
-const { useGarageStore } = await import('../garage/useGarageStore.ts');
-const { DEFAULT_BUILD } = await import('../garage/catalog.ts');
+const { loadGarageBuild, useGarageStore } = await import('../garage/useGarageStore.ts');
+const { DEFAULT_BUILD, PAINTS } = await import('../garage/catalog.ts');
 const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts');
 const { readBests } = await import('./bests.ts');
 const { RaceRun } = await import('./raceRun.ts');
@@ -60,6 +60,7 @@ function inRoom(t, first = null) {
   stored.clear();
   useGameStore.setState({ paused: false });
   useGarageStore.setState({ build: DEFAULT_BUILD, open: false });
+  useRaceStore.setState({ notice: null });
   joinRoom('abcdefghjkmn');
   latest().welcome(first);
   t.after(leaveRoom);
@@ -467,7 +468,7 @@ test('the offer turns through the class and round, and stays when others answer'
   inClassRoom(t, 'myvi', 'stock');
   invite({ cls: 'B' });
   const rides = ridesIn('B'), first = state().offer, seen = [];
-  for (const _ of rides) { seen.push(state().offer); turnOffer(1); }
+  while (seen.length < rides.length) { seen.push(state().offer); turnOffer(1); }
   assert.deepEqual(state().offer, first);
   assert.deepEqual(new Set(seen.map(ride => JSON.stringify(ride))), new Set(rides.map(ride => JSON.stringify(ride))));
   turnOffer(-1);
@@ -518,26 +519,27 @@ test('a yes that came too late: the old car is back, with all its setups, and it
   assert.equal(driven().car, 's15', 'still open');
   latest().say({ t: 'race', race: race('countdown', [racer(0, 0), racer(1, 1)], { cls: 'S' }) });
   assert.deepEqual([driven(), useGarageStore.getState().build.setups], [{ car: 's70', setup: 'modded' }, setups]);
-  assert.equal(useRoomStore.getState().news, 'The race began without you.');
+  assert.equal(state().notice, 'The race began without you.');
+  assert.notEqual(useRoomStore.getState().news, state().notice, 'it would be read out twice');
 });
 
-test('a race called off before the answer arrived gives the car back without a word', t => {
+test('a race called off before the answer arrived gives the car back and says so', t => {
   inClassRoom(t, 'myvi', 'stock');
   invite({ cls: 'B' });
   control.answerRace(true);
   latest().say({ t: 'race', race: null });
   assert.equal(driven().setup, 'stock');
-  assert.notEqual(useRoomStore.getState().news, 'The race began without you.');
+  assert.equal(state().notice, 'The race was called off. Your car is back.');
 });
 
-test('asked again after a lost connection, a no gives the first car back', t => {
+test('asked again after a lost connection, the first car is back and is offered from', t => {
   inClassRoom(t, 'myvi', 'stock');
   invite({ cls: 'B' });
   control.answerRace(true);
   latest().onclose({ code: 1006 });
   t.mock.timers.tick(1500);
   latest().welcome(race('joining', [racer(0, 0)], { cls: 'B' }), knows);
-  assert.deepEqual([state().answered, driven().setup], [false, 'modded']);
+  assert.deepEqual([state().answered, driven().setup, state().offer, state().notice], [false, 'stock', { car: 'myvi', setup: 'modded' }, null]);
   control.answerRace(false);
   assert.equal(driven().setup, 'stock');
 });
@@ -556,4 +558,128 @@ test('alone every class can be raced, without a server', t => {
   assert.equal(control.startRace('time', 'full', 'dry', 'B'), 'needs-class');
   assert.equal(control.startFitted('time', 'full', 'dry', 'B'), 'started');
   assert.deepEqual([state().race.cls, driven()], ['B', { car: 'myvi', setup: 'modded' }]);
+});
+
+/** What a reload would find. */
+const reloaded = () => { const now = useGarageStore.getState(); loadGarageBuild(); const { build } = useGarageStore.getState(); useGarageStore.setState(now, true); return build; };
+/** Own S70 Modded with an S15 saved as Drift, joining class S. */
+function lentS15(t) {
+  inClassRoom(t, 's70', 'modded');
+  useGarageStore.getState().save({ ...useGarageStore.getState().build, setups: { ...useGarageStore.getState().build.setups, s15: 'drift' } });
+  const own = useGarageStore.getState().build;
+  invite({ cls: 'S' });
+  control.answerRace(true);
+  assert.deepEqual(driven(), { car: 's15', setup: 'modded' });
+  return own;
+}
+const inIt = { car: 's15', setup: 'modded' };
+const tell = (phase, racers, more) => latest().say({ t: 'race', race: race(phase, racers, { cls: 'S', ...more }) });
+function reconnect(t, first) {
+  latest().onclose({ code: 1006 });
+  t.mock.timers.tick(1500);
+  latest().welcome(first, knows);
+}
+
+test('a reload finds the own car until the race has begun, then the one it began in', t => {
+  const own = lentS15(t);
+  assert.deepEqual(reloaded(), own, 'before the room has answered');
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  assert.deepEqual(reloaded(), own, 'waiting');
+  tell('countdown', [racer(0, 0), racer(1, 2, inIt)]);
+  assert.deepEqual([reloaded().car, reloaded().setups.s15, driven()], ['s15', 'modded', inIt]);
+});
+
+test('paint and plate changed while waiting are stored with the own car, and stay when it is back', t => {
+  const own = lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  const more = { paint: PAINTS[3].color, plate: 'GTG 7', parts: { ...own.parts, spoiler: 1 } };
+  useGarageStore.getState().save({ ...useGarageStore.getState().build, ...more });
+  assert.deepEqual(reloaded(), { ...own, ...more });
+  control.leaveRace();
+  assert.deepEqual(useGarageStore.getState().build, { ...own, ...more });
+});
+
+test('full or blocked storage changes nothing about it', t => {
+  const { setItem } = localStorage;
+  const own = lentS15(t);
+  localStorage.setItem = () => { throw new Error('full'); };
+  t.after(() => { localStorage.setItem = setItem; });
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  control.leaveRace();
+  assert.deepEqual([useGarageStore.getState().build, reloaded()], [own, own]);
+});
+
+test('a car chosen in another tab meanwhile is not written over when the own one comes back', t => {
+  const own = lentS15(t);
+  stored.set('genting-s15-build-v1', JSON.stringify({ ...own, car: 'civic' }));
+  control.answerRace(false);
+  assert.deepEqual([driven().car, reloaded().car], ['s70', 'civic']);
+});
+
+test('a confirmed place that is lost gives the car back: begun, over, or asked again', t => {
+  for (const [phase, notice] of [['countdown', 'The race began without you.'], ['racing', 'The race began without you.'], ['finished', 'The race began without you.'], ['joining', null]]) {
+    const own = lentS15(t);
+    tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+    reconnect(t, race(phase, [racer(0, 0), ...(phase === 'joining' ? [] : [racer(1, null, { ...inIt, outcome: 'out' })])], { cls: 'S' }));
+    assert.deepEqual([useGarageStore.getState().build, state().notice], [own, notice], phase);
+    leaveRoom();
+    t.mock.timers.reset();
+  }
+});
+
+test('a held place keeps the car over a lost connection', t => {
+  lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  reconnect(t, race('countdown', [racer(0, 0), racer(1, 2, inIt)], { cls: 'S' }));
+  assert.deepEqual([driven(), state().notice, reloaded().car], [inIt, null, 's15']);
+});
+
+test('whoever leaves while waiting has the own car back, and nothing is said, then or later', t => {
+  const own = lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  control.leaveRace();
+  assert.deepEqual([useGarageStore.getState().build, state().notice], [own, null]);
+  tell('countdown', [racer(0, 0)]);
+  assert.equal(state().notice, null);
+  leaveRoom();
+  t.mock.timers.reset();
+  const again = lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  leaveRoom();
+  assert.deepEqual([useGarageStore.getState().build, state().notice], [again, null], 'left the room');
+});
+
+test('a race called off after the place was confirmed gives the car back, and speaks only of a car that changed', t => {
+  const own = lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  latest().say({ t: 'race', race: null });
+  assert.deepEqual([useGarageStore.getState().build, state().notice], [own, 'The race was called off. Your car is back.']);
+  useRaceStore.setState({ notice: null });
+  invite({ cls: 'A' }, 8);
+  control.answerRace(true);
+  latest().say({ t: 'race', race: null });
+  assert.deepEqual([useGarageStore.getState().build, state().notice], [own, null]);
+});
+
+test('another car fitted before the room answered stays, and the lent setup does not', t => {
+  const own = lentS15(t);
+  useGarageStore.getState().save({ ...useGarageStore.getState().build, car: 'saga' });
+  tell('countdown', [racer(0, 0)]);
+  assert.deepEqual(useGarageStore.getState().build, { ...own, car: 'saga' });
+  assert.deepEqual(reloaded(), { ...own, car: 'saga' });
+});
+
+test('joining again in another car gives back the first one with both setups', t => {
+  const own = lentS15(t);
+  reconnect(t, race('joining', [racer(0, 0)], { cls: 'S' }));
+  control.answerRace(true, { car: 'civic', setup: 'modded' });
+  assert.deepEqual(driven(), { car: 'civic', setup: 'modded' });
+  control.answerRace(false);
+  assert.deepEqual(useGarageStore.getState().build, own);
+});
+
+test('a finished race in a welcome does not change the car', t => {
+  inClassRoom(t, 'myvi', 'stock');
+  reconnect(t, race('finished', [racer(0, 2, { ...inIt, outcome: 'finished', time: 500_000 })], { cls: 'S' }));
+  assert.deepEqual([driven(), state().notice], [{ car: 'myvi', setup: 'stock' }, null]);
 });

@@ -83,6 +83,8 @@
   /* Under the clock, above the dial. */
   .missed { top: 56px; max-width: 176px; }
   .missed p { font-size: 13px; line-height: 1.2; }
+  /* Outside a race the emotes stand there. Under the place name instead, like the toll. */
+  .notice { top: 64px; left: 20px; translate: none; max-width: 170px; text-align: start; }
   /* Between the map and the dial, and above the line with the map's source. */
   .result { top: 10px; translate: -50%; max-height: calc(100% - 30px); width: min(412px, 100% - 464px); padding: 14px 16px 12px; }
   .result h2 { font-size: 20px; }

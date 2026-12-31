@@ -1,10 +1,10 @@
 import { classOf, nearestRide, readRide, rideOf, sameRide, type CarClass, type Ride } from "../garage/carClass.ts";
 import { carOf } from "../garage/cars.ts";
-import type { Build } from "../garage/catalog.ts";
 import { fitCar, fitRide } from "../garage/fitCar.ts";
+import { giveBack, keepLent, lendRide } from "../garage/lendCar.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { localStatus, net, sendRace, serverClock } from "../multiplayer/connection.ts";
-import type { RaceKind, Road } from "../multiplayer/raceMessages.ts";
+import type { RaceKind, RaceView, Road } from "../multiplayer/raceMessages.ts";
 import { finishOf, START_METRES, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { knowsClasses, useRoomStore } from "../multiplayer/useRoomStore.ts";
@@ -13,7 +13,7 @@ import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts"
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest, readBests } from "./bests.ts";
 import { isScored, type RaceRun } from "./raceRun.ts";
-import { canStart, isRacing, isSolo, offerIn, ownRacer, rideInto, useRaceStore } from "./useRaceStore.ts";
+import { canStart, isRacing, isSolo, offerIn, ownRacer, rideFixed, rideInto, useRaceStore } from "./useRaceStore.ts";
 
 const REPORT_EVERY_MS = 2000;
 const SOLO_COUNTDOWN_MS = 3000;
@@ -105,33 +105,32 @@ export function switchToS15() {
   fitCar("s15");
 }
 
-/** A yes that the room has not confirmed: it may come too late. */
-let entering: { id: number; before: Build; fitted: Ride } | null = null;
+/** The race this player has said yes to, or has started, and that has not begun. `placed`: the room has confirmed it. */
+let entering: { id: number; placed: boolean } | null = null;
 
-/** The car from before the yes, unless the player has fitted another one meanwhile. */
-function putBack() {
-  if (!entering) return;
-  const { before, fitted } = entering, garage = useGarageStore.getState;
+/** The race goes on without this player, or not at all. When they are asked again, the question says enough. */
+function missed(race: RaceView | null) {
+  const { id } = entering!;
   entering = null;
-  if (!sameRide(rideOf(garage().build), fitted)) return;
-  fitRide(rideOf(before));
-  // The car that was lent keeps its own setup too.
-  garage().save({ ...garage().build, setups: before.setups });
+  const changed = giveBack();
+  // The room itself is gone, and says so.
+  if (useRoomStore.getState().status !== "joined") return;
+  if (race?.id === id) {
+    if (race.phase !== "joining") set({ notice: "The race began without you." });
+  } else if (changed) set({ notice: `${race ? "That race is over." : "The race was called off."} Your car is back.` });
 }
 
 useRaceStore.subscribe((now, was) => {
   const { race, own } = now;
   if (race === was.race) return;
-  if (race && !isSolo(race) && own !== null && (was.own === null || was.race?.id !== race.id)) {
-    entering = null;
-    const me = ownRacer(now), entered = readRide(me?.car, me?.setup);
+  const same = race?.id === entering?.id;
+  if (race && !isSolo(race) && own !== null && rideFixed(now)) {
+    const me = ownRacer(now), entered = readRide(me?.car, me?.setup), begun = race.phase !== "joining";
+    entering = begun ? null : { id: race.id, placed: true };
     // Changed while the message was on its way: the race counts for the car that was entered.
-    if (entered) fitRide(entered);
-  } else if (entering && !(race?.id === entering.id && race.phase === "joining")) {
-    const missed = race?.id === entering.id;
-    putBack();
-    if (missed) useRoomStore.setState({ news: "The race began without you." });
-  }
+    if (entered && (was.own === null || was.race?.id !== race.id) && !sameRide(entered, rideOf(useGarageStore.getState().build))) lendRide(entered);
+    if (begun) keepLent();
+  } else if (entering && !(same && race!.phase === "joining" && !entering.placed && now.answered)) missed(race);
 });
 
 /** Joins in the ride that is offered, or in this one. */
@@ -143,14 +142,15 @@ export function answerRace(join: boolean, wanted?: Ride) {
     useGameStore.getState().keepRun();
     // The server says nothing about a car that does not fit, so none is sent.
     const ride = nearestRide(wanted ?? offerIn(get()), race.cls ?? null);
-    entering = { id: race.id, before: entering?.id === race.id ? entering.before : useGarageStore.getState().build, fitted: ride };
-    fitRide(ride);
+    entering = { id: race.id, placed: false };
+    lendRide(ride);
     sendRace({ t: "race-answer", id: race.id, join, ...told(race.kind, ride) });
   } else {
-    putBack();
+    entering = null;
+    giveBack();
     sendRace({ t: "race-answer", id: race.id, join });
   }
-  set({ answered: true, offer: null });
+  set({ answered: true, offer: null, notice: null });
 }
 
 export function leaveRace() {
@@ -161,6 +161,8 @@ export function leaveRace() {
     set({ race: null, own: null, resultOpen: false });
   } else {
     if (get().own !== null) sendRace({ t: "race-leave", id: race.id });
+    entering = null;
+    giveBack();
     set({ own: null, answered: true, resultOpen: false });
   }
 }

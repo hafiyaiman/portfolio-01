@@ -19,6 +19,8 @@ export type RaceState = {
   answered: boolean;
   /** The car and setup this player would join in, while they are asked. */
   offer: Ride | null;
+  /** Shown on the road for a moment. */
+  notice: string | null;
   resultOpen: boolean;
   newBest: boolean;
   /** The best before the race that is over, in the same car. */
@@ -35,7 +37,7 @@ function savedRoute(): RouteId {
     return "full";
   }
 }
-export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, offer: null, resultOpen: false, newBest: false, before: null, route: savedRoute() }));
+export const useRaceStore = create<RaceState>(() => ({ race: null, own: null, answered: false, offer: null, notice: null, resultOpen: false, newBest: false, before: null, route: savedRoute() }));
 
 export function chooseRoute(route: RouteId) {
   useRaceStore.setState({ route });

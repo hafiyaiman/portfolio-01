@@ -36,3 +36,14 @@ test('a key the player chose before there were packs stays theirs, and the pack 
   assert.deepEqual([merged.horn, merged.recover, merged.usePack], ['KeyG', 'KeyT', 'KeyY']);
   assert.equal(new Set(Object.values(merged)).size, Object.keys(DEFAULT_KEY_BINDINGS).length);
 });
+
+test('J, K and N answer races: none is given out, and whoever drives with one keeps it', () => {
+  const { usePack, ...before } = DEFAULT_KEY_BINDINGS;
+  // Every other letter is taken, so that the pack would come to K.
+  const taken = mergeBindings({ ...before, horn: usePack, recover: 'KeyT', lookBack: 'KeyY', highBeam: 'KeyU', radioNext: 'KeyI', radioPrev: 'KeyO', toggleCamera: 'KeyP' });
+  assert.equal(taken.usePack, 'KeyL');
+  for (const code of ['KeyJ', 'KeyK', 'KeyN']) {
+    const merged = mergeBindings({ ...DEFAULT_KEY_BINDINGS, horn: code });
+    assert.deepEqual([merged.horn, actionForCode(merged, code)], [code, 'horn']);
+  }
+});

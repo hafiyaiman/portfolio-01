@@ -127,6 +127,24 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
   </>;
 }
 
+const NOTICE_MS = 5000;
+/** Why the race goes on without this player, for a moment. The region stands first, so that the words are read out. */
+function Notice() {
+  const notice = useRaceStore(state => state.notice), covered = useGameStore(state => state.loading), [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice || covered) return;
+    const show = setTimeout(() => setShown(notice), 100), end = setTimeout(() => useRaceStore.setState({ notice: null }), NOTICE_MS);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(end);
+      setShown(null);
+      // Pause or the next race takes its place. Afterwards it would be read out once more.
+      if (useGameStore.getState().paused || viewOf(useRaceStore.getState())) useRaceStore.setState({ notice: null });
+    };
+  }, [notice, covered]);
+  return <div className={`${styles.missed} ${styles.notice}`} role="status" data-missed={shown !== null || undefined}>{shown && <p>{shown}</p>}</div>;
+}
+
 /** Pauses, because the Race screen is a menu. */
 function changeRace({ kind, route, road, cls }: RaceView) {
   control.closeResult();
@@ -225,6 +243,7 @@ export function RaceHud() {
   const news = view === "asking" ? asked() : view === "result" ? `${resultTitle(race!, own!, newBest)}${score && scored !== "sending" ? `. ${standing?.line || score}` : ""}${funny(race!) ? `. ${funny(race!)}` : ""}` : "";
   return <>
     <p className="sr-only" role="status">{news}</p>
+    {view === null && <Notice />}
     {view === "asking" && <Popup race={race!} />}
     {view === "waiting" && <Waiting race={race!} />}
     {view === "racing" && <Racing race={race!} own={own!} />}
