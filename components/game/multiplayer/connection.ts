@@ -12,6 +12,7 @@ import {
   cleanName, CLOSE, decodeState, encodeState, isRoomCode, newId, newRoomCode, parseServerMessage, PROTOCOL,
   type CarState, type ClientMessage, type Player, type ServerMessage, type Status,
 } from "./protocol.ts";
+import { decodeTandem, type TandemMessage } from "../tandem/tandemMessages.ts";
 import type { RaceRequest } from "./raceMessages.ts";
 import { newPose, RemoteTrack, type Pose } from "./remoteTrack.ts";
 import { isKey } from "./scoreMessages.ts";
@@ -31,6 +32,9 @@ export const net = {
   open: (url: string): WebSocket => new WebSocket(url),
   now: () => performance.now(),
 };
+
+/** Set by tandem/tandemControl.ts, which reads the same packets as everyone. */
+export const packets: { tandem?: (message: TandemMessage) => void; sent?: (state: CarState) => void; heard?: (state: CarState) => void } = {};
 
 const NAME_KEY = "genting_drift_name", TOKEN_KEY = "genting_drift_token", PLAYER_KEY = "genting_drift_player";
 const RETRY_MS = [1000, 2000, 4000, 8000];
@@ -181,6 +185,14 @@ export function sendState(state: CarState) {
   // Any other status is sent only once, so it always goes.
   if (state.status === "driving" && socket.bufferedAmount > MOST_WAITING) return;
   socket.send(encodeState(state, packet));
+  // As the others read it: rounded.
+  const read = packets.sent && decodeState(packet);
+  if (read) packets.sent!(read);
+}
+
+/** Passed on by the server to everyone else in the room. */
+export function sendBytes(data: ArrayBuffer) {
+  if (socket?.readyState === 1 && get().status === "joined") socket.send(data);
 }
 
 /** Sends a car that stands still, since no frame will. A driving one is sent by StateSender. */
@@ -336,7 +348,13 @@ function connect() {
       return;
     }
     const state = decodeState(data);
-    if (state) remotes.get(state.slot)?.track.push(state);
+    if (state) {
+      remotes.get(state.slot)?.track.push(state);
+      packets.heard?.(state);
+      return;
+    }
+    const word = decodeTandem(data);
+    if (word) packets.tandem?.(word);
   };
   opened.onclose = ({ code: reason }) => {
     if (REFUSED[reason]) end(REFUSED[reason]);

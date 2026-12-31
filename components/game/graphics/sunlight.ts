@@ -37,11 +37,12 @@ export const sunlight = {
 };
 const wanted = new Vector3(), marked = SUN_DIRECTION.clone();
 
-/** `now` moves the light all the way at once, as after a choice. */
-export function turnSun(sun: SunState | null, now: boolean) {
+/** `share` below 1 only lets the light glide towards its place, as after a choice, and 1 moves it there in steps. `now` puts it there at once. */
+export function turnSun(sun: SunState | null, now: boolean, share = 1) {
   const { direction, glow } = sunlight;
   sunDirection(sun, wanted);
-  if (now || wanted.angleTo(direction) > STEP * RAD) direction.copy(wanted);
+  if (now || (share === 1 && wanted.angleTo(direction) > STEP * RAD)) direction.copy(wanted);
+  else if (share < 1) direction.lerp(wanted, share).normalize();
   if (!sun || sun.night > 0.5) glow.copy(SUN_DIRECTION);
   else towards(sun.azimuth, sun.height, glow);
   sunlight.shine = sun ? Math.abs(1 - 2 * sun.night) : 1;

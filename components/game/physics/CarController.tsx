@@ -51,6 +51,8 @@ import { CarOrbitCamera } from "../camera/CarOrbitCamera";
 import type { Vehicle } from "./vehicle";
 import { TireSmoke } from "../effects/TireSmoke";
 import { SkidMarks } from "../effects/SkidMarks";
+import { inTandem } from "../tandem/tandemControl";
+import { stepTandem } from "../tandem/tandemPhysics";
 
 type Props = {
   /** `distance` is where the car appears on the route from Sempah. Leave it out for other maps. */
@@ -365,6 +367,7 @@ export function CarController({ route }: Props) {
     else if (tracker && !waiting && drive.direction === 1 && !drive.braking && !isHandbrake && v.grounded >= 3)
       pushCar(rb, new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation())), { turbo, speed: v.forwardSpeed, limit: safeSpeed(tracker.distance - CLIMB_LENGTH, v.surface), dt });
     if (tracker) bumpCar(rb, car, spinning, dt);
+    stepTandem(rb, spec.mass, v.grounded, dt);
     if (waiting) startLine.step(rb);
     else {
       startLine.release();
@@ -381,9 +384,9 @@ export function CarController({ route }: Props) {
       v.forwardSpeed,
     );
     state.duration = score.active ? state.duration + dt : 0;
-    // The score of free driving waits while a race is on.
+    // The score of free driving waits while a race or a tandem is on.
     if (activeRun.current) activeRun.current.slide(score.points, v.speed * dt);
-    else state.score += score.points;
+    else if (!inTandem()) state.score += score.points;
     const mapPosition = rb.translation();
     const mapRotation = rb.rotation();
     telemetry.current?.write({

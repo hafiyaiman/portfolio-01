@@ -70,12 +70,16 @@ export type Air = { haze: Color; zenith: Color; density: number; clarity: number
   horizon: Color; cloud: Color; land: Color;
   /** How far clouds close the sky, 0 to 1. */
   cover: number;
+  /** The haze as it looks with the sun behind one, and against the sun. `haze` lies between them, for pictures that have one haze only. */
+  away: Color; toward: Color;
+  /** How strongly the shadows of single clouds show on the land, 0 to 1. */
+  shade: number;
 };
-/** How far night has come and how warm the light is, both 0 to 1. */
-export type Daylight = { night: number; dusk: number };
+/** How far night has come and how warm the light is, both 0 to 1. `dawn` is 1 in the first half of the day, when low light is cool instead. */
+export type Daylight = { night: number; dusk: number; dawn?: number };
 
 export function createAir(): Air {
-  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color(), wisps: 1, horizon: new Color(SKY.horizon), cloud: new Color(1, 1, 1), land: new Color(1, 1, 1), cover: 0 };
+  return { haze: new Color(), zenith: new Color(), density: 0, clarity: 0, sea: 0, sun: 0, fill: 0, sunColor: new Color(), wisps: 1, horizon: new Color(SKY.horizon), cloud: new Color(1, 1, 1), land: new Color(1, 1, 1), cover: 0, away: new Color(), toward: new Color(), shade: 0 };
 }
 
 const hazeSempah = new Color(SKY.hazeSempah), hazeLow = new Color(SKY.hazeLow), hazeHigh = new Color(SKY.hazeHigh);
@@ -104,25 +108,37 @@ export function airAt(altitude: number, viewDistance: number, out: Air, skies: S
   out.land.setRGB(1, 1, 1);
   out.cover = skies ? MathUtils.smoothstep(skies.cloud, 0.3, 1) : 0;
   const kabus = skies?.mist ?? null;
-  if (kabus !== null) addKabus(out, kabus, thinnest, mist);
+  if (kabus !== null) addKabus(out, kabus, thinnest, mist, 1 - (skies?.fine ?? 0));
   if (skies?.haze) addHaze(out, skies.haze, thinnest);
   if (skies && (out.cover || skies.rain || skies.storm)) addClouds(out, skies, thinnest);
   // Clouds and rain catch the lamps of the resort as kabus does, only less.
   if (daylight && (daylight.night || daylight.dusk)) addNight(out, daylight, Math.max(MathUtils.smoothstep(kabus ?? 0, 0, 1), 0.5 * out.cover, 0.6 * (skies?.haze ?? 0)), out.cover, skies?.storm ?? 0);
+  addDirections(out, daylight, Math.max(MathUtils.smoothstep(kabus ?? 0, 0, 1), skies?.haze ?? 0));
+  // Loose clouds only: a closed sky has no single shadows, and kabus lets none through.
+  out.shade = (1 - out.cover) * (0.45 + 0.55 * MathUtils.smoothstep(skies?.cloud ?? 0, 0, 0.5)) * (1 - MathUtils.smoothstep(kabus ?? 0, 0.2, 0.8)) * (1 - (daylight?.night ?? 0)) * (1 - (skies?.haze ?? 0));
   return out;
 }
 
-function addKabus(out: Air, kabus: number, thinnest: number, mist: number) {
-  const thick = MathUtils.smoothstep(kabus, 0, 1);
+const sunnyHaze = new Color("#eadfc4"), duskToward = new Color("#ffa65e"), duskAway = new Color("#8d93ac"), dawnToward = new Color("#c9c4c0"), dawnAway = new Color("#8598ab"), moonToward = new Color("#2b3850");
+
+/** Air shines towards a low sun and stays blue behind one's back. Clouds and kabus spread that light evenly. */
+function addDirections(out: Air, daylight: Daylight | null, thick: number) {
+  const { night, dusk, dawn = 0 } = daylight ?? { night: 0, dusk: 0 }, open = (1 - 0.75 * thick) * (1 - 0.8 * out.cover), low = dusk * open * (1 - night);
+  out.away.copy(out.haze).lerp(dawn ? dawnAway : duskAway, 0.72 * low);
+  out.toward.copy(out.haze).lerp(sunnyHaze, 0.35 * open * (1 - dusk) * (1 - night)).lerp(dawn ? dawnToward : duskToward, 0.85 * low).lerp(moonToward, 0.5 * night * open);
+}
+
+function addKabus(out: Air, kabus: number, thinnest: number, mist: number, share: number) {
+  const thick = MathUtils.smoothstep(kabus, 0, 1) * share;
   // A dry day opens up the mountain that is misty otherwise.
-  out.density = Math.max(thinnest, Math.min(KABUS, Math.hypot(thinnest, MathUtils.lerp(0.35 * mist, KABUS, thick))));
+  out.density = MathUtils.lerp(out.density, Math.max(thinnest, Math.min(KABUS, Math.hypot(thinnest, MathUtils.lerp(0.35 * mist, KABUS, MathUtils.smoothstep(kabus, 0, 1))))), share);
   out.haze.lerp(kabusHaze, 0.8 * thick);
   out.zenith.lerp(out.haze, 0.95 * thick);
   out.clarity *= 1 - 0.7 * thick;
   out.sun *= 1 - 0.8 * thick;
   out.fill *= 1 + 0.12 * thick;
   // They bring the kabus close to the car, where even fog shows least.
-  out.wisps = 0.3 + 0.8 * MathUtils.smoothstep(kabus, 0, 0.6);
+  out.wisps = MathUtils.lerp(out.wisps, 0.3 + 0.8 * MathUtils.smoothstep(kabus, 0, 0.6), share);
 }
 
 /** Lightning in the clouds lights the air and the land for a moment, by less than a third of the day. */
@@ -170,21 +186,23 @@ function addClouds(out: Air, { rain, storm }: Skies, thinnest: number) {
   out.density = Math.max(out.density, Math.max(thinnest, RAIN * rain ** 0.8));
 }
 
-const duskHaze = new Color("#e9a97c"), duskZenith = new Color("#5f6896"), duskSun = new Color("#ff9450"), duskCloud = new Color(1, 0.7, 0.6), duskLand = new Color(0.8, 0.6, 0.58);
+const duskHaze = new Color("#efb07a"), duskZenith = new Color("#5f6896"), duskSun = new Color("#ff9d4c"), duskCloud = new Color(1, 0.77, 0.6), duskLand = new Color(0.8, 0.6, 0.58);
 // Kabus at night is lit from below by the lamps of the resort.
 const nightHaze = new Color("#1b2536"), nightKabus = new Color("#323b48"), nightZenith = new Color("#070b16"), moonlight = new Color("#a9c1ee"), nightCloud = new Color(0.035, 0.045, 0.07), nightLand = new Color(0.03, 0.045, 0.07);
 const nightAir = new Color();
+// Before the sun is up, wet mountain air is blue grey and takes most of its strength.
+const dawnHaze = new Color("#93a8bc"), dawnHorizon = new Color("#c3c8cb"), dawnZenith = new Color("#5f7a97"), dawnSun = new Color("#ffdcbc"), dawnCloud = new Color(0.72, 0.76, 0.84), dawnLand = new Color(0.55, 0.62, 0.72);
 
-function addNight(out: Air, { night, dusk }: Daylight, thick: number, cover: number, storm: number) {
-  const warm = dusk * (1 - 0.6 * thick) * (1 - 0.6 * cover);
-  out.haze.lerp(duskHaze, 0.6 * warm);
-  out.horizon.lerp(duskHaze, 0.8 * warm);
-  out.zenith.lerp(duskZenith, 0.6 * warm);
-  out.sunColor.lerp(duskSun, 0.85 * dusk);
-  out.cloud.lerp(duskCloud, warm);
-  out.land.lerp(duskLand, warm);
-  out.sun *= 1 - 0.3 * dusk;
-  out.fill *= 1 - 0.25 * dusk;
+function addNight(out: Air, { night, dusk, dawn = 0 }: Daylight, thick: number, cover: number, storm: number) {
+  const warm = dusk * (1 - 0.6 * thick) * (1 - 0.6 * cover), cool = dawn * dusk * (1 - 0.35 * cover);
+  out.haze.lerp(dawn ? dawnHaze : duskHaze, dawn ? 0.8 * cool : 0.6 * warm);
+  out.horizon.lerp(dawn ? dawnHorizon : duskHaze, dawn ? 0.75 * cool : 0.8 * warm);
+  out.zenith.lerp(dawn ? dawnZenith : duskZenith, 0.6 * (dawn ? cool : warm));
+  out.sunColor.lerp(dawn ? dawnSun : duskSun, (dawn ? 0.7 : 0.85) * dusk);
+  out.cloud.lerp(dawn ? dawnCloud : duskCloud, dawn ? cool : warm);
+  out.land.lerp(dawn ? dawnLand : duskLand, dawn ? cool : warm);
+  out.sun *= 1 - (dawn ? 0.62 : 0.06) * dusk;
+  out.fill *= 1 - (dawn ? 0.4 : 0.36) * dusk;
   nightAir.copy(nightHaze).lerp(nightKabus, thick);
   out.haze.lerp(nightAir, night);
   out.horizon.lerp(nightAir, night);

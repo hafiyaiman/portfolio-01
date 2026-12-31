@@ -8,14 +8,15 @@ export function shownAt(shown: boolean, distance: number, viewDistance: number):
   return distance < Math.min(viewDistance, SMALLEST) * (shown ? 0.9 : 0.85);
 }
 
-const WIDTH = 1.7, LENGTH = 4.4, HEIGHT = 1.5, CAMERA = 3, LEAVE = 0.3;
+const WIDTH = 1.7, LENGTH = 4.4, HEIGHT = 1.5, CAMERA = 3, CAMERA_PARTNER = 2.2, LEAVE = 0.3;
 const offset = new Vector3(), turn = new Quaternion();
 
-/** Whether a car is drawn see-through: it overlaps the local car, or sits in the camera. A solid one bumps into the local car, so touching it is no overlap. */
-export function ghosted(was: boolean, car: Vector3, own: Vector3, ownTurn: Quaternion, camera: Vector3, solid = false): boolean {
+/** Whether a car is drawn see-through: it overlaps the local car, or sits in the camera. A solid one bumps into the local car, so touching it is no overlap.
+ * The partner of a tandem run belongs at the door, so it may also come nearer to the camera. */
+export function ghosted(was: boolean, car: Vector3, own: Vector3, ownTurn: Quaternion, camera: Vector3, solid = false, partner = false): boolean {
   const spare = was ? LEAVE : 0;
-  if (car.distanceTo(camera) < CAMERA + spare) return true;
-  if (solid) return false;
+  if (car.distanceTo(camera) < (partner ? CAMERA_PARTNER : CAMERA) + spare) return true;
+  if (solid || partner) return false;
   offset.copy(car).sub(own).applyQuaternion(turn.copy(ownTurn).invert());
   return Math.abs(offset.x) < WIDTH + spare && Math.abs(offset.y) < HEIGHT && Math.abs(offset.z) < LENGTH + spare;
 }

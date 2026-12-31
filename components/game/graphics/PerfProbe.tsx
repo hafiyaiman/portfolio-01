@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useBeforePhysicsStep } from "@react-three/rapier";
+import { floorLevel } from "../environment/parkingFloors";
+import { roofSurface } from "../environment/roofStrip";
 import { roadSurfaceHeightAt } from "../environment/track";
 import { carBody } from "../physics/carBody";
 import { PHYSICS_DT } from "../physics/driftMath";
@@ -31,8 +33,8 @@ type PerfApi = {
   record: (seconds: number) => Promise<RecordResult>;
   /** Puts the car on the road at a distance, facing away from Sempah, or towards it when `way` is -1. */
   teleport: (distance: number, way?: 1 | -1) => void;
-  /** Puts the car anywhere on asphalt, such as the car park at the Papan Suhu, looking along a compass bearing in degrees. */
-  park: (x: number, z: number, bearing: number) => void;
+  /** Puts the car anywhere on asphalt, such as the car park at the Papan Suhu, looking along a compass bearing in degrees. With `roof` it stands on the deck of the roof car park, or on that floor below it. */
+  park: (x: number, z: number, bearing: number, roof?: boolean | number) => void;
   /** Stops time at an hour in Malaysia, 0 to 24, with this much kabus at the top, 0 to 1. */
   pretend: (hour: number, kabus: number, choice?: WeatherChoice) => void;
   /** Moves the car along the centreline at a speed in m/s and records it. A negative speed
@@ -142,11 +144,11 @@ function ActiveProbe() {
         placeCar(distance, 0, way, true);
         recenterCamera();
       },
-      park: (x, z, bearing) => {
+      park: (x, z, bearing, roof) => {
         const body = carBody.current;
         if (!body || gliding.current) throw new Error("The car is not free.");
         const half = (-bearing * Math.PI / 180 + Math.PI) / 2;
-        body.setTranslation({ x, y: roadSurfaceHeightAt(x, z) + carBody.cgHeight + 0.25, z }, true);
+        body.setTranslation({ x, y: (typeof roof === "number" ? floorLevel(roof, x, z) : roof ? roofSurface(x, z) : roadSurfaceHeightAt(x, z)) + carBody.cgHeight + 0.25, z }, true);
         body.setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) }, true);
         body.setLinvel({ x: 0, y: 0, z: 0 }, true);
         body.setAngvel({ x: 0, y: 0, z: 0 }, true);

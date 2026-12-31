@@ -1,6 +1,7 @@
 "use client";
 
 import { leaveHunt } from "./hunt/huntControl";
+import { leaveTandem } from "./tandem/tandemControl";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -123,7 +124,7 @@ export function GentingDriftGame() {
       useGameStore.setState({ paused: true });
       openScreen("friends");
     }
-    return () => { leaveHunt(); disconnect(); };
+    return () => { leaveHunt(); leaveTandem(); disconnect(); };
   }, []);
   useEffect(followWeather, []);
   // The mountain downloads while the player chooses.

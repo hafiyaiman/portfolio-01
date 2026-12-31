@@ -22,7 +22,7 @@ test('every setting has its place, and only one', () => {
   assert.deepEqual([...SETTINGS_PAGES], ['Driving', 'Graphics', 'Sound', 'Controls']);
   const pages = build();
   assert.deepEqual(Object.fromEntries(SETTINGS_PAGES.map(page => [page, labels(pages[page].rows)])), {
-    Driving: ['Handling', 'Transmission', 'Camera', 'Time', 'Weather'],
+    Driving: ['Handling', 'Transmission', 'Camera', 'Conditions', 'Time', 'Weather'],
     Graphics: ['Quality', 'Frame limit', 'Show FPS'],
     Sound: ['Sound', 'Volume', 'Radio', 'Radio volume'],
     Controls: ['Keyboard', 'Controller', 'D-pad steering', 'Vibration', 'Adaptive triggers'],

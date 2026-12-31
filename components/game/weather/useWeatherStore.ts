@@ -27,6 +27,7 @@ export const useWeatherStore = create<{
   forced: { time: TimeChoice; choice: WeatherChoice } | null;
   setTime: (time: TimeChoice) => void;
   setChoice: (choice: WeatherChoice) => void;
+  setBoth: (time: TimeChoice, choice: WeatherChoice) => void;
 }>(set => ({
   time: "real",
   choice: "real",
@@ -36,6 +37,7 @@ export const useWeatherStore = create<{
   forced: null,
   setTime: time => { set({ time }); keep(); },
   setChoice: choice => { set({ choice }); keep(); },
+  setBoth: (time, choice) => { set({ time, choice }); keep(); },
 }));
 
 /** Always both: weather that was kept without a time comes from an older game. */

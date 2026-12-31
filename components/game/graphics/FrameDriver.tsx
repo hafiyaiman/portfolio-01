@@ -1,7 +1,7 @@
 "use client";
 
 import { isHunting } from "../hunt/huntControl";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
@@ -10,10 +10,12 @@ import { AdaptiveResolution, AutoQuality, FrameClock, FrameLimiter, limitOnPhone
 import { isPlain } from "./plainShading";
 import { PRESETS, resolveQuality, type Level } from "./quality";
 import { Rehearsal } from "./rehearsal";
-import { useGraphicsStore } from "./useGraphicsStore";
+import { chosenOf, holdPicture, isPreparing, useGraphicsStore } from "./useGraphicsStore";
 
 // Every change reallocates the drawing buffers.
 const DPR_INTERVAL_MS = 500;
+/** Whoever turns the settings through several levels wants only the last one built. */
+const CHOICE_MS = 300;
 // Outlives the canvas: after a Workshop visit everything is cached, so the car is
 // back before there is an idle moment to measure the display again.
 const refresh = new RefreshEstimate();
@@ -26,7 +28,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
   const settings = useGraphicsStore((state) => state.settings);
   const renderScale = useGraphicsStore((state) => state.renderScale);
   const maxScale = useGraphicsStore((state) => resolveQuality(state.settings, state.autoLevel).resolutionScale);
-  const slowPhone = useGraphicsStore((state) => isPlain(resolveQuality(state.settings, state.autoLevel))) && window.matchMedia("(pointer: coarse)").matches;
+  const slowPhone = useGraphicsStore((state) => isPlain(state.shown.quality)) && window.matchMedia("(pointer: coarse)").matches;
   const { preset, adaptiveResolution } = settings, frameLimit = limitOnPhone(settings.frameLimit, slowPhone);
 
   const limiter = useRef<FrameLimiter | null>(null);
@@ -60,6 +62,26 @@ export function FrameDriver({ driving }: { driving: boolean }) {
     useGraphicsStore.getState().setRenderScale(maxScale);
   }, [preset, frameLimit, adaptiveResolution, maxScale]);
 
+  const loading = useGameStore(state => state.loading), preparing = useGraphicsStore(isPreparing), autoLevel = useGraphicsStore(state => state.autoLevel);
+  // Behind the loading picture a change may come at once.
+  useLayoutEffect(() => {
+    if (loading) return;
+    holdPicture(true);
+    return () => holdPicture(false);
+  }, [loading]);
+
+  // What the player chose is built beside the present picture, in the drive and in the pause.
+  useEffect(() => {
+    if (!preparing) return;
+    const { quality, auto: byAuto } = chosenOf(useGraphicsStore.getState()), rehearsal = new Rehearsal(quality, byAuto), start = performance.now() + CHOICE_MS;
+    let request = requestAnimationFrame(function step(now) {
+      const { gl, scene, camera } = get();
+      if (now >= start && rehearsal.step(gl, scene, camera)) useGraphicsStore.getState().showChosen();
+      else request = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(request);
+  }, [preparing, settings, autoLevel, get]);
+
   useEffect(() => {
     if (!driving || frameloop !== "never") return;
     const clock = new FrameClock();
@@ -87,6 +109,8 @@ export function FrameDriver({ driving }: { driving: boolean }) {
       // Loading is slow at every level; judging it would rule out good ones.
       if (frameMs === 0 || !carBody.current || useGameStore.getState().loading) return;
       const store = useGraphicsStore.getState();
+      // These frames say nothing about the level that was chosen.
+      if (isPreparing(store)) { next = null; return; }
       const resolution = adaptive.current;
       const targetMs = targetFrameMs(frameLimit, refresh.ms);
       if (resolution) resolution.targetMs = targetMs;
@@ -100,7 +124,7 @@ export function FrameDriver({ driving }: { driving: boolean }) {
       const level = isHunting() ? null : auto.current?.push(frameMs, resolution?.atMinimum ?? true);
       if (!level || level === store.autoLevel) next = null;
       // Its shaders are built beside the drive first. Drawing with it at once would stop the picture until the last one is there.
-      else if (next?.level !== level) next = { level, rehearsal: new Rehearsal(PRESETS[level]) };
+      else if (next?.level !== level) next = { level, rehearsal: new Rehearsal(PRESETS[level], true) };
       const { gl, scene, camera } = get();
       if (next?.rehearsal.step(gl, scene, camera)) store.setAutoLevel(next.level);
     }

@@ -2,7 +2,7 @@ import { useAudioStore } from "../audio/useAudioStore.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
 import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
-import { useGraphicsStore } from "../graphics/useGraphicsStore.ts";
+import { isPreparing, useGraphicsStore } from "../graphics/useGraphicsStore.ts";
 import { connectDualSenseHID } from "../physics/useGamepad.ts";
 import { stationOf } from "../radio/stations.ts";
 import { radioLine, stepStation, useRadioStore } from "../radio/useRadioStore.ts";
@@ -13,7 +13,7 @@ import { useGameStore, type AssistLevel } from "../stores/useGameStore.ts";
 import { formatKeyCode, useKeyBindings } from "../stores/useKeyBindings.ts";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings.ts";
 import { useWeatherStore } from "../weather/useWeatherStore.ts";
-import { buildGraphicsRows, timeRow, weatherRow } from "./graphicsRows.ts";
+import { buildGraphicsRows, conditionsRow, timeRow, weatherRow } from "./graphicsRows.ts";
 import { inputHints } from "./inputHints.ts";
 import type { MenuRow } from "./RowList";
 
@@ -66,7 +66,7 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
   const k = (id: keyof typeof bind) => formatKeyCode(bind[id]);
   const shiftHelp = pad.connected ? "A or Cross shifts up. B or Circle shifts down. RB or R1 is the handbrake."
     : touch ? "Tap + to shift up and − to shift down." : `${k("shiftUp")} shifts up and ${k("shiftDown")} shifts down.`;
-  const { rows, advanced } = buildGraphicsRows(graphics, graphics);
+  const { rows, advanced } = buildGraphicsRows(graphics, graphics, isPreparing(graphics));
   // Before the first drive there is nothing to unlock yet.
   const locked = audio.status === "locked" && road;
   return {
@@ -76,6 +76,7 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
         ? `${shiftHelp} Lift off in gear for engine braking. Stop and shift down through N to R, then use the gas to reverse.`
         : "The car shifts for you. Hold the brake at a stop to reverse.", () => useTransmissionSettings.setState(state => ({ manual: !state.manual }))),
       turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
+      conditionsRow(weather.time, weather.choice, weather.setBoth),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),
     ] },

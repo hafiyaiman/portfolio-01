@@ -1,6 +1,7 @@
 // The tunnels under First World and SkyAvenue: road, walls and roof with the light of their lamps painted on, because no daylight falls in there, and the concrete round them.
 // The hotels stand on top, and resort.mjs opens their walls where `tunnelPieces` says.
-import { Vector3 } from 'three';
+import { ShapeUtils, Vector2, Vector3 } from 'three';
+import { ROOF_OUTLINE } from '../../components/game/environment/roofDeck.ts';
 import { halfAt, inTunnel, resortFrame, resortPlaces, roadLength, TUNNEL, tunnelAt, tunnelClear, TUNNELS, WORKSHOP_ROADS } from '../../components/game/environment/resortRoads.ts';
 import { roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 
@@ -25,7 +26,7 @@ export const tunnelLamps = () => Object.entries(TUNNELS).flatMap(([name, [from, 
 /** The room that the buildings leave free: upright blocks about 3 m long, each { corners: four places from above, anticlockwise, low, high }. */
 export function tunnelPieces() {
   return [...Object.entries(TUNNELS), ...LEDGES].flatMap(([name, [from, to]]) =>
-    clearancePieces(name, name === 'roofLower' ? from - 4 : from, to, tunnelClear(name) + DECK * 0.8));
+    clearancePieces(name, from, to, tunnelClear(name) + DECK * 0.8));
 }
 
 function clearancePieces(name, from, to, clear) {
@@ -55,10 +56,19 @@ export const openWorkshopRoads = mesh => openBlocks(mesh, roads ??= blocksOf(WOR
   .filter(name => name !== 'roofWest' && name !== 'roofEast')
   .flatMap(name => {
     const [from, to] = TUNNELS[name] ?? [0, 0], length = roadLength(name);
-    return [...clearancePieces(name, 0, from, 4.85), ...clearancePieces(name, Math.max(0, to - 1.75), length, 4.85)];
+    const pieces = [...clearancePieces(name, 0, from, 4.85), ...clearancePieces(name, Math.max(0, to - 1.75), length, 4.85)];
+    // The wall of the car park stands aslant across the end of its lower road, so it is open some metres farther on.
+    if (name === 'roofLower') { const { tx, tz } = resortFrame(name, length), last = pieces.at(-1); pieces.push({ ...last, corners: last.corners.map(([x, z]) => [x + tx * 3, z + tz * 3]) }); }
+    return pieces;
   })));
 /** The same without what stands in upright blocks like those of `tunnelPieces`. */
 export const openPieces = (mesh, pieces) => openBlocks(mesh, blocksOf(pieces));
+/** The roof car park is hollow: its floors stand where the old land lay. Leaves out the ground in the building. */
+export function outsideCarpark({ positions, normals, indices }) {
+  const hollow = ShapeUtils.triangulateShape(ROOF_OUTLINE.map(p => new Vector2(...p)), []).map(face => ({ corners: [...face, face[2]].map(i => ROOF_OUTLINE[i]), low: 440, high: 480 }));
+  const ground = openPieces({ positions: Float32Array.from(positions), normals: Float32Array.from(normals), indices: Uint32Array.from(indices), uvs: new Float32Array(positions.length / 3 * 2), colors: new Float32Array(positions.length) }, hollow);
+  return { positions: ground.positions, normals: ground.normals, indices: ground.indices };
+}
 function blocksOf(pieces) {
   return pieces.map(({ corners, low, high }) => {
     const xs = corners.map(p => p[0]), zs = corners.map(p => p[1]), [mx, mz] = [xs, zs].map(list => list.reduce((a, b) => a + b) / 4);

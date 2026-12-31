@@ -11,7 +11,7 @@ const of = (choice, height = TOP, race = null, weather = live()) => skiesOf(choi
 test('every weather that can be chosen looks as designed', () => {
   const table = {
     clear: [0, 0, 0, 0, 0, null], cloudy: [1, 0, 0, 0, 0, 0.1], kabus: [0.6, 0, 0, 0, 0, 0.9],
-    drizzle: [0.9, 0.3, 0.5, 0, 0, 0.35], heavy: [1, 0.85, 1, 0, 0, 0.45], storm: [1, 1, 1, 1, 0, 0.5], haze: [0.2, 0, 0, 0, 0.85, 0],
+    drizzle: [0.9, 0.3, 0.5, 0, 0, 0.35], sunshower: [0.55, 0.4, 0.85, 0, 0, 0.2], wetkabus: [1, 0.35, 0.85, 0, 0, 0.85], heavy: [1, 0.85, 1, 0, 0, 0.45], storm: [1, 1, 1, 1, 0, 0.5], haze: [0.2, 0, 0, 0, 0.85, 0],
   };
   assert.deepEqual([...WEATHER_CHOICES], ['real', ...Object.keys(table)]);
   for (const [choice, [cloud, rain, wet, storm, haze, mist]] of Object.entries(table)) assert.deepEqual(of(choice), { cloud, rain, wet, storm, haze, mist }, choice);

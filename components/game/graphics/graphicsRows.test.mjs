@@ -38,8 +38,14 @@ function turns(label, chosen) {
 
 test('Time and Weather turn through everything, and say that they are only for you', () => {
   assert.deepEqual(turns('Time', time => ['real', time]), ['Real time', 'Dawn', 'Morning', 'Noon', 'Afternoon', 'Sunset', 'Night']);
-  assert.deepEqual(turns('Weather', weather => [weather]), ['Real Genting', 'Clear', 'Cloudy', 'Kabus', 'Drizzle', 'Heavy rain', 'Thunderstorm', 'Haze']);
+  assert.deepEqual(turns('Weather', weather => [weather]), ['Real Genting', 'Clear', 'Cloudy', 'Kabus', 'Drizzle', 'Rain and sun', 'Rain and kabus', 'Heavy rain', 'Thunderstorm', 'Haze']);
   for (const [weather, time] of [['real', 'real'], ['storm', 'night']]) for (const label of ['Time', 'Weather']) assert.match(setup({}, 'medium', weather, time).row(label).help, /[Oo]nly/);
+});
+
+test('while a level is made ready, what changes the picture says so', () => {
+  const nothing = () => {}, { rows, advanced } = buildGraphicsRows({ settings: DEFAULT_SETTINGS, autoLevel: 'medium' }, { setPreset: nothing, setQuality: nothing, setOption: nothing }, true);
+  assert.deepEqual([...rows, ...advanced].filter(({ help }) => /ready/.test(help)).map(({ label }) => label), ['Quality', 'View distance', 'Vegetation', 'Shadows', 'Reflections', 'Effects']);
+  assert.ok(setup().rows.every(({ help }) => !/ready/.test(help)));
 });
 
 test('Preset names the level Auto is using, but not for a chosen preset', () => {

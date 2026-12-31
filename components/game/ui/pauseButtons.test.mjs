@@ -11,12 +11,12 @@ const { START_POINTS } = await import('../environment/route.ts');
 const { START_ORDER, useGameStore } = await import('../stores/useGameStore.ts');
 const { useRaceStore } = await import('../race/useRaceStore.ts');
 const { startRace } = await import('../race/raceControl.ts');
-const { pauseButtons, restartAt, restartRace, turnStart } = await import('./pauseButtons.ts');
+const { pauseButtons, pauseGroups, restartAt, restartRace, turnStart } = await import('./pauseButtons.ts');
 const { START_NAMES } = await import('./startNames.ts');
 const game = useGameStore.getState;
 
 test('what pause offers', () => {
-  const free = ['resume', 'car', 'race', 'restart', 'recover', 'friends', 'settings', 'home'];
+  const free = ['resume', 'race', 'fun', 'friends', 'recover', 'restart', 'car', 'settings', 'home'];
   for (const [view, solo, buttons] of [
     [null, true, free], [null, false, free], ['result', true, free], ['result', false, free],
     ['racing', true, ['resume', 'restart-race', 'recover', 'leave', 'settings']],
@@ -24,6 +24,21 @@ test('what pause offers', () => {
     ['waiting', false, ['resume', 'recover', 'leave', 'friends', 'settings']],
     ['asking', false, ['join', ...free]],
   ]) assert.deepEqual(pauseButtons({ view, solo }), buttons, `${view} ${solo}`);
+});
+
+test('free drive has its buttons in groups, and no button is lost', () => {
+  const [, ...rest] = pauseButtons({ view: null, solo: true }), groups = pauseGroups(rest, 'Race options');
+  assert.deepEqual(groups.map(({ title }) => title), ['Play something else', 'This drive', null]);
+  assert.deepEqual(groups.flatMap(({ buttons }) => buttons), rest);
+  assert.ok(groups[0].buttons.includes('fun'));
+});
+
+test('in the middle of a race or a mode, Fun Play waits and one title stands over all', () => {
+  for (const now of [{ view: 'racing' }, { view: null, hunted: true }, { view: null, tandem: 'computer' }, { view: null, tandem: 'friend' }]) {
+    const [, ...rest] = pauseButtons({ solo: true, ...now });
+    assert.ok(!rest.includes('fun'));
+    assert.deepEqual(pauseGroups(rest, 'Options'), [{ title: 'Options', buttons: rest }]);
+  }
 });
 
 test('the start points have the names of the route, and go round', () => {

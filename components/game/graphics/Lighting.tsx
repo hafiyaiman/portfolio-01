@@ -37,13 +37,19 @@ import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
 import { Scene } from "../weather/scene";
 import { sunAt } from "../weather/sun";
+import type { TimeChoice } from "../weather/times";
 import type { Skies } from "../weather/skies";
 import { roadInRace, useRaceStore } from "../race/useRaceStore";
 import { flashAt } from "../weather/lightning";
 import { gentingNow, serverNow, skiesNow, useWeatherStore } from "../weather/useWeatherStore";
+import { Splashes } from "../effects/Splashes";
 import { Spray } from "../effects/Spray";
+import { Wake } from "../effects/Wake";
 import { carEnvironment } from "./carEnvironment";
 import { compileAhead } from "./compileAhead";
+import { setAirFog } from "./airFog";
+import { underRoof } from "../environment/roofs";
+import { isLight, pictureNow } from "./picture";
 import {
   addFlash,
   airAt,
@@ -67,6 +73,7 @@ import { Mist } from "./Mist";
 import { daylight, daylightStep, nightUniforms } from "./nightLights";
 import { StreetLamps } from "./StreetLamps";
 import { useRehearsal, type Part } from "./rehearsal";
+import { dropReflectionFilter, reflectionFilter } from "./reflectionFilter";
 import { Rain } from "./Rain";
 import { sunlight, turnSun } from "./sunlight";
 import { thickenAir } from "./thickMist";
@@ -93,14 +100,14 @@ export function Lighting({ anchor, waiting = false }: { anchor?: LightAnchor; wa
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} anchor={anchor} />
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} light={!anchor && isLight({ effects })} anchor={anchor} />
     <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} anchor={anchor} />
     {!anchor && shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
     <Reflections sun={sun} option={reflections} anchor={anchor} waiting={waiting} />
     <Sky uniforms={uniforms} />
     <Rain uniforms={uniforms} effects={effects} />
-    {!anchor && effects !== "low" && <Spray uniforms={uniforms} />}
+    {!anchor && effects !== "low" && <><Spray uniforms={uniforms} /><Splashes uniforms={uniforms} effects={effects} /><Wake uniforms={uniforms} /></>}
     <Suspense fallback={null}>
       <Ridges uniforms={uniforms} viewDistance={viewDistance} />
       <Mist uniforms={uniforms} effects={effects} />
@@ -123,6 +130,8 @@ function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirSt
     sun.intensity = air.sun;
   }
   uniforms.uHaze.value.copy(air.haze);
+  uniforms.uAway.value.copy(air.away);
+  uniforms.uToward.value.copy(air.toward);
   uniforms.uHorizon.value.copy(air.horizon);
   uniforms.uCloud.value.copy(air.cloud);
   uniforms.uLand.value.copy(air.land);
@@ -137,8 +146,8 @@ function applyAir({ background, fog, fill, sun, uniforms }: AirParts, air: AirSt
   uniforms.uShine.value = sunlight.shine * (1 - 0.95 * air.cover);
 }
 
-function setDaylight({ night, dusk }: { night: number; dusk: number }, { rain, storm, haze }: Skies, cover: number) {
-  Object.assign(daylight, { night, dusk, cover, gloom: (rain + storm) / 2, haze, storm });
+function setDaylight({ night, dusk, dawn }: { night: number; dusk: number; dawn: number }, { rain, storm, haze }: Skies, cover: number) {
+  Object.assign(daylight, { night, dusk, dawn, cover, gloom: (rain + storm) / 2, haze, storm });
 }
 
 /** Lightning is the last thing that is added, so that nothing else has to know of it. */
@@ -167,13 +176,39 @@ function showNight(uniforms: SkyUniforms, stars: boolean) {
   uniforms.uStars.value = stars ? Math.max(0, 2 * night - 1) * (1 - uniforms.uKabus.value) * (1 - uniforms.uCover.value) : 0;
 }
 
+/** Seconds in which the sun moves to an hour that was chosen. */
+const HOURS_PASS = 7;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+/** The hour that is shown: after a choice the sun wanders there instead of jumping. */
+class Hour {
+  private from = NaN;
+  private shown = NaN;
+  private since = -Infinity;
+  private choice: TimeChoice | null = null;
+
+  at(choice: TimeChoice, wanted: number, now: number, still: boolean) {
+    if (this.choice !== null && this.choice !== choice && !still) { this.from = this.shown; this.since = now; }
+    this.choice = choice;
+    const share = Math.min(1, (now - this.since) / (1000 * HOURS_PASS));
+    return this.shown = share < 1 ? this.from + (wanted - this.from) * smooth(share) : wanted;
+  }
+
+  moves(now: number) { return now - this.since < 1000 * HOURS_PASS + 1500; }
+}
+
+/** Some stretches of the road have more mist than others, wherever it is low enough for any. */
+const patchy = (x: number, z: number) => 0.55 + 0.45 * Math.sin(x / 210 + 1.6 * Math.sin(z / 330)) * Math.sin(z / 260 + 0.7);
+const lowMist = { mist: null as number | null, rain: 0, wet: 0 };
+
 /** Fog, sky and light follow the car's altitude and the weather. */
-function Air({ sun, uniforms, viewDistance, fine, anchor }: {
+function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
   /** Stars, and rings of drops in puddles. */
   fine: boolean;
+  /** Whether the picture is kept as light, with the richer air that goes with it. */
+  light: boolean;
   anchor?: LightAnchor;
 }) {
   const air = useRef(createAir());
@@ -181,24 +216,27 @@ function Air({ sun, uniforms, viewDistance, fine, anchor }: {
   const fog = useRef<FogExp2>(null);
   const fill = useRef<HemisphereLight>(null);
 
-  const still = useReducedMotion();
-  const scene = useRef<Scene | null>(null), turned = useRef("");
+  const still = useReducedMotion(), settled = useRef(false);
+  const scene = useRef<Scene | null>(null), hour = useRef<Hour | null>(null);
   const time = useWeatherStore(state => (state.forced ?? state).time), choice = useWeatherStore(state => (state.forced ?? state).choice), pretend = useWeatherStore(state => state.pretend);
   const invalidate = useThree(state => state.invalidate);
   // Chosen in the pause menu, where nothing is drawn by itself.
   useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
 
   useFrame((_, seconds) => {
+    const place = anchor ?? carBody.current?.translation(), wall = performance.now();
     const y = anchor?.y ?? carBody.current?.translation().y ?? startFrame(useGameStore.getState().runStart).spawn.y;
-    if (pretend) scene.current = null;
+    if (pretend) scene.current = hour.current = null;
     const race = anchor ? null : roadInRace(useRaceStore.getState());
     // The first answer of the server counts at once too: until then the weather was a guess.
     const known = useWeatherStore.getState().weather !== null;
-    (scene.current ??= new Scene()).follow(height => skiesNow(height, race), performance.now(), `${choice} ${race} ${known}`);
+    (scene.current ??= new Scene()).follow(height => skiesNow(height, race), wall, still || anchor ? `${choice} ${race} ${known}` : `${race} ${known}`, choice);
     // The chosen afternoon keeps the light that it always had.
-    const skies = scene.current.at(y), day = sunAt(gentingNow());
-    turnSun(time === "afternoon" ? null : day, turned.current !== time);
-    turned.current = time;
+    const skies = scene.current.at(y), day = sunAt((hour.current ??= new Hour()).at(time, gentingNow(), wall, still || anchor !== undefined)), moves = hour.current.moves(wall);
+    turnSun(time === "afternoon" ? null : day, !known || pretend !== null || !settled.current, moves ? 1 - Math.exp(-3 * Math.min(seconds, 0.1)) : 1);
+    settled.current = true;
+    // A paused picture is only drawn when asked, and the change should be seen there too.
+    if (moves || scene.current.hurries(wall)) invalidate();
     airAt(y, viewDistance, air.current, skies, day);
     setDaylight(day, skies, air.current.cover);
     gloomAir(air.current, seconds);
@@ -208,6 +246,14 @@ function Air({ sun, uniforms, viewDistance, fine, anchor }: {
     flash(uniforms, air.current, skies.storm, still);
     applyAir({ background: background.current, fog: fog.current, fill: fill.current, sun: sun.current, uniforms }, air.current, viewDistance, thick > 0 ? { ...skies, mist: Math.max(skies.mist ?? 0, thick) } : skies);
     showNight(uniforms, fine);
+    pictureNow.sun = sun.current;
+    pictureNow.noise = uniforms.uNoise.value;
+    pictureNow.rain = skies.rain;
+    pictureNow.still = still;
+    const open = place && underRoof(place.x, place.y, place.z) ? 0 : 1;
+    pictureNow.open += (open - pictureNow.open) * (1 - Math.exp(-5 * Math.min(seconds, 0.1)));
+    Object.assign(lowMist, { mist: (skies.mist ?? 0.12) * (place ? patchy(place.x, place.z) : 1), rain: skies.rain, wet: skies.wet });
+    setAirFog(light, air.current, sunlight.glow, lowMist as Skies, day.dawn * day.dusk, y, seconds);
     setRain(skies, air.current, seconds, fine);
   }, PRIORITY);
 
@@ -471,13 +517,13 @@ function pictureOf(size: number) {
 const heightOf = ({ image }: Texture) => (image as { height: number }).height;
 const SKY_SIZE = 64;
 const fixedSky = pictureOf(SKY_SIZE);
-/** The cars will reflect the fixed sky where there is no live reflection. */
-const rehearseSky: Part = ({ reflections }) => {
+/** Lets the cars reflect a picture of this size for a moment. */
+function pretendReflection(size: number) {
   const { texture } = carEnvironment;
-  if (REFLECTIONS[reflections] || !texture || heightOf(texture) === heightOf(fixedSky)) return () => {};
-  publish(fixedSky);
+  if (!texture || heightOf(texture) === 4 * size) return () => {};
+  publish(size === SKY_SIZE ? fixedSky : pictureOf(size));
   return () => publish(texture);
-};
+}
 
 function Reflections({ sun, option, anchor, waiting }: {
   sun: RefObject<DirectionalLight | null>;
@@ -490,23 +536,27 @@ function Reflections({ sun, option, anchor, waiting }: {
   // A live reflection sees the night by itself.
   const step = useDaylightStep(), settings = REFLECTIONS[option], skyStep = settings ? 0 : step;
   // Another size needs other shaders for the car. So when Auto changes the level during a drive, only the pace follows, and the size at the next load.
-  const auto = useGraphicsStore(state => state.settings.preset === "auto");
-  const [firstSize] = useState(settings?.size ?? SKY_SIZE);
-  const size = settings && (auto ? firstSize : settings.size), everyFrames = settings?.everyFrames ?? 1;
-  useRehearsal(rehearseSky);
+  const auto = useGraphicsStore(state => state.shown.auto);
+  const [kept, keep] = useState({ auto, size: settings?.size ?? SKY_SIZE });
+  // A change by hand, also one to Auto, takes the size of its level.
+  const keptSize = auto && kept.auto ? kept.size : settings?.size ?? SKY_SIZE;
+  if (kept.auto !== auto || kept.size !== keptSize) keep({ auto, size: keptSize });
+  const size = settings && keptSize, everyFrames = settings?.everyFrames ?? 1;
+  const rehearse = useCallback<Part>(({ reflections }, byAuto) => {
+    const next = REFLECTIONS[reflections];
+    // The cars reflect the fixed sky where there is no live reflection.
+    if (!next) return pretendReflection(SKY_SIZE);
+    const nextSize = byAuto && auto ? keptSize : next.size;
+    reflectionFilter(gl, nextSize);
+    return pretendReflection(nextSize);
+  }, [gl, auto, keptSize]);
+  useRehearsal(rehearse);
   const live = useRef<{ reflection: LiveReflection; generator: PMREMGenerator } | null>(null);
 
   useEffect(() => {
     // Also stands in until the first live cube is complete.
     const sky = borrowSky(gl, daylightStep());
-    const generator = size ? new PMREMGenerator(gl) : null;
-    if (generator) {
-      // Otherwise built when the first reflection is complete, in the middle of a drive. Asked for as it is used: for a texture, not for the screen.
-      const target = gl.getRenderTarget();
-      gl.setRenderTarget(sky.target);
-      generator.compileCubemapShader();
-      gl.setRenderTarget(target);
-    }
+    const generator = size ? reflectionFilter(gl, size) : null;
     publish(sky.target.texture);
     const reflection = size ? new LiveReflection(size) : null;
     live.current = reflection && generator && { reflection, generator };
@@ -516,9 +566,11 @@ function Reflections({ sun, option, anchor, waiting }: {
       publish(null);
       reflection?.dispose();
       returnSky(sky);
-      generator?.dispose();
+      if (size) dropReflectionFilter(gl, size);
     };
   }, [gl, size, skyStep, invalidate]);
+  // Also those of a level that was chosen for a moment only.
+  useEffect(() => () => dropReflectionFilter(gl), [gl]);
   useEffect(() => live.current?.reflection.pace(everyFrames), [gl, size, skyStep, everyFrames]);
 
   useFrame(({ scene }) => {

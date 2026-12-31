@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
 import { invalidate, useFrame, useLoader } from "@react-three/fiber";
 import { BufferGeometry, DoubleSide, DynamicDrawUsage, FileLoader, Float32BufferAttribute, Group, InstancedBufferAttribute, InstancedMesh, Mesh, MeshLambertMaterial, ShaderChunk, Vector2, Vector3, type Camera, type MeshStandardMaterial } from "three";
+import { wetUniforms } from "../graphics/wetRoad";
 import { BEACONS_AT, LAMPS_AT, nightUniforms } from "../graphics/nightLights";
 import { BytesLoader } from "./BytesLoader";
 import type { Level, Quality } from "../graphics/quality";
@@ -14,8 +15,8 @@ import { streamAtlas, worldPerfFlag } from "./streamedTexture";
 
 const SCENERY = "/maps/genting/scenery/";
 const MODELS = `${SCENERY}rainforest.glb?v=3`;
-const PLANTS = `${SCENERY}plants.bin?v=22`;
-const CLIMB = `${SCENERY}climb-forest.bin?v=23`;
+const PLANTS = `${SCENERY}plants.bin?v=23`;
+const CLIMB = `${SCENERY}climb-forest.bin?v=24`;
 const TREES = "/maps/genting/blender/forest.json?v=3";
 useLoader.preload(FileLoader, TREES);
 useLoader.preload(BytesLoader, [PLANTS, CLIMB]);
@@ -46,17 +47,19 @@ function readModels(scene: Group): Models {
 /** One material for every plant. Colour, sway and fading come from the instance position, so they cost no draw call. */
 class PlantMaterial extends MeshLambertMaterial {
   readonly time = { value: 0 };
+  /** How much wind there is: a breath on a dry day, and gusts with the rain. */
+  readonly wind = { value: 0.35 };
   /** Metres at which undergrowth and verge plants are gone. */
   readonly reach = { value: new Vector2(1, 1) };
 
   constructor({ name, map, alphaTest }: MeshStandardMaterial) {
     super({ name, map, alphaTest, vertexColors: true, side: DoubleSide });
     this.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { plantTime: this.time, plantReach: this.reach }, nightUniforms);
+      Object.assign(shader.uniforms, { plantTime: this.time, plantWind: this.wind, plantReach: this.reach }, nightUniforms);
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", `#include <common>
           attribute float fadeGroup;
-          uniform float plantTime;
+          uniform float plantTime, plantWind;
           uniform vec2 plantReach;
           varying float vPlantLamp;
           varying float vPlantBeacon;
@@ -71,6 +74,10 @@ class PlantMaterial extends MeshLambertMaterial {
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           float plantPhase = dot(plantSpot, vec2(0.09, 0.07));
           transformed.xz += 0.007 * transformed.y * vec2(sin(plantTime * 1.1 + plantPhase), cos(plantTime * 0.8 + plantPhase * 1.3));
+          // Gusts run over the forest: crowns lean with them, and leaves tremble.
+          float plantGust = plantWind * (0.3 + 0.7 * pow(0.5 + 0.5 * sin(dot(plantSpot, vec2(0.031, 0.023)) - plantTime * 0.9), 2.0));
+          transformed.xz += plantGust * (0.008 * transformed.y * vec2(sin(plantTime * 1.9 + plantPhase * 2.0), cos(plantTime * 1.5 + plantPhase))
+            + 0.014 * smoothstep(0.3, 3.0, transformed.y) * sin(plantTime * vec2(6.1, 5.3) + position.xz * 3.1 + position.y * 2.3 + plantPhase));
           if (fadeGroup > 0.5) {
             float plantEnd = fadeGroup > 1.5 ? plantReach.y : plantReach.x;
             transformed *= 1.0 - smoothstep(0.75 * plantEnd, plantEnd, distance(instanceMatrix[3].xyz, cameraPosition));
@@ -96,7 +103,7 @@ class PlantMaterial extends MeshLambertMaterial {
   }
 
   customProgramCacheKey() {
-    return "rainforest-4";
+    return "rainforest-5";
   }
 }
 
@@ -141,6 +148,7 @@ class ForestRenderer {
 
   /** Returns true when plant positions changed. */
   update(camera: Camera, { vegetation, viewDistance }: Quality, delta: number) {
+    this.material.wind.value = 0.35 + 1.65 * wetUniforms.uRain.value;
     this.material.time.value += Math.min(delta, 0.1);
     const { x, z } = this.eye.setFromMatrixPosition(camera.matrixWorld);
     const tiles = this.tiles.update(x, z, viewDistance);

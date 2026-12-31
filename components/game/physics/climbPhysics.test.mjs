@@ -4,7 +4,12 @@ import { Quaternion, Vector3 } from 'three';
 import { CLIMB_LENGTH, climbFrame, climbLegs, TURNAROUND } from '../environment/climb.ts';
 import { YARD_LINES } from '../environment/resortLines.ts';
 import { BARRIERS, halfAt, HILL_ROADS, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, TUNNEL, tunnelClear, TUNNELS, WORKSHOP_ROADS } from '../environment/resortRoads.ts';
-import { outsideRoof, ROOF_ENTRANCES, roofLevel } from '../environment/roofDeck.ts';
+import { BARRIER, BARRIERS_ON_ROOF, CIRCUIT_HALF, CIRCUIT_LENGTH, CIRCUIT_START, circuitAt, LANE_HALF, outsideCircuitSolids, RUN_UP, TYRE_STACKS, TYRES } from '../environment/circuitLayout.ts';
+import { eastRampLevel, FLOOR_NUMBERS, floorLevel, PARKED, PARKED_HALF, wayOn } from '../environment/parkingFloors.ts';
+import { parkingFloor } from '../environment/parkingModels.ts';
+import { outsideStripSolids, roofSurface } from '../environment/roofStrip.ts';
+import { stripFloor, stripWalls } from '../environment/roofStripModels.ts';
+import { outsideRoof, PARKING_RAMP, ROOF_ENTRANCES, roofLevel } from '../environment/roofDeck.ts';
 import { drivingFrame, routeFrame, START_POINTS } from '../environment/route.ts';
 import { bandAt, drivingOffset, MEDIAN, medianAt, plazaExtra, SPLIT, TOLL } from '../environment/toll.ts';
 import { yardAt } from '../environment/hotelDrive.ts';
@@ -346,10 +351,10 @@ test('the roads beyond the hotel passage are drivable in both directions', () =>
   }
 });
 
-test('all three ways can be driven onto the roof deck and back', () => {
+test('both ways from the road can be driven onto the roof deck and back', () => {
   for (const name of ROOF_ENTRANCES) {
     const length = roadLength(name), { x, z, tx, tz, rx, rz } = resortFrame(name, length);
-    const aside = name === 'roofWest' ? 1.6 : name === 'roofEast' ? 3 : 0;
+    const aside = name === 'roofWest' ? 1.6 : 3;
     const points = onRoad(name, 8, length, aside).map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
     for (let i = 1; i <= 8; i++) {
       const px = x + tx * i + rx * aside, pz = z + tz * i + rz * aside;
@@ -654,5 +659,80 @@ test('at the toll the wall, the islands and the outer rails hold a car, and both
     const result = along(world, path(from, to, direction), 20);
     console.log(direction > 0 ? 'up' : 'down', brief(result));
     assert.ok(result.jolt < 1.6 && result.slowest > 5 && result.upright > 0.9 && result.off < 1.5, brief(result));
+  }
+});
+
+/** Barriers, tyres, the raised strip and the floors below, as RoofCircuit, RaisedStrip and CarParkLevels put them into the world. They stand until the last test. */
+const roofSolids = [];
+function buildRoof() {
+  if (roofSolids.length) return;
+  for (const [items, shape, high] of [[BARRIERS_ON_ROOF, () => R.ColliderDesc.cuboid(BARRIER.long / 2 + 0.03, BARRIER.high / 2 + 0.05, BARRIER.wide / 2), BARRIER.high], [TYRE_STACKS, () => R.ColliderDesc.cylinder(TYRES.high / 2, TYRES.radius), TYRES.high]]) for (const { x, z, tx, tz } of items) {
+    roofSolids.push(suhu.createCollider(shape().setTranslation(x, roofLevel(x, z) + high / 2, z).setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-tz, tx)))));
+  }
+  for (const { x, z, floor, ox, oz } of PARKED) roofSolids.push(suhu.createCollider(R.ColliderDesc.cuboid(PARKED_HALF.x, PARKED_HALF.y, PARKED_HALF.z).setTranslation(x, floorLevel(floor, x, z) + PARKED_HALF.y + 0.08, z).setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(ox, oz)))));
+  for (const [made, friction] of [[stripFloor(), 0.85], [stripWalls(), 0.25], ...FLOOR_NUMBERS.flatMap(floor => { const { drive, solid } = parkingFloor(floor); return [[drive, 0.85], [solid, 0.25]]; })]) {
+    const { array, count } = made.attributes.position;
+    roofSolids.push(suhu.createCollider(R.ColliderDesc.trimesh(array, Uint32Array.from({ length: count }, (_, i) => i)).setFriction(friction)));
+  }
+  suhu.step();
+}
+function putOnRoof(x, z, tx, tz) {
+  const driver = car(suhu, MAIN);
+  driver.body.setTranslation({ x, y: roofSurface(x, z) + S15.cgHeight + 0.25, z }, true);
+  driver.body.setRotation(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(tx, tz)), true);
+  driver.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  return driver;
+}
+
+test('two lines side by side can be driven round the roof circuit, clear of all barriers', () => {
+  buildRoof();
+  for (const side of [-2.8, 2.8]) {
+    const lineAt = s => { const p = circuitAt(s), o = side * (p.half - LANE_HALF) / (CIRCUIT_HALF - LANE_HALF); return new Vector3(p.x + p.rx * o, roofLevel(p.x, p.z), p.z + p.rz * o); };
+    const from = circuitAt(CIRCUIT_START), start = lineAt(CIRCUIT_START), driver = putOnRoof(start.x, start.z, from.tx, from.tz);
+    let s = CIRCUIT_START, room = Infinity, time = 0, upright = 1;
+    while (s < CIRCUIT_START + CIRCUIT_LENGTH && time < 90) {
+      const at = driver.position, gap = d => { const p = lineAt(d); return Math.hypot(p.x - at.x, p.z - at.z); };
+      while (gap(s + 0.3) < gap(s)) s += 0.3;
+      driver.towards(lineAt(s + 4.5), 6);
+      room = Math.min(room, outsideCircuitSolids(at.x, at.z), outsideStripSolids(at.x, at.z)); upright = Math.min(upright, driver.up.y); time += dt;
+    }
+    console.log(`a lap of the roof ${side} m beside the middle: ${time.toFixed(1)} s, ${room.toFixed(2)} m from the nearest barrier`);
+    assert.ok(s >= CIRCUIT_START + CIRCUIT_LENGTH && room > 1.4 && upright > 0.95 && driver.strayedAt === null, JSON.stringify({ s, room, upright, x: driver.position.x, z: driver.position.z }));
+    driver.remove();
+  }
+});
+
+test('the run-up of the roof circuit gives enough speed to throw a car into the first bend', () => {
+  buildRoof();
+  const p = circuitAt(CIRCUIT_START), driver = putOnRoof(p.x, p.z, p.tx, p.tz);
+  let time = 0, s = CIRCUIT_START;
+  while (s < CIRCUIT_START + RUN_UP && time < 20) { const at = driver.position; s = CIRCUIT_START + (at.x - p.x) * p.tx + (at.z - p.z) * p.tz; const aim = circuitAt(CIRCUIT_START).s + (s - CIRCUIT_START) + 14; driver.towards(new Vector3(p.x + p.tx * (aim - CIRCUIT_START), at.y, p.z + p.tz * (aim - CIRCUIT_START)), 60); time += dt; }
+  console.log(`run-up: ${(driver.vehicle.speed * 3.6).toFixed(0)} km/h after ${time.toFixed(1)} s`);
+  assert.ok(driver.vehicle.speed * 3.6 > 65, `${driver.vehicle.speed * 3.6} km/h`);
+  driver.remove();
+});
+
+test('the ramp of the raised strip can be driven up and down', () => {
+  buildRoof();
+  const up = (x, z) => new Vector3(x, roofSurface(x, z), z), line = (...points) => points.slice(1).flatMap(([x, z], i) => { const [a, b] = points[i], n = Math.ceil(Math.hypot(x - a, z - b)); return Array.from({ length: n }, (_, k) => up(a + (x - a) * k / n, b + (z - b) * k / n)); });
+  const west = line([875.7, -1612], [876.5, -1628], [876.5, -1646]);
+  for (const [name, points] of Object.entries({ west })) for (const way of [points, points.toReversed()]) {
+    const result = along(suhu, way, 6);
+    console.log(`${name} ramp: ${brief(result)}`);
+    assert.ok(result.off < 1.5 && result.upright > 0.95 && result.airborne < 0.1, `${name}: ${JSON.stringify(result)}`);
+  }
+});
+
+test('the car park can be driven from the entrance below over every floor to the roof, and back', () => {
+  buildRoof();
+  const line = points => points.slice(1).flatMap(([x, z], i) => { const [a, b] = points[i], n = Math.ceil(Math.hypot(x - a, z - b)); return Array.from({ length: n }, (_, k) => [a + (x - a) * k / n, b + (z - b) * k / n]); });
+  const { foot, top, z: mid } = PARKING_RAMP, ramp = floor => line([[foot, mid], [top, mid]]).map(([x, z]) => new Vector3(x, eastRampLevel(floor, x, z), z));
+  const points = onRoad('roofLower', 20, roadLength('roofLower') - 3).map(p => p.setY(roadSurfaceHeightAt(p.x, p.z)));
+  for (const floor of [...FLOOR_NUMBERS].reverse()) points.push(...line(wayOn(floor)).map(([x, z]) => new Vector3(x, floorLevel(floor, x, z), z)), ...ramp(floor));
+  points.push(...line([[top, mid], [975, mid]]).map(([x, z]) => new Vector3(x, roofLevel(x, z), z)));
+  for (const way of [points, points.toReversed()]) {
+    const result = along(suhu, way, 7, 400);
+    console.log(`car park ${way === points ? 'up' : 'down'}: ${brief(result)}`);
+    assert.ok(result.jolt < 1.6 && result.off < 1.5 && result.upright > 0.95 && result.airborne < 0.1, JSON.stringify(result));
   }
 });

@@ -14,6 +14,7 @@ import { PackSound } from "../packs/PackSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
+import { TandemSound } from "../tandem/TandemSound";
 import { VehicleSound } from "./VehicleSound";
 import { WeatherSound } from "./WeatherSound";
 
@@ -28,6 +29,7 @@ export function GameAudio() {
     let packs: PackSound | undefined;
     const cues = new PackCues();
     let hunted: HuntSound | undefined;
+    let doors: TandemSound | undefined;
     let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
@@ -44,6 +46,7 @@ export function GameAudio() {
       race?.update();
       const now = packNow(), waits = useGameStore.getState().paused || document.hidden, news = cues.next(senses(), now);
       packs?.hear(waits ? [] : news, waits || !inPackRace() ? null : ownWarning(now), now);
+      doors?.update(useGameStore.getState().paused || document.hidden);
       hunted?.update(useGameStore.getState().paused || document.hidden);
       weather?.update(useGameStore.getState().speed, settings.weather);
     };
@@ -58,6 +61,7 @@ export function GameAudio() {
           room = new RoomSound(context, sound.output);
           race = new RaceSound(context, sound.output);
           packs = new PackSound(context, sound.output);
+          doors = new TandemSound(context, sound.output);
           hunted = new HuntSound(context, sound.output);
           weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {

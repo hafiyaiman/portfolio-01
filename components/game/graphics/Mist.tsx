@@ -5,6 +5,7 @@ import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { BufferAttribute, FileLoader, InstancedBufferAttribute, InstancedBufferGeometry, ShaderMaterial } from "three";
 import { WISPS } from "./lightingSettings";
 import type { Quality } from "./quality";
+import { AS_SEEN, pictureUniforms } from "./film";
 import type { SkyUniforms } from "./Sky";
 import { useReducedMotion } from "./useReducedMotion";
 
@@ -46,12 +47,13 @@ uniform vec3 uHaze, uCloud;
 varying vec2 vUv;
 varying vec2 vDrift;
 varying float vStrength;
+${AS_SEEN}
 void main() {
   float edge = max(0.0, 1.0 - dot(vUv, vUv));
   float noise = texture2D(uNoise, vDrift).r * 0.7 + texture2D(uNoise, vDrift * 2.7).g * 0.3;
   float alpha = 0.62 * vStrength * edge * edge * smoothstep(0.18, 0.8, noise + edge * 0.18);
   gl_FragColor = vec4(mix(uHaze, vec3(0.88, 0.92, 0.92) * uCloud, 0.5), alpha);
-  #include <colorspace_fragment>
+  gl_FragColor.rgb = asSeen(gl_FragColor.rgb);
 }
 `;
 
@@ -73,7 +75,7 @@ function createWispMaterial(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX,
     fragmentShader: FRAGMENT,
-    uniforms: { uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uCloud: uniforms.uCloud, uWisps: uniforms.uWisps, uTime: { value: 0 } },
+    uniforms: { ...pictureUniforms, uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uCloud: uniforms.uCloud, uWisps: uniforms.uWisps, uTime: { value: 0 } },
     transparent: true,
     depthWrite: false,
     toneMapped: false,

@@ -10,6 +10,7 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import { keepSeen } from "../graphics/film";
 import { EFFECTS } from "../graphics/lightingSettings";
 import { daylight } from "../graphics/nightLights";
 import { useQuality } from "../graphics/useGraphicsStore";
@@ -237,6 +238,7 @@ export function TireSmoke({
         depthWrite={false}
         opacity={0.45}
         toneMapped={false}
+        onBeforeCompile={keepSeen}
       />
     </instancedMesh>
   );

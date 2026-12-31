@@ -6,7 +6,7 @@ import { allowPlain } from "./plainShading.ts";
 import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
-export const LAMPS = "/maps/genting/scenery/lamps.json?v=9";
+export const LAMPS = "/maps/genting/scenery/lamps.json?v=10";
 /** How many lamps light the road at once, and how far one reaches. */
 export const LIT = 6, REACH = 32;
 /** Metres that the reverse lamps reach. */
@@ -27,7 +27,7 @@ export const nightUniforms = {
 };
 
 /** The light of now. Lighting.tsx writes it every frame. */
-export const daylight = { night: 0, dusk: 0, cover: 0, gloom: 0, haze: 0, storm: 0 };
+export const daylight = { night: 0, dusk: 0, dawn: 0, cover: 0, gloom: 0, haze: 0, storm: 0 };
 /** A number that changes in steps while night falls, clouds gather or the sun moves on, for what is too slow to follow it. */
 export const daylightStep = () => [daylight.night * 8, daylight.dusk * 8, daylight.cover * 5, daylight.gloom * 5, daylight.haze * 5]
   .reduce((sum, part) => sum * 9 + Math.round(part), sunlight.step);

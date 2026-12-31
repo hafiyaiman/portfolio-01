@@ -4,11 +4,12 @@ import { useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Object3D, SpotLight, type Group } from "three";
 import { daylight, nightUniforms } from "../graphics/nightLights";
+import { pictureUniforms } from "../graphics/film";
 import { hunt } from "../hunt/huntControl";
 import { localCar } from "../multiplayer/localCar";
 import { lightsOf } from "../multiplayer/protocol";
 import { useGameStore } from "../stores/useGameStore";
-import { beamOf, reverseGlow } from "./headlights";
+import { beamOf, reverseGlow, shapedBeam } from "./headlights";
 
 const AIM = 20;
 /** Metres from the middle of the car to its reverse lamps. */
@@ -22,7 +23,7 @@ export function VehicleLights({ height, front }: { height: number; front: number
   const beams = useRef<(SpotLight | null)[]>([]);
   const group = useRef<Group>(null);
   useFrame(() => {
-    const now = beamOf(lightsOf(localCar.state), daylight.night);
+    const now = (pictureUniforms.uAsLight.value ? shapedBeam : beamOf)(lightsOf(localCar.state), daylight.night);
     beams.current.forEach((beam, i) => {
       if (!beam) return;
       const side = i ? 1 : -1, x = side * 0.5;

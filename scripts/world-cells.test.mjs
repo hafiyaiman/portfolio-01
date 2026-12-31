@@ -9,13 +9,15 @@ import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
 import { CELL_SIZE, cellDistance, cellKey } from '../components/game/world/cells.ts';
 import { readGround, terraceOfYard } from './climb/ground.mjs';
-import { buildRoads, YELLOW_PAINT } from './climb/road.mjs';
+import { buildRoads, railPosts, YELLOW_PAINT } from './climb/road.mjs';
+import { outsideCarpark } from './climb/tunnels.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 import { buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
 import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
 import { outsideYard, yardLevel } from '../components/game/environment/hotelDrive.ts';
 import { PLAZA, terraceAt } from '../components/game/environment/papanSuhu.ts';
 import { outsideResort, resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
+import { outsideBuilding } from '../components/game/environment/roofDeck.ts';
 import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
 import { TOLL } from '../components/game/environment/toll.ts';
 import { nearestLoopPoint, papanSuhuPlace, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
@@ -91,7 +93,7 @@ test('collision holds every triangle of both roads and their ground', () => {
   for (let i = 0; i < terrain.indices.length; i += 3) if ([0, 1, 2].some(k => terrain.positions[terrain.indices[i + k] * 3 + 1] === bottom)) closing++;
   assert.equal(triangles(all('Col_Pavement')), count('Pavement'));
   assert.equal(triangles(all('Col_Shoulder')), count('Shoulder', 'Wall', 'CollisionGround', 'TunnelRoad'));
-  assert.equal(triangles(all('Col_Terrain')), closing + ground.cells.reduce((sum, c) => sum + c.mesh.indices.length / 3, 0));
+  assert.equal(triangles(all('Col_Terrain')), closing + ground.cells.reduce((sum, c) => sum + outsideCarpark(c.mesh).indices.length / 3, 0));
   assert.equal(triangles(all('Col_Rail')), count('CollisionRail', 'CollisionMedian', 'TunnelRoof') + toll.solid.indices.length / 3);
   assert.equal(triangles(all('Pavement')), triangles(all('Col_Pavement')));
 });
@@ -99,7 +101,7 @@ test('collision holds every triangle of both roads and their ground', () => {
 test('the loop keeps its old terrain except beside its road and near the climb', () => {
   const before = source.find(m => m.node === 'Terrain').positions, heights = new Map();
   const bottom = before.reduce((low, y, i) => i % 3 === 1 ? Math.min(low, y) : low, Infinity);
-  for (let i = 0; i < before.length; i += 3) if (before[i + 1] > bottom) heights.set(`${before[i]},${before[i + 2]}`, before[i + 1]);
+  for (let i = 0; i < before.length; i += 3) if (before[i + 1] > bottom && outsideBuilding(before[i], before[i + 2]) > 0) heights.set(`${before[i]},${before[i + 2]}`, before[i + 1]);
   let same = 0, moved = 0;
   const found = new Set();
   for (const m of all('Terrain_0')) for (let i = 0; i < m.positions.length; i += 3) {
@@ -137,7 +139,21 @@ test('beside the road past Genting Grand the land is dug down to the car park, a
   assert.ok(level > 200 && slope > 2000, `${level}, ${slope}`);
 });
 
-test('the ground has no crack: every edge inside a cell belongs to two triangles', () => {
+/** Whether an edge of the ground runs along the wall of the roof car park, where the land ends. */
+const alongCarpark = (...ends) => ends.every(([x, z]) => Math.abs(outsideBuilding(x, z)) < 0.01);
+/** Beside that wall the cut split some triangles and not their neighbours, so that a corner of the one lies within a side of the other. */
+const byCarpark = (...ends) => ends.every(([x, z]) => outsideBuilding(x, z) < 30);
+/** Whether ground lies at a place, seen from above. */
+function covered(m, x, z) {
+  for (let i = 0; i < m.indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => [m.positions[m.indices[i + k] * 3], m.positions[m.indices[i + k] * 3 + 2]]);
+    const [d, e, f] = [[a, b], [b, c], [c, a]].map(([p, q]) => (q[0] - p[0]) * (z - p[1]) - (q[1] - p[1]) * (x - p[0]));
+    if (d >= 0 && e >= 0 && f >= 0 || d <= 0 && e <= 0 && f <= 0) return true;
+  }
+  return false;
+}
+
+test('the ground has no crack: every edge inside a cell belongs to two triangles, but along the car park', () => {
   for (const { meshes } of cells) for (const detail of [0, 1]) {
     const m = meshes.find(m => m.node === `Terrain_${detail}`), edges = new Map(), at = i => `${m.positions[i * 3]},${m.positions[i * 3 + 2]}`;
     for (let i = 0; i < m.indices.length; i++) {
@@ -146,6 +162,8 @@ test('the ground has no crack: every edge inside a cell belongs to two triangles
     }
     for (const [key, count] of edges) if (count !== 2) {
       const [[ax, az], [bx, bz]] = key.split('|').map(p => p.split(',').map(Number));
+      const long = Math.hypot(bx - ax, bz - az) || 1, beside = side => covered(m, (ax + bx) / 2 - (bz - az) / long * side, (az + bz) / 2 + (bx - ax) / long * side);
+      if (count === 1 && alongCarpark([(ax + bx) / 2, (az + bz) / 2]) || byCarpark([ax, az], [bx, bz]) && (beside(0.01) && beside(-0.01) || alongCarpark([(ax + bx) / 2, (az + bz) / 2]))) continue;
       const onCell = (a, b) => a === b && a % CELL_SIZE === 0, outer = (a, b, sides) => a === b && sides.includes(a);
       assert.ok(count === 1 && (onCell(ax, bx) || onCell(az, bz) || outer(ax, bx, [-948, 2250]) || outer(az, bz, [690, -2430])), `${key} in ${count}`);
     }
@@ -204,11 +222,13 @@ test('geometry is finite and in range, and loads in Three.js under its node name
 });
 
 test('both terrain details share border vertices, and far terrain is lighter', () => {
+  const inside = ([ax, az], [bx, bz]) => !(ax === bx && ax % CELL_SIZE === 0 || az === bz && az % CELL_SIZE === 0);
+  const ofCarpark = ends => inside(...ends) && byCarpark(...ends);
   const border = m => {
     const point = i => `${m.positions[i * 3]},${m.positions[i * 3 + 1]},${m.positions[i * 3 + 2]}`;
     const edges = new Set();
     for (let i = 0; i < m.indices.length; i++) edges.add(`${point(m.indices[i])}>${point(m.indices[i % 3 === 2 ? i - 2 : i + 1])}`);
-    return [...edges].filter(e => !edges.has(e.split('>').reverse().join('>'))).sort();
+    return [...edges].filter(e => !edges.has(e.split('>').reverse().join('>')) && !ofCarpark(e.split('>').map(p => p.split(',').map(Number)).map(([x, , z]) => [x, z]))).sort();
   };
   for (const { meshes } of cells) {
     const [near, far] = [0, 1].map(d => meshes.find(m => m.node === `Terrain_${d}`));
@@ -344,4 +364,17 @@ test('every lamp planned on the dividing wall is in the world', () => {
     const around = [-1, 0, 1].flatMap(i => [-1, 0, 1].flatMap(j => bins.get(`${Math.round(p.x / 4) + i}:${Math.round(p.z / 4) + j}`) ?? []));
     assert.ok(around.some(([x, y, z]) => Math.hypot(x - p.x, z - p.z) < 3 && y - p.y > 7), `no lamp at ${Math.round(d)} m`);
   }
+});
+
+test('no rail crosses the way into the car park below the roof', () => {
+  const end = roadLength('roofLower'), { x, z, tx, tz } = resortFrame('roofLower', end), { positions, indices } = roads.Rail;
+  let beside = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [px, py, pz] = [0, 1, 2].map(axis => [0, 1, 2].reduce((sum, k) => sum + positions[indices[i + k] * 3 + axis] / 3, 0)), along = (px - x) * tx + (pz - z) * tz, across = (pz - z) * tx - (px - x) * tz;
+    if (Math.abs(along) > 6 || Math.abs(py - roadSurfaceHeightAt(x, z)) > 3 || Math.abs(across) > 8) continue;
+    beside++;
+    assert.ok(Math.abs(across) > 2.6, `${px}, ${pz}: ${across.toFixed(1)} m from the middle`);
+  }
+  assert.ok(beside > 0);
+  for (const { p, open } of railPosts()) assert.ok(open || Math.hypot(p.x - x, p.z - z) > 2.6 || Math.abs(p.y - roadSurfaceHeightAt(x, z)) > 3, `a post at ${p.x}, ${p.z}`);
 });

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { BufferAttribute, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Quaternion, ShaderMaterial, Vector3 } from "three";
 import { underRoof } from "../environment/roofs";
+import { AS_SEEN, pictureUniforms } from "../graphics/film";
+import { forPicture } from "../graphics/picture";
 import type { SkyUniforms } from "../graphics/Sky";
 import { useReducedMotion } from "../graphics/useReducedMotion";
 import { wetUniforms } from "../graphics/wetRoad";
@@ -12,7 +14,7 @@ import { localCar } from "../multiplayer/localCar";
 import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
 
-const MOST = 260, SLOWEST = 30 / 3.6, WETTEST = 0.4, FRIENDS = 60;
+const MOST = 340, SLOWEST = 30 / 3.6, WETTEST = 0.4, FRIENDS = 60;
 
 const VERTEX = /* glsl */ `
 attribute vec4 puff;
@@ -40,10 +42,11 @@ uniform vec3 uHaze, uCloud;
 varying vec2 vUv;
 varying vec2 vGrain;
 varying float vAlpha;
+${AS_SEEN}
 void main() {
   float edge = max(0.0, 1.0 - dot(vUv, vUv)), grain = texture2D(uNoise, vGrain).g * 0.6 + texture2D(uNoise, vGrain * 3.1).r * 0.4;
   gl_FragColor = vec4(mix(uHaze, vec3(0.88, 0.92, 0.94) * uCloud, 0.4), vAlpha * edge * smoothstep(0.3, 0.8, grain + edge * 0.2));
-  #include <colorspace_fragment>
+  gl_FragColor.rgb = asSeen(gl_FragColor.rgb);
 }
 `;
 
@@ -70,14 +73,14 @@ class Cloud {
     const speed = Math.hypot(velocity.x, velocity.z), wet = wetUniforms.uWet.value;
     if (speed < SLOWEST || underRoof(position.x, position.y, position.z)) return;
     const strong = Math.min(1, (speed - SLOWEST) / 22) * Math.min(1, (wet - WETTEST) / 0.5 + 0.2);
-    this.due += seconds * (24 + 76 * strong) * share;
+    this.due += seconds * (34 + 116 * strong) * share;
     for (; this.due >= 1; this.due--) {
       const puff = this.puffs[this.next];
       this.next = (this.next + 1) % MOST;
       this.side = -this.side;
       puff.at.set(this.side * 0.72 + (Math.random() - 0.5) * 0.2, -0.28, -1.75 - Math.random() * 0.5).applyQuaternion(rotation).add(position);
       puff.speed.copy(velocity).multiplyScalar(0.62).add({ x: (Math.random() - 0.5) * 1.6, y: 0.4 + Math.random() * 1.7 * (0.4 + strong), z: (Math.random() - 0.5) * 1.6 } as Vector3);
-      Object.assign(puff, { long: 0.55 + Math.random() * 0.4, strength: 0.08 + 0.2 * strong, from: 0.3, to: 1 + 1.7 * strong, turn: Math.random() * 6.28 });
+      Object.assign(puff, { long: 0.55 + Math.random() * 0.4, strength: 0.05 + 0.15 * strong, from: 0.22, to: 1.1 + 2.1 * strong, turn: Math.random() * 6.28 });
       puff.life = puff.long;
     }
   }
@@ -111,7 +114,7 @@ export function Spray({ uniforms }: { uniforms: SkyUniforms }) {
   const geometry = useMemo(() => createGeometry(), []);
   const [material] = useState(() => new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false,
-    uniforms: { uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uCloud: uniforms.uCloud },
+    uniforms: { ...pictureUniforms, uNoise: uniforms.uNoise, uHaze: uniforms.uHaze, uCloud: uniforms.uCloud },
   }));
   const cloud = useRef<Cloud>(null), mesh = useRef<{ visible: boolean }>(null);
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -119,7 +122,7 @@ export function Spray({ uniforms }: { uniforms: SkyUniforms }) {
 
   const three = useThree(state => state.get);
   // Its shader is ready before the first splash.
-  useEffect(() => { const { gl, scene, camera } = three(); gl.compile(new Mesh(geometry, material), camera, scene); }, [geometry, material, three]);
+  useEffect(() => { const { gl, scene, camera } = three(); forPicture(gl, () => gl.compile(new Mesh(geometry, material), camera, scene)); }, [geometry, material, three]);
 
   // After physics and the friends' cars, before the picture.
   useFrame((_, delta) => {

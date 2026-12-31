@@ -6,6 +6,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, FileLoader, Quaterni
 import { daylight, LAMPS, LIT, litLamps, nightUniforms } from "./nightLights";
 import { carBody } from "../physics/carBody";
 import { localCar } from "../multiplayer/localCar";
+import { isIndoors } from "../environment/parkingFloors";
 import { tunnelAt } from "../environment/resortRoads";
 import { addTail, showGlints } from "./wetRoad";
 import { addBeacon, BeaconCast } from "./beaconCast";
@@ -14,6 +15,7 @@ import { isPolice } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { fogDensity } from "../multiplayer/friendLights";
 import { streetLamps } from "../hunt/darkLamps";
+import { AS_SEEN, pictureUniforms } from "./film";
 import type { SkyUniforms } from "./Sky";
 
 useLoader.preload(FileLoader, LAMPS);
@@ -44,17 +46,18 @@ uniform vec3 uLampColor;
 varying float vStrength;
 varying float vCore;
 varying float vWhite;
+${AS_SEEN}
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
   if (r > 1.0) discard;
   float halo = (1.0 - r) * (1.0 - r) * (1.0 - r) * 0.42, core = smoothstep(vCore * 1.5, vCore * 0.6, r);
   gl_FragColor = vec4((mix(uLampColor, vec3(0.8, 0.92, 1.0), vWhite) * halo + mix(vec3(1.0, 0.9, 0.72), vec3(1.0), vWhite) * core) * vStrength, 1.0);
-  #include <colorspace_fragment>
+  gl_FragColor.rgb = uAsLight > 0.5 ? unfilm(min(gl_FragColor.rgb, 0.97)) * (1.0 + 2.5 * core * vStrength) : linearToOutputTexel(gl_FragColor).rgb;
 }
 `;
 
 const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 45;
-/** In a tunnel the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
+/** In a tunnel and in the car park the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
 const CAR = 9;
 let reach = AHEAD;
 
@@ -63,7 +66,7 @@ function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number
   if (anchor) ahead.set(anchor.x, anchor.y, anchor.z);
   else {
     camera.getWorldDirection(ahead).setY(0).normalize();
-    const inside = tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
+    const inside = isIndoors(camera.position.x, camera.position.y, camera.position.z) || tunnelAt(camera.position.x + ahead.x * CAR, camera.position.z + ahead.z * CAR);
     // Glides from one to the other, so that no lamp jumps.
     reach += ((inside ? CAR : AHEAD) - reach) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
     ahead.multiplyScalar(reach).add(camera.position);
@@ -92,7 +95,7 @@ function flashRoof() {
 function createGlow(uniforms: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, blending: AdditiveBlending,
-    uniforms: { uNight: nightUniforms.uNight, uLampColor: nightUniforms.uLampColor, uDensity: uniforms.uDensity, uKabus: uniforms.uKabus, uTall: { value: 800 } },
+    uniforms: { ...pictureUniforms, uNight: nightUniforms.uNight, uLampColor: nightUniforms.uLampColor, uDensity: uniforms.uDensity, uKabus: uniforms.uKabus, uTall: { value: 800 } },
   });
 }
 

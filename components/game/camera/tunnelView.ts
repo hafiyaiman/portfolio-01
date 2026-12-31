@@ -1,4 +1,6 @@
 import type { Vector3 } from "three";
+import { fromInnerWalls, inSlab, parkingAt } from "../environment/parkingFloors.ts";
+import { outsideBuilding } from "../environment/roofDeck.ts";
 import { inTunnel, outsideOf, resortPlaces, TUNNEL, TUNNELS, tunnelClear } from "../environment/resortRoads.ts";
 import { roadSurfaceHeightAt } from "../environment/track.ts";
 
@@ -19,13 +21,16 @@ function isBlocked(x: number, y: number, z: number) {
   return outside < TUNNEL.wall + THICK && up < clear + THICK;
 }
 
-/** Moves the camera towards the car until no wall or roof of a tunnel is between them. */
+/** The same for a car in the car park, whose camera may look out over the open sides but not leave by them. */
+const isBlockedInside = (x: number, y: number, z: number) => outsideBuilding(x, z) > -GAP - 0.4 || inSlab(x, y, z, 0.25) || fromInnerWalls(x, z) < 0.3;
+/** Moves the camera towards the car until no wall or roof of a tunnel or of the car park is between them. */
 export function keepInTunnel(camera: Vector3, car: Vector3) {
-  if (!resortPlaces(car.x, car.z).some(({ name, away }) => away < NEAR && TUNNELS[name])) return camera;
+  const parked = !!parkingAt(car.x, car.y, car.z);
+  if (!parked && !resortPlaces(car.x, car.z).some(({ name, away }) => away < NEAR && TUNNELS[name])) return camera;
   const dx = camera.x - car.x, dy = camera.y - car.y, dz = camera.z - car.z, steps = Math.ceil(Math.hypot(dx, dy, dz) / STEP);
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
-    if (!isBlocked(car.x + dx * t, car.y + dy * t, car.z + dz * t)) continue;
+    if (!(parked ? isBlockedInside : isBlocked)(car.x + dx * t, car.y + dy * t, car.z + dz * t)) continue;
     const back = (i - 1) / steps;
     return camera.set(car.x + dx * back, car.y + dy * back, car.z + dz * back);
   }

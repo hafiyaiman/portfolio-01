@@ -23,6 +23,8 @@ import { OPTIONAL_PARTS, selectedParts, type Build } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { daylight } from "../graphics/nightLights";
+import { finishCar } from "../graphics/carFinish";
+import { pictureUniforms } from "../graphics/film";
 import { wetCar } from "../graphics/wetCar";
 import { useQuality } from "../graphics/useGraphicsStore";
 import { beaconLight, calmBeacons, isBeacon, type Siren } from "./beacons";
@@ -42,10 +44,12 @@ function updateLampMaterials(
   headlights: Lights = "low",
   siren: Siren = 0,
 ) {
+  // A picture that is kept as light can show how much brighter than paint a lamp is.
+  const bright = pictureUniforms.uAsLight.value ? 3.4 : 1;
   for (const { material, role } of lights) {
     if (role === "head") material.emissiveIntensity = HEAD_LIGHT[headlights];
     else if (role === "signal") material.emissiveIntensity = headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal;
-    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight - LAMP_LIGHT.tail) * (headlights === "off" ? 0 : daylight.night);
+    else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking * bright : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight * (bright > 1 ? 1.7 : 1) - LAMP_LIGHT.tail) * (headlights === "off" ? 0 : daylight.night);
     else if (role === "reverse")
       material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
     else if (isBeacon(role)) material.emissiveIntensity = beaconLight(role, siren, performance.now() / 1000, calmBeacons());
@@ -134,7 +138,7 @@ function GarageCar({ wheels, build, outdoors }: { wheels: Wheels; build: Build; 
       let material = lamp ? undefined : materials.get(base);
       if (!material) {
         material = base.clone();
-        if (outdoors) wetCar(material);
+        if (outdoors) wetCar(finishCar(material));
         if (paint) paints.push(material);
         if (lamp) lights.push({ material, role: node.userData.role });
         else materials.set(base, material);
@@ -226,7 +230,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     const material = (mesh.material as MeshStandardMaterial).clone();
     // Three.js would otherwise draw double-sided glass twice.
     material.forceSinglePass = true;
-    wetCar(material);
+    wetCar(finishCar(material));
     if (material.name === carOf(build).paint) material.color.set(build.paint);
     if (mesh.userData.role) lights.push({ material, role: mesh.userData.role });
     mesh.material = material;

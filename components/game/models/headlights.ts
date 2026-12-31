@@ -12,6 +12,13 @@ export const beamOf = (lights: Lights, night: number): Beam => lights === "high"
   ? { ...HIGH, intensity: 160 + 740 * night, distance: 80 + 80 * night }
   : { ...LOW, intensity: lights === "off" ? 0 : 60 + 360 * night, distance: 70 };
 
+/** Where the picture is kept as light, the shader shapes the beams itself (graphics/airFog.ts): a flat upper edge, wide at the sides and
+ * brightest far ahead. The lamp then only has to look along the road and be wide enough for that. */
+export const shapedBeam = (lights: Lights, night: number): Beam => {
+  const { intensity, distance } = beamOf(lights, night), high = lights === "high";
+  return { down: rad(high ? 0.2 : 0.75), out: rad(1.5), angle: rad(62), penumbra: 1, intensity: intensity * (high ? 1.5 : 2.4), distance: distance * (high ? 1.25 : 1.35) };
+};
+
 /** Strength of the glow behind a car that backs up. By day only the lamps themselves show. */
 export const reverseGlow = (night: number) => 1.3 * night;
 

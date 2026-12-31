@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CloudRain, Package, Play, Sun } from "lucide-react";
+import { CloudRain, Package, Play, Sun, Users } from "lucide-react";
 import { CARS } from "../garage/cars";
 import { LOOP_METRES, RACE_ROUTES } from "../multiplayer/raceRoutes";
 import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
@@ -11,6 +11,7 @@ import { EVENTS } from "../race/raceText";
 import { startable, useRaceStore } from "../race/useRaceStore";
 import { MenuScreen } from "../ui/MenuScreen";
 import { RowList } from "../ui/RowList";
+import { hostRace } from "../ui/stage";
 import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
 import race from "../race/RaceScreen.module.css";
@@ -66,7 +67,8 @@ export function PackScreen({ onBack }: { onBack: () => void }) {
         </ul>
       </section>
       <div className={race.go}>
-        <button type="button" data-item data-first className={`${menu.button} ${free ? menu.primary : race.off}`} aria-disabled={!free || undefined} onClick={start}><Play size={16} fill="currentColor" aria-hidden="true" /> {free ? "Start race" : "Wait for the race to end"}</button>
+        {!room && <button type="button" data-item data-first className={`${menu.button} ${menu.primary}`} onClick={hostRace}><Users size={16} aria-hidden="true" /> Race with friends</button>}
+        <button type="button" data-item data-first={room || undefined} className={`${menu.button} ${!free ? race.off : room ? menu.primary : ""}`} aria-disabled={!free || undefined} onClick={start}><Play size={16} fill="currentColor" aria-hidden="true" /> {!free ? "Wait for the race to end" : room ? "Start race" : "Practise alone"}</button>
         {(room || notice) && <p className={race.facts} role="status">{notice ? <span className={race.notice}>{notice}</span> : "Your friends are asked to join."}</p>}
       </div>
     </div>
