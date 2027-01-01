@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATALOG, CATEGORIES, DEFAULT_BUILD, LIVERIES, PAINTS, SETUPS } from './catalog.ts';
+import { CAR_LIVERIES, CATALOG, CATEGORIES, DEFAULT_BUILD, LIVERIES, PAINTS, SETUPS } from './catalog.ts';
 import { carIn, decodeBuild, encodeBuild } from './buildCode.ts';
 
 test('every option and paint survives', () => {
@@ -13,7 +13,7 @@ test('every option and paint survives', () => {
   const digits = new Set();
   for (const car of Object.keys(SETUPS)) for (const { color } of PAINTS) {
     const build = { ...DEFAULT_BUILD, car, paint: color }, code = encodeBuild(build);
-    if (car !== 's15') assert.match(code, car === 'civic' ? /^71\d$/ : /^[2-6]0\d$/);
+    if (car !== 's15') assert.match(code, CAR_LIVERIES[car] ? /^[78]1\d$/ : /^[2-6]0\d$/);
     digits.add(code[0]);
     assert.deepEqual(decodeBuild(code), build);
     assert.equal(carIn(code), car);
@@ -36,13 +36,13 @@ test('a mixed colour reaches friends in a code the room server lets through', ()
 
 test('a friend who still has the non-turbo S70 shows up in the S70', () => assert.deepEqual(decodeBuild('211'), decodeBuild('201')));
 
-test('the livery of the Civic reaches friends', () => {
-  for (const livery of LIVERIES) for (const paint of [PAINTS[1].color, '#ff7a12']) {
-    const build = { ...DEFAULT_BUILD, car: 'civic', livery, paint };
+test('the livery of a car reaches friends', () => {
+  for (const car of Object.keys(CAR_LIVERIES)) for (const livery of LIVERIES) for (const paint of [PAINTS[1].color, '#ff7a12']) {
+    const build = { ...DEFAULT_BUILD, car, livery, paint };
     assert.deepEqual(decodeBuild(encodeBuild(build)), build);
   }
 });
 
 test('anything else is the default car', () => {
-  for (const code of ['garbage', '', '2000000000', '2', '20', '3000', '800', '000', '1', '1999999999']) assert.deepEqual(decodeBuild(code), DEFAULT_BUILD, code);
+  for (const code of ['garbage', '', '2000000000', '2', '20', '3000', '900', '000', '1', '1999999999']) assert.deepEqual(decodeBuild(code), DEFAULT_BUILD, code);
 });

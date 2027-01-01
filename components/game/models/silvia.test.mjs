@@ -34,10 +34,10 @@ test("game asset is an assembled metre-scale S15 with a reusable centered wheel"
         center.z > 1.5,
         "Headlight emitter must face the front of the car",
       );
-    if (["tail", "reverse"].includes(node.userData.role))
+    if (["tail", "brake", "reverse"].includes(node.userData.role))
       assert.ok(center.z < -1, "Rear emitters must be at the rear");
   });
-  for (const role of ["head", "tail", "reverse"])
+  for (const role of ["head", "tail", "brake", "reverse"])
     assert.ok(roles.has(role), `Missing ${role} emitters`);
   const bounds = new Box3().setFromObject(body);
   const size = bounds.getSize(new Vector3());

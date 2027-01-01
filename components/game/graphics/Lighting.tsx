@@ -159,11 +159,12 @@ function flash(uniforms: SkyUniforms, air: AirState, storm: number, still: boole
 }
 
 /** Wets the ground and the cars. The clock of the drops turns back at whole rings. */
-function setRain({ rain, wet }: Skies, air: AirState, seconds: number, rings: boolean) {
+function setRain({ rain, wet }: Skies, air: AirState, seconds: number, rings: boolean, still: boolean) {
   wetUniforms.uWet.value = wet < 0.004 ? 0 : wet;
   wetUniforms.uRain.value = rain;
   wetUniforms.uRings.value = rings ? 1 : 0;
   wetUniforms.uRainTime.value = (wetUniforms.uRainTime.value + Math.min(seconds, 0.1)) % 100;
+  if (!still) wetUniforms.uDropTime.value = (wetUniforms.uDropTime.value + Math.min(seconds, 0.1)) % 100;
   wetAir(air);
 }
 
@@ -254,7 +255,7 @@ function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
     pictureNow.open += (open - pictureNow.open) * (1 - Math.exp(-5 * Math.min(seconds, 0.1)));
     Object.assign(lowMist, { mist: (skies.mist ?? 0.12) * (place ? patchy(place.x, place.z) : 1), rain: skies.rain, wet: skies.wet });
     setAirFog(light, air.current, sunlight.glow, lowMist as Skies, day.dawn * day.dusk, y, seconds);
-    setRain(skies, air.current, seconds, fine);
+    setRain(skies, air.current, seconds, fine, still);
   }, PRIORITY);
 
   return <>

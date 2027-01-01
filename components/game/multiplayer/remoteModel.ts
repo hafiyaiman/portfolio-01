@@ -16,7 +16,7 @@ import { mountsOf, staticLengthOf } from "../physics/vehicle.ts";
 import type { Lights } from "./protocol.ts";
 
 const GHOST_OPACITY = 0.35;
-const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, reverse: 0, beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
+const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, brake: 0, reverse: 0, beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
 
 /** What all remote cars of one kind share. At most four meshes per car instead of eighteen, because
  * draw calls are what the game has least of. */
@@ -68,7 +68,8 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
   const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
   finishCar(paint, "paint");
   for (const material of [parts.glass, parts.glassGhost]) finishCar(material, "glass");
-  for (const material of lit) wetCar(material);
+  const turning = new Set(wheels.flatMap(({ material, ghost }) => [material, ghost]));
+  for (const material of lit) wetCar(material, turning.has(material));
   const painted = new Set<MeshStandardMaterial>();
   return {
     car, scene, paint, modelPaint, ...parts, wheels, painted,
@@ -163,13 +164,14 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       colors.needsUpdate = true;
     }
   };
-  let tail: number = LAMP_LIGHT.tail, reversing = false, head: Lights = "low";
+  let tail: number = LAMP_LIGHT.tail, braking = false, reversing = false, head: Lights = "low";
   const beacons: Record<BeaconRole, number> = { beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
   return {
     group, paint, lamps,
     setLamps(brake, reverse, night = false, headlights = "low") {
       const now = brake ? LAMP_LIGHT.braking : night && headlights !== "off" ? LAMP_LIGHT.tailAtNight : LAMP_LIGHT.tail;
       if (now !== tail) light("tail", tail = now);
+      if (brake !== braking) light("brake", (braking = brake) ? LAMP_LIGHT.braking : 0);
       if (reverse !== reversing) light("reverse", (reversing = reverse) ? LAMP_LIGHT.reversing : 0);
       if (headlights === head) return;
       if (headlights === "off" || head === "off") light("signal", headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal);

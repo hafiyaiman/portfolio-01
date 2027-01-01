@@ -17,6 +17,8 @@ export const wetUniforms = {
   /** 1 where rings of drops are drawn. */
   uRings: { value: 0 },
   uRainTime: { value: 0 },
+  /** The same clock for the drops on cars, which stand still where little motion is wanted. */
+  uDropTime: { value: 0 },
   uWetSky: { value: new Color() },
   uWetHorizon: { value: new Color() },
   /** Roughness of the film and of puddles. Under closed clouds there is no sun to glitter in them. */

@@ -40,6 +40,13 @@ Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`:
 
 Changes for this game, made by `scripts/build-civic.mjs` into `civic-full.glb`, `civic-medium.glb` and `civic-low.glb`: left out the cabin and the engine; made the number plates blank, for the player's own text; made the windows dark and solid; put the lamps and badges on one picture and the liveries on their own, `civic-polis.webp` and `civic-spoon.webp`; laid the Spoon Sports livery, made for another model of the car, on this body and its windows, with deeper colours (`scripts/build-civic-liveries.mjs`); split the roof bar into two blue lights; used the rear indicators as reverse lamps. The siren is synthesised in `components/game/audio/siren.ts`. None of the people and companies named here endorse these modifications or this game.
 
+# Proton Satria Neo S2000
+
+- **Body and livery:** "2000 Proton Satria Neo S2000" by zairiq-zairiq-123-pixar-cars-bfdi (https://sketchfab.com/zairiqzairiqpixarcarsbfdi), supplied by the user. Source: https://sketchfab.com/3d-models/2000-proton-satria-neo-s2000-341394f96a824c818a830cbcb44ea6f6
+- **License:** the file states Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). Its picture is laid out like the one of a Satria Neo S2000 mod for Assetto Corsa, so the uploader may not be the author, and the license may not be theirs to give. This has not been cleared. The car also carries the names and badges of Proton, Rally New Zealand, sponsors and drivers.
+
+Changes for this game, made by `scripts/build-satria.mjs` into `satria-full.glb`, `satria-medium.glb`, `satria-low.glb` and `satria-rally.webp`: turned the mirrored body the right way round, straightened it and set it to the real wheelbase; rounded the coarse shape; left out what nobody sees; gave paint, windows, lamps and tires materials of their own; split the lamps so that each lights by itself and added a third brake light; enlarged and cleaned the livery and wrote the letters on the windows anew; made a second picture without stickers, for the player's own paint; made the number plates blank. None of the people and companies named here endorse these modifications or this game.
+
 # Buildings Along the Climb
 
 The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/scenery/towns.mjs`. Their walls, signs and textures are drawn in `scripts/scenery/resort.mjs`; no photograph, logo or other model was used.

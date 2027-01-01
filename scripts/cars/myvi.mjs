@@ -10,7 +10,7 @@ const wheelKinds = { rimchrome: 'alloy', extwhiteplastic: 'alloy', rimglossy: 'g
 const lamps = {
   // The three middle cells of the headlight and the upright daytime lights in the bumper.
   'part.239': 'head', 'part.240': 'head', 'part.249': 'head', 'part.347': 'head',
-  REFRACTREAR: 'tail', 'part.148': 'tail', 'plane.001': 'tail', 'part.134': 'reverse',
+  REFRACTREAR: 'tail', 'part.148': 'tail', 'plane.001': 'brake', 'part.134': 'reverse',
 };
 const leftOut = [
   // Second covers right in front of the headlight cells, the mirrors' indicators and the third brake light; bulbs.

@@ -5,7 +5,7 @@ import { STEEL_AREA } from "./tiffin.ts";
 
 export const UMBRELLA_WIDE = 2.4;
 /** Height of each roof above the ground, measured on the models at the place where the umbrella stands. */
-export const ROOFS: Record<CarId, number> = { s15: 1.286, s70: 1.438, saga: 1.489, x50: 1.593, axia: 1.513, myvi: 1.478, civic: 1.429 };
+export const ROOFS: Record<CarId, number> = { s15: 1.286, s70: 1.438, saga: 1.489, x50: 1.593, axia: 1.513, myvi: 1.478, civic: 1.429, satria: 1.391 };
 /** Metres behind the middle of the mass, where every car has its roof. */
 export const ROOF_BEHIND = 0.5;
 

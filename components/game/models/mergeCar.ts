@@ -4,7 +4,7 @@ import type { Level } from "../graphics/quality.ts";
 
 export type CarDetail = "full" | "medium" | "low";
 
-export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail", "reverse", "beaconLeft", "beaconRight"]);
+export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail", "brake", "reverse", "beaconLeft", "beaconRight"]);
 
 // Strut brace, turbo, engine, intake, and the fittings around them. Under either
 // bonnet only slivers show through panel gaps, yet they are many triangles.
@@ -72,7 +72,8 @@ export function mergeCar(root: Object3D, selected: ReadonlySet<number>): { group
         }
       }
       if (plateUvs && plateUv) plateUvs.set(plateUv.array, vertex * 2);
-      if (uvs) for (let i = 0; i < uv.count; i++) uvs.set([uv.getX(i), uv.getY(i)], (vertex + i) * 2);
+      // Number plates have a place of their own instead.
+      if (uvs && uv) for (let i = 0; i < uv.count; i++) uvs.set([uv.getX(i), uv.getY(i)], (vertex + i) * 2);
       for (let i = 0; i < source.count; i++) index[corner + i] = source.array[i] + vertex;
       vertex += position.count;
       corner += source.count;
