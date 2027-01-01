@@ -261,7 +261,7 @@ The points come from what the car is in the physics (`physics/carPoints.ts`), fo
   3. Run `garage/carClass.test.mjs`. It names the number to write in `POINTS`, one at a time; copy it until the test passes. `physics/carPoints.test.mjs` checks the rest.
   4. Run `scripts/class-times.mjs` once more and look at its warnings. A new `FIT` moves the other cars too. If a class is left with one car, move the limit in `LEAST` to the next wide gap.
 - **Stored results move with their car.** The server keeps the best time of each player for each car and setup (table `setup_results`) and works out the class lists from it. Older results have no setup, so they stay in Open.
-- **Deploy the room server before the website.** An older server knows no classes, and the page then hides them. An older page can join open races, and is told to reload for one of a class.
+- **Deploy the room server before the website.** An older server knows no classes. In a room the page then hides them; alone the Race screen still offers Class, and the list of a class cannot be loaded. An older page can join open races, and is told to reload for one of a class.
 
 ## AWAS cameras
 

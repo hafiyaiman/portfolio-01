@@ -13,8 +13,17 @@ if (!owner && !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
   process.exit(1);
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** Looks until it is so, but not for ever: the players have to come off the list in any case. */
+async function until(so, what, seconds = 20) {
+  for (const end = performance.now() + seconds * 1000; !so(); await wait(20)) if (performance.now() > end) throw new Error(`Waited ${seconds} s for ${what}`);
+}
+/** From here on no result may be sent any more, because the players are being taken off. */
+let stopped = false;
 const newKey = () => newId() + newId();
-const ask = (message, headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(message) });
+const ask = async (message, headers) => {
+  if (stopped && (message.t === 'finish' || message.show === false)) throw new Error('stopped');
+  return fetch(url, { method: 'POST', headers, body: JSON.stringify(message), signal: AbortSignal.timeout(20_000) });
+};
 /** Taking the players off the list again asks more than the server allows in a minute, so it waits. */
 const heard = async message => { for (let tries = 0; ; tries++) { const response = await ask(message); if (response.status !== 429 || tries === 24) return response; await wait(5000); } };
 const told = async message => { const response = await heard(message); assert.equal(response.status, 200, await response.clone().text()); return response.json(); };
@@ -33,10 +42,6 @@ assert.deepEqual((await listed(solo, code)).room, { time: { rows: [], own: null,
 console.log('strangers are refused, and an unknown room has an empty list');
 
 if (owner) assert.equal((await ask({ t: 'owner', owner, act: 'list' })).status, 200, 'OWNER_KEY does not open this server, so nothing was driven');
-
-const quick = await told({ t: 'start', key: cheat, kind: 'time', car: 's15' });
-assert.deepEqual(await told({ t: 'finish', key: cheat, run: quick.run, name: name('cheat'), time: 310_000, points: 0 }), { counted: false, why: 'unchecked' });
-console.log('an invented run is refused');
 
 /** Seconds from Go at which a car that needs `seconds` for the road is here: slow where the road is slow. */
 const passes = (metres, seconds, route = 'full') => soonest(metres, route) / soonest(finishOf(route), route) * seconds;
@@ -63,17 +68,17 @@ async function join(who, key) {
     if (message.t === 'welcome' || message.t === 'race') client.race = message.race;
     if (message.t === 'scored') client.scored = message;
   };
-  client.say = message => socket.send(JSON.stringify(message));
-  while (client.slot === null) await wait(50);
+  client.say = message => { if (!stopped) socket.send(JSON.stringify(message)); };
+  await until(() => client.slot !== null, 'a place in the room');
   return client;
 }
 async function raceInRoom() {
   const [one, two] = [await join('a', a), await join('b', b)];
   one.say({ t: 'race-start', kind: 'time', car: 's15', setup: 'modded' });
-  while (two.race?.phase !== 'joining') await wait(50);
+  await until(() => two.race?.phase === 'joining', 'the invitation');
   const { id } = one.race;
   two.say({ t: 'race-answer', id, join: true, car: 's70', setup: 'modded' });
-  while (one.race.phase !== 'racing') await wait(20);
+  await until(() => one.race.phase === 'racing', 'Go', 60);
   const go = performance.now();
   // Shows a Myvi from here on. What counts is the car of the entry.
   two.say({ t: 'profile', name: name('b'), build: '600' });
@@ -108,40 +113,43 @@ async function raceInRoom() {
   console.log('a race of two is on both lists, and the room keeps its list when everyone has left');
 }
 
-const results = await Promise.allSettled([
-  drive(solo, 'solo', 'drift', 's15', 320, { points: 5000 }).then(news => {
-    assert.equal(news.counted, true);
-    assert.deepEqual([news.global.best, news.global.improved, news.room], [5000, true, null]);
-    console.log('a run alone counts');
-  }),
-  drive(cheat, 'paused', 'time', 's70', 320, { pause: 15_000 }).then(news => {
-    assert.deepEqual(news, { counted: false, why: 'paused' });
-    console.log('a paused run does not');
-  }),
-  drive(down, 'down', 'time', 's70', 170, { route: 'downhill', setup: 'modded', mode: 'sport' }).then(async news => {
-    assert.equal(news.counted, true);
-    const on = async route => names((await listed(down, undefined, route)).global.time).includes(name('down'));
-    assert.deepEqual([await on('downhill'), await on('descent'), await on('full')], [true, false, false]);
-    const [all, own, other] = await Promise.all([undefined, 's70', 'myvi'].map(async car => (await listed(down, undefined, 'downhill', car)).global.time));
-    assert.ok(isOn(all) && isOn(own) && !isOn(other));
-    assert.ok(own.of >= 1 && all.of >= own.of && own.rows.every(({ car }) => car === 's70'));
-    console.log('a run down the mountain counts on its own list only, and on the list of its car');
-    assert.deepEqual([news.inClass.cls, news.inClass.global.best, news.inClass.room], ['A', 170_000, null]);
-    const [inA, inB] = await Promise.all(['A', 'B'].map(async cls => (await listed(down, undefined, 'downhill', undefined, undefined, cls)).global.time));
-    const { car, setup, mode } = [...inA.rows, inA.own].find(row => row?.you);
-    assert.deepEqual([car, setup, mode, isOn(inB)], ['s70', 'modded', 'sport', false]);
-    console.log('and on the list of its class, with its setup and mode');
-  }),
-  drive(wet, 'wet', 'time', 's70', 180, { route: 'downhill', road: 'wet' }).then(async news => {
-    assert.equal(news.counted, true);
-    const [onWet, onDry] = await Promise.all(['wet', 'dry'].map(async road => isOn((await listed(wet, undefined, 'downhill', undefined, road)).global.time)));
-    assert.deepEqual([onWet, onDry], [true, false]);
-    assert.equal('inClass' in news, false, 'without a setup it has no class');
-    console.log('a wet run counts on the wet list only');
-  }),
-  raceInRoom(),
-]);
-try {
+async function checkAll() {
+  const quick = await told({ t: 'start', key: cheat, kind: 'time', car: 's15' });
+  assert.deepEqual(await told({ t: 'finish', key: cheat, run: quick.run, name: name('cheat'), time: 310_000, points: 0 }), { counted: false, why: 'unchecked' });
+  console.log('an invented run is refused');
+  const results = await Promise.allSettled([
+    drive(solo, 'solo', 'drift', 's15', 320, { points: 5000 }).then(news => {
+      assert.equal(news.counted, true);
+      assert.deepEqual([news.global.best, news.global.improved, news.room], [5000, true, null]);
+      console.log('a run alone counts');
+    }),
+    drive(cheat, 'paused', 'time', 's70', 320, { pause: 15_000 }).then(news => {
+      assert.deepEqual(news, { counted: false, why: 'paused' });
+      console.log('a paused run does not');
+    }),
+    drive(down, 'down', 'time', 's70', 170, { route: 'downhill', setup: 'modded', mode: 'sport' }).then(async news => {
+      assert.equal(news.counted, true);
+      const on = async route => names((await listed(down, undefined, route)).global.time).includes(name('down'));
+      assert.deepEqual([await on('downhill'), await on('descent'), await on('full')], [true, false, false]);
+      const [all, own, other] = await Promise.all([undefined, 's70', 'myvi'].map(async car => (await listed(down, undefined, 'downhill', car)).global.time));
+      assert.ok(isOn(all) && isOn(own) && !isOn(other));
+      assert.ok(own.of >= 1 && all.of >= own.of && own.rows.every(({ car }) => car === 's70'));
+      console.log('a run down the mountain counts on its own list only, and on the list of its car');
+      assert.deepEqual([news.inClass.cls, news.inClass.global.best, news.inClass.room], ['A', 170_000, null]);
+      const [inA, inB] = await Promise.all(['A', 'B'].map(async cls => (await listed(down, undefined, 'downhill', undefined, undefined, cls)).global.time));
+      const { car, setup, mode } = [...inA.rows, inA.own].find(row => row?.you);
+      assert.deepEqual([car, setup, mode, isOn(inB)], ['s70', 'modded', 'sport', false]);
+      console.log('and on the list of its class, with its setup and mode');
+    }),
+    drive(wet, 'wet', 'time', 's70', 180, { route: 'downhill', road: 'wet' }).then(async news => {
+      assert.equal(news.counted, true);
+      const [onWet, onDry] = await Promise.all(['wet', 'dry'].map(async road => isOn((await listed(wet, undefined, 'downhill', undefined, road)).global.time)));
+      assert.deepEqual([onWet, onDry], [true, false]);
+      assert.equal('inClass' in news, false, 'without a setup it has no class');
+      console.log('a wet run counts on the wet list only');
+    }),
+    raceInRoom(),
+  ]);
   for (const { reason } of results) if (reason) throw reason;
   let { global, shown } = await listed(solo);
   assert.ok(shown && isOn(global.drift) && isOn((await listed(a)).global.time) && !isOn((await listed(cheat)).global.time));
@@ -151,35 +159,54 @@ try {
   await told({ t: 'show', key: solo, show: true });
   assert.ok(isOn((await listed(solo)).global.drift));
   console.log('hiding and showing again');
+}
+
+// Only the players of this run: a real one may be called Test too.
+const players = { solo, a, b, cheat, down, wet }, left = new Map(Object.keys(players).map(who => [who, { name: name(who), number: null }]));
+/** Takes one player off every list, and looks a second time, when nobody may be found. */
+async function takeOff(who) {
+  const key = players[who];
+  // A hidden one is on no list and would not be found. It may not be hidden at all, so look in any case.
+  const shown = who !== 'solo' || await told({ t: 'show', key, show: true }).then(() => true, error => void console.error(error));
+  for (const last of [false, true]) for (const route of ROUTE_IDS) for (const road of ['dry', 'wet']) {
+    const { global } = await listed(key, undefined, route, undefined, road);
+    const found = Object.values(global).flatMap(list => [...list.rows, ...(list.own ? [list.own] : [])]).find(({ you }) => you);
+    if (!found) continue;
+    left.set(who, { name: found.name, number: found.number });
+    // At once, from every list: whatever fails later, this one is gone.
+    await told({ t: 'owner', owner, act: 'remove', number: found.number });
+    assert.ok(!last, `${found.name} was still on a list after being removed`);
+  }
+  assert.ok(shown || left.get(who).number !== null, `${left.get(who).name} may still be hidden, and then is on a list again once shown`);
+  left.delete(who);
+}
+/** The commands name this server, because owner.mjs asks the live one without it. */
+function tellLeft() {
+  if (!left.size) return;
+  const command = `SCORES_URL=${url} node realtime/owner.mjs`, known = [...left.values()].filter(({ number }) => number !== null), unknown = [...left.values()].filter(({ number }) => number === null);
+  console.error(`Perhaps still on the lists of ${base}. With the OWNER_KEY of that server:`);
+  for (const { name, number } of known) console.error(`  ${name}: ${command} remove ${number}`);
+  if (unknown.length) console.error(`  ${unknown.map(({ name }) => name).join(', ')}: number not found out. Look for it with\n${['', 'ROUTE=downhill ', 'ROUTE=downhill ROAD=wet '].map(where => `    ${where}${command} list`).join('\n')}`);
+}
+
+// Ctrl-C goes on to taking the players off. Pressed again, it only says who may be left.
+const interrupted = new Promise((_, reject) => process.on('SIGINT', () => {
+  if (stopped) { if (owner) tellLeft(); process.exit(1); }
+  reject(new Error(owner ? 'Stopped. The test players are being taken off the list; Ctrl-C again leaves them there.' : 'Stopped.'));
+}));
+try {
+  await Promise.race([checkAll(), interrupted]);
 } catch (error) {
   // Said before the players are taken off, which may fail too.
   console.error(error);
   process.exitCode = 1;
-} finally {
-  if (owner) {
-    // Only the players of this run: a real one may be called Test too.
-    const players = { solo, a, b, cheat, down, wet }, left = new Map(Object.keys(players).map(who => [who, { name: name(who), number: 'not found out' }]));
-    try {
-      await told({ t: 'show', key: solo, show: true });
-      // Twice: the second time nobody may be found.
-      for (const last of [false, true]) {
-        const done = await Promise.allSettled(Object.entries(players).map(async ([who, key]) => {
-          for (const route of ROUTE_IDS) for (const road of ['dry', 'wet']) {
-            const { global } = await listed(key, undefined, route, undefined, road);
-            const found = Object.values(global).flatMap(list => [...list.rows, ...(list.own ? [list.own] : [])]).find(({ you }) => you);
-            if (!found) continue;
-            left.set(who, { name: found.name, number: found.number });
-            // At once, from every list: whatever fails later, this one is gone.
-            await told({ t: 'owner', owner, act: 'remove', number: found.number });
-            assert.ok(!last, `${found.name} was still on a list after being removed`);
-          }
-          left.delete(who);
-        }));
-        for (const { reason } of done) if (reason) throw reason;
-      }
-    } finally {
-      if (left.size) console.error(`Perhaps still on the lists of ${base}:\n${[...left.values()].map(({ name, number }) => `  ${name}, number ${number}`).join('\n')}\nTake them off with: node owner.mjs remove <number>`);
-    }
+}
+stopped = true;
+if (owner) {
+  // One that fails does not keep the others on the list.
+  for (const { reason } of await Promise.allSettled(Object.keys(players).map(takeOff))) if (reason) { console.error(reason); process.exitCode = 1; }
+  tellLeft();
+  if (!left.size) {
     for (const [key, route, cls] of [[a, 'full', 'S'], [b, 'full', 'A'], [down, 'downhill', 'A']]) assert.equal(isOn((await listed(key, undefined, route, undefined, undefined, cls)).global.time), false);
     console.log('the test players are off the list');
   }

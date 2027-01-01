@@ -246,7 +246,10 @@
   .sign { margin: 8px 10px 8px 8px; }
   .option { min-height: 46px; }
   .rated { column-gap: 8px; }
+  /* The tick stands under the points and takes no width from them. */
   .rated:last-child { padding-right: 0; }
+  .rated + svg { position: absolute; right: 14px; bottom: 10px; }
+  .rated:not(:last-child) small { padding-right: 26px; }
   .paints { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .paint { min-height: 74px; }
   .facts, .stage::after { display: none; }

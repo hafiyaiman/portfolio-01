@@ -637,6 +637,15 @@ test('a workshop left open follows the own car back, and keeps the paint, parts 
   }
 });
 
+test('a workshop left open keeps another car or setup chosen there when the own car comes back, and the lent setup goes', t => {
+  const own = lentS15(t), lent = useGarageStore.getState().build, [other] = ['drift', 'stock', 'modded'].filter(setup => ![inIt.setup, own.setups.s15].includes(setup));
+  const drafts = [{ ...lent, car: 'myvi', setups: { ...lent.setups, myvi: 'stock' } }, { ...lent, setups: { ...lent.setups, s15: other } }], after = [];
+  for (const draft of drafts) t.after(followGivenBack(change => { after.push(change(draft)); }));
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  control.leaveRace();
+  assert.deepEqual(after, [{ ...drafts[0], setups: { ...drafts[0].setups, s15: own.setups.s15 } }, drafts[1]]);
+});
+
 test('a workshop left open keeps the car being chosen when the race begins in the lent one', t => {
   lentS15(t);
   tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
