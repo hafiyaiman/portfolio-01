@@ -8,6 +8,7 @@ import { breakaway } from "../breakaway/breakControl";
 import { useGarageStore } from "../garage/useGarageStore";
 import { cutPicture } from "../graphics/picture";
 import { useReducedMotion } from "../graphics/useReducedMotion";
+import { CockpitModel } from "../cockpit/CockpitModel";
 import { seat, useCockpitStore } from "../cockpit/useCockpitStore";
 import { isHunting } from "../hunt/huntControl";
 import { carBody } from "../physics/carBody";
@@ -82,5 +83,5 @@ export function OnboardCamera({ car }: { car: RefObject<Group | null> }) {
     if (cut) cutPicture();
   }, -1.96); // After CarOrbitCamera at -2, before DriftCamera, which may take over from it.
 
-  return null;
+  return <CockpitModel car={car} />;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Mesh, type Group, type Material, type Object3D } from "three";
 import { useCameraStore } from "../camera/useCameraStore";
@@ -25,12 +25,12 @@ const showOutside = (car: Object3D | null | undefined, visible: boolean) => car?
 /** How long the view waits for the shaders at most. */
 const PATIENCE_MS = 4000;
 
-/** The interior of the player's own car. It is fetched when Cockpit is first chosen, and drawn only from the driver's seat. Put it beside the car's model. */
-export function CockpitModel() {
+/** The interior of the player's own car. It is fetched when Cockpit is first chosen, and drawn only from the driver's seat. `car` holds the car as seen from outside, in the same place. */
+export function CockpitModel({ car: outside }: { car: RefObject<Group | null> }) {
   const build = useGarageStore(state => state.build), { id, spec, bodyScale, engine } = carOf(build), cockpit = COCKPITS[id];
   const wanted = useCameraStore(state => state.mode === "cockpit") && !!cockpit, file = cockpit?.file;
   const [model, setModel] = useState<DressedCockpit | null>(null);
-  const group = useRef<Group>(null), hidden = useRef(false);
+  const hidden = useRef(false);
   const get = useThree(state => state.get);
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export function CockpitModel() {
 
   useEffect(() => {
     if (!model) return;
-    const { gl, scene, camera, invalidate } = get(), car = group.current?.parent, until = performance.now() + PATIENCE_MS;
+    const { gl, scene, camera, invalidate } = get(), car = outside.current, until = performance.now() + PATIENCE_MS;
     const reflect = () => {
       model.reflect(carEnvironment.texture);
       invalidate();
@@ -79,14 +79,14 @@ export function CockpitModel() {
       useCockpitStore.setState({ state: "away", inside: false });
       model.dispose();
     };
-  }, [model, get]);
+  }, [model, get, outside]);
 
   useFrame((_, dt) => {
     if (!model) return;
     const { taken } = seat;
     model.show(taken);
     // In every frame, because another detail of the car comes with other meshes.
-    if (taken || hidden.current) showOutside(group.current?.parent, !taken);
+    if (taken || hidden.current) showOutside(outside.current, !taken);
     hidden.current = taken;
     if (!taken) return;
     const { rpm, speed, boost, gear } = useGameStore.getState(), { steer, handbrake, highBeam, lightsOff } = localCar.state;
@@ -94,5 +94,5 @@ export function CockpitModel() {
     // After every camera.
   }, -0.8);
 
-  return <group ref={group} position={[0, -spec.cgHeight, 0]} scale={bodyScale}>{model && <primitive object={model.root} dispose={null} />}</group>;
+  return <group position={[0, -spec.cgHeight, 0]} scale={bodyScale}>{model && <primitive object={model.root} dispose={null} />}</group>;
 }

@@ -38,7 +38,6 @@ import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
 import { isPolice } from "../garage/catalog";
 import { useGarageStore } from "../garage/useGarageStore";
-import { CockpitModel } from "../cockpit/CockpitModel";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
 import { activeRun } from "../race/raceRun";
@@ -520,7 +519,6 @@ export function CarController({ route }: Props) {
         />
         <group ref={visual}>
           <CarModel wheels={wheels} />
-          <CockpitModel />
         </group>
         <CarOrbitCamera car={visual} />
         <OnboardCamera car={visual} />
