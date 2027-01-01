@@ -614,8 +614,8 @@ export function planChevrons(course, road = LOOP, { from = 25, taken = [], gap =
 /** Middle of the concrete ledge behind the rail, from the centreline. */
 export const EDGE = LEDGE - 0.2;
 
-/** Posts of the drawn rail beside one road; the turning circle belongs to the climb, every small road to the loop. */
-export const planRailPosts = name => railPosts().filter(({ road }) => ['climb', 'circle'].includes(road) === (name !== 'loop'));
+/** Posts of the drawn rail beside one road; the turning circle belongs to the climb, every small road to the loop. Where it runs is known once the roads are built. */
+export const planRailPosts = (name, ground) => buildRoads(ground) && railPosts().filter(({ road }) => ['climb', 'circle'].includes(road) === (name !== 'loop'));
 
 /** Kilometres from Genting Sempah, up the climb and round the loop. */
 export const KILOMETRES = Math.floor(ROUTE_LENGTH / 1000);
@@ -653,7 +653,7 @@ export async function planRoadside(ground) {
   const sideLamps = planSideLamps(course);
   taken.push(...sideLamps.map(({ p }) => ({ p, r: 2 })));
   const planned = planSigns(course, slopes, zones, taken, lamps);
-  return { course, slopes, zones, chevrons, kilometrePosts, railPosts: planRailPosts('loop'), ...planned, lamps: [...planned.lamps, ...sideLamps] };
+  return { course, slopes, zones, chevrons, kilometrePosts, railPosts: planRailPosts('loop', course.ground), ...planned, lamps: [...planned.lamps, ...sideLamps] };
 }
 
 /** Collects flat-shaded quads. Corners run anticlockwise from bottom left as seen from the front. */

@@ -12,13 +12,16 @@ import { readGround, terraceOfYard } from './climb/ground.mjs';
 import { buildRoads, railPosts, YELLOW_PAINT } from './climb/road.mjs';
 import { outsideCarpark } from './climb/tunnels.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
-import { buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
+import { buildRouteRoadside, buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
+import { CORES } from './scenery/edges.mjs';
 import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
 import { outsideYard, yardLevel } from '../components/game/environment/hotelDrive.ts';
 import { PLAZA, terraceAt } from '../components/game/environment/papanSuhu.ts';
 import { outsideResort, resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
 import { outsideBuilding } from '../components/game/environment/roofDeck.ts';
 import { outsideSideRoads } from '../components/game/environment/sideRoads.ts';
+import { drawnKerb } from '../components/game/environment/roadsideTable.ts';
+import { ROUTE_LENGTH } from '../components/game/environment/route.ts';
 import { TOLL } from '../components/game/environment/toll.ts';
 import { nearestLoopPoint, papanSuhuPlace, ROAD_LENGTH, ROAD_WIDTH, SPAWN, roadFrame, roadSurfaceHeightAt } from '../components/game/environment/track.ts';
 
@@ -47,10 +50,11 @@ const cells = [];
 for (const entry of manifest.cells) cells.push({ entry, meshes: (await readMeshes(root + entry.file)).list });
 const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
-const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { lamps } = (await planRoute(ground)).climb;
+const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), edges = (await buildRouteRoadside(ground)).flat, { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
-const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
-const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], paint: YELLOW_PAINT, weathered: [0.2, 0.2, 0.175], dark: [0.03, 0.032, 0.034] };
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', KerbPlain: 'Concrete', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
+/** Cores of walls of concrete are `weathered` like the dividing wall. */
+const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], paint: YELLOW_PAINT, weathered: CORES.concrete, stone: CORES.stone, hedge: CORES.hedge, chevron: CORES.chevron, dark: [0.03, 0.032, 0.034] };
 const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
 const drawn = cell => cell.meshes.filter(m => !m.node.startsWith('Col_'));
 const all = name => cells.flatMap(c => c.meshes.filter(m => m.node === name));
@@ -181,7 +185,10 @@ test('every triangle of the roads and of what is kept of the course appears once
   countTriangles(expected, underpass.turf, () => 'Verge');
   const flat = source.map(m => m.material).filter(m => m.pbrMetallicRoughness.baseColorFactor), key = color => color.map(c => Math.round(c * 65535)).join();
   const byColor = new Map([...flat.map(m => [key(m.pbrMetallicRoughness.baseColorFactor.slice(0, 3)), m.name]), ...Object.entries(KERBS).map(([name, color]) => [key(color), name])]);
-  countTriangles(expected, roads.TunnelShell, i => byColor.get(key(Array.from(roads.TunnelShell.colors.subarray(i * 3, i * 3 + 3)))));
+  for (const { positions, colors, indices } of [roads.TunnelShell, edges]) {
+    const own = Float32Array.from(colors);
+    countTriangles(expected, { positions: Float32Array.from(positions), indices }, i => byColor.get(key(Array.from(own.subarray(i * 3, i * 3 + 3)))));
+  }
   for (const cell of cells) for (const m of drawn(cell)) {
     if (/^(Terrain_|Mat_Roadside|Mat_Resort|Mat_Toll)/.test(m.node)) continue;
     countTriangles(actual, m, i => m.node === 'Flat' ? byColor.get([...m.colors.subarray(i * 4, i * 4 + 3)].join()) : m.node.replace('Mat_', ''));
@@ -194,11 +201,13 @@ test('every triangle of the roads and of what is kept of the course appears once
   for (const [key, count] of expected) if (actual.get(key) !== count) assert.fail(`${key}: ${actual.get(key)} instead of ${count}`);
 });
 
-test('kerbs alternate black with white, and with yellow above the toll, in even shares', () => {
+test('kerbs alternate black with white, and with yellow where the table has it, in even shares', () => {
   const [light, yellow, b] = [roads.KerbLight, roads.KerbYellow, roads.KerbDark].map(m => m.indices.length), a = light + yellow;
-  // The climb above the toll has yellow, and so have the side roads outside the tunnels; the climb below it and the whole loop have white.
+  // The side roads have yellow outside the tunnels; beside the climb and the loop it is as the table says, and where that holds back, as it always was.
   const side = [...ROAD_NAMES, 'ring'].reduce((sum, name) => sum + roadLength(name), 0) - Object.values(TUNNELS).reduce((sum, [from, to]) => sum + to - from, 0);
-  const share = yellow / a, wanted = (CLIMB_LENGTH - TOLL.distance + side) / (CLIMB_LENGTH + ROAD_LENGTH + side);
+  const metres = { yellow: 2 * side, white: 0, plain: 0, none: 0 };
+  for (let at = 0; at < ROUTE_LENGTH; at++) for (const hand of [1, -1]) { const type = drawnKerb(at, hand); metres[type === 'today' ? at > TOLL.distance && at < CLIMB_LENGTH ? 'yellow' : 'white' : type]++; }
+  const share = yellow / a, wanted = metres.yellow / (metres.yellow + metres.white);
   assert.ok(Math.abs(share - wanted) < 0.03, `${share} yellow, not ${wanted}`);
   assert.ok(a / b > 0.9 && a / b < 1.1, `${a} and ${b}`);
 });

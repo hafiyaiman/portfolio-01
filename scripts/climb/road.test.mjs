@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
-import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
+import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { outsideYard, yardLevel } from '../../components/game/environment/hotelDrive.ts';
+import { drawnEdge, drawnKerb } from '../../components/game/environment/roadsideTable.ts';
+import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { outsideRoof, PARKING_RAMP, ROOF_ENTRANCES, roofLevel } from '../../components/game/environment/roofDeck.ts';
@@ -226,7 +228,9 @@ test('both ways are level across, and the ground between them has no holes', () 
 test('posts stand on the rail on both roads', () => {
   const posts = railPosts(9);
   const small = ROAD_NAMES.filter(name => !YELLOW.includes(name) && !BARE.includes(name)).reduce((sum, name) => sum + Array.from({ length: Math.floor(roadLength(name)) }).filter((_, s) => !inTunnel(name, s)).length, 0);
-  assert.ok(Math.abs(posts.length - 2 * (CLIMB_LENGTH + ROAD_LENGTH + small) / 9) < 120, `${posts.length}`);
+  // Over the deep drop on all sides of this test every verge has a rail too.
+  const steel = [1, -1].reduce((sum, side) => sum + Array.from({ length: Math.floor(ROUTE_LENGTH) }).filter((_, at) => ['rail', 'today', 'verge'].includes(drawnEdge(at, side))).length, 0);
+  assert.ok(Math.abs(posts.length - (steel + 2 * small) / 9) < 120, `${posts.length}, not ${(steel + 2 * small) / 9}`);
   for (const { p, out, side, road, d } of posts) {
     const off = Math.min(away(p.x, p.z), inCircle(p.x, p.z) - TURNAROUND + HALF);
     assert.ok(off > RAIL - 0.12 && off < RAIL + 2.6, `${off} at ${road} ${d}: ${p.x} ${p.z}`);
@@ -446,6 +450,21 @@ test('the hill has no steel rail of the road but above the lower leg of the way 
   const list = middles(roads.Rail).filter(([x, y, z]) => Math.min(...resortPlaces(x, z).filter(p => HILL_ROADS.includes(p.name)).map(outsideOf), outsideYard(x, z)) < 1 && nearestLoopPoint(x, z).away > 12 && resortPlaces(x, z).every(p => HILL_ROADS.includes(p.name) || outsideOf(p) > 3) && Math.abs(y - roadSurfaceHeightAt(x, z)) < 2);
   assert.ok(list.length > 40, `${list.length}`);
   for (const [x, , z] of list) assert.ok(resortPlaces(x, z).some(p => p.name === 'up' && p.s > 37 && p.s < 59 && p.side < 0), `${x}, ${z}`);
+});
+
+test('the kerbs of both roads have the colours of the table', () => {
+  const KERBS = ['KerbLight', 'KerbYellow', 'KerbDark', 'KerbPlain'], list = Object.fromEntries(KERBS.map(name => [name, middles(roads[name])])), seen = {};
+  const WANTED = { yellow: ['KerbYellow', 'KerbDark'], white: ['KerbLight', 'KerbDark'], plain: ['KerbPlain'], none: [] };
+  let checked = 0;
+  for (let at = 150; at < ROUTE_LENGTH - 150; at += 97) for (const side of [1, -1]) {
+    const type = drawnKerb(at, side), { point: { x, z }, right } = routeFrame(at), out = HALF + 0.2 + (at < CLIMB_LENGTH ? plazaExtra(at, side) : 0), px = x + right.x * out * side, pz = z + right.z * out * side;
+    // Not where a row ends, a side road leaves, the two ways part or another leg comes near.
+    if (type === 'today' || [-4, 4].some(s => drawnKerb(at + s, side) !== type) || outsideSideRoads(px, pz) < 6 || at < CLIMB_LENGTH && splitAt(at) % 1 || Math.abs(away(px, pz) - 0.2 - HALF) > 0.1) continue;
+    for (const name of KERBS) assert.equal(list[name].some(p => Math.hypot(p[0] - px, p[2] - pz) < 2.2), WANTED[type].includes(name), `${type} at ${at}, side ${side}: ${name}`);
+    checked++; seen[type] = (seen[type] ?? 0) + 1;
+  }
+  assert.ok(checked >= 40, `${checked}`);
+  assert.deepEqual(Object.keys(seen).sort(), ['none', 'plain', 'white', 'yellow']);
 });
 
 test('kerbs are black and amber beside the landing pad; between the lanes and along the way down the asphalt goes on to the walls without one', () => {

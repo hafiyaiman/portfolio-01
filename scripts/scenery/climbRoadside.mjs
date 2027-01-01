@@ -5,10 +5,11 @@ import { bandAt, laybyAt, dropAt, hasWall, lowerWallAt, PLAZA_REACH, plazaExtra,
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { ISLAND } from '../climb/entrance.mjs';
 import { readGround } from '../climb/ground.mjs';
-import { LEDGE } from '../climb/road.mjs';
+import { edgeRuns, LEDGE } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
 import { beside, buildMeshes, buildSigns, DIAMOND, fallZones, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
 import { createAtlas, createTollAtlas } from './signs.mjs';
+import { buildEdges, buildEdgeGround, createFlat } from './edges.mjs';
 import { buildEntrance } from './entrance.mjs';
 import { buildPapanSuhu } from './papanSuhu.mjs';
 import { buildToll } from './toll.mjs';
@@ -145,7 +146,7 @@ export async function planClimb(loop) {
   const boards = [...chevrons.map(c => ({ ...c, heading: 1 })), ...downwards];
   const taken = [...lamps.map(({ p }) => ({ p, r: 2 })), ...boards.map(({ p }) => ({ p, r: 2.5 })), ...[...kilometrePosts, ...loop.signs, ...loop.chevrons, ...loop.kilometrePosts].map(({ p }) => ({ p, r: 3 }))];
   const { signs, guides, dropped } = planSigns(course, slopes, zones, taken, [...lamps, ...loop.lamps], loop.places);
-  return { course, slopes, zones, lamps: lamps.filter(lamp => !dropped.has(lamp)), kilometrePosts, chevrons: boards, railPosts: planRailPosts('climb'), signs, guides, walls: planWalls(course) };
+  return { course, slopes, zones, lamps: lamps.filter(lamp => !dropped.has(lamp)), kilometrePosts, chevrons: boards, railPosts: planRailPosts('climb', course.ground), signs, guides, walls: planWalls(course) };
 }
 
 /** Ribs, beams and stained panels just in front of the plain retaining walls. */
@@ -193,15 +194,17 @@ export function planRoute(ground) {
   return planned;
 }
 
-/** buildRouteRoadside(ground) -> { material, meshes }: loop and climb around one texture, the input of build-world-cells.mjs. */
+/** buildRouteRoadside(ground) -> { material, meshes, atlas, flat }: loop and climb around one texture, the input of build-world-cells.mjs. `flat` holds the plain cores of the walls: { positions, normals, indices, colors }. */
 export async function buildRouteRoadside(ground) {
   const { loop, climb: whole } = await planRoute(ground);
   const climb = { ...whole, signs: whole.signs.filter(s => !TOLL_BOARDS.includes(s.name)) };
   const atlas = await createAtlas({ ...loop.guides, ...climb.guides }, [...climb.kilometrePosts, ...loop.kilometrePosts], [...new Set(climb.signs.flatMap(s => s.panels.map(p => p[0])))]);
-  const walls = new Mesh(atlas.uv);
+  const walls = new Mesh(atlas.uv), edges = new Mesh(atlas.uv), edgeGround = new Mesh(atlas.uv), flat = createFlat(), runs = edgeRuns(loop.course.ground);
   buildWalls(walls, climb.walls);
+  buildEdges(edges, flat, runs);
+  buildEdgeGround(edgeGround, runs);
   const own = [...buildMeshes(climb, atlas.uv), { name: 'Walls', ...walls.data() }].map(mesh => ({ ...mesh, name: `Climb${mesh.name}`, onRoad: mesh.name === 'Lamps' }));
-  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own], atlas };
+  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own, { name: 'Edges', onRoad: true, ...edges.data() }, { name: 'EdgeGround', onRoad: true, ...edgeGround.data() }], atlas, flat };
 }
 
 /** Two meshes of what cars run into, as one. */

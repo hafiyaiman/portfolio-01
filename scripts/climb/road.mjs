@@ -7,6 +7,7 @@ import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, tunnelClear, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { alongRoof, PARKING_RAMP, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
 import { STRIP } from '../../components/game/environment/roofStrip.ts';
+import { drawnEdge, drawnKerb } from '../../components/game/environment/roadsideTable.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopClearance, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
@@ -329,7 +330,12 @@ const pavedEdge = () => edges ??= outline();
 /** Round the yard at the hotel and the island of the roundabout a hedge hides the barrier, so nothing of it is drawn. */
 const isHedge = place => isYardHedge(place) || isLawn(place);
 /** The roads to the car park have kerbs, walls and beds beside them instead of a steel rail, which stands only above the lower leg of the way down; the one at the top stands in the bed of scenery/papanSuhu.mjs. Cars are stopped there as everywhere. */
-const hasRail = place => !isHedge(place) && (!isYellow(place.road) && !isBare(place.road) || place.road === 'up' && place.d > 38 && place.d < 58 && handOf(place) < 0);
+const hasRail = place => {
+  if (!place.edge) throw new Error('buildRoads(ground) says what stands at each place: call it first');
+  return isSteel(place) && !isHedge(place) && (!isYellow(place.road) && !isBare(place.road) || place.road === 'up' && place.d > 38 && place.d < 58 && handOf(place) < 0);
+};
+/** Where the table of the real roadside has no other word, the rail of always is drawn. */
+const isSteel = ({ edge }) => edge === 'rail' || edge === 'today';
 /** On which hand of a small road a place on its edge lies. */
 const handOf = ({ road, d, ox, oz }) => { const { rx, rz } = resortFrame(road, d); return ox * rx + oz * rz < 0 ? -1 : 1; };
 /** The end of the car park above the way down. */
@@ -351,6 +357,65 @@ export const hedgeRuns = () => pavedEdge().flatMap(({ places }) => {
   }
   return runs.filter(run => run.length > 1);
 });
+
+/** Where a place on the edge of the climb or the loop lies: { road, d, side, at }, `at` in metres of the route. Null at the small roads and the corners where one leaves. */
+function besideRoute(place) {
+  const { mix, ox, oz } = place, { road, d } = mix?.t > 0.5 ? mix : place;
+  if (![place.road, mix?.road ?? road].every(name => name === 'climb' || name === 'loop')) return null;
+  const { rx, rz } = between(ROADS[road], d);
+  return { road, d, side: ox * rx + oz * rz < 0 ? -1 : 1, at: road === 'climb' ? Math.min(d, CLIMB_LENGTH - 0.01) : CLIMB_LENGTH + d };
+}
+/** Metres behind the barrier at which findBreak.ts looks for the drop that lets a car through, and how deep that is. */
+const BEHIND = [2, 4, 8, 13], DROP = 3;
+const isSheer = ({ x, y, z, ox, oz }, heightAt) => BEHIND.some(far => y - heightAt(x + ox * (RAIL - HALF + far), z + oz * (RAIL - HALF + far)) >= DROP);
+/** What stands at a place on the edge of the pavement. Nobody meets a drop without a rail. */
+export function edgeTypeOf(place, heightAt) {
+  const stand = besideRoute(place), type = stand && !isLawn(place) ? drawnEdge(stand.at, stand.side) : 'today';
+  return type === 'verge' && isSheer(place, heightAt) ? 'rail' : type;
+}
+/** Shortest rail, and shortest verge between two, in metres. */
+const LEAST_RAIL = 12, LEAST_VERGE = 20;
+/** Names the edge at every place of a closed line: that of the piece which ends there. */
+function markEdges(places, heightAt) {
+  const own = places.map(place => edgeTypeOf(place, heightAt)), count = places.length, at = i => (i + count) % count;
+  places.forEach((place, i) => { place.edge = own[i] === 'verge' && isSheer(places.at(i - 1), heightAt) ? 'rail' : own[i]; });
+  const long = i => Math.hypot(places[i].x - places.at(i - 1).x, places[i].z - places.at(i - 1).z);
+  // Where three pavements all but meet, a hole of a hand's width has an edge too.
+  if (places.reduce((sum, _, i) => sum + long(i), 0) < LEAST_RAIL) for (const place of places) place.edge = 'today';
+  /** Stretches of neighbours of one kind: { from, count, long }. */
+  const stretches = test => {
+    const first = places.findIndex(place => !test(place)), found = [];
+    for (let k = 0, run = null; first >= 0 && k < count; k++) {
+      const i = at(first + k);
+      if (!test(places[i])) run = null; else { if (!run) found.push(run = { from: i, count: 0, long: 0 }); run.count++; run.long += long(i); }
+    }
+    return found;
+  };
+  for (const run of stretches(isSteel)) for (let grown = true; run.long < LEAST_RAIL && grown;) {
+    grown = false;
+    for (const i of [at(run.from - 1), at(run.from + run.count)]) if (places[i].edge === 'verge') {
+      places[i].edge = 'rail'; run.long += long(i); run.count++; grown = true;
+      if (i === at(run.from - 1)) run.from = i;
+    }
+  }
+  for (const gap of stretches(({ edge }) => edge === 'verge')) if (gap.long < LEAST_VERGE && [gap.from - 1, gap.from + gap.count].every(i => isSteel(places[at(i)])))
+    for (let k = 0; k < gap.count; k++) places[at(gap.from + k)].edge = 'rail';
+}
+/** The edges that the table names, as runs of neighbouring places. A run begins at the last place of the one before it. */
+function runsOf(places) {
+  const named = places.map(place => place.edge === 'today' ? null : { type: place.edge, ...besideRoute(place) }), runs = [];
+  const goesOn = i => { const a = named.at(i - 1), b = named[i]; return a?.type === b?.type && a?.road === b?.road && a?.side === b?.side; };
+  const first = places.findIndex((_, i) => !goesOn(i)), bare = ({ x, y, z, ox, oz, rail, ledge, step }, d) => ({ x, y, z, ox, oz, d, rail, ledge, step });
+  for (let k = 0; k < places.length; k++) {
+    const i = (Math.max(0, first) + k) % places.length;
+    if (!named[i]) continue;
+    const { type, road, side, d } = named[i];
+    // The place it shares with a run on the other road has another metre there.
+    if (!k || !goesOn(i)) { const before = named.at(i - 1); runs.push({ type, road, side, closed: first < 0, places: [bare(places.at(i - 1), before?.road === road ? before.d : d)] }); }
+    runs.at(-1).places.push(bare(places[i], d));
+  }
+  return runs;
+}
 
 /** Highest that land may lie just beside the roads of the hill: level with the concrete along their edge. */
 const lidAt = (x, z) => resortPlaces(x, z).reduce((lid, place) => {
@@ -441,15 +506,21 @@ function liftPaint({ positions: p, indices }, meshes) {
   }
 }
 
-const built = new WeakMap();
-/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbYellow, KerbDark, Edge, Center, Yellow, Median, MedianLight, MedianDark, CollisionMedian, CollisionGround, TunnelRoad, Tunnel, TunnelShell, TunnelRoof }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision; CollisionGround is the part of Verge between the two ways. */
+const built = new WeakMap(), edgesOf = new WeakMap();
+/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbYellow, KerbDark, KerbPlain, Edge, Center, Yellow, Median, MedianLight, MedianDark, CollisionMedian, CollisionGround, TunnelRoad, Tunnel, TunnelShell, TunnelRoof }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision; CollisionGround is the part of Verge between the two ways. */
 export function buildRoads(ground) {
   if (!built.has(ground)) built.set(ground, build(ground));
   return built.get(ground);
 }
+/** edgeRuns(ground) -> { type, road, side, closed, places: { x, y, z, ox, oz, d, rail, ledge, step }[] }[]: what the table puts beside the climb and the loop. `rail` is the metres from the pavement to the barrier, `ledge` the height of the concrete behind it; with `step` the concrete lies lower at the asphalt too. */
+export function edgeRuns(ground) {
+  buildRoads(ground);
+  return edgesOf.get(ground);
+}
 
-function build({ heightAt, underpass }) {
-  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbYellow', 'KerbDark', 'Edge', 'Center', 'Yellow', 'TunnelRoad', 'Median', 'MedianLight', 'MedianDark', 'CollisionMedian', 'CollisionGround'].map(name => [name, new Mesh()])), { Pavement, Yellow } = meshes;
+function build(ground) {
+  const { heightAt, underpass } = ground, runs = [];
+  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbYellow', 'KerbDark', 'KerbPlain', 'Edge', 'Center', 'Yellow', 'TunnelRoad', 'Median', 'MedianLight', 'MedianDark', 'CollisionMedian', 'CollisionGround'].map(name => [name, new Mesh()])), { Pavement, Yellow } = meshes;
   // Close columns under the edge lines keep them on the surface in twisted bends.
   const ACROSS = [-HALF, -EDGE_LINE - 0.1, -EDGE_LINE + 0.1, -2, 0, 2, EDGE_LINE - 0.1, EDGE_LINE + 0.1, HALF];
   // The columns at 2 m move under the dashes beside the wall. Two more, at the feet of the walls, hold the ground between the ways.
@@ -568,7 +639,7 @@ function build({ heightAt, underpass }) {
   for (const [a, b, c] of ShapeUtils.triangulateShape(YARD_EDGE.map(({ x, z }) => new Vector2(x, z)), [])) Pavement.triangle(yard[a], yard[b], yard[c], true);
   buildRoofDeck(meshes);
 
-  /** Yellow and black from the toll up to the resort, white and black elsewhere. Between the way up and the way down, and beside the pale ways up to the roof, it is plain. */
+  /** As the table says beside the two big roads. Where it does not: yellow and black from the toll up to the resort, white and black elsewhere. Between the way up and the way down, and beside the pale ways up to the roof, it is plain. */
   const kerbAt = place => {
     const { road, d, x, z, ox, oz, block, end } = place;
     if (isInside(place) || road === 'yard' && Math.hypot(x - RAMP.x, z - RAMP.z) < RAMP.half) return '';
@@ -577,7 +648,11 @@ function build({ heightAt, underpass }) {
     // At the mouth towards the main road concrete lies level with the asphalt, and only the garden has a kerb.
     if (isPlain(place) || road === 'rampOut' && handOf(place) > 0 || road === 'rampIn' && handOf(place) < 0) return '';
     if (road === 'roofWest') return 'KerbLight';
+    const stand = isGarden(place) ? null : besideRoute(place), real = stand ? drawnKerb(stand.at, stand.side) : 'today';
+    if (real === 'none') return '';
+    if (real === 'plain') return 'KerbPlain';
     if (block) return 'KerbDark';
+    if (real !== 'today') return real === 'yellow' ? 'KerbYellow' : 'KerbLight';
     if (isGarden(place)) return 'KerbYellow';
     return road !== 'roofEast' && (road === 'climb' && d > TOLL.distance || road === 'yard' || isResort(road)) ? 'KerbYellow' : 'KerbLight';
   };
@@ -651,6 +726,8 @@ function build({ heightAt, underpass }) {
       place.block = block;
       if (painted > STEP - 0.05) { block = 1 - block; painted = 0; }
     });
+    markEdges(places, heightAt);
+    runs.push(...runsOf(places));
     const high = i => Math.max(places[i].drop, places.at(i - 1).drop) > 1.3, walled = i => places[i].walled && places.at(i - 1).walled;
     const inside = i => isInside(places[i]) && isInside(places.at(i - 1));
     // Between two rows a bed must not rise above the line either.
@@ -697,7 +774,7 @@ function build({ heightAt, underpass }) {
       const other = high(next) ? places[next] : places.at(i - 1), left = p.oz * (other.x - p.x) - p.ox * (other.z - p.z) > 0;
       for (let k = 1; k < top.length; k++) meshes.Wall.triangle(foot, ...left ? [top[k - 1], top[k]] : [top[k], top[k - 1]]);
     });
-    for (const name of ['KerbLight', 'KerbYellow', 'KerbDark']) strip(meshes[name], places, p => [[0, p.y], [0, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y - (p.step ? 0.07 : 0.02)]], i => kerbAt(places[i]) === name && !walled(i));
+    for (const name of ['KerbLight', 'KerbYellow', 'KerbDark', 'KerbPlain']) strip(meshes[name], places, p => [[0, p.y], [0, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y + (isGarden(p) ? GARDEN.high : 0.1)], [0.35, p.y - (p.step ? 0.07 : 0.02)]], i => kerbAt(places[i]) === name && !walled(i));
     const rim = p => [-0.02, 0.5].map(o => Pavement.point(p.x + p.ox * o, p.y - 0.003, p.z + p.oz * o));
     places.forEach((p, i) => { const q = places.at(i - 1); if (isPlain(p) && isPlain(q)) { const [a, b] = rim(q), [c, d] = rim(p); Pavement.quad(a, c, b, d, true); } });
     strip(meshes.CollisionRail, places, p => [[p.rail, p.y - 0.1], [p.rail, p.y + p.barrier]], i => !isInside(places[i]) && !isInside(places.at(i - 1)));
@@ -766,6 +843,7 @@ function build({ heightAt, underpass }) {
     const corner = (along, o) => { const { x, z, rx, rz } = between(ROADS.climb, along), across = side * (HALF + plazaExtra(d, side) - o), px = x + rx * across, pz = z + rz * across; return meshes.Edge.point(px, climbSurfaceAt(along, px, pz) + PAINT, pz); };
     if (laybyAt(d, side) > depth - 0.1) meshes.Edge.quad(...[[-1, LONG], [1, LONG], [-1, 0.5], [1, 0.5]].map(([s, o]) => corner(d + s * LINE / 2, o)), true);
   }
+  edgesOf.set(ground, runs);
   liftPaint(Pavement, [meshes.Edge, meshes.Center, Yellow]);
   const plain = Object.fromEntries(Object.entries(meshes).map(([name, mesh]) => [name, mesh.build()]));
   const { Tunnel, TunnelShell, TunnelRoof, open: [Edge, Center] } = buildTunnels(pavedEdge(), plain.TunnelRoad, [plain.Edge, plain.Center]);

@@ -12,6 +12,8 @@ import { cutOut, DRAWN, gapLine, SOLID } from './cut.ts';
 import { findBreak, throwCar } from './findBreak.ts';
 import { openWorld } from './openWorld.ts';
 import { breaks, opening } from './rule.ts';
+import { buildEdges, createFlat } from '../../../scripts/scenery/edges.mjs';
+import { Mesh as RoadsideMesh } from '../../../scripts/scenery/roadside.mjs';
 
 const kmh = value => value / 3.6;
 
@@ -81,6 +83,45 @@ test('the gap lets through, its sides do not, and mended it is as before', () =>
   assert.equal(mesh.geometry, geometry);
   assert.equal(world.colliders.len(), 1);
   mend();
+  world.free();
+});
+
+test('a wall beside the real road breaks out whole, its core too, and comes back', () => {
+  const D = 15200, SIDE = 1, run = { type: 'stone', road: 'loop', side: SIDE, closed: false, places: [] };
+  for (let d = D - 10; d <= D + 10; d++) { const { point, right } = routeFrame(d); run.places.push({ x: point.x + right.x * 6 * SIDE, y: point.y, z: point.z + right.z * 6 * SIDE, ox: right.x * SIDE, oz: right.z * SIDE, d, rail: 0.65 }); }
+  const mesh = new RoadsideMesh({ rubble: { u0: 0, v0: 0, u1: 1, v1: 1 } }), flat = createFlat(), edge = gapLine(D, 6.65 * SIDE, 0, 1, { ahead: 5, behind: 5 });
+  buildEdges(mesh, flat, [run]);
+  const drawn = new Map([['Mat_Roadside', mesh], ['Flat', flat]].map(([name, { positions, indices }]) => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
+    geometry.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
+    const one = new Mesh(geometry, new MeshStandardMaterial({ name }));
+    one.parent = {};
+    return [name, one];
+  }));
+  const wholes = [...drawn.values()].map(({ geometry }) => geometry), world = new R.World({ x: 0, y: 0, z: 0 });
+  const { pieces, mend } = openWorld([{ data: { drawn: [], colliders: [] }, meshes: drawn, colliders: [] }], edge, { world, rapier: R });
+  /** Metres from a place to the nearer end of the gap, to its line, and up from the road there. */
+  const spot = (x, y, z) => {
+    let best = { away: Infinity };
+    edge.slice(1).forEach((q, i) => {
+      const p = edge[i], dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz))), away = Math.hypot(p.x + dx * t - x, p.z + dz * t - z);
+      if (away < best.away) best = { away, up: y - p.y - (q.y - p.y) * t, end: Math.min(...[edge[0], edge.at(-1)].map(e => Math.hypot(p.x + dx * t - e.x, p.z + dz * t - e.z))) };
+    });
+    return best;
+  };
+  const standing = ({ geometry: { attributes: { position }, index } }) => {
+    let count = 0;
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [0, 1, 2].map(k => spot(...[0, 1, 2].map(axis => position.array[index.array[i + k] * 3 + axis])));
+      if (corners.some(({ end, away, up }) => end > 1.5 && away < 0.8 && up > 0.15)) count++;
+    }
+    return count;
+  };
+  for (const [name, one] of drawn) { assert.equal(standing(one), 0, name); assert.ok(one.geometry.index.count < wholes[name === 'Flat' ? 1 : 0].index.count, name); }
+  assert.ok(pieces.some(({ material }) => material.name === 'Mat_Roadside'));
+  mend();
+  [...drawn.values()].forEach((one, i) => { assert.equal(one.geometry, wholes[i]); assert.ok(standing(one) > 0, 'it stood there before'); });
   world.free();
 });
 

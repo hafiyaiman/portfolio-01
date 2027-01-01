@@ -7,7 +7,7 @@ import { CLIMB_LENGTH, outsideClimb } from '../../components/game/environment/cl
 import { tunnelAt } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { isRoadsidePosition, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
-import { railPosts as postsOfRail } from '../climb/road.mjs';
+import { edgeRuns, railPosts as postsOfRail } from '../climb/road.mjs';
 import { createAtlas } from './signs.mjs';
 import { WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoadside, GRID, LEFT, planRoadside, RIGHT } from './roadside.mjs';
@@ -121,7 +121,9 @@ test('lamps and rail posts keep their mapped positions', () => {
   assert.ok(small.length > 30, `${small.length} lamps on the small roads`);
   for (const { p } of small) assert.ok(clear(p) && outsideSideRoads(p.x, p.z) < RAIL_OFFSET - ROAD_WIDTH / 2 + 1.2 && !tunnelAt(p.x, p.z) && !course.built(p.x, p.z), `lamp at ${p.toArray()}`);
   same(postsOfRail().filter(({ road }) => !['climb', 'circle'].includes(road)).map(({ p }) => p), railPosts.map(p => p.p));
-  assert.ok(railPosts.length > ROAD_LENGTH * 2 / 9 - 60, `${railPosts.length} posts`);
+  const steel = edgeRuns(course.ground).filter(({ type, road }) => type === 'rail' && road === 'loop').reduce((sum, { places }) => sum + places.slice(1).reduce((long, p, i) => long + Math.hypot(p.x - places[i].x, p.z - places[i].z), 0), 0);
+  const posts = postsOfRail().filter(({ road }) => road === 'loop').length;
+  assert.ok(steel > 1000 && Math.abs(posts - steel / 9) < 60, `${posts} posts on ${steel} m`);
   // The kilometres count from Genting Sempah, so the first post of the loop is 14.
   assert.deepEqual(kilometrePosts.map(post => post.km), [14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
   kilometrePosts.forEach(({ km, p }) => {

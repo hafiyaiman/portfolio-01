@@ -4,13 +4,13 @@ import test from 'node:test';
 import sharp from 'sharp';
 import { Vector3 } from 'three';
 import { clearLegs, CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, legClearance, outsideClimb } from '../../components/game/environment/climb.ts';
-import { SLOPES } from '../../components/game/environment/roadsideTable.ts';
+import { drawnEdge, SLOPES } from '../../components/game/environment/roadsideTable.ts';
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { isRoadsidePosition, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { downAt, hasWall, lowerWallAt, MEDIAN_HALF, PLAZA_REACH, plazaExtra, WALL } from '../../components/game/environment/toll.ts';
 import { ISLAND } from '../climb/entrance.mjs';
 import { WALL_FOOT } from '../climb/ground.mjs';
-import { buildRoads, LEDGE } from '../climb/road.mjs';
+import { buildRoads, edgeRuns, LEDGE } from '../climb/road.mjs';
 import { readSite } from '../climb/site.mjs';
 import { UNDERPASS, underpassAt } from '../climb/underpass.mjs';
 import { buildRouteRoadside, buildTollPlaza, CLIMB, DOWN, outlineDistance, planRoute, plantStop, TOLL_BOARDS } from './climbRoadside.mjs';
@@ -44,8 +44,8 @@ test('loop and climb share one material and one picture', async () => {
 test('nothing stands or hangs within 0.4 m of either pavement', () => {
   for (const mesh of source.meshes) {
     let bad = 0, first;
-    // The lamps on the dividing wall have a test of their own.
-    if (mesh.name !== 'ClimbLamps') for (const t of triangles(mesh)) {
+    // The lamps on the dividing wall have a test of their own, and turf and paving one in edges.test.mjs.
+    if (!['ClimbLamps', 'EdgeGround'].includes(mesh.name)) for (const t of triangles(mesh)) {
       const p = t.map(i => vertex(mesh, i));
       p.push(p[0].clone().lerp(p[1], 0.5), p[1].clone().lerp(p[2], 0.5), p[2].clone().lerp(p[0], 0.5));
       if (p.some(q => outsideClimb(q.x, q.z) < 0.4 || !isRoadsidePosition(q, ROAD_WIDTH / 2 + 0.4))) { bad++; first ??= p[0].toArray(); }
@@ -169,10 +169,16 @@ test('rail posts follow the rail on both sides and round the lower end', () => {
     assert.ok(Math.abs(away - RAIL_OFFSET) < 0.35, `post at ${d} is ${leg.away} m out`);
     assert.ok(Math.abs(p.y - climbSurfaceAt(leg.distance, p.x, p.z)) < 0.35, `height at ${d}`);
   }
-  // A hedge stands in the rail's place before the lawn at Genting Sempah.
-  for (const side of [LEFT, RIGHT]) {
-    const along = railPosts.filter(p => p.d && p.side === side).map(p => p.d);
-    along.slice(1).forEach((d, i) => assert.ok(d - along[i] < 30 || d > CLIMB_LENGTH - 130 || side === LEFT && along[i] > 55 && d < 106, `no post from ${along[i]} to ${d}`));
+  const steel = edgeRuns(course.ground).filter(({ type, road }) => type === 'rail' && road === 'climb').map(({ side, places }) => [side, ...[places[0].d, places.at(-1).d].sort((a, b) => a - b)]);
+  for (const side of [LEFT, RIGHT]) for (let d = 0, from; d <= CLIMB_LENGTH; d++) {
+    const today = d < CLIMB_LENGTH && drawnEdge(d, side) === 'today';
+    if (today) from ??= d; else if (from !== undefined) { steel.push([side, from, d]); from = undefined; }
+  }
+  assert.ok(steel.length > 15, `${steel.length}`);
+  for (const [side, from, to] of steel) {
+    const along = [from, ...railPosts.filter(p => p.d >= from && p.d <= to && p.side === side).map(p => p.d).sort((a, b) => a - b), to];
+    // A hedge stands in the rail's place before the lawn at Genting Sempah.
+    along.slice(1).forEach((d, i) => assert.ok(d - along[i] < 30 || d > CLIMB_LENGTH - 130 || side === LEFT && along[i] > 55 && d < 106, `no post from ${along[i]} to ${d}, side ${side}`));
   }
 });
 
@@ -180,7 +186,8 @@ test('every rail post touches the rail that is drawn', () => {
   const { positions } = buildRoads(course.ground).Rail, bins = new Map(), key = (x, z) => `${Math.floor(x / 4)}:${Math.floor(z / 4)}`;
   for (let i = 0; i < positions.length; i += 3) { const k = key(positions[i], positions[i + 2]); if (!bins.has(k)) bins.set(k, []); bins.get(k).push([positions[i], positions[i + 1], positions[i + 2]]); }
   const posts = [...railPosts, ...loop.railPosts];
-  assert.ok(posts.length > 4500, `${posts.length} posts`);
+  const long = edgeRuns(course.ground).filter(({ type }) => type === 'rail').reduce((sum, { places }) => sum + places.slice(1).reduce((all, p, i) => all + Math.hypot(p.x - places[i].x, p.z - places[i].z), 0), 0);
+  assert.ok(long > 5000 && posts.length > long / 9, `${posts.length} posts on ${long} m and more`);
   for (const { p, out } of posts) {
     const near = [-1, 0, 1].flatMap(a => [-1, 0, 1].flatMap(b => bins.get(key(p.x + a * 4, p.z + b * 4)) ?? [])).filter(([x, , z]) => Math.hypot(x - p.x, z - p.z) < 3);
     assert.ok(near.some(([x, y, z]) => Math.abs((x - p.x) * out.x + (z - p.z) * out.z) < 0.12 && Math.abs(y - p.y - 0.6) < 0.5), `post at ${p.toArray()}`);
