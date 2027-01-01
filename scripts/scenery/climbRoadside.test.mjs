@@ -336,22 +336,42 @@ test('every rock, tall and anchored row is built over at least 70% of its length
   }
 });
 
-test('the climb carries slopes only where the table has a row, and no ground shows through rock', () => {
+test('the climb carries slopes only where the table has a row', () => {
   for (const { side, nodes } of slopes) for (const { route } of nodes) assert.ok(SLOPES.some(r => r.type !== 'bank' && r.side === side && route >= r.from && route < r.to), `${route}`);
-  const { rock } = uv;
-  let faces = 0, under = 0;
+});
+
+test('no ground shows through any rock face, its foot lies in the ground, and none is higher than 12 m', () => {
+  const { rock } = uv, bins = new Map(), SIZE = 2;
   for (const name of ['Slopes', 'ClimbSlopes']) {
-    const mesh = source.meshes.find(m => m.name === name), inRock = i => mesh.uvs[i * 2] >= rock.u0 - 1e-6 && mesh.uvs[i * 2] <= rock.u1 + 1e-6 && mesh.uvs[i * 2 + 1] >= rock.v0 - 1e-6 && mesh.uvs[i * 2 + 1] <= rock.v1 + 1e-6;
-    const over = p => p.y - course.top(p.x, p.z);
-    for (const t of triangles(mesh)) if (t.every(inRock)) {
-      const p = t.map(i => vertex(mesh, i));
-      // The edges go below the ground on purpose.
-      if (p.some(q => over(q) < 0.05)) continue;
-      faces++;
-      if (over(p[0].clone().add(p[1]).add(p[2]).divideScalar(3)) < 0) under++;
+    const mesh = source.meshes.find(m => m.name === name);
+    for (const t of triangles(mesh)) {
+      if (!t.every(i => mesh.uvs[i * 2] >= rock.u0 - 1e-6 && mesh.uvs[i * 2] <= rock.u1 + 1e-6 && mesh.uvs[i * 2 + 1] >= rock.v0 - 1e-6 && mesh.uvs[i * 2 + 1] <= rock.v1 + 1e-6)) continue;
+      const p = t.map(i => vertex(mesh, i)), [x0, x1, z0, z1] = ['x', 'z'].flatMap(k => [Math.min, Math.max].map(f => Math.floor(f(...p.map(q => q[k])) / SIZE)));
+      for (let i = x0; i <= x1; i++) for (let j = z0; j <= z1; j++) { const key = `${i}:${j}`; if (!bins.has(key)) bins.set(key, []); bins.get(key).push(p); }
     }
   }
-  assert.ok(faces > 1500 && under < faces * 0.01, `${under} of ${faces}`);
+  /** Height of the rock over a place, -Infinity where there is none. */
+  const rockAt = (x, z) => (bins.get(`${Math.floor(x / SIZE)}:${Math.floor(z / SIZE)}`) ?? []).reduce((best, [a, b, c]) => {
+    const area = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z), u = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / area, v = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / area;
+    return Math.min(u, v, 1 - u - v) < -1e-4 ? best : Math.max(best, a.y * u + b.y * v + c.y * (1 - u - v));
+  }, -Infinity);
+  const bad = [], faces = allSlopes.filter(s => s.nodes[0].face === 'rock');
+  assert.ok(faces.length >= 8);
+  for (const { nodes } of faces) {
+    let shown = -Infinity, foot = -Infinity, high = 0;
+    nodes.slice(1).forEach((b, i) => {
+      const a = nodes[i], along = flat(a.toe, b.toe);
+      for (let m = 0; m < along; m += 0.25) {
+        if (!i && m < 0.5 || i === nodes.length - 2 && along - m < 0.5) continue;
+        const s = m / along, place = x => a.toe.clone().addScaledVector(a.out, x).lerp(b.toe.clone().addScaledVector(b.out, x), s), end = a.cover + (b.cover - a.cover) * s, ground = p => course.top(p.x, p.z);
+        for (let x = 0.5; x <= end - 0.5; x += 0.2) { const p = place(x), top = rockAt(p.x, p.z); shown = Math.max(shown, ground(p) - top); high = Math.max(high, top - ground(place(0))); }
+        const p = place(-0.49);
+        foot = Math.max(foot, rockAt(p.x, p.z) - ground(p));
+      }
+    });
+    if (shown > 0.02 || foot > 0 || high > 12) bad.push(`${nodes[0].route.toFixed(0)}: ground ${shown.toFixed(2)} m above the rock, foot ${foot.toFixed(2)} m above the ground, ${high.toFixed(1)} m high`);
+  }
+  assert.deepEqual(bad, []);
 });
 
 test('a tall slope is one closed wall where the ground at its foot lies far below the road', () => {

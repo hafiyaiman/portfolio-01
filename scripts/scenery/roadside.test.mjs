@@ -157,10 +157,14 @@ test('cut slopes start below ground, lean back, end in the hill and stay clear o
   }
 });
 
-/** Places 0 to 8 m behind the foot of a wall, every 5 m on both sides, that are steeper than `limit` and that no slope covers. */
+/** Places 0 to 8 m behind the foot of a wall, every 5 m on both sides, that are steeper than `limit` and that no slope covers. Turf covers only where it is flatter itself. */
 function bareSteepPlaces(limit) {
   const nodes = slopes.flatMap(s => s.nodes), bare = [];
-  const covered = (x, z) => nodes.some(({ toe, out, cover, half, fill }) => { const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z; return back > -0.5 && back < Math.max(cover, fill.at(-1)[0]) + 0.3 && Math.abs(dx * out.z - dz * out.x) < half; });
+  const covered = (x, z) => nodes.some(({ toe, out, cover, half, fill }) => {
+    const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z;
+    if (back <= -0.5 || Math.abs(dx * out.z - dz * out.x) >= half) return false;
+    return back < cover + 0.3 || fill.some(([x1, y1], k) => k && back >= fill[k - 1][0] && back < x1 && Math.atan2(Math.abs(y1 - fill[k - 1][1]), x1 - fill[k - 1][0]) * 180 / Math.PI < limit);
+  });
   for (let d = 0; d < ROAD_LENGTH; d += 5) for (const side of [LEFT, RIGHT]) {
     const { point, right } = frame(d), open = Array.from({ length: 9 }, (_, o) => point.clone().addScaledVector(right, side * (WALL_FOOT + o))).filter(p =>
       course.ground.steepness(p.x, p.z) > limit && !course.built(p.x, p.z) && isRoadsidePosition(p, WALL_FOOT - 0.2) && outsideClimb(p.x, p.z) >= 3.5 && outsideSideRoads(p.x, p.z) >= 3.5 && !covered(p.x, p.z));
@@ -169,9 +173,11 @@ function bareSteepPlaces(limit) {
   return bare;
 }
 test('steep ground beside the loop is covered by rock', () => {
-  // With the grids 82 places were bare, 32 if their turf counts. Only these are left, where the ground falls away from the road and no driver sees its face.
-  const FALLS = { left: [[1440, 1495], [6560, 6620]], right: [[6750, 6825]] };
-  assert.deepEqual(bareSteepPlaces(52).filter(place => { const [d, side] = place.split(' '); return !FALLS[side].some(([from, to]) => d >= from && d <= to); }), []);
+  // With the grids these 37 places were bare, counted the same way; 12 of them still are, where the ground falls away from the road. None may join them.
+  const BEFORE = { left: [1285, 1290, 1295, 1300, 1305, 1310, 1315, 1440, 1445, 1450, 1455, 1460, 1465, 1480, 1485, 1495, 4095, 4100, 4105, 4205, 4210, 6560, 6565, 6575, 6580, 6590, 6605], right: [4185, 4615, 4620, 4625, 4630, 6750, 6760, 6765, 6770, 6775] };
+  const bare = bareSteepPlaces(52);
+  console.log(`${bare.length} steep places bare: ${bare.join(', ')}`);
+  assert.deepEqual(bare.filter(place => { const [d, side] = place.split(' '); return !BEFORE[side].includes(+d); }), []);
 });
 
 test('no guide sign, wall or chevron stands inside a building', () => {

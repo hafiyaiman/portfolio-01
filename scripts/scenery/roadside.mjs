@@ -83,8 +83,8 @@ export const GRID = { width: 2.4, rise: 1.62, run: 1.13, toeWall: 0.9, offset: W
 const MAX_ROWS = 6, MAX_FILL = 6;
 /** Walls of rubble: height and thickness of each, turf between them, and the most the ground may lie below the road where there are two. */
 const TALL = { rise: 1.5, thick: 0.35, step: 1, below: 1 };
-/** Rock: degrees of ground that is bare stone, of ground beside the loop that may not stay bare and how far back, where a face may begin, and its greatest height. It lies `proud` of the ground, uneven by up to `rough`. */
-const ROCK = { steep: 40, bare: 52, near: 8, reach: 30, high: 12, proud: 0.15, rough: 0.25, step: 1.6 };
+/** Rock: degrees of ground that is bare stone, of ground beside the loop that may not stay bare and how far back, where a face may begin, and its greatest height. It lies `proud` of the ground, uneven by up to `rough`, and bulges take some of the height: `spare`. */
+const ROCK = { steep: 40, bare: 52, near: 8, reach: 30, high: 12, proud: 0.15, rough: 0.25, spare: 1, step: 1.2 };
 
 /** Rows of anchors that fit between a toe and the hill behind it. */
 function fitRows(hill, foot) {
@@ -149,106 +149,148 @@ function ease(toes, swing) {
   return toes;
 }
 
-/** The same for rock: where the ground first rises steeply. Beside the loop that is asked of every bank. */
+/** The same for rock: where the ground first rises steeply. Beside the loop that is asked of every bank, and of the ends of an anchored row, whose face still lies low there. */
 function planRock(course, road, side, typeAt) {
-  const raw = Array.from({ length: Math.ceil(road.length / 5) }, (_, i) => {
-    const d = i * 5, type = typeAt(side, d), { point, right } = road.at(d), row = type === 'rock';
-    if (!row && !(type === 'bank' && road.closed)) return;
-    const place = x => point.clone().addScaledVector(right, side * (GRID.offset + x + extraOf(road, d, side)));
+  const count = Math.ceil(road.length / 5), types = Array.from({ length: count }, (_, i) => typeAt(side, i * 5));
+  const around = (list, i, reach) => list.slice(Math.max(0, i - reach), i + reach + 1);
+  const isBank = i => road.closed && (types[i] === 'bank' || types[i] === 'anchored' && around(types, i, 2).includes('bank'));
+  const scan = (d, row) => {
+    const { point, right } = road.at(d), place = x => point.clone().addScaledVector(right, side * (GRID.offset + x + extraOf(road, d, side)));
     const hill = x => { const p = place(x); return course.top(p.x, p.z); };
     const rises = (x, limit) => { const p = place(x); return course.ground.steepness(p.x, p.z) > limit && hill(x + 0.5) > hill(x - 0.5) + 0.2; };
+    let first;
     for (let x = 0; x <= (row ? ROCK.reach : ROCK.near); x += 0.5) {
-      if (!rises(x, row ? ROCK.steep : ROCK.bare)) continue;
       // A step in the ground is no rock face.
-      if (row && hill(x + 2) - hill(x) < 1.2) continue;
+      if (!rises(x, ROCK.steep) || row && hill(x + 2) - hill(x) < 1.2) continue;
+      first ??= x;
+      if (!row && !rises(x, ROCK.bare)) continue;
       while (x >= 0.5 && rises(x - 0.5, ROCK.steep)) x -= 0.5;
-      return GRID.offset + x;
+      return { toe: GRID.offset + x, bare: true };
     }
+    return first === undefined ? undefined : { toe: GRID.offset + first };
+  };
+  // The ground is built of 2 m squares, so steep ground comes and goes within a station. The nearest of it counts, or the foot would run up and down its teeth.
+  const raw = types.map((type, i) => {
+    if (type !== 'rock' && !isBank(i)) return;
+    const found = [-2, -1, 0, 1, 2].map(k => scan(Math.max(0, Math.min(road.length - 0.1, i * 5 + k)), type === 'rock')).filter(Boolean), bare = found.filter(place => place.bare), near = bare.length ? bare : found;
+    return near.length ? { toe: Math.max(GRID.offset, Math.min(...near.map(place => place.toe)) - 0.5), bare: bare.length > 0 } : undefined;
   });
-  return ease(raw.map((toe, i) => {
-    const type = typeAt(side, i * 5), mean = between(raw, i);
+  const toes = raw.map(found => found?.toe), nearest = raw.map((_, i) => Math.min(...around(toes, i, 1).filter(toe => toe !== undefined)));
+  return ease(raw.map((found, i) => {
     // In a row of rock the face runs on past a gap in the steep ground, and a few steep metres alone make none.
-    if (type === 'rock') return mean && Math.min(mean, toe ?? mean);
-    // On a bank it begins and ends one station before and after the steep ground.
-    const near = road.closed && type === 'bank' ? raw.slice(Math.max(0, i - 1), i + 2).filter(v => v !== undefined) : [];
-    return near.length ? Math.min(...near) : undefined;
+    if (types[i] === 'rock') { const mean = between(toes, i); return mean && Math.min(mean, toes[i] ?? mean); }
+    // On a bank it begins and ends one station before and after ground that may not stay bare, or two where that is rock too.
+    if (!isBank(i) || !around(raw, i, found ? 2 : 1).some(other => other?.bare)) return;
+    const near = around(nearest, i, 1).filter(Number.isFinite);
+    return near.reduce((a, b) => a + b, 0) / near.length;
   }), 5);
 }
 
 /** Metres from the toe of a rock face to where the hill is flatter, or the face as high as it may be. */
 function rockReach({ toe, out, hill, ground }, steepness) {
   let end = 0;
-  for (let x = 0.4; x < ROCK.reach && hill(x) - ground < ROCK.high - ROCK.proud - ROCK.rough; x += 0.4) {
+  for (let x = 0.4; x < ROCK.reach && hill(x) - ground < ROCK.high - ROCK.spare; x += 0.4) {
     if (steepness(toe.x + out.x * x, toe.z + out.z * x) > ROCK.steep && hill(x) > hill(x - 0.4)) end = x;
     // Before the steep ground there may lie some metres that are flatter, and within it a ledge.
     else if (x - end > (end ? 2 : 12)) break;
   }
   return end;
 }
-/** Points of a rock face from below its foot to below the turf at its top: { p, e }, where `e` is 0 at the edges that the ground hides. */
-function rockFace(node) {
-  const { toe, out, hill, cover, stand } = node, points = [];
-  const put = (x, up, e = 0) => points.push({ p: new Vector3(toe.x + out.x * x, hill(x) + up, toe.z + out.z * x), e });
-  put(-0.2, -0.3);
-  for (let x = 0, last = 0; x < cover - 0.3;) {
-    const slope = Math.atan2(hill(x + 0.3) - hill(x - 0.3), 0.6), key = v => Math.round(v * 10);
-    const away = stand ? ROCK.proud + ROCK.rough * hash(key(toe.x + out.x * x), key(toe.z + out.z * x), 977) : 0;
-    put(x, stand ? 0 : -SUNK, away);
-    points.at(-1).p.addScaledVector(out, -Math.sin(slope) * away).y += Math.cos(slope) * away;
-    last = x;
-    while (x < cover && Math.hypot(x - last, hill(x) - hill(last)) < ROCK.step) x += 0.1;
-  }
-  put(cover + 0.2, -0.15);
-  return points;
-}
-/** Lifts a run of faces until no ground shows through them; neighbours share their points, so no crack opens. */
-function clearRock(run, top) {
-  for (let round = 0; round < 4; round++) for (let i = 0; i + 1 < run.length; i++) {
-    const a = run[i].points, b = run[i + 1].points, rows = Math.max(a.length, b.length) - 1;
-    for (let row = 0; row < rows; row++) {
-      const corners = [a[Math.min(row, a.length - 1)], b[Math.min(row, b.length - 1)], b[Math.min(row + 1, b.length - 1)], a[Math.min(row + 1, a.length - 1)]];
-      // At the edges the ground is meant to win.
-      if (corners.some(({ e }) => !e)) continue;
-      for (const s of [0.25, 0.5, 0.75]) for (const t of [0.25, 0.5, 0.75]) {
-        const q = corners[0].p.clone().lerp(corners[1].p, s).lerp(corners[3].p.clone().lerp(corners[2].p, s), t), under = top(q.x, q.z) + 0.04 - q.y;
-        if (under > 0) for (const corner of new Set(corners)) corner.p.y += Math.min(under, 0.5);
+/**
+ * The facets of a run of rock: { corners, parts }, where `parts` are places on the tile. Corners are shared, so no crack opens, and those with `edge` lie in the ground: foot, top and both ends.
+ * `run` goes from left to right as seen from the road.
+ */
+function rockFacets(run, course) {
+  const last = run.length - 2, columns = [], facets = [];
+  run.forEach((a, i) => {
+    const b = run[i + 1];
+    // Half a bay to a column, and one close to either end, so that the face rises out of the ground at once.
+    for (const s of !b ? [0] : i === 0 ? [0, 0.15, 0.5] : i === last ? [0, 0.5, 0.85] : [0, 0.5]) {
+      const at = x => { const p = a.toe.clone().addScaledVector(a.out, x); return s ? p.lerp(b.toe.clone().addScaledVector(b.out, x), s) : p; };
+      const hill = x => { const p = at(x); return course.top(p.x, p.z); }, sunk = !b || !i && !s, cover = s ? a.cover + (b.cover - a.cover) * s : a.cover;
+      const put = (x, up, edge = true) => { const p = at(x); p.y = hill(x) + up; return { p, edge }; }, inner = [];
+      const add = x => {
+        const point = put(x, sunk ? -SUNK : 0, sunk);
+        if (!sunk) {
+          const slope = Math.atan2(hill(x + 0.3) - hill(x - 0.3), 0.6), away = ROCK.proud + ROCK.rough * hash(Math.round(point.p.x * 10), Math.round(point.p.z * 10), 977);
+          point.p.addScaledVector(a.out, -Math.sin(slope) * away).y += Math.cos(slope) * away;
+        }
+        inner.push(point);
+      };
+      for (let x = 0, from = 0; x < cover - 0.6; from = x) { add(x); while (x < cover && Math.hypot(x - from, hill(x) - hill(from)) < ROCK.step) x += 0.1; }
+      add(cover - 0.3);
+      columns.push({ inner, foot: put(-0.5, -0.5), top: put(cover + 0.2, -0.15), at: i + s, out: a.out });
+    }
+  });
+  for (let c = 0; c + 1 < columns.length; c++) {
+    const a = columns[c], b = columns[c + 1], rows = Math.max(a.inner.length, b.inner.length), bay = Math.floor(a.at), turned = hash(bay >> 1, Math.round(run[0].toe.x), 987) > 0.5;
+    const corner = (column, k) => k === 0 ? column.foot : k > rows ? column.top : column.inner[Math.min(k, column.inner.length) - 1];
+    for (let row = 0; row <= rows; row++) {
+      // Two bays and four steps show the tile once.
+      const part = (column, k) => { const u = (bay % 2 + column.at - bay) / 2; return [turned ? 1 - u : u, 1 - (row % 4 + k) / 4]; };
+      const corners = [corner(a, row), corner(b, row), corner(b, row + 1), corner(a, row + 1)], parts = [part(a, 0), part(b, 0), part(b, 1), part(a, 1)];
+      for (const three of hash(c, row, 989) > 0.5 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]) {
+        const [p, q, r] = three.map(k => corners[k].p), normal = q.clone().sub(p).cross(r.clone().sub(p));
+        // One column may have fewer steps; and inside a tight bend the lines cross, where what turns over lies under its neighbours.
+        if (normal.length() > 1e-3 && normal.y - normal.dot(a.out) > 0) facets.push({ corners: three.map(k => corners[k]), parts: three.map(k => parts[k]) });
       }
     }
   }
+  // Each place where ground would show lifts the corners around it by their share. Nothing is ever lowered here, so one round is enough.
+  for (const { corners } of facets) if (!corners.some(({ edge }) => edge)) {
+    const [a, b, c] = corners.map(({ p }) => p), steps = Math.ceil(Math.max(plan(a, b), plan(b, c), plan(c, a)) / 0.08);
+    for (let i = 0; i <= steps; i++) for (let j = 0; i + j <= steps; j++) {
+      const share = [i / steps, j / steps, 1 - (i + j) / steps], at = axis => a[axis] * share[0] + b[axis] * share[1] + c[axis] * share[2], under = course.top(at('x'), at('z')) + 0.04 - at('y');
+      if (under > 0) { const sum = share.reduce((t, v) => t + v * v, 0); corners.forEach(({ p }, k) => { p.y += under * share[k] / sum; }); }
+    }
+  }
+  // The edges go down until the ground hides them all the way from one point to the next.
+  const bury = line => { for (let k = 0; k + 1 < line.length; k++) {
+    const [a, b] = [line[k].p, line[k + 1].p], steps = Math.ceil(plan(a, b) / 0.1);
+    let over = 0;
+    for (let i = 0; i <= steps; i++) { const q = a.clone().lerp(b, i / (steps || 1)); over = Math.max(over, q.y + 0.1 - course.top(q.x, q.z)); }
+    a.y -= over; b.y -= over;
+  } };
+  bury(columns.map(column => column.foot));
+  bury(columns.map(column => column.top));
+  for (const { foot, inner, top } of [columns[0], columns.at(-1)]) bury([foot, ...inner, top]);
+  return facets;
 }
 
 /**
- * planSlopes(course, road, { typeAt, free }) -> { side, nodes }[]. `typeAt(side, d)` names the slope, `free` keeps places open.
+ * planSlopes(course, road, { typeAt, free }) -> { side, nodes, facets }[], with `facets` only for rock. `typeAt(side, d)` names the slope, `free` keeps places open.
  * A node has `toe`, `out` away from the road, `base`, `hill(x)`, `fill`, `rows` of anchors, `face`: 'low' | 'tall' | 'rock' | 'anchored', `cover`: metres behind the toe that the built face reaches, `half`: metres to either side that the node speaks for, `d` and `route`.
  */
 export function planSlopes(course, road = LOOP, { typeAt = (side, d) => slopeAt(road.start + d, side), free = () => true } = {}) {
   const slopes = [], open = p => isClear(p, GRID.offset - 0.1) && outsideSideRoads(p.x, p.z) > 1.5 && !course.built(p.x, p.z);
   for (const side of [LEFT, RIGHT]) {
     const nodes = [], toes = planToes(course, road, side, typeAt), rock = planRock(course, road, side, typeAt);
-    /** Face and distance of the toe at each 5 m. */
-    const stations = toes.map((toe, i) => {
+    /** Face and distance of the toe at each 5 m: walls, and rock, which may begin before a wall has sunk into the ground. */
+    const walls = toes.map((toe, i) => {
       const type = typeAt(side, i * 5);
-      if (rock[i] !== undefined) return { face: 'rock', toe: rock[i], least: type === 'rock' ? 12 : 3 };
       if (type === 'anchored') return toe === undefined ? undefined : { face: type, toe, least: 12 };
-      return type === 'bank' ? undefined : { face: type === 'tall' ? type : 'low', toe: GRID.offset, least: 12 };
+      return type === 'bank' || type === 'rock' && rock[i] !== undefined ? undefined : { face: type === 'tall' ? type : 'low', toe: GRID.offset, least: 12 };
     });
-    let previous, face;
-    for (let d = 0; d < road.length; d += 0.3) {
-      const k = Math.floor(d / 5), from = stations[k], to = road.closed ? stations[(k + 1) % stations.length] : stations[k + 1];
-      if (!from || from.face !== to?.face) { previous = undefined; continue; }
-      if (face !== from.face) { face = from.face; previous = undefined; }
-      const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), level = levelOf(road, d, side), start = from.toe + (to.toe - from.toe) * (d / 5 - k) + extraOf(road, d, side);
-      let offset = start;
-      const toe = new Vector3();
-      do toe.copy(point).addScaledVector(out, offset); while (!isClear(toe, GRID.offset - 0.08) && (offset += 0.3) < start + 4);
-      if (offset >= start + 4) { previous = undefined; continue; }
-      if (previous) {
-        const move = toe.clone().sub(previous).setY(0);
-        // Inside a tight bend the offset line folds back on itself.
-        if (move.dot(tangent) <= 0 || move.length() < GRID.width * 0.98) continue;
+    const faces = rock.map((toe, i) => toe === undefined ? undefined : { face: 'rock', toe, least: typeAt(side, i * 5) === 'rock' ? 12 : 3 });
+    for (const line of [walls, faces]) {
+      let previous, face;
+      for (let d = 0; d < road.length; d += 0.3) {
+        const k = Math.floor(d / 5), from = line[k], to = road.closed ? line[(k + 1) % line.length] : line[k + 1];
+        if (!from || from.face !== to?.face) { previous = undefined; continue; }
+        if (face !== from.face) { face = from.face; previous = undefined; }
+        const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), level = levelOf(road, d, side), start = from.toe + (to.toe - from.toe) * (d / 5 - k) + extraOf(road, d, side);
+        let offset = start;
+        const toe = new Vector3();
+        do toe.copy(point).addScaledVector(out, offset); while (!isClear(toe, GRID.offset - 0.08) && (offset += 0.3) < start + 4);
+        if (offset >= start + 4) { previous = undefined; continue; }
+        if (previous) {
+          const move = toe.clone().sub(previous).setY(0);
+          // Inside a tight bend the offset line folds back on itself.
+          if (move.dot(tangent) <= 0 || move.length() < GRID.width * 0.98) continue;
+        }
+        nodes.push({ d, route: road.start + d, face, least: from.least, toe, out, road: level, rows: 0, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
+        previous = toe;
       }
-      nodes.push({ d, route: road.start + d, face, least: from.least, toe, out, road: level, rows: 0, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
-      previous = toe;
     }
     for (const node of nodes) {
       node.ground = course.top(node.toe.x, node.toe.z);
@@ -269,8 +311,8 @@ export function planSlopes(course, road = LOOP, { typeAt = (side, d) => slopeAt(
         // The top edge runs even, and ends before a building or another road.
         const near = window(i, 2).map(other => Math.max(...window(nodes.indexOf(other), 2).map(({ reached }) => reached)));
         node.cover = near.reduce((a, b) => a + b, 0) / near.length;
-        while (node.cover > node.reached && node.hill(node.cover) - node.ground > ROCK.high - ROCK.proud - ROCK.rough) node.cover -= 0.2;
-        while (node.cover > 1 && !fits(node.cover + 0.5)) node.cover -= 0.4;
+        while (node.cover > node.reached && node.hill(node.cover) - node.ground > ROCK.high - ROCK.spare) node.cover -= 0.2;
+        while (node.cover > 1 && !fits(node.cover + 0.2)) node.cover -= 0.1;
         node.open = node.cover > 1 && free(node.toe.x, node.toe.z) && fits(0);
         return;
       }
@@ -286,9 +328,7 @@ export function planSlopes(course, road = LOOP, { typeAt = (side, d) => slopeAt(
       const last = run.length - 1;
       if (run.length && run.length >= run[0].least && (run[0].face !== 'anchored' || Math.max(...run.map(n => n.fitted)) >= 3)) {
         if (run[0].face === 'rock') {
-          // Only the last node on either side lies in the ground: rock has no height of its own that would need a longer way down.
-          run.forEach((node, i) => { node.stand = i && i < last ? 1 : 0; node.points = rockFace(node); node.fill = [[node.cover, node.hill(node.cover)], [node.cover + 0.5, node.hill(node.cover + 0.5) - 0.05]]; });
-          clearRock(run, course.top);
+          run.forEach(node => { node.fill = [[node.cover, node.hill(node.cover)], [node.cover + 0.2, node.hill(node.cover + 0.2) - 0.05]]; });
         } else {
           // Step down one row at a time, so no face ends as a cliff.
           run.forEach((node, i) => { node.rows = Math.min(node.rows, (run[i - 1]?.rows ?? 0) + 1); });
@@ -306,7 +346,7 @@ export function planSlopes(course, road = LOOP, { typeAt = (side, d) => slopeAt(
         // Round the outside of a bend the lines spread out behind the toe.
         const top = node => node.toe.clone().addScaledVector(node.out, node.cover);
         run.forEach((node, i) => { node.half = Math.max(GRID.width * 0.75, ...[run[i - 1], run[i + 1]].filter(Boolean).map(other => plan(top(node), top(other)) / 2 + 0.05)); });
-        slopes.push({ side, nodes: run });
+        slopes.push({ side, nodes: run, ...(run[0].face === 'rock' && { facets: rockFacets(side === LEFT ? run : run.toReversed(), course) }) });
       }
       run = [];
     };
@@ -754,7 +794,7 @@ function buildKilometrePosts(mesh, posts) {
 }
 
 /** Everything of a slope that is built: drain and wall with what the face asks for above them, or rock. */
-function buildSlope(mesh, { side, nodes }, seed) {
+function buildSlope(mesh, { side, nodes, facets }, seed) {
   // Read from the road, the wall runs left to right: forwards on the left side, backwards on the right.
   const line = side === LEFT ? nodes : nodes.toReversed(), { face } = nodes[0];
   const at3 = (node, x, y) => new Vector3(node.toe.x + node.out.x * x, y, node.toe.z + node.out.z * x);
@@ -771,7 +811,15 @@ function buildSlope(mesh, { side, nodes }, seed) {
       if (left) i++; else k++;
     }
   }
-  if (face === 'rock') { buildRock(line, patch); return; }
+  if (facets) {
+    const shade = ({ p, edge }) => {
+      const v = 0.7 + 0.3 * hash(Math.round(p.x * 10), Math.round(p.z * 10), 985);
+      // Moss where the ground begins.
+      return edge ? [v * 0.72, v * 0.8, v * 0.55] : [v, v * 0.98, v * 0.94];
+    };
+    for (const { corners, parts } of facets) patch(corners.map(({ p }) => p), 'rock', parts, corners.map(shade));
+    return;
+  }
   const walled = face === 'tall', crest = node => at3(node, ...node.fill[0]), foot = node => settle(node, 0, node.base + GRID.toeWall);
   const level = (node, row) => at3(node, row * GRID.run, settle(node, row * GRID.run, node.base + GRID.toeWall + row * GRID.rise));
   /** A wall of rubble from `x` behind the toe: front, top and, where it stands free, back. The stones keep their size and follow the top. */
@@ -830,28 +878,6 @@ function buildSlope(mesh, { side, nodes }, seed) {
     turf(...[a, b].map(node => node.fill.map(([x, y]) => at3(node, x, y))));
   }
 }
-/** Facets between the points of neighbouring nodes. Two bays and three steps show the tile once. */
-function buildRock(line, patch) {
-  const shade = ({ p, e }, top) => {
-    const v = 0.7 + 0.3 * hash(Math.round(p.x * 10), Math.round(p.z * 10), 985);
-    // Moss where the turf begins.
-    return top || !e ? [v * 0.72, v * 0.8, v * 0.55] : [v, v * 0.98, v * 0.94];
-  };
-  for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i].points, b = line[i + 1].points, out = line[i].out, turned = hash(i >> 1, Math.round(line[0].toe.x), 987) > 0.5;
-    for (let row = 0; row < Math.max(a.length, b.length) - 1; row++) {
-      const corner = (points, k, s) => { const n = Math.min(k, points.length - 1); return { ...points[n], uv: [turned ? 1 - s : s, 1 - (row % 3 + (k - row)) / 3], color: shade(points[n], n === points.length - 1) }; };
-      const half = i % 2 / 2, q = [corner(a, row, half), corner(b, row, half + 0.5), corner(b, row + 1, half + 0.5), corner(a, row + 1, half)];
-      const halves = hash(i, row, 989) > 0.5 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]];
-      for (const three of halves) {
-        const corners = three.map(k => q[k]), normal = corners[1].p.clone().sub(corners[0].p).cross(corners[2].p.clone().sub(corners[0].p));
-        // One side may have fewer steps; and inside a tight bend the lines cross, where what turns over lies under its neighbours.
-        if (normal.length() > 1e-3 && normal.y - normal.dot(out) > 0) patch(corners.map(c => c.p), 'rock', corners.map(c => c.uv), corners.map(c => c.color));
-      }
-    }
-  }
-}
-
 /** Meshes of a planned road; `uv` comes from an atlas that holds its guide signs and kilometre posts. */
 export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts, kilometrePosts }, uv) {
   const meshes = [];
