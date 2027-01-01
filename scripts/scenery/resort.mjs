@@ -35,7 +35,7 @@ const LAYOUT = {
   balcony: [0, 0, 512, 512], balconyTop: [512, 0, 512, 512], punched: [1024, 0, 512, 512], punchedTop: [1536, 0, 512, 512],
   ribbon: [0, 512, 512, 512], ribbonTop: [512, 512, 512, 512], rainbow: [1024, 512, 512, 512], carpark: [1536, 512, 512, 512],
   staff: [0, 1024, 512, 512], mall: [512, 1024, 512, 512], gable: [1024, 1024, 512, 512], blank: [1536, 1024, 512, 256],
-  gopuram: [1536, 1280, 256, 128], restoran: [1792, 1280, 256, 64], kedai: [1792, 1344, 256, 64], hotel: [1792, 1408, 256, 64], dewan: [1792, 1472, 256, 64], minyak: [1536, 1408, 256, 64], polis: [1536, 1472, 256, 64],
+  gopuram: [1536, 1280, 256, 128], hotel: [1792, 1408, 256, 64], dewan: [1792, 1472, 256, 64], minyak: [1536, 1408, 256, 64], polis: [1536, 1472, 256, 64],
   shopUpper: [0, 1536, 512, 256], shopGround: [512, 1536, 512, 256], lobby: [1024, 1536, 512, 256], roof: [1536, 1536, 256, 256], clay: [1792, 1536, 256, 256],
   mallGround: [0, 1792, 512, 256], firstWorld: [512, 1792, 768, 128], grand: [1280, 1792, 512, 128], pagoda: [1792, 1792, 256, 256],
   band: [512, 1920, 256, 128], white: [768, 1920, 128, 128], tank: [896, 1920, 128, 128], zinc: [1024, 1920, 256, 128], glaze: [1280, 1920, 256, 128], plant: [1536, 1920, 256, 128],
@@ -181,7 +181,7 @@ const ART = {
   grand: { draw: () => lettering('GENTING GRAND', 480, 96, '#f7f1df', '#a51c1a'), ledges: [], clampY: true, mottle: 0.05 },
 };
 ART.gopuram = { draw: gopuram, ledges: [], clampY: true, mottle: 0.15 };
-for (const [name, text, ground, ink] of [['restoran', 'RESTORAN', '#a83228', '#fbf3dc'], ['kedai', 'KEDAI', '#1f5c8a', '#fbf3dc'], ['hotel', 'HOTEL', '#f7f1df', '#275a4c'],
+for (const [name, text, ground, ink] of [['hotel', 'HOTEL', '#f7f1df', '#275a4c'],
   ['dewan', 'DEWAN', '#5a2a1c', '#e8c260'], ['minyak', 'STESEN MINYAK', '#f4f2ea', '#2b5d50'], ['polis', 'BALAI POLIS', '#1f3f77', '#ffffff']]) {
   ART[name] = { draw: () => lettering(text, 224, 32, ground, ink, 7), ledges: [], clampY: true, mottle: 0.05 };
 }

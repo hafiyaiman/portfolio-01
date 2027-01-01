@@ -7,7 +7,7 @@ import { readClimbForest } from '../components/game/world/climbForest.ts';
 import { crownRadius, plantKind, treeTop, VERGE } from '../components/game/world/forestCells.ts';
 import { lane, readSite } from './climb/site.mjs';
 import { along, inside, push } from './scenery/resort.mjs';
-import { frontOf, outlinePoints, planTowns } from './scenery/towns.mjs';
+import { frontOf, HIDDEN_SHOPS, outlinePoints, planTowns } from './scenery/towns.mjs';
 
 const file = fs.readFileSync(process.env.CLIMB_FOREST ?? 'public/maps/genting/scenery/climb-forest.bin');
 const packed = readClimbForest(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), site = await readSite(), { buildings } = await planTowns(site.ground);
@@ -64,15 +64,16 @@ function stops({ prism, road, distance }, way) {
   return { open, seen };
 }
 
-const roadside = buildings.filter(({ prism, special }) => prism.area > 90 && special !== 'canopy' && outlinePoints(prism.loop).some(([x, z]) => site.climbDistance(x, z) < 70));
-for (const [town, from, to, fewest] of [['Gohtong Jaya', 7000, 9250, 15], ['Genting Sempah', 0, 1500, 4]]) test(`a driver sees the building fronts of ${town} on both approaches`, () => {
-  for (const [way, name] of [[1, 'up'], [-1, 'down']]) {
+const roadside = buildings.filter(({ id, prism, special }) => !HIDDEN_SHOPS.has(id) && prism.area > 90 && special !== 'canopy' && outlinePoints(prism.loop).some(([x, z]) => site.climbDistance(x, z) < 70));
+// Genting Sempah has no mapped front that faces the road. The shares are what the same mapped fronts of Gohtong Jaya had before the invented rows went, each way, rounded down: 228 of 299 stops up, 250 of 268 down.
+test('a driver sees the building fronts of Gohtong Jaya on both approaches', () => {
+  for (const [way, name, least] of [[1, 'up', 0.762], [-1, 'down', 0.932]]) {
     // Fronts that ground or other buildings hide are not the forest's to open.
-    const fronts = roadside.filter(b => b.distance >= from && b.distance <= to).map(b => ({ name: `${b.prism.name} at ${b.distance.toFixed(0)}`, ...stops(b, way) })).filter(({ open }) => open >= 2);
+    const fronts = roadside.filter(b => b.distance >= 7000 && b.distance <= 9250).map(b => ({ name: `${b.prism.name} at ${b.distance.toFixed(0)}`, ...stops(b, way) })).filter(({ open }) => open >= 2);
     const hidden = fronts.filter(({ seen }) => !seen), share = fronts.reduce((sum, { seen }) => sum + seen, 0) / fronts.reduce((sum, { open }) => sum + open, 0);
-    console.log(`${town}, driving ${name}: ${fronts.length - hidden.length} of ${fronts.length} fronts in sight, for ${(share * 100).toFixed(0)}% of the approach; hidden: ${hidden.map(b => b.name).join(', ') || 'none'}`);
-    assert.ok(fronts.length >= fewest, `only ${fronts.length} fronts face the road`);
+    console.log(`Gohtong Jaya, driving ${name}: ${fronts.length - hidden.length} of ${fronts.length} fronts in sight, for ${(share * 100).toFixed(1)}% of the approach; hidden: ${hidden.map(b => b.name).join(', ') || 'none'}`);
+    assert.ok(fronts.length >= 19, `only ${fronts.length} fronts face the road`);
     assert.ok(hidden.length <= fronts.length * 0.1, `${hidden.length} of ${fronts.length} hidden`);
-    assert.ok(share >= 0.74, `in sight for ${share} of the approach`);
+    assert.ok(share >= least, `in sight for ${share} of the approach`);
   }
 });

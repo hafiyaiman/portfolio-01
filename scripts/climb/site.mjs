@@ -9,7 +9,7 @@ import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, pre
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { planRoute } from '../scenery/climbRoadside.mjs';
 import { HELIPAD } from '../scenery/resort.mjs';
-import { frontOf, planTowns, townFootprints } from '../scenery/towns.mjs';
+import { frontOf, HIDDEN_SHOPS, planTowns, townFootprints } from '../scenery/towns.mjs';
 import { readGround } from './ground.mjs';
 import { LOOP_AREA } from './land.mjs';
 import { buildRoads, VERGE } from './road.mjs';
@@ -217,9 +217,9 @@ function hull(points) {
 
 /** Buildings this close to the climb show their front to it. */
 const FACING = 70;
-/** The open ground in front of each building that faces the climb, once for each way. Buildings the hill hides from a way get none there. */
+/** The open ground in front of each building that faces the climb, once for each way. Buildings the hill hides from a way get none there, and HIDDEN_SHOPS get none at all. */
 export function townFronts(buildings, heightAt) {
-  return buildings.flatMap(({ prism, road, distance, special, bay }) => [1, -1].flatMap(way => {
+  return buildings.filter(({ id }) => !HIDDEN_SHOPS.has(id)).flatMap(({ prism, road, distance, special, bay }) => [1, -1].flatMap(way => {
     const { loop, base, top } = prism, point = lane(distance, way), away = outlineDistance(loop, point.x, point.z), eye = point.y + 3.4;
     if (away > FACING || special === 'canopy' && prism.area < 200) return [];
     const { a, b } = frontOf(loop, road), front = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], high = base + (top - base) * 0.8;
