@@ -63,8 +63,8 @@ type Tuning = {
 };
 type Setup = Omit<Tuning, "springs"> & { spec: CarSpec };
 type Body = Pick<CarSpec, "wheelbase" | "frontTrack" | "rearTrack" | "radius" | "cgHeight" | "frontWeight">;
-/** What makes one car with driven front wheels different from another. */
-export type FrontDriveCar<S extends string = string> = { engine: Engine; mass: number; drag: number; setups: Record<S, Setup> };
+/** What makes one car with driven front wheels different from another. `rear` is the share of the engine that goes to the rear wheels, in a car that drives all four. */
+export type FrontDriveCar<S extends string = string> = { engine: Engine; mass: number; drag: number; rear?: number; setups: Record<S, Setup> };
 
 // Both kinds of setup were tuned on the S70, whose weight the springs and brakes below are for.
 const TUNED = { mass: 1380, radius: 0.318, wheelbase: 2.627, track: 1.554 };
@@ -124,14 +124,15 @@ const SPIN = 0.1;
 
 /** A car driven and heavy at the front, so it runs wide where the Silvia slides.
  *  Its aids are its own: brakes that never lock, more brake force at the axle that carries more, stability
- *  and traction control, and a hold on hills. Pro turns stability and traction control off, never the brakes'. */
+ *  and traction control, and a hold on hills. Pro turns stability and traction control off, never the brakes'.
+ *  With a share for the rear wheels it is a four-wheel drive with a differential in each axle and a locked one between them. */
 export class FrontDriveVehicle<S extends string = string> extends Vehicle {
-  readonly driven = [0, 1];
+  readonly driven: readonly number[];
   readonly engine: Engine;
   get forwardGears() { return this.engine.ratios.length; }
   private pressure = [0, 0, 0, 0];
-  /** Share of its drive that each front wheel gets. */
-  private traction = [1, 1];
+  /** Share of its drive that each driven wheel gets. */
+  private traction = [1, 1, 1, 1];
   private tuck = 0;
   private hold = 0;
   /** How much the driver has asked for lately. Easing off a pedal is not yet driving gently. */
@@ -140,6 +141,8 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
 
   private readonly setup: Setup;
   private readonly drag: number;
+  /** Share of the engine for the front and the rear axle. */
+  private readonly axles: [front: number, rear: number];
   /** Brake force and tires match the weight of the car. */
   private readonly brakes: number;
   private readonly evenLoad: number;
@@ -149,6 +152,8 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     this.setup = car.setups[setup];
     this.engine = car.engine;
     this.drag = car.drag;
+    this.axles = [1 - (car.rear ?? 0), car.rear ?? 0];
+    this.driven = car.rear ? [0, 1, 2, 3] : [0, 1];
     this.brakes = (car.mass / TUNED.mass) * (this.spec.radius / TUNED.radius);
     this.evenLoad = 3400 * (car.mass / TUNED.mass);
     this.shift = { wait: this.engine.wait, gap: this.engine.gap };
@@ -240,9 +245,9 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     this.tuck = Math.min(tight, this.tuck + 2.5 * dt);
     throttle *= 1 - setup.ease * this.tuck;
 
-    // Drive goes to the front wheels through the differential.
+    // Drive goes to the wheels through the differentials.
     const ratio = input.gear === 0 ? 0 : input.gear === -1 ? engine.reverse : engine.ratios[clamp(input.gear, 1, engine.ratios.length) - 1];
-    const coupled = Math.abs((this.wheels[0].omega + this.wheels[1].omega) / 2) * ratio * (30 / Math.PI);
+    const coupled = Math.abs(this.driven.reduce((sum, i) => sum + this.wheels[i].omega, 0) / this.driven.length) * ratio * (30 / Math.PI);
     const rpm = Math.max(coupled, engine.idle + ((input.gear === 0 ? engine.redline : engine.launch) - engine.idle) * input.throttle);
     const spooled = engine.turbo && input.throttle > 0.05 ? clamp((rpm - 1100) / 900, 0, 1) * Math.min(1, input.throttle * 1.3) : 0;
     this.boost += (spooled - this.boost) * (1 - Math.exp(-dt / (spooled > this.boost ? 0.3 : 0.12)));
@@ -250,8 +255,9 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     const limit = input.direction === -1 ? clamp(1 - Math.max(0, -this.forwardSpeed) / 8, 0, 1)
       : clamp((engine.topSpeed * Math.cbrt(this.strength) - this.forwardSpeed) / 1.5, 0, 1);
     // In a bend a steered wheel covers more road than the car does along its own length.
-    const spins = this.wheels.slice(0, 2).map(({ contact, omega, velocity }) => {
-      const road = contact ? Math.abs(velocity.dot(this.forward) * Math.cos(this.steer) + velocity.dot(this.right) * Math.sin(this.steer)) : speed;
+    const spins = this.driven.map(i => {
+      const { contact, omega, velocity } = this.wheels[i], turned = i < 2 ? this.steer : 0;
+      const road = contact ? Math.abs(velocity.dot(this.forward) * Math.cos(turned) + velocity.dot(this.right) * Math.sin(turned)) : speed;
       return (Math.abs(omega) * spec.radius - road) / Math.max(speed, 3);
     });
     // In a bend the inner wheel goes light and spins. Its own brake holds it, so the outer one keeps pulling.
@@ -260,12 +266,13 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     });
     if (aided && Math.min(...spins) > SPIN && throttle > 0.1 && speed > 1) this.aids.stability = true;
     const drive = (throttle * input.direction * full * ratio * engine.efficiency * limit * (input.shifting ? 0.35 : 1)) / 2;
-    const [left, right] = this.wheels, moved = clamp((right.omega - left.omega) * input.direction * LOCK_RATE, -setup.locking, setup.locking);
+    const moved = [0, 2].map(left => clamp((this.wheels[left + 1].omega - this.wheels[left].omega) * input.direction * LOCK_RATE, -setup.locking, setup.locking));
     // Traction control asks a tire for no more than it has left beside its cornering force, before it spins.
-    const pull = [1 + moved, 1 - moved].map((part, i) => {
+    const pull = this.driven.map(i => {
+      const axle = i >> 1, part = i % 2 ? 1 - moved[axle] : 1 + moved[axle], share = this.axles[axle];
       const { load, grip, slip, omega } = this.wheels[i], side = sideways(slip, setup.stiffness);
       const most = aided ? load * grip * spec.radius * (setup.kart ? 1 : Math.sqrt(Math.max(0.2, 1 - side * side))) : Infinity;
-      return clamp(drive * part * this.traction[i] + engineBrakeTorque(input, omega, ratio, engine.idle), -most, most);
+      return clamp(drive * part * this.traction[i] * share + engineBrakeTorque(input, omega, ratio, engine.idle) * share, -most, most);
     });
 
     let brake = clamp(Number(input.braking), 0, 1);
@@ -283,7 +290,7 @@ export class FrontDriveVehicle<S extends string = string> extends Vehicle {
     const bite = brake > 0 ? this.brakeBite() : 1;
 
     this.wheels.forEach((wheel, i) => {
-      const front = i < 2, torque = front ? pull[i] : 0;
+      const front = i < 2, torque = pull[i] ?? 0;
       if (!wheel.contact || wheel.load < 1) {
         wheel.omega = clamp(wheel.omega + (torque / WHEEL_INERTIA) * dt, -200, 200) * (brake > 0 ? 0.9 : 1);
         this.pressure[i] = 0;

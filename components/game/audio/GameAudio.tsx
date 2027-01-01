@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useGameStore } from "../stores/useGameStore";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
+import { useRoomStore } from "../multiplayer/useRoomStore";
 import { hunt } from "../hunt/huntControl";
 import { HuntSound } from "../hunt/HuntSound";
 import { inPackRace } from "../race/useRaceStore";
@@ -12,6 +13,7 @@ import { PackCues } from "../packs/packCues";
 import { ownWarning, senses } from "../packs/packSenses";
 import { PackSound } from "../packs/PackSound";
 import { BreakSound } from "../breakaway/BreakSound";
+import { preloadEmoteCues } from "./EmoteSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
 import { RoomSound } from "./RoomSound";
@@ -62,6 +64,7 @@ export function GameAudio() {
           context = new AudioContext({ latencyHint: window.matchMedia("(pointer: coarse)").matches ? PHONE_LATENCY : "interactive" });
           sound = new VehicleSound(context);
           room = new RoomSound(context, sound.output);
+          if (useRoomStore.getState().emotes) void preloadEmoteCues(context);
           race = new RaceSound(context, sound.output);
           packs = new PackSound(context, sound.output);
           doors = new TandemSound(context, sound.output);
@@ -113,6 +116,16 @@ export function GameAudio() {
     const unsubscribeAudio = useAudioStore.subscribe((state, previous) => {
       if (state.muted !== previous.muted || state.volume !== previous.volume) update();
     });
+    const unsubscribeRoom = useRoomStore.subscribe(({ carEmotes, slot, emotes }, previous) => {
+      if (sound && emotes && !previous.emotes) void preloadEmoteCues(sound.context);
+      if (!room || carEmotes === previous.carEmotes || document.hidden || useGameStore.getState().paused) return;
+      const { muted, volume, friends } = useAudioStore.getState();
+      if (muted || volume === 0) return;
+      for (const [sender, emote] of Object.entries(carEmotes)) {
+        const from = Number(sender);
+        if (emote && emote !== previous.carEmotes[from]) room.emote(emote.id, from, slot, friends);
+      }
+    });
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
@@ -122,6 +135,7 @@ export function GameAudio() {
       document.removeEventListener("visibilitychange", visibility);
       unsubscribeGame();
       unsubscribeAudio();
+      unsubscribeRoom();
       if (sound) { sound.context.onstatechange = null; sound.dispose(); }
     };
   }, []);

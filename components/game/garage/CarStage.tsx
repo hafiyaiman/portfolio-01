@@ -30,6 +30,23 @@ function Shown({ files, build, turned, onShown }: { files: string[]; build?: Bui
   return <group position={[0, car.spec.cgHeight, -car.middle]}><CarModel wheels={wheels} build={build} /></group>;
 }
 
+/** Lamps around the car, softer and cooler for one that stands on the road of the home photo. */
+export function StudioLight({ road = false }: { road?: boolean }) {
+  return <>
+    <ambientLight intensity={road ? 0.26 : 0.35} />
+    <directionalLight position={[-4, 6, 5]} intensity={road ? 1.2 : 2.4} color={road ? "#d9e9ff" : "#fff1dc"} />
+    <directionalLight position={[5, 3, -5]} intensity={3.6} color="#ffd7a0" />
+    {/* Drawn once. Long lamps give the paint its highlights. */}
+    <Environment resolution={128} frames={1}>
+      <color attach="background" args={["#2a3b44"]} />
+      <Lightformer form="rect" intensity={road ? 3 : 5} color={road ? "#d9e9ff" : "#fff4e6"} position={[0, 5, 0]} rotation-x={Math.PI / 2} scale={[3, 9, 1]} />
+      <Lightformer form="rect" intensity={road ? 1.4 : 3} color="#fff4e6" position={[-6, 2, 3]} rotation-y={Math.PI / 2} scale={[9, 1.2, 1]} />
+      <Lightformer form="rect" intensity={3} color="#ffd7a0" position={[6, 1.6, -3]} rotation-y={-Math.PI / 2} scale={[9, 2, 1]} />
+      <Lightformer form="rect" intensity={1.6} color="#ffcf9e" position={[0, 1, 8]} rotation-y={Math.PI} scale={[12, 1, 1]} />
+    </Environment>
+  </>;
+}
+
 type Props = {
   /** The complete car with these parts. Without it, the saved car as it looks on the road. */
   build?: Build;
@@ -53,17 +70,7 @@ export default function CarStage({ build, previewCar, turn = false, onShown, loa
     : turn ? { position: [4.3, 1.7, 4.9] as const, fov: 44 } : { position: [-3.3, 0.95, 5.7] as const, fov: 34 };
   return <Canvas dpr={[1, 1.5]} frameloop="demand" gl={{ antialias: true, alpha: true }}
     camera={{ ...camera, manual: !!previewCar }} onCreated={({ camera }) => camera.lookAt(0, previewCar ? 0.68 : 0.62, 0)}>
-    <ambientLight intensity={previewCar ? 0.26 : 0.35} />
-    <directionalLight position={[-4, 6, 5]} intensity={previewCar ? 1.2 : 2.4} color={previewCar ? "#d9e9ff" : "#fff1dc"} />
-    <directionalLight position={[5, 3, -5]} intensity={3.6} color="#ffd7a0" />
-    {/* Drawn once. Long lamps give the paint its highlights. */}
-    <Environment resolution={128} frames={1}>
-      <color attach="background" args={["#2a3b44"]} />
-      <Lightformer form="rect" intensity={previewCar ? 3 : 5} color={previewCar ? "#d9e9ff" : "#fff4e6"} position={[0, 5, 0]} rotation-x={Math.PI / 2} scale={[3, 9, 1]} />
-      <Lightformer form="rect" intensity={previewCar ? 1.4 : 3} color="#fff4e6" position={[-6, 2, 3]} rotation-y={Math.PI / 2} scale={[9, 1.2, 1]} />
-      <Lightformer form="rect" intensity={3} color="#ffd7a0" position={[6, 1.6, -3]} rotation-y={-Math.PI / 2} scale={[9, 2, 1]} />
-      <Lightformer form="rect" intensity={1.6} color="#ffcf9e" position={[0, 1, 8]} rotation-y={Math.PI} scale={[12, 1, 1]} />
-    </Environment>
+    <StudioLight road={!!previewCar} />
     {previewCar && displayed ? <HomeCars build={displayed} /> :
       <LoadBoundary key={files[0]} files={files} retry={4000} fallback={failed}>
         <Suspense fallback={loading}>

@@ -82,7 +82,7 @@ test('lamps shine outwards', () => {
   // Friends' cars draw lamps from one side only.
   for (const mesh of meshes) {
     const { role } = mesh.userData;
-    if (!['head', 'signal', 'tail', 'reverse'].includes(role)) continue;
+    if (!['head', 'signal', 'tail', 'brake', 'reverse'].includes(role)) continue;
     const { position } = mesh.geometry.attributes, { array } = mesh.geometry.index;
     const a = new Vector3(), b = new Vector3(), c = new Vector3();
     let out = 0;

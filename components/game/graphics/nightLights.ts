@@ -1,14 +1,16 @@
-import { Color, Vector3, Vector4, type Material } from "three";
+import { Color, DataTexture, FloatType, Matrix4, RGBAFormat, Vector3, Vector4, type Material } from "three";
 import { climbFrame, climbSurfaceAt } from "../environment/climb.ts";
 import { PLAZA, TOLL } from "../environment/toll.ts";
 import { ENTRANCE_LIGHTS } from "./entranceLights.ts";
-import { allowPlain } from "./plainShading.ts";
+import { PER_SQUARE, REACH, SQUARE, TEXELS } from "./lampMap.ts";
+import { allowPlain, PLAIN } from "./plainShading.ts";
 import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
 export const LAMPS = "/maps/genting/scenery/lamps.json?v=10";
-/** How many lamps light the road at once, and how far one reaches. */
-export const LIT = 6, REACH = 32;
+export { REACH };
+/** How many lamps the wet road mirrors and the air shows at once. What they light takes all of them from the map of lamps. */
+export const LIT = 8;
 /** Metres that the reverse lamps reach. */
 export const REVERSE_REACH = 12;
 /** How many police cars light their surroundings at once, and how far the flash of one reaches. */
@@ -17,8 +19,17 @@ export const BEACONS = 2, BEACON_REACH = 55;
 /** Shared by every material that lamps light. StreetLamps.tsx updates it every frame. */
 export const nightUniforms = {
   uNight: { value: 0 },
+  /** All lamps and the squares of ground that they reach (lampMap.ts): its west and north end and its squares each way, and its rows of lamps. */
+  uLampMap: { value: new DataTexture(new Float32Array(4), 1, 1, RGBAFormat, FloatType) },
+  uLampArea: { value: new Vector4() },
+  uLampRows: { value: 1 },
   uLamps: { value: Array.from({ length: LIT }, () => new Vector4()) },
   uLampColor: { value: new Color("#ffd3a0") },
+  /** From the world into the player's car as it is drawn, and the half sizes and heights of its body and cabin, which stand in the light of lamps. VehicleLights.tsx writes them. */
+  uShadeFrom: { value: new Matrix4() },
+  uShadeAt: { value: new Vector4() },
+  uShadeBody: { value: new Vector4() },
+  uShadeCabin: { value: new Vector4() },
   /** The reverse lamps of the player's car: their place and strength, and the way they shine. VehicleLights.tsx writes them. */
   uReverse: { value: new Vector4() },
   uReverseWay: { value: new Vector3() },
@@ -85,22 +96,84 @@ const DECLARE = /* glsl */ `
 uniform float uNight;
 uniform vec4 uLamps[${LIT}];
 uniform vec3 uLampColor;
+uniform highp sampler2D uLampMap;
+uniform vec4 uLampArea;
+uniform float uLampRows;
+/** The first four lamps of a square of ground, or none beyond the last street. */
+ivec2 lampSquare(vec3 place) {
+  vec2 square = floor((place.xz - uLampArea.xy) / ${number(SQUARE)});
+  return any(lessThan(square, vec2(0.0))) || any(greaterThanEqual(square, uLampArea.zw)) ? ivec2(-1) : ivec2(int(square.x) * ${TEXELS}, int(square.y + uLampRows));
+}
+vec4 lampOf(float number_) {
+  int at = int(number_ + 0.5) - 1, wide = int(uLampArea.z) * ${TEXELS};
+  return texelFetch(uLampMap, ivec2(at % wide, at / wide), 0);
+}
 ${TOLL_LIGHT}`;
 
+const EACH_LAMP = (text: string) => /* glsl */ `
+  ivec2 lampAt = lampSquare(lampPlace);
+  vec4 lampIds = vec4(0.0);
+  if (lampAt.x >= 0) for (int i = 0; i < ${PER_SQUARE}; i++) {
+    if (i % 4 == 0) lampIds = texelFetch(uLampMap, lampAt + ivec2(i / 4, 0), 0);
+    float lampId = lampIds[i % 4];
+    if (lampId < 0.5) break;
+    vec4 lamp = lampOf(lampId);
+    vec3 toLamp = lamp.xyz - lampPlace;
+    float squared = dot(toLamp, toLamp);
+    if (lamp.w <= 0.0 || squared > ${(REACH * REACH).toFixed(1)}) continue;
+    float away = sqrt(squared) + 0.01, edge = 1.0 - squared / ${(REACH * REACH).toFixed(1)};
+    float lampLight = lamp.w * edge * edge * smoothstep(-0.02, 0.62, toLamp.y / away) / (squared + 14.0);
+${text}
+  }
+`;
+
+/** The shadow of the player's car under a lamp: two blocks, softer the farther the ground is from them. */
+const SHADE = /* glsl */ `
+uniform mat4 uShadeFrom;
+uniform vec4 uShadeAt, uShadeBody, uShadeCabin;
+float blockShade(vec3 from, vec3 way, vec3 half_) {
+  vec3 over = 1.0 / (way + vec3(1e-4) * (step(0.0, way) * 2.0 - 1.0)), middle = -from * over, reach = abs(over) * half_;
+  vec3 enter = middle - reach, leave = middle + reach;
+  float in_ = max(max(enter.x, enter.y), enter.z), out_ = min(min(leave.x, leave.y), leave.z);
+  float soft = 0.05 + 0.09 * max(in_, 0.0);
+  return out_ < 0.0 ? 1.0 : 1.0 - smoothstep(-soft * 0.4, soft * 2.2, out_ - max(in_, 0.0));
+}
+float carShade(vec3 place, vec3 toLamp) {
+  vec3 from = place - uShadeAt.xyz;
+  if (uShadeAt.w <= 0.0 || dot(from, from) > 200.0) return 1.0;
+  from = (uShadeFrom * vec4(place, 1.0)).xyz;
+  // The car does not shade itself, and its wheels stand in the open.
+  if (all(lessThan(abs(from.xz), uShadeBody.xz + vec2(0.2))) && from.y > uShadeBody.w - uShadeBody.y - 0.12) return 1.0;
+  vec3 way = normalize(mat3(uShadeFrom) * toLamp);
+  float shade = min(blockShade(from - vec3(0.0, uShadeBody.w, 0.0), way, uShadeBody.xyz), blockShade(from - vec3(0.0, uShadeCabin.w, 0.0), way, uShadeCabin.xyz));
+  return mix(0.12, 1.0, shade);
+}
+`;
+
 // Lamps shine down in a wide cone. In a lamp's own light a surface counts as standing beside it even when it faces away a little.
-const SHINE = /* glsl */ `
+// They also glint in paint, glass and the grain of the road, which is most of what shows how something is shaped at night.
+const SHINE = (gloss: string) => /* glsl */ `
 if (uNight > 0.0) {
   vec3 lampPlace = cameraPosition - vViewPosition * mat3(viewMatrix), lampFace = inverseTransformDirection(normal, viewMatrix);
   float lampSum = 0.0;
-  for (int i = 0; i < ${LIT}; i++) {
-    vec3 toLamp = uLamps[i].xyz - lampPlace;
-    float squared = dot(toLamp, toLamp);
-    if (squared > ${(REACH * REACH).toFixed(1)}) continue;
-    float away = sqrt(squared), edge = 1.0 - squared / ${(REACH * REACH).toFixed(1)};
-    lampSum += uLamps[i].w * edge * edge * smoothstep(-0.1, 0.55, toLamp.y / away) * max(0.0, 0.15 + 0.85 * dot(lampFace, toLamp) / away) / (squared + 14.0);
-  }
+  vec3 lampGlint = vec3(0.0);
+${EACH_LAMP(/* glsl */ `
+    toLamp /= away;
+#ifndef ${PLAIN}
+    lampLight *= carShade(lampPlace, toLamp);
+#endif
+    lampSum += lampLight * max(0.0, 0.15 + 0.85 * dot(lampFace, toLamp));
+#if defined(STANDARD) && !defined(${PLAIN})
+    vec3 lampWay = normalize((viewMatrix * vec4(toLamp, 0.0)).xyz);
+    lampGlint += lampLight * saturate(dot(normal, lampWay)) * BRDF_GGX(lampWay, geometryViewDir, normal, material);
+#ifdef USE_CLEARCOAT
+    clearcoatSpecularDirect += min(uNight * lampLight * 195.0 * saturate(dot(clearcoatNormal, lampWay)) * BRDF_GGX_Clearcoat(lampWay, geometryViewDir, clearcoatNormal, material), vec3(6.0)) * uLampColor;
+#endif
+#endif`)}
   vec4 ceiling = tollLight(lampPlace);
   reflectedLight.directDiffuse += uNight * (lampSum * 62.0 * uLampColor + ceiling.w * max(0.0, 0.3 + 0.7 * dot(lampFace, ceiling.xyz)) * 95.0 * vec3(0.9, 0.97, 1.0)) * material.diffuseColor;
+  // 62 times pi, since the light above already is what a white wall sends back.
+  reflectedLight.directSpecular += min(uNight * 195.0 * lampGlint * (${gloss}), vec3(6.0)) * uLampColor;
 }
 `;
 
@@ -122,10 +195,9 @@ if (uReverse.w > 0.0) {
 export const LAMPS_AT = /* glsl */ `${DECLARE}
 float lampsAt(vec3 place) {
   float sum = 0.0;
-  if (uNight > 0.0) for (int i = 0; i < ${LIT}; i++) {
-    vec3 toLamp = uLamps[i].xyz - place;
-    float squared = dot(toLamp, toLamp), edge = max(0.0, 1.0 - squared / ${(REACH * REACH).toFixed(1)});
-    sum += uLamps[i].w * edge * edge * smoothstep(-0.1, 0.55, toLamp.y / sqrt(squared + 0.01)) / (squared + 14.0);
+  if (uNight > 0.0) {
+    vec3 lampPlace = place;
+${EACH_LAMP("    sum += lampLight;")}
   }
   return (sum + (uNight > 0.0 ? tollLight(place).w : 0.0)) * uNight * 34.0;
 }
@@ -164,12 +236,12 @@ for (int i = 0; i < ${BEACONS}; i++) {
 
 type Shader = { uniforms: Record<string, unknown>; fragmentShader: string };
 
-/** Adds the light of the lamps to a shader of three's lit materials. */
-export function addLamps(shader: Shader, glow = "") {
+/** Adds the light of the lamps to a shader of three's lit materials. `gloss` is how much of their glint it shows. */
+export function addLamps(shader: Shader, glow = "", gloss = "1.0") {
   if (!shader.fragmentShader.includes("#include <lights_fragment_end>")) throw new Error("This material is not lit");
   Object.assign(shader.uniforms, nightUniforms);
-  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}${BEACON}\nuniform vec4 uReverse;\nuniform vec3 uReverseWay;`)
-    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE}${REVERSE}${BEACON_SHINE}${glow}`);
+  shader.fragmentShader = shader.fragmentShader.replace("#include <common>", `#include <common>\n${DECLARE}${SHADE}${BEACON}\nuniform vec4 uReverse;\nuniform vec3 uReverseWay;`)
+    .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${SHINE(gloss)}${REVERSE}${BEACON_SHINE}${glow}`);
 }
 
 // Glass in the pictures of the resort is the only dark blue grey there. A third of the rooms have light, some of it cold.

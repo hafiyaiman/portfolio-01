@@ -8,6 +8,7 @@ import { carBody } from "../physics/carBody";
 import { localCar } from "../multiplayer/localCar";
 import { isIndoors } from "../environment/parkingFloors";
 import { tunnelAt } from "../environment/resortRoads";
+import { LampMap } from "./lampMap";
 import { addTail, showGlints } from "./wetRoad";
 import { addBeacon, BeaconCast } from "./beaconCast";
 import { carOf } from "../garage/cars";
@@ -56,12 +57,13 @@ void main() {
 }
 `;
 
-const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 45;
+const ahead = new Vector3(), found = new Float32Array(LIT * 4), AHEAD = 30;
 /** In a tunnel and in the car park the lamps are there for the car: walls and road have their light painted on. The car is this far ahead of the camera. */
 const CAR = 9;
 let reach = AHEAD;
 
-/** The lamps are chosen around a place on the road ahead, because the light behind the camera is not seen. */
+/** The lamps that a wet road mirrors and that light up the air are chosen around a place ahead, because those behind the camera are not seen.
+ * What the lamps light does not depend on them. */
 function shine(camera: Camera, heads: Float32Array, lamps: Vector4[], dt: number, anchor?: { x: number; y: number; z: number }) {
   if (anchor) ahead.set(anchor.x, anchor.y, anchor.z);
   else {
@@ -115,6 +117,8 @@ export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; ancho
     return { heads: new Float32Array(heads), geometry, all, lit };
   }, [json]);
   const [material] = useState(() => createGlow(uniforms));
+  const map = useMemo(() => new LampMap(heads), [heads]);
+  useEffect(() => () => map.dispose(), [map]);
   const [beacons] = useState(() => new BeaconCast());
   const [night, setNight] = useState(false);
   useEffect(() => () => beacons.dispose(), [beacons]);
@@ -134,6 +138,10 @@ export function StreetLamps({ uniforms, anchor }: { uniforms: SkyUniforms; ancho
     beacons.show(camera, fogDensity(scene));
     showGlints(camera.position, daylight.night);
     if (daylight.night === 0) return;
+    map.follow(heads);
+    nightUniforms.uLampMap.value = map.texture;
+    nightUniforms.uLampArea.value.fromArray(map.area);
+    nightUniforms.uLampRows.value = map.rows;
     shine(camera, heads, nightUniforms.uLamps.value, dt, anchor);
     setTall(material, gl.domElement.height);
   }, -0.4);

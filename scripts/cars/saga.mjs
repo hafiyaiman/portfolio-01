@@ -12,10 +12,11 @@ const lamps = {
   // Rear lamps: the covers are clear here, so what lies behind them is red.
   'MC2.263': 'red', 'MC2.285': 'red', 'MC2.264': 'red', 'MC2.286': 'red', 'MC2.268': 'red', 'MC2.290': 'red', 'MC2.270': 'red', 'MC2.292': 'red',
   'MC2.265': 'tail', 'MC2.287': 'tail', 'MC2.266': 'tail', 'MC2.288': 'tail', 'MC2.267': 'tail', 'MC2.289': 'tail', 'MC2.269': 'reverse', 'MC2.291': 'reverse',
+  'MC2.272': 'brake',
 };
 // The second of two equal covers on the mirrors, the drums of the rear brakes (all four wheels have discs here), and
-// what lies right behind the windows: their black edges and the third brake light. In the simple car it would poke through.
-const leftOut = ['MC2.012', 'MC2.017', 'rotorLR_drum', 'rotorRR_drum', 'MC2.024', 'MC2.025', 'MC2.087', 'MC2.272', 'MC2.30', 'MC2.31', 'MC2.320', 'MC2.321', 'MC2.322'];
+// what lies right behind the windows: their black edges. In the simple car it would poke through.
+const leftOut = ['MC2.012', 'MC2.017', 'rotorLR_drum', 'rotorRR_drum', 'MC2.024', 'MC2.025', 'MC2.087', 'MC2.30', 'MC2.31', 'MC2.320', 'MC2.321', 'MC2.322'];
 
 // The wheelbase of the original is too long and the ends are too short: past the wheel arches it is drawn out again.
 const ARCH = 0.37, ENDS = [{ from: 1.385 + ARCH, side: 1, more: 0.166 }, { from: -1.315 - ARCH, side: -1, more: 0.154 }];
@@ -29,6 +30,10 @@ function drawnOut(mesh) {
   }
   return { ...mesh, positions, normals };
 }
+
+/** The third brake light is behind the rear window, which is not see-through here: it goes just in front of the glass. */
+const HIGH_LAMP = 'MC2.272';
+const outOfWindow = mesh => ({ ...mesh, positions: mesh.positions.map((v, i) => i % 3 === 2 ? v - 0.02 : v) });
 
 /** Only the edges of the roof lining, above the doors. */
 const LINING = ['MC2.011', 'MC2.044'];
@@ -93,7 +98,7 @@ export default {
     // The cabin, except for the door frames and the roof lining: they close the gaps round the doors.
     if (mesh.path.includes('/COCKPIT') && !['MC2.146', ...LINING].includes(name)) return [];
     const whole = drawnOut({ ...mesh, name }), outer = ['paint', 'glass'].includes(kinds[mesh.material]) || PRISMS.includes(name) ? whole : soft(whole);
-    const result = ['MC2.061', 'MC2.062'].includes(name) ? raised(outer) : LINING.includes(name) ? edges(outer) : outer;
+    const result = ['MC2.061', 'MC2.062'].includes(name) ? raised(outer) : name === HIGH_LAMP ? outOfWindow(outer) : LINING.includes(name) ? edges(outer) : outer;
     return name === 'MC2.146' ? [result, ...behindDoorGap] : [result];
   },
 };

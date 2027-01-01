@@ -22,9 +22,10 @@ export const MATERIALS = {
   head: standard('HeadlightsBig', '#ffffff', { emissive: '#fff0db', emissiveIntensity: 3.5, roughness: 0.1 }),
   signal: standard('SignalLights', '#ff9500', { emissive: '#ff7b00', emissiveIntensity: 3, roughness: 0.15 }),
   tail: standard('Taillights', '#4a0c0e', { emissive: '#ff0a08', emissiveIntensity: 0.8 }),
+  brake: standard('BrakeLights', '#4a0c0e', { emissive: '#ff0a08', emissiveIntensity: 0 }),
   reverse: standard('ReverseLights', '#d5e1e9', { emissive: '#e6f2ff', emissiveIntensity: 0 }),
 };
-const LAMPS = new Set(['head', 'signal', 'tail', 'reverse']);
+const LAMPS = new Set(['head', 'signal', 'tail', 'brake', 'reverse']);
 
 /** Not a part of the kit: fittings of the body frame that only show without a bonnet. */
 export const BAY_FITTINGS = 2820;
@@ -119,8 +120,10 @@ const inReverseLamp = ({ x, y }) => Math.abs(x) < 0.49 && y < 0.815;
 add('Taillights', 'lamps', 'trim', { 23: 'Tail lamp housing -x', 28: 'Tail lamp housing +x', 254: 'High brake light housing' });
 add('Taillights', 'lamps', 'tail', { 25: 'Tail lamp -x', 29: 'Tail lamp +x' }, { flip: true, split: ({ center }) => inReverseLamp(center) ? 'reverse' : 'tail' });
 add('Taillights', 'lamps', 'redCover', { 17: 'Tail lamp cover -x', 20: 'Tail lamp cover +x' }, { flip: true, split: ({ center }) => inReverseLamp(center) ? 'clearCover' : 'redCover' });
-add('Taillights', 'lamps', 'tail', { 255: 'High brake light' }, { flip: true, once: true });
-add('Taillights', 'lamps', 'tail', { 49: 'Wing brake light' }, { flip: true });
+// The kit has it upright inside, where three layers of smoked glass hide it. Here it lies on the rear window.
+const ON_WINDOW = new Matrix4().makeShear(0, 0, 0, 2.245, 0, 0).setPosition(0, 0, -2.41);
+add('Taillights', 'lamps', 'brake', { 255: 'High brake light' }, { flip: true, once: true, place: ON_WINDOW });
+add('Taillights', 'lamps', 'brake', { 49: 'Wing brake light' }, { flip: true });
 add('Taillights', 'lamps', 'redCover', { 50: 'Wing brake light cover' });
 
 // Wheel

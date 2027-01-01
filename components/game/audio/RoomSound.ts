@@ -2,22 +2,25 @@ import { Vector3 } from "three";
 import { CARS } from "../garage/cars";
 import type { CarId } from "../garage/catalog";
 import { buildOf, listener, net, remotes, serverClock, type Remote } from "../multiplayer/connection";
+import type { EmoteId } from "../multiplayer/emotes";
 import { localCar } from "../multiplayer/localCar";
 import { useGameStore } from "../stores/useGameStore";
 import { nearest } from "../multiplayer/remoteView";
 import { since } from "../multiplayer/serverClock";
+import { playEmoteCue } from "./EmoteSound";
 import { sirenPitch } from "./siren";
 import { steadyFilter } from "./steadyFilter";
 import { ENGINE, hear, HORN, loudness, MOST_ENGINES, slideNoise } from "./hearing";
 
 /** Two notes in Hz, as a real pair of horns. One pair per kind of car, to tell them apart. */
-const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554], civic: [392, 494] };
+const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554], civic: [392, 494], satria: [466, 587] };
 const HORN_LEVEL = 0.6, SIREN_LEVEL = 0.5, ENGINE_LEVEL = 0.9, TIRE_LEVEL = 0.9;
 /** A horn must not hang on after the connection stalls. */
 const HORN_SILENT_AFTER = 1200;
 const FADE = 0.25;
 
 const side = new Vector3(), scratch = new Vector3();
+const EMOTE_RANGE = { full: 9, range: 65 };
 
 function glide(context: BaseAudioContext, param: AudioParam, value: number, time = 0.06) {
   param.setTargetAtTime(value, context.currentTime, time);
@@ -213,6 +216,17 @@ export class RoomSound {
     this.ownSiren = new SirenSound(context, output);
     const harmonics = new Float32Array([0, 1, 0.82, 0.32, 0.16, 0.08, 0.12, 0.05, 0.07, 0.03, 0.05, 0.02, 0.03]);
     this.wave = context.createPeriodicWave(new Float32Array(harmonics.length), harmonics);
+  }
+
+  emote(id: EmoteId, slot: number, ownSlot: number | null, friends: boolean) {
+    if (slot === ownSlot) {
+      void playEmoteCue(this.context, this.output, id, 1, 0);
+      return;
+    }
+    const remote = remotes.get(slot);
+    if (!friends || !remote?.drawn) return;
+    const { distance, pan } = hear(listener, localCar.state.velocity, remote.pose, scratch);
+    void playEmoteCue(this.context, this.output, id, loudness(distance, EMOTE_RANGE), pan);
   }
 
   update(ownCar: CarId, friends: boolean, tireLoop: AudioBuffer | undefined) {

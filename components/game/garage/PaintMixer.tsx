@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Color, SRGBColorSpace } from "three";
 import menu from "../ui/menu.module.css";
@@ -23,10 +23,7 @@ const SLIDERS = [
 
 /** Three sliders for a paint of one's own. The arrows beside them are what a controller turns. */
 export function PaintMixer({ mix, change }: { mix: Mix; change: (mix: Mix) => void }) {
-  const root = useRef<HTMLDivElement>(null);
-  // It opens below the paints, where a small screen would not show it.
-  useEffect(() => { root.current?.scrollIntoView({ block: "nearest" }); }, []);
-  return <div ref={root} className={styles.mixer} role="group" aria-label="Mix your own colour">
+  return <div className={styles.mixer} role="group" aria-label="Mix your own colour">
     {SLIDERS.map(({ id, label, max, turn, unit, stops }) => {
       const set = (value: number) => change({ ...mix, [id]: value });
       // The hue goes round; the others end.
