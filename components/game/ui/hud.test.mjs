@@ -88,6 +88,8 @@ test('the Look Back button is shown only with the touch controls', () => {
   for (const [width, height] of [[390, 844], [844, 390], [1280, 720]]) {
     assert.equal(style('.lookBack', width, height, true).display, 'grid');
     assert.equal(style('.lookBack', width, height, false).display, 'none');
+    assert.equal(style('.camera', width, height, true).display, 'grid');
+    assert.equal(style('.camera', width, height, false).display, 'none');
   }
 });
 

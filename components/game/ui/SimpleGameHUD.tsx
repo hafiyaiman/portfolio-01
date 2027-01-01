@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
-import { Pause, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
+import { Pause, SwitchCamera, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
 import { useTouchLayout } from "../stores/useTouchLayout";
 import { useShiftsByHand } from "../physics/gears";
@@ -19,6 +19,8 @@ import { net, remotes, serverClock } from "../multiplayer/connection";
 import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { RadioButton, RadioDial } from "../radio/RadioDial";
+import { cameraOf } from "../camera/cameraModes";
+import { useCameraStore } from "../camera/useCameraStore";
 import { carBody } from "../physics/carBody";
 import { temperatureNow } from "../weather/useWeatherStore";
 import { wetWords } from "../physics/roadGrip";
@@ -31,6 +33,7 @@ import { RaceHud } from "../race/RaceHud";
 import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
+import { CameraNotice } from "./CameraNotice";
 import { CrashSign } from "./CrashSign";
 import { SamanNotice } from "../awas/SamanNotice";
 import { TollNotice } from "./TollNotice";
@@ -303,6 +306,11 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
   ><Undo2 size={20} aria-hidden="true" /></button>;
 }
 
+function CameraButton({ style }: { style?: CSSProperties }) {
+  const { mode, step } = useCameraStore();
+  return <button type="button" className={`${styles.pause} ${styles.camera}`} style={style} aria-label={`Camera: ${cameraOf(mode).name}. Switch camera`} onClick={() => step(1)}><SwitchCamera size={20} aria-hidden="true" /></button>;
+}
+
 export function SimpleGameHUD() {
   const paused = useGameStore(state => state.paused), loading = useGameStore(state => state.loading);
   const manual = useShiftsByHand();
@@ -323,9 +331,11 @@ export function SimpleGameHUD() {
       <RacingTelemetry dress={dress} />
       <TollNotice />
       <SamanNotice />
+      <CameraNotice />
       {/* Pause comes last and so lies over the others: wherever they are put, it can be pressed. */}
       <TouchPads manual={manual} dress={dress} />
       <LookBackButton {...dress("lookBack")} />
+      <CameraButton {...dress("camera")} />
       <RadioButton className={`${styles.pause} ${styles.radio}`} {...dress("radio")} />
       <button className={styles.pause} onClick={() => useGameStore.getState().setPaused(true)} aria-label="Pause" title="Pause (Esc)"><Pause size={20} /></button>
       <Signal />

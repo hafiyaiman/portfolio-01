@@ -62,3 +62,10 @@ test('a layout saved before there were packs is kept, and its pack stands in the
   assert.equal(placeOf('pack', read), undefined);
   assert.deepEqual(readTouchLayout({ layout: { ...before, pack: { x: 'no' } }, opacity: 1 }), { layout: before, opacity: 1 });
 });
+
+test('a layout saved before there was a camera button is kept', () => {
+  const { camera, ...before } = all({ x: 0.5, y: 0.5, size: 1.2 });
+  assert.ok(camera);
+  assert.deepEqual(readTouchLayout({ layout: before, opacity: 1 }), { layout: before, opacity: 1 });
+  assert.equal(placeOf('camera', { layout: before, opacity: 1 }), undefined);
+});

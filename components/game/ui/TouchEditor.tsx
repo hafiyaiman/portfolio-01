@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, PanelBottom, PanelTop, Plus, Radio, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, PanelBottom, PanelTop, Plus, Radio, SwitchCamera, Undo2 } from "lucide-react";
 import { PackPicture } from "../packs/PackPicture";
 import { useTouchLayout } from "../stores/useTouchLayout";
 import { useTransmissionSettings } from "../stores/useTransmissionSettings";
@@ -152,6 +152,7 @@ export function TouchEditor({ onClose }: { onClose: () => void }) {
       <Shifts dress={dress} />
       <button type="button" {...dress("pack")} className={`${hud.packSlot} ${pack.slot}`}><PackPicture pack="turbo" /></button>
       {round("lookBack", hud.lookBack, <Undo2 size={20} aria-hidden="true" />)}
+      {round("camera", hud.camera, <SwitchCamera size={20} aria-hidden="true" />)}
       {round("radio", hud.radio, <Radio size={20} aria-hidden="true" />)}
       <span className={`${hud.pause} ${styles.fixed}`} data-fixed aria-hidden="true">II</span>
     </div>

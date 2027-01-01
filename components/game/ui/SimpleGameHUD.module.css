@@ -19,6 +19,8 @@
 .toll { position: absolute; top: 128px; left: 50%; transform: translateX(-50%); }
 .toll p { margin: 0; font-weight: 500; font-size: 14px; white-space: nowrap; }
 .toll b { margin-right: 8px; font-weight: 700; }
+/* Below the toll, which may show at the same time. */
+.cameraName { top: 156px; }
 /* On one line, above the list of drivers. */
 [data-race] .routeMessage p .area { max-width: none; white-space: nowrap; }
 /* A missed part of the road, or a missed race, matters more. */
@@ -29,6 +31,7 @@
 .radio { right: 76px; }
 .radio[data-on] { color: var(--pick); }
 .lookBack { display: none; right: 128px; touch-action: none; user-select: none; }
+.camera { display: none; right: 180px; }
 .corner { position: absolute; top: 78px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .room, .fps, .enableSound { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border-radius: 16px; background: #15252ca3; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Tiny, in the very corner, and faint until the connection is worse. */
@@ -90,6 +93,8 @@
   .pause { right: 16px; top: 18px; }
   .radio { right: 68px; }
   .lookBack { right: 120px; }
+  /* The points stand in the middle of the row, so it goes below. */
+  .camera { right: 120px; top: 67px; }
   .corner { right: 12px; top: 67px; }
   .minimap { left: 8px; width: 130px; }
   .gauge { right: 8px; width: 170px; }
@@ -97,7 +102,7 @@
 }
 @media (pointer: coarse) {
   .hud { --low: 76px; --steer-width: 76px; --brake-width: 76px; --gas-width: 64px; --gas: 108px; --lever: 52px; }
-  .lookBack { display: grid; }
+  .lookBack, .camera { display: grid; }
   .steering, .signals { display: flex; }
   .packSlot { left: calc(2 * var(--steer-width) + 50px); bottom: 150px; width: 68px; height: 68px; }
   .pedals { display: grid; }
@@ -129,6 +134,7 @@
   /* Under the place name, clear of the dial. */
   .toll { top: 64px; left: 20px; transform: none; }
   .toll p { font-size: 12px; line-height: 1.3; text-wrap: balance; max-width: 170px; white-space: normal; }
+  .cameraName { top: 64px; left: 50%; transform: translateX(-50%); }
   /* The list of drivers takes that place. */
   [data-race=racing] .toll { top: 56px; left: 50%; transform: translateX(-50%); }
   [data-race=racing] .toll p { text-align: center; }
