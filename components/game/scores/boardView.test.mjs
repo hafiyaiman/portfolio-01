@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardEmpty, boardMessage, boardView, firstClass, gapText, justDriven, rowWords, standingText } from './boardView.ts';
+import { boardEmpty, boardMessage, boardView, classFilter, firstClass, gapText, justDriven, rowWords, standingText } from './boardView.ts';
 
 const row = (place, you) => ({ place, name: `P${place}`, number: place, car: 's15', result: 480_000 + place * 1000, ...(you && { you: true }) });
 const list = (of, own) => { const rows = Array.from({ length: Math.min(50, of) }, (_, i) => row(i + 1, i + 1 === own)); return { rows, own: own > 50 ? row(own, true) : null, of, ...(own > 50 && { near: [own - 2, own - 1, own, own + 1, own + 2].filter(p => p <= of).map(p => row(p, p === own)) }) }; };
@@ -107,4 +107,11 @@ test('a race is driven once this player has finished, while others are still on 
   assert.equal(justDriven(null, null), null);
   assert.equal(firstClass({ race: going, own: 0, chosen: null, fromRace: false }), 'B');
   assert.equal(firstClass({ race: going, own: 1, chosen: null, fromRace: false }), null);
+});
+
+test('only time attack has classes, and the one chosen is there again after the cameras', () => {
+  const seen = ['time', 'awas', 'drift', 'time'].map(event => classFilter(event, true, 'B'));
+  assert.deepEqual(seen, [{ offered: true, cls: 'B' }, { offered: false, cls: null }, { offered: false, cls: null }, { offered: true, cls: 'B' }]);
+  assert.deepEqual(classFilter('time', null, 'B'), { offered: true, cls: 'B' }, 'from a summons the server has not said yet whether it knows classes');
+  assert.deepEqual(classFilter('time', false, 'B'), { offered: false, cls: null }, 'an older server');
 });

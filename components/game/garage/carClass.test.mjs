@@ -45,7 +45,7 @@ test('a ride is read off a build and written as class and points', () => {
   assert.equal(ridesIn(null).length, RIDES.length);
 });
 
-/** Every file that a file of this folder imports, also through another one. */
+/** Every file that a file imports, also through another one. */
 function importsOf(name, seen = new Set()) {
   const file = new URL(name, import.meta.url);
   for (const [, path] of fs.readFileSync(file, 'utf8').matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)) {
@@ -58,8 +58,12 @@ function importsOf(name, seen = new Set()) {
 }
 
 test('the room server gets no physics', () => {
-  // Without the folders above the game, whose names say nothing about it.
-  const game = new URL('../', import.meta.url).href, imports = importsOf('carClass.ts').map(file => file.replace(game, ''));
-  assert.ok(imports.some(file => file === 'garage/catalog.ts'));
-  assert.ok(!imports.some(file => /physics|three|cars\.ts/.test(file)), `${imports}`);
+  // Without the folders above the repository, whose names say nothing about it.
+  const root = new URL('../../../', import.meta.url).href, named = name => importsOf(name).map(file => file.replace(root, ''));
+  const server = named('../../../realtime/worker.ts');
+  for (const file of ['garage/carClass.ts', 'garage/catalog.ts', 'awas/awasRule.ts']) assert.ok(server.includes(`components/game/${file}`), file);
+  for (const imports of [server, named('carClass.ts'), named('../awas/awasRule.ts')]) {
+    assert.ok(imports.includes('components/game/garage/catalog.ts'));
+    assert.ok(!imports.some(file => /physics|three|cars\.ts/.test(file)), `${imports}`);
+  }
 });

@@ -61,6 +61,12 @@ export function firstClass({ race, own, chosen, fromRace }: { race: (Pick<RaceVi
   return driven?.kind === "time" ? driven.cls ?? null : chosen;
 }
 
+/** Whether an event of the leaderboard is offered by class, and the class to show. `known`: the server knows classes, null until it has said so. */
+export function classFilter(event: ScoredKind | "awas", known: boolean | null, wanted: CarClass | null): { offered: boolean; cls: CarClass | null } {
+  const offered = event === "time" && known !== false;
+  return { offered, cls: offered ? wanted : null };
+}
+
 const inTrouble = ({ status }: Now) => status === "failed" || status === "daily";
 const listOf = ({ lists, place, kind }: Now) => lists?.[place]?.[kind];
 

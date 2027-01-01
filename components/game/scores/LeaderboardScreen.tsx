@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { AwasAbout, AwasResults } from "../awas/AwasResults";
+import { useAwasBoard } from "../awas/awasScores";
 import { CLASSES, type CarClass } from "../garage/carClass";
 import { ClassLetter } from "../garage/ClassLetter";
 import { CARS } from "../garage/cars";
@@ -17,13 +19,13 @@ import { openScreen, useMenu } from "../ui/menuStore";
 import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
 import layout from "../ui/MenuLayout.module.css";
-import { boardEmpty, boardMessage, boardView, firstClass, gapText, justDriven, rowWords, standingText, type BoardPlace } from "./boardView";
+import { boardEmpty, boardMessage, boardView, classFilter, firstClass, gapText, justDriven, rowWords, standingText, type BoardPlace } from "./boardView";
 import { listKey, loadScores, showMe } from "./scores";
 import { showName } from "./scoreText";
 import { boardOf, useScoreStore } from "./useScoreStore";
 import styles from "./LeaderboardScreen.module.css";
 
-const KINDS = [{ id: "time", label: "Time" }, { id: "drift", label: "Drift" }] as const;
+const KINDS = [{ id: "time", label: "Time" }, { id: "drift", label: "Drift" }, { id: "awas", label: "AWAS" }] as const;
 const ROADS = [{ id: "dry", label: "Dry" }, { id: "wet", label: "Wet" }] as const;
 const CLASS_CHOICES = [{ id: "open", label: "Open" }, ...CLASSES.map(id => ({ id, label: id }))] as const;
 const PLACES = [{ id: "global", label: "Global" }, { id: "room", label: "Room" }] as const;
@@ -33,14 +35,17 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
   const choice = useRaceChoice(), kind = listedKind(choice.kind), route = useRaceStore(state => state.route), free = useRaceStore(startable);
   const own = useGarageStore(state => state.build.car), fromRace = useMenu(({ stack }) => stack.includes("race")), thisCar = fromRace ? shownCar({ kind: "time", car: choice.car }) : own;
   const roomCode = useRoomStore(({ status, code }) => (inRoom(status) ? code : null)), scores = useScoreStore(), { perCar, roads } = scores;
+  // From a summons it opens at the cameras. They are no race, so the choice of the Race screen stays as it is.
+  const [awas, setAwas] = useState(() => useAwasBoard.getState().wanted);
+  useEffect(() => { useAwasBoard.setState({ wanted: false }); }, []);
   const [chosen, setPlace] = useState<BoardPlace>("global"), [oneCar, setOneCar] = useState(false), [all, setAll] = useState(false), [notice, setNotice] = useState("");
   // It opens on the road chosen on the Race screen, or that of the race just driven.
   const [wanted, setRoad] = useState<Road>(() => { const { race, own } = useRaceStore.getState(); return fromRace ? choice.road : justDriven(race, own)?.road ?? "dry"; }), road = roads === false ? "dry" : wanted;
   const [wantedClass, setClass] = useState<CarClass | null>(() => { const { race, own } = useRaceStore.getState(); return firstClass({ race, own, chosen: shownClass(choice), fromRace }); });
-  const classes = kind === "time" && scores.classes !== false, cls = classes ? wantedClass : null;
+  const event = awas ? "awas" : kind, { offered: classes, cls } = classFilter(event, scores.classes, wantedClass);
   // An older server knows no lists of one car, and answers with everyone.
   const place = roomCode ? chosen : "global", cars = kind === "time" && perCar && !cls, car = cars && oneCar ? thisCar : null;
-  useEffect(() => { loadScores(roomCode, route, car ?? undefined, road, cls); }, [roomCode, route, car, road, cls]);
+  useEffect(() => { if (!awas) loadScores(roomCode, route, car ?? undefined, road, cls); }, [awas, roomCode, route, car, road, cls]);
 
   const { status, lists } = boardOf(scores, listKey(roomCode, route, car ?? undefined, road, cls)), now = { status, lists, place, kind, car, road, cls }, list = lists?.[place]?.[kind], message = boardMessage(now), empty = boardEmpty(now), trouble = status === "failed" || status === "daily";
   const rows = list && !trouble ? boardView(list, all) : [], named = rows.filter(row => row !== "gap"), more = !!list && (list.of ?? list.rows.length) > boardView(list, false).filter(row => row !== "gap").length;
@@ -56,18 +61,19 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
     <div className={styles.board}>
       <section className={`${layout.panel} ${styles.choose}`} aria-labelledby="board-filters">
         <h2 id="board-filters">Event filters</h2>
-        <div data-stepper className={styles.route}>
+        {!awas && <div data-stepper className={styles.route}>
           <button type="button" data-turn="-1" aria-label="Previous route" onClick={() => turnRoute(-1)}><ChevronLeft size={20} aria-hidden="true" /></button>
           <button type="button" data-item data-first className={styles.name} aria-label={`Route: ${RACE_ROUTES[route].label}`} onClick={() => turnRoute(1)}>{RACE_ROUTES[route].label}</button>
           <button type="button" data-turn="1" aria-label="Next route" onClick={() => turnRoute(1)}><ChevronRight size={20} aria-hidden="true" /></button>
-        </div>
-        <Switch label="Event" options={KINDS} at={kind} choose={kind => { setAll(false); useRaceChoice.setState({ kind }); }} />
-        {roads && <Switch label="Road" options={ROADS} at={road} choose={road => { setAll(false); setRoad(road); }} />}
+        </div>}
+        <Switch label="Event" options={KINDS} at={event} choose={id => { setAll(false); setAwas(id === "awas"); if (id !== "awas") useRaceChoice.setState({ kind: id }); }} />
+        {awas && <AwasAbout />}
+        {!awas && roads && <Switch label="Road" options={ROADS} at={road} choose={road => { setAll(false); setRoad(road); }} />}
         {classes && <div className={styles.classes}><Switch label="Class" options={CLASS_CHOICES} at={cls ?? "open"} choose={id => { setAll(false); setClass(id === "open" ? null : id); }} /></div>}
-        {cars && <Switch label="Cars" options={[{ id: "all", label: "All cars" }, { id: "one", label: CARS[thisCar].short }]} at={car ? "one" : "all"} choose={id => { setAll(false); setOneCar(id === "one"); }} />}
-        {roomCode && <Switch label="Drivers" options={PLACES} at={place} choose={id => { setAll(false); setPlace(id); }} />}
+        {!awas && cars && <Switch label="Cars" options={[{ id: "all", label: "All cars" }, { id: "one", label: CARS[thisCar].short }]} at={car ? "one" : "all"} choose={id => { setAll(false); setOneCar(id === "one"); }} />}
+        {!awas && roomCode && <Switch label="Drivers" options={PLACES} at={place} choose={id => { setAll(false); setPlace(id); }} />}
       </section>
-      <section className={`${layout.panel} ${styles.results}`} aria-labelledby="board-results">
+      {awas ? <AwasResults /> : <section className={`${layout.panel} ${styles.results}`} aria-labelledby="board-results">
         <h2 id="board-results">Standings{classes && (cls ? `: class ${cls}` : ": open to all")}</h2>
         <p className="sr-only" role="status">{message || empty || `${RACE_ROUTES[route].label}, from ${wayOf(route)}${cls ? `, class ${cls}` : ""}${road === "wet" ? ", wet road" : ""}. ${list ? standingText(list, kind) : ""}`}</p>
         {(message || empty) && <p className={message ? styles.message : styles.empty} aria-hidden="true">{message || empty}</p>}
@@ -90,7 +96,7 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
           {place === "global" && lists && !trouble && <button type="button" data-item className={menu.link} aria-pressed={lists.shown} onClick={show}>Show my results: {lists.shown ? "On" : "Off"}</button>}
         </div>
         {notice && <p className={styles.notice} role="status">{notice}</p>}
-      </section>
+      </section>}
     </div>
   </MenuScreen>;
 }

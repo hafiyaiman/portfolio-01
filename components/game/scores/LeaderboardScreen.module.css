@@ -24,7 +24,9 @@
 .classes button { padding-inline: 4px; }
 .list .own { border-left-color: var(--pick); background: #ffc35422; font-weight: 700; }
 .list .gap { display: block; min-height: 0; padding-block: 0 4px; color: var(--soft); line-height: 1; }
+.list.speeds li { grid-template-columns: 2.6ch minmax(0, 1fr) 5ch 11ch 6ch; }
 .place, .result, .behind { text-align: right; }
+.speeds .result { white-space: nowrap; }
 .driver { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .own .driver, .own .result { color: var(--pick); }
 .car, .behind { font-size: var(--size-note); color: var(--soft); }
@@ -49,4 +51,5 @@
 @media (max-width: 560px) {
   .board { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
   .list li { grid-template-columns: 2.4ch minmax(0, 1fr) 4.4ch 7ch 5.4ch; column-gap: 8px; padding-inline: 6px; }
+  .list.speeds li { grid-template-columns: 2.4ch minmax(0, 1fr) 4.4ch 10.5ch 5ch; }
 }

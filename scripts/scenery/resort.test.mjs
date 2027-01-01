@@ -5,11 +5,11 @@ import { Matrix4, Quaternion, Triangle, Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt } from '../../components/game/environment/track.ts';
 import { outsideYard, yardAt } from '../../components/game/environment/hotelDrive.ts';
-import { halfAt, outsideRoad, resortFrame, resortPlaces, roadLength, tunnelAt } from '../../components/game/environment/resortRoads.ts';
+import { halfAt, outsideRoad, resortFrame, resortPlaces, roadLength, TUNNEL, tunnelAt, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { outsideRoof } from '../../components/game/environment/roofDeck.ts';
 import { isStrip } from '../../components/game/environment/parkingFloors.ts';
-import { buildRoads } from '../climb/road.mjs';
+import { buildRoads, RAIL } from '../climb/road.mjs';
 import { readGround, terraceOfYard } from '../climb/ground.mjs';
 import { TILES, buildResort, COVERED_WALK, STATION_ROOF, CARPARK_DECK, deckLevel, HELIPAD, HELIPAD_FOOTWAY, HELIPAD_HOUSE, HELIPAD_RAMP, HOTEL_FRONT, HOTEL_MOUTH, fanColor, inside } from './resort.mjs';
 
@@ -150,11 +150,12 @@ test('buildings keep their footprint and height', () => {
   }
 });
 
+// The passage and the driveway run under and behind the hotel. The next tests but one hold its walls clear of those.
 test('Highlands Hotel leaves room for the road along its front', () => {
   const hotel = meshes.get(HOTEL_FRONT.name);
   let nearest = -Infinity;
   for (const [x, y, z] of onFaces(hotel, 1)) {
-    const [u, v] = inYard(x, z), road = roadSurfaceHeightAt(x, z), away = outsideSideRoads(x, z);
+    const [u, v] = inYard(x, z), road = roadSurfaceHeightAt(x, z), away = outsideYard(x, z);
     // Pillars and ledges higher up may stick out as they do everywhere.
     if (away > 30 || y > road + 4.8) continue;
     if (u > 0 && u < 118) nearest = Math.max(nearest, v);
@@ -162,7 +163,7 @@ test('Highlands Hotel leaves room for the road along its front', () => {
   }
   assert.ok(nearest <= -11.2 && nearest > -12, `the front stands at ${nearest}`);
   // Seen from above it ends where the front does, but for ledges and eaves.
-  for (const [x, , z] of pointsOf(hotel)) assert.ok(outsideSideRoads(x, z) > 0.3, `${x}, ${z} hangs over the road`);
+  for (const [x, , z] of pointsOf(hotel)) assert.ok(outsideYard(x, z) > 0.3, `${x}, ${z} hangs over the road`);
 });
 
 test('no wall stands within a metre of the roads up the hill, only a footway no higher than a kerb', () => {
@@ -197,18 +198,19 @@ const facesNear = (x, z, reach) => [...meshes.values()].flatMap(({ positions: p,
   return list;
 });
 
-test('no building stands on or within a metre of the asphalt of any small road', () => {
-  const mouth = roadLength('passage') - 8;
+test('no building stands on the asphalt of any small road, or nearer to it than its rail', () => {
+  // A wall has to stand clear behind the rail, or at a mouth of the passage behind the wall of its tunnel.
+  const least = RAIL - ROAD_WIDTH / 2 + 0.2, [from, to] = TUNNELS.passage;
   for (const [name, mesh] of meshes) {
     const { min, max } = boundsOf(pointsOf(mesh));
     if (max[0] < 690 || min[0] > 1000 || max[2] < -1720 || min[2] > -1380) continue;
     for (const [x, y, z] of onFaces(mesh, 0.6)) {
       const away = outsideSideRoads(x, z);
-      if (away >= 1 || tunnelAt(x, z)) continue;
+      if (away >= least || tunnelAt(x, z)) continue;
       const road = roadSurfaceHeightAt(x, z), where = `${name} ${away.toFixed(2)} m from the asphalt at ${inYard(x, z).map(v => v.toFixed(1))}, ${(y - road).toFixed(2)} m over it`;
       if (y < road + 0.2 || y > road + 4.8) continue;
-      // The mouth under the hotel stands round its road, and posts on the roof beside the ways in.
-      if (outsideRoad('passage', x, z) < 1 && resortPlaces(x, z).some(p => p.name === 'passage' && p.s > mouth)) { assert.ok(away > 0.2 || y > road + 3.1, where); continue; }
+      // The mouths under the hotels stand round their road, and posts on the roof beside the ways in.
+      if (outsideRoad('passage', x, z) < 1 && resortPlaces(x, z).some(p => p.name === 'passage' && p.s > from - 1 && p.s < to + 4)) { assert.ok(away > TUNNEL.wall - 0.01, where); continue; }
       const end = ['roofWest', 'roofEast'].find(road => outsideRoad(road, x, z) < 1 && resortPlaces(x, z).some(p => p.name === road && p.s > roadLength(road) - 1.2));
       assert.ok(end && away > 0.15, where);
     }

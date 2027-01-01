@@ -11,6 +11,7 @@ import { packNow } from "../packs/packControl";
 import { PackCues } from "../packs/packCues";
 import { ownWarning, senses } from "../packs/packSenses";
 import { PackSound } from "../packs/PackSound";
+import { AwasSound } from "../awas/AwasSound";
 import { BreakSound } from "../breakaway/BreakSound";
 import { useAudioStore } from "./useAudioStore";
 import { RaceSound } from "./RaceSound";
@@ -32,6 +33,7 @@ export function GameAudio() {
     let hunted: HuntSound | undefined;
     let doors: TandemSound | undefined;
     let broken: BreakSound | undefined;
+    let shutter: AwasSound | undefined;
     let weather: WeatherSound | undefined;
     let frame = 0;
     let disposed = false;
@@ -50,6 +52,7 @@ export function GameAudio() {
       packs?.hear(waits ? [] : news, waits || !inPackRace() ? null : ownWarning(now), now);
       doors?.update(useGameStore.getState().paused || document.hidden);
       broken?.update(useGameStore.getState().paused || document.hidden);
+      shutter?.update(useGameStore.getState().paused || document.hidden);
       hunted?.update(useGameStore.getState().paused || document.hidden);
       weather?.update(useGameStore.getState().speed, settings.weather);
     };
@@ -66,6 +69,7 @@ export function GameAudio() {
           packs = new PackSound(context, sound.output);
           doors = new TandemSound(context, sound.output);
           broken = new BreakSound(context, sound.output);
+          shutter = new AwasSound(context, sound.output);
           hunted = new HuntSound(context, sound.output);
           weather = new WeatherSound(context, sound.output);
           sound.context.onstatechange = () => {

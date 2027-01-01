@@ -263,9 +263,18 @@ The points come from what the car is in the physics (`physics/carPoints.ts`), fo
 - **Stored results move with their car.** The server keeps the best time of each player for each car and setup (table `setup_results`) and works out the class lists from it. Older results have no setup, so they stay in Open.
 - **Deploy the room server before the website.** An older server knows no classes, and the page then hides them. An older page can join open races, and is told to reload for one of a class.
 
+## AWAS cameras
+
+Two speed cameras stand on the straight at Gohtong Jaya, the longest of the route, one for each way (`awas/awasRule.ts`). They work in a free drive only, alone or with friends: every race and mode puts them to sleep (`mayCatch` in `awas/awasControl.ts`).
+
+- `AwasWatch` keeps the top speed from the sign to the camera. Above 60 km/h the camera flashes and the player gets a summons. Turning round or being put elsewhere starts again.
+- `awas/samanPhoto.ts` draws the scene once more from the pole, in the way the present quality draws, and `awas/samanImage.ts` adds the black strip of a real AWAS picture and a bar with the name and link of the game. That bar also says that it is no real summons, and the serial number begins with PR. Keep both: the picture is made to be shared.
+- The player shares or saves it from the notice while driving, or from pause as long as the page is open. It is made on the device and sent nowhere.
+- The list "AWAS" of the leaderboard has the fastest speed of each player (table `speeds`), on every route and in every car, without classes. Hiding, blocking, removing and a new name reach it together with the race lists. The server cannot see the car, so it only refuses speeds above `MOST_KMH`. A new car or a stronger part needs a look at that table; `awas/awasRule.test.mjs` compares it with the engines.
+
 ## Leaderboards
 
-A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, the class of a time attack, all cars or one car, and everyone or this room. Times show the handling mode, the setup and, in the open list, the class. Results from before the classes have none of these. The result card says where a run stands, in its class first, and who is next to beat.
+A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the event, the route, the class of a time attack, all cars or one car, and everyone or this room. Times show the handling mode, the setup and, in the open list, the class. Results from before the classes have none of these. The result card says where a run stands, in its class first, and who is next to beat.
 
 The server also keeps the best result per car (table `car_results`), and sends the number of drivers (`of`) and the rows around the player (`near`). **Deploy the server before the site.** A new page on an older server shows all cars only.
 
