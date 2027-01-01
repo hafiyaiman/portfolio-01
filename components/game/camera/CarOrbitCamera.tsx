@@ -73,7 +73,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       const action = actionForCode(useKeyBindings.getState().bindings, event.code);
       if (action === "recenterCamera" && !event.repeat) recenter();
       if (action === "toggleCamera" && !event.repeat)
-        useCameraStore.getState().toggleMode();
+        useCameraStore.getState().step(1);
     };
     window.addEventListener("keydown", key);
     window.addEventListener("genting-reset-camera", recenter);

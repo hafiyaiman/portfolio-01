@@ -1,4 +1,5 @@
 import { useAudioStore } from "../audio/useAudioStore.ts";
+import { cameraOf } from "../camera/cameraModes.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
 import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
@@ -57,7 +58,7 @@ type Around = {
 
 /** Every setting of the game as it is now. They count at once. */
 export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, say }: Around): SettingsRows {
-  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode: camera, toggleMode } = useCameraStore.getState();
+  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode, step } = useCameraStore.getState(), camera = cameraOf(mode);
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
@@ -75,7 +76,7 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
       levelled ? { label: "Transmission", note: "Automatic", help: "In Kelam Kabut every car changes gear by itself.", unavailable: true, run: nothing } : turning("Transmission", manual ? "Manual" : "Automatic", manual
         ? `${shiftHelp} Lift off in gear for engine braking. Stop and shift down through N to R, then use the gas to reverse.`
         : "The car shifts for you. Hold the brake at a stop to reverse.", () => useTransmissionSettings.setState(state => ({ manual: !state.manual }))),
-      turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
+      turning("Camera", camera.name, camera.help, step),
       conditionsRow(weather.time, weather.choice, weather.setBoth),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),
