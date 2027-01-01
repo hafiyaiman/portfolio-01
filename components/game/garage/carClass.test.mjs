@@ -7,7 +7,7 @@ import { DEFAULT_BUILD, SETUPS } from './catalog.ts';
 
 test('the table is what the formula gives', () => {
   for (const ride of RIDES) assert.equal(pointsOf(ride), formulaPoints(ride), `${ride.car} ${ride.setup}: write ${formulaPoints(ride)} in carClass.ts`);
-  assert.equal(RIDES.length, 15);
+  assert.equal(RIDES.length, 17);
 });
 
 test('the rides are in the order of the setups', () => {

@@ -245,19 +245,21 @@ The points come from what the car is in the physics (`physics/carPoints.ts`), fo
 
 `power` is the highest power at the wheels in PS per tonne with the driver. `grip` is the mean grip of the front and rear tires, times what Sport adds in bends. `seconds` stands for three stretches of the climb together, one of them downhill. The four numbers are fitted to the times of a simulated driver, so that the best ride has 891 points.
 
+The Satria came later and has its points from the same four numbers: the fit was kept, so no other car moved. Both its axles together get the whole power, and its grip is the mean of all four tires like that of the others. The formula does not know that four driven wheels pull away better.
+
 | Class | Points | Cars |
 |---|---|---|
-| S | 800 and up | S15 Modded 891, Civic Modded 867 |
-| A | 710 to 799 | Civic Stock 779, S70 Modded 759, X50 Modded 748, S15 Stock 732, S15 Drift 725 |
+| S | 800 and up | S15 Modded 891, Civic Modded 867, Satria Tarmac 852 |
+| A | 710 to 799 | Satria Gravel 782, Civic Stock 779, S70 Modded 759, X50 Modded 748, S15 Stock 732, S15 Drift 725 |
 | B | 640 to 709 | Myvi Modded 705, Saga Modded 696, S70 Stock 685, X50 Stock 675, Axia Modded 671 |
 | C | below 640 | Myvi Stock 632, Saga Stock 621, Axia Stock 591 |
 
 - **One table for game and server:** `POINTS` and `LEAST` in `garage/carClass.ts`, as plain numbers. The room server bundles that file, so it may import no physics and no Three.js.
-- **The formula decides,** without exceptions by hand. By its time alone S15 Stock would be in B, Myvi Modded in A and Myvi Stock in B; the user has agreed to that.
-- `node --experimental-strip-types scripts/class-times.mjs` drives every car and setup at its recorded speeds (`physics/classTimes.recorded.json`) in about half a minute. It warns when a time has changed, is more than 5% off the formula or belongs to another class, and never fails for that. With `--record` it searches for the best speeds again and writes the file.
+- **The formula decides,** without exceptions by hand. By its time alone S15 Stock would be in B, Myvi Modded in A and Myvi Stock in B; the user has agreed to that. Satria Tarmac would stay in S, but with 900 points ahead of the S15.
+- `node --experimental-strip-types scripts/class-times.mjs` drives every car and setup at its recorded speeds (`physics/classTimes.recorded.json`) in about half a minute. It warns when a time has changed, is more than 5% off the formula or belongs to another class, and never fails for that. With `--record` it searches for the best speeds again and writes the file, with `--add` only for rides that are not in it.
 - **A new car, or one that drives differently:**
-  1. Add the car to `garage/catalog.ts` and `garage/cars.ts`, its physics to `FRONT_DRIVEN` in `physics/carPoints.ts`, and any number for each of its setups to `POINTS`. Two tests count the rides (15 now): `garage/carClass.test.mjs` and `physics/carPoints.test.mjs`.
-  2. Run `scripts/class-times.mjs --record`. Copy the `FIT` it prints to `physics/carPoints.ts`.
+  1. Add the car to `garage/catalog.ts` and `garage/cars.ts`, its physics to `SHARED` in `physics/carPoints.ts`, and any number for each of its setups to `POINTS`. Two tests count the rides (17 now): `garage/carClass.test.mjs` and `physics/carPoints.test.mjs`.
+  2. Run `scripts/class-times.mjs --add`. It finds the times of the new rides only and keeps the others and `FIT`, as was done for the Satria; `physics/carPoints.test.mjs` leaves such a car out when it fits again. To fit anew with every car, run it with `--record` instead and copy the `FIT` it prints to `physics/carPoints.ts`.
   3. Run `garage/carClass.test.mjs`. It names the number to write in `POINTS`, one at a time; copy it until the test passes. `physics/carPoints.test.mjs` checks the rest.
   4. Run `scripts/class-times.mjs` once more and look at its warnings. A new `FIT` moves the other cars too. If a class is left with one car, move the limit in `LEAST` to the next wide gap.
 - **Stored results move with their car.** The server keeps the best time of each player for each car and setup (table `setup_results`) and works out the class lists from it. Older results have no setup, so they stay in Open.

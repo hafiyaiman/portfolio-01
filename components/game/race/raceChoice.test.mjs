@@ -170,7 +170,7 @@ test('a look at the other classes does not lose the car', () => {
 test('cars and setups turn through those of the class only', () => {
   chooseClass('S');
   const seen = Array.from({ length: 4 }, () => { const now = ride(); turnCar(1); return now.join(' '); });
-  assert.deepEqual([...new Set(seen)].sort(), ['civic modded', 's15 modded']);
+  assert.deepEqual([...new Set(seen)].sort(), ['civic modded', 's15 modded', 'satria modded']);
   assert.deepEqual(setupsShown(choice()), ['modded']);
   turnSetup(1);
   assert.equal(choice().setup, 'modded');
