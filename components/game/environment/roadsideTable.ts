@@ -49,14 +49,13 @@ function stopAt(at: number, ways: string) {
   }
 }
 
-/** Equal neighbours become one row, but not across the start of the loop. It is assumed only when both are. */
-function join<T>(rows: Span<T>[], same: (a: Span<T>, b: Span<T>) => boolean) {
+/** Neighbours of one type, both seen or both assumed, become one row, but not across the start of the loop. */
+function join<T>(rows: Span<T>[]) {
   const joined: Span<T>[] = [];
   for (const row of rows) {
     const last = joined.at(-1);
-    if (!last || last.to === CLIMB_LENGTH || !same(last, row)) { joined.push({ ...row }); continue; }
+    if (!last || last.to === CLIMB_LENGTH || last.type !== row.type || last.assumed !== row.assumed) { joined.push({ ...row }); continue; }
     last.to = row.to;
-    if (!row.assumed) delete last.assumed;
     last.source ??= row.source;
   }
   return joined;
@@ -74,7 +73,7 @@ function stretch<T extends string>(list: string, from: number, to: number, ways:
       from: i ? (stops[i - 1].at + at) / 2 : from, to: i < stops.length - 1 ? (at + stops[i + 1].at) / 2 : to, type,
       ...(assumed && { assumed: true }), ...(source && { source }),
     };
-  }), (a, b) => a.type === b.type);
+  }));
 }
 
 /** Lays `change` over the metres from `from` to `to`; what remains of a row on either side keeps what it had. */
@@ -94,7 +93,7 @@ function cut<T>(rows: Span<T>[], from: number, to: number, change: Partial<Span<
 function exact<T extends string>(rows: Span<T>[], ...over: [from: number, to: number, type: string][]) {
   for (const [from, to, type] of over)
     rows = cut(rows, from, to, { type: type.replace("*", "") as T, assumed: type.endsWith("*") || undefined, source: undefined });
-  return join(rows, (a, b) => a.type === b.type && a.assumed === b.assumed);
+  return join(rows);
 }
 
 const sided = <T>(left: Span<T>[], right: Span<T>[]): Row<T>[] => [...left.map(row => ({ ...row, side: 1 as const })), ...right.map(row => ({ ...row, side: -1 as const }))];
@@ -177,7 +176,7 @@ function lamps() {
     { from: CLIMB_LENGTH, to: ROUTE_LENGTH, type: "single", assumed: true },
   ];
   for (const { name, at } of STOPS) if (!UNLIT.includes(name)) rows = cut(rows, at - LIT, at + LIT, { assumed: undefined, source: name });
-  return join(rows, (a, b) => a.type === b.type && a.assumed === b.assumed);
+  return join(rows);
 }
 /** Recorded only: stage 1 moves no lamp. */
 export const LAMPS: readonly Row<LampType>[] = sided(lamps(), lamps());

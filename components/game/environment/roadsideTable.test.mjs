@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from './climb.ts';
 import { ROUTE_LENGTH } from './route.ts';
+import { bandAt, TWO_WALLS } from './toll.ts';
 import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, dividerAt, EDGES, edgeAt, HELD, INNER, innerAt, KERBS, kerbTypeAt, LAMPS, lampAt, OPENINGS, SLOPES, slopeAt } from './roadsideTable.ts';
 
 const SIDED = [EDGES, KERBS, SLOPES, LAMPS];
@@ -44,12 +45,12 @@ test('equal neighbours are one row, except across the start of the loop', () => 
   }
   for (const list of SIDED) for (const side of [1, -1]) assert.ok(list.some(r => r.side === side && r.from === CLIMB_LENGTH), 'the loop begins its own row');
 });
-test('a joined row is guessed only when all its stops are', () => {
-  const row = (rows, at, side) => rows.find(r => r.side === side && r.from <= at && at < r.to);
-  // 9307 verge* joins 9799 verge.
-  assert.equal(row(EDGES, 9307, 1).assumed, undefined);
-  // 16085 verge* and 16283 verge* stand alone.
-  assert.equal(row(EDGES, 16100, 1).assumed, true);
+test('a guessed stretch is not joined to a seen one', () => {
+  const row = at => EDGES.find(r => r.side === 1 && r.from <= at && at < r.to);
+  // 9307 verge* stands beside 9799 verge, which was seen.
+  assert.deepEqual([row(9307).type, row(9307).assumed], ['verge', true]);
+  assert.deepEqual([row(9799).type, row(9799).assumed], ['verge', undefined]);
+  assert.equal(row(9307).to, row(9799).from);
 });
 test('an exact row cuts into the rows from stops', () => {
   const none = DIVIDERS.find(r => r.type === 'none');
@@ -66,6 +67,9 @@ test('each way has its own inner edge where land lies between them', () => {
   assert.equal(drawnDivider(3800, 'up'), 'rail'); assert.equal(drawnDivider(1200, 'up'), 'stone'); assert.equal(drawnDivider(900, 'up'), 'today');
   for (const r of INNER) assert.ok(r.to > r.from);
   assert.deepEqual(OPENINGS, [3357, 5796, 10300]);
+});
+test('the inner edges lie where land lies between the ways', () => {
+  for (const { from, to, way } of INNER) for (let d = from + 5; d <= to - 5; d += 2) assert.ok(bandAt(d) > TWO_WALLS, `${way} ${from}-${to}: ${bandAt(d).toFixed(2)} m of land at ${d}`);
 });
 test('the loop has no divider', () => {
   for (const at of [CLIMB_LENGTH, 15000]) { assert.equal(dividerAt(at), 'none'); assert.equal(innerAt(at, 'up'), 'none'); assert.equal(drawnDivider(at), 'today'); }
