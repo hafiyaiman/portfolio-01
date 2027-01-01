@@ -10,7 +10,7 @@ import { isRoadsidePosition, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WI
 import { downAt, hasWall, lowerWallAt, MEDIAN_HALF, PLAZA_REACH, plazaExtra, WALL } from '../../components/game/environment/toll.ts';
 import { ISLAND } from '../climb/entrance.mjs';
 import { WALL_FOOT } from '../climb/ground.mjs';
-import { buildRoads, edgeRuns, LEDGE } from '../climb/road.mjs';
+import { buildRoads, edgeRuns, LEDGE, wallTypeAt } from '../climb/road.mjs';
 import { readSite } from '../climb/site.mjs';
 import { UNDERPASS, underpassAt } from '../climb/underpass.mjs';
 import { buildRouteRoadside, buildTollPlaza, CLIMB, DOWN, outlineDistance, planRoute, plantStop, TOLL_BOARDS } from './climbRoadside.mjs';
@@ -44,8 +44,8 @@ test('loop and climb share one material and one picture', async () => {
 test('nothing stands or hangs within 0.4 m of either pavement', () => {
   for (const mesh of source.meshes) {
     let bad = 0, first;
-    // The lamps on the dividing wall have a test of their own, and turf and paving one in edges.test.mjs.
-    if (!['ClimbLamps', 'EdgeGround'].includes(mesh.name)) for (const t of triangles(mesh)) {
+    // The lamps on the dividing wall have a test of their own, turf and paving one in edges.test.mjs, and the dividers one in dividers.test.mjs.
+    if (!['ClimbLamps', 'EdgeGround', 'Dividers'].includes(mesh.name)) for (const t of triangles(mesh)) {
       const p = t.map(i => vertex(mesh, i));
       p.push(p[0].clone().lerp(p[1], 0.5), p[1].clone().lerp(p[2], 0.5), p[2].clone().lerp(p[0], 0.5));
       if (p.some(q => outsideClimb(q.x, q.z) < 0.4 || !isRoadsidePosition(q, ROAD_WIDTH / 2 + 0.4))) { bad++; first ??= p[0].toArray(); }
@@ -270,7 +270,8 @@ test('twin lamps stand on the dividing wall all the way, the first on the island
   for (let i = 0; i < mesh.positions.length / 3; i++) {
     const { x, y, z } = vertex(mesh, i), [leg] = clearLegs(x, z, 16), { point, right } = climbFrame(leg.distance), wall = (x - point.x) * right.x + (z - point.z) * right.z, up = y - climbSurfaceAt(leg.distance, x, z);
     if (up < 5 && leg.distance < ISLAND.to) assert.ok(up > 0.3 && Math.abs(wall - lowerWallAt(leg.distance) / 2) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
-    else if (up < 5) assert.ok(up > 0.3 && Math.min(Math.abs(wall), Math.abs(wall - lowerWallAt(leg.distance))) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
+    // On a strip and a rail the pole goes down to the kerb or to a footing.
+    else if (up < 5) assert.ok(up > (['strip', 'rail'].includes(wallTypeAt(leg.distance, Math.abs(wall) < MEDIAN_HALF ? 'up' : 'down')) ? 0.1 : 0.3) && Math.min(Math.abs(wall), Math.abs(wall - lowerWallAt(leg.distance))) < MEDIAN_HALF, `${up} m above the road at ${leg.distance}`);
   }
 });
 

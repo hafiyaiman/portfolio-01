@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CLIMB_LENGTH, climbClearance, climbFrame, climbLegs, climbSurfaceAt, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
 import { bandAt, downAt, dropAt, hasWall, laybyAt, LAYBYS, lowerWallAt, MEDIAN, MEDIAN_HALF, medianAt, PLAZA_REACH, plazaExtra, SPLIT, splitAt, TOLL, TWO_WALLS, WALL } from '../../components/game/environment/toll.ts';
 import { outsideYard, yardLevel } from '../../components/game/environment/hotelDrive.ts';
-import { drawnEdge, drawnKerb } from '../../components/game/environment/roadsideTable.ts';
+import { drawnDivider, drawnEdge, drawnKerb } from '../../components/game/environment/roadsideTable.ts';
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, outsideResort, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, TUNNELS } from '../../components/game/environment/resortRoads.ts';
@@ -182,18 +182,22 @@ test('kerb, ledge and rail lie side by side everywhere', () => {
 
 test('the wall is closed, stands between the two ways and leaves its gaps and the toll open', () => {
   const { Median, MedianLight, MedianDark, CollisionMedian } = roads, seen = new Set(), lower = new Set();
+  // Other dividers than concrete are drawn by scenery/dividers.mjs; a stretch under 3 m takes the type of its neighbour.
+  const isConcrete = (d, way) => [-3, 0, 3].some(o => ['concrete', 'today'].includes(drawnDivider(d + o, way)));
   for (const mesh of [Median, MedianLight, MedianDark, CollisionMedian]) for (let i = 0; i < mesh.positions.length / 3; i++) {
     const [x, y, z] = point(mesh, i), { d, across } = onSplit(x, z), along = d - TOLL.distance;
     if (Math.abs(across - lowerWallAt(d)) < MEDIAN_HALF + 0.12 && bandAt(d) > TWO_WALLS - 0.1) {
       // The second wall stands on the level of the way down.
       const foot = y - climbFrame(d).point.y + dropAt(d);
       assert.ok(foot > -0.5 && foot < 1.55, `${foot} m above the way down at ${d}`);
+      assert.ok(mesh === CollisionMedian || isConcrete(d, 'down'), `concrete beside the way down at ${d}`);
       if (mesh === CollisionMedian) lower.add(Math.floor(d / 10));
       continue;
     }
     assert.ok(Math.abs(across - medianAt(d)) < MEDIAN_HALF + 0.12, `${across} m across at ${d}`);
     assert.ok(hasWall(d) || WALL.gaps.some(at => Math.abs(Math.abs(d - at) - WALL.gap / 2) < 0.2) || Math.min(Math.abs(d - WALL.from), Math.abs(d - WALL.to)) < 0.2, `in a gap at ${d}`);
     assert.ok(along < MEDIAN.from + 0.2 || along > MEDIAN.to - 0.2, 'the toll builds its own');
+    assert.ok(mesh === CollisionMedian || isConcrete(d, 'up'), `concrete at ${d}`);
     if (mesh === CollisionMedian) seen.add(Math.floor(d / 10));
   }
   for (let d = WALL.from + 15; d < WALL.to - 15; d += 10) if ([-12, 0, 12].every(o => hasWall(d + o)) && (d < TOLL.distance + MEDIAN.from - 12 || d > TOLL.distance + MEDIAN.to + 12)) assert.ok(seen.has(Math.floor(d / 10)), `no wall at ${d}`);

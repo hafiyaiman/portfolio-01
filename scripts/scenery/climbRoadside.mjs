@@ -5,10 +5,11 @@ import { bandAt, laybyAt, dropAt, hasWall, lowerWallAt, PLAZA_REACH, plazaExtra,
 import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { ISLAND } from '../climb/entrance.mjs';
 import { readGround } from '../climb/ground.mjs';
-import { edgeRuns, LEDGE } from '../climb/road.mjs';
+import { edgeRuns, LEDGE, wallRuns } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
 import { beside, buildMeshes, buildSigns, DIAMOND, fallZones, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
 import { createAtlas, createTollAtlas } from './signs.mjs';
+import { buildDividers, poleBelow } from './dividers.mjs';
 import { buildEdges, buildEdgeGround, createFlat } from './edges.mjs';
 import { buildEntrance } from './entrance.mjs';
 import { buildPapanSuhu } from './papanSuhu.mjs';
@@ -131,14 +132,15 @@ export async function planClimb(loop) {
   const kilometrePosts = planKilometrePosts(course, CLIMB, 0, 0, Math.floor(CLIMB_LENGTH / 1000), LEFT);
   // The toll has lamps of its own.
   const twins = planTwinLamps(CLIMB, WALL.from + 12, WALL.to, d => hasWall(d - 2) && hasWall(d + 2) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to));
-  // Where the ways lie apart each has lamps of its own, on its own wall and at its own height.
+  // Where the ways lie apart each has lamps of its own, on its own wall and at its own height. `low` is for walls lower than one of concrete.
   const lamps = twins.flatMap(lamp => {
     // The lamp behind the guardhouse stands in the hedge on its island, as the real one does.
     if (lamp.d < ISLAND.to) return [{ ...lamp, p: lamp.p.clone().addScaledVector(lamp.twin.right, -bandAt(lamp.d) / 2) }];
-    if (bandAt(lamp.d) < OWN_LAMPS) return [lamp];
+    const low = poleBelow(lamp.d, 'up');
+    if (bandAt(lamp.d) < OWN_LAMPS) return [{ ...lamp, twin: { ...lamp.twin, low } }];
     const p = lamp.p.clone().addScaledVector(lamp.twin.right, lowerWallAt(lamp.d));
     p.y -= dropAt(lamp.d);
-    return [{ ...lamp, twin: { ...lamp.twin, arms: [1] } }, { d: lamp.d, p, twin: { ...lamp.twin, arms: [-1] } }];
+    return [{ ...lamp, twin: { ...lamp.twin, arms: [1], low } }, { d: lamp.d, p, twin: { ...lamp.twin, arms: [-1], low: poleBelow(lamp.d, 'down') } }];
   });
   const away = kilometrePosts.map(({ p }) => ({ p })), chevrons = planChevrons(course, CLIMB, { taken: away });
   // Half a step between the boards for drivers going up.
@@ -199,12 +201,13 @@ export async function buildRouteRoadside(ground) {
   const { loop, climb: whole } = await planRoute(ground);
   const climb = { ...whole, signs: whole.signs.filter(s => !TOLL_BOARDS.includes(s.name)) };
   const atlas = await createAtlas({ ...loop.guides, ...climb.guides }, [...climb.kilometrePosts, ...loop.kilometrePosts], [...new Set(climb.signs.flatMap(s => s.panels.map(p => p[0])))]);
-  const walls = new Mesh(atlas.uv), edges = new Mesh(atlas.uv), edgeGround = new Mesh(atlas.uv), flat = createFlat(), runs = edgeRuns(loop.course.ground);
+  const walls = new Mesh(atlas.uv), edges = new Mesh(atlas.uv), dividers = new Mesh(atlas.uv), edgeGround = new Mesh(atlas.uv), flat = createFlat(), runs = edgeRuns(loop.course.ground);
   buildWalls(walls, climb.walls);
   buildEdges(edges, flat, runs);
   buildEdgeGround(edgeGround, runs);
+  buildDividers(dividers, flat, wallRuns(), climb.lamps);
   const own = [...buildMeshes(climb, atlas.uv), { name: 'Walls', ...walls.data() }].map(mesh => ({ ...mesh, name: `Climb${mesh.name}`, onRoad: mesh.name === 'Lamps' }));
-  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own, { name: 'Edges', onRoad: true, ...edges.data() }, { name: 'EdgeGround', onRoad: true, ...edgeGround.data() }], atlas, flat };
+  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own, { name: 'Edges', onRoad: true, ...edges.data() }, { name: 'EdgeGround', onRoad: true, ...edgeGround.data() }, { name: 'Dividers', onRoad: true, ...dividers.data() }], atlas, flat };
 }
 
 /** Two meshes of what cars run into, as one. */

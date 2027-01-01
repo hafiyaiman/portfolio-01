@@ -7,7 +7,7 @@ import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, tunnelClear, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { alongRoof, PARKING_RAMP, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
 import { STRIP } from '../../components/game/environment/roofStrip.ts';
-import { drawnEdge, drawnKerb } from '../../components/game/environment/roadsideTable.ts';
+import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, HELD, INNER } from '../../components/game/environment/roadsideTable.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopClearance, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
@@ -455,35 +455,93 @@ export function railPosts(gap = 9) {
 /** Whether ground lies between the two ways here, with a wall on either side of it, instead of one wall. Across a gap for cars that turn round it is paved. */
 const hasGround = d => bandAt(d) > TWO_WALLS && WALL.gaps.every(at => Math.abs(d - at) >= WALL.gap / 2);
 
-/** The concrete wall between the two ways, black and yellow in tight bends, and a second one beside the way down where ground lies between them. The toll has its own piece of the first. */
-function buildWall(meshes) {
-  const H = MEDIAN_HALF, PIECE = 3, own = [TOLL.distance + MEDIAN.from, TOLL.distance + MEDIAN.to];
-  const SHAPE = [[H, -0.1], [H, 0.14], [0.14, 0.42], [0.1, 0.85], [-0.1, 0.85], [-0.14, 0.42], [-H, 0.14], [-H, -0.1]], SOLID = [[H, -0.3], [H, 1.4], [-H, 1.4], [-H, -0.3]];
-  const row = (d, shape, wallAt) => { const { x, z, rx, rz } = between(ROADS.climb, d), middle = wallAt(d); return shape.map(([aside, y]) => { const o = middle + aside, px = x + rx * o, pz = z + rz * o; return [px, climbSurfaceAt(d, px, pz) + y, pz]; }); };
-  const flat = (mesh, ...corners) => { const ids = corners.map(c => mesh.point(...c)); mesh.triangle(ids[0], ids[1], ids[2]); if (ids[3] !== undefined) mesh.triangle(ids[0], ids[2], ids[3]); };
-  const stops = [WALL.from, ...[...WALL.gaps.flatMap(at => [at - WALL.gap / 2, at + WALL.gap / 2]), ...own].sort((a, b) => a - b), WALL.to];
-  const runs = [];
-  for (let i = 0; i < stops.length; i += 2) runs.push([stops[i], stops[i + 1], medianAt]);
+/** Metres between two cuts of the wall between the ways, and its shortest stretch with a look of its own. */
+const WALL_PIECE = 3, LEAST_DIVIDER = 3;
+/** Pieces of the wall between the two ways, and of a second one beside the way down where ground lies between them: { from, to, way, wallAt, hidden }. The toll has its own piece of the first. */
+function wallPieces() {
+  const own = [TOLL.distance + MEDIAN.from, TOLL.distance + MEDIAN.to], stops = [WALL.from, ...[...WALL.gaps.flatMap(at => [at - WALL.gap / 2, at + WALL.gap / 2]), ...own].sort((a, b) => a - b), WALL.to], pieces = [];
+  for (let i = 0; i < stops.length; i += 2) pieces.push({ from: stops[i], to: stops[i + 1], way: 'up', wallAt: medianAt });
   for (let d = WALL.from, from = null; d <= WALL.to; d += 0.5) {
     if (hasGround(d)) from ??= d;
-    else if (from !== null) { runs.push([from, d - 0.5, lowerWallAt]); from = null; }
+    else if (from !== null) { pieces.push({ from, to: d - 0.5, way: 'down', wallAt: lowerWallAt }); from = null; }
   }
   // Round the guardhouse at Genting Sempah a kerb takes their place, which scenery/entrance.mjs draws. Cars run into the same shape.
-  const pieces = runs.flatMap(([from, to, wallAt]) => from < ISLAND.to ? [[from, ISLAND.to, wallAt, true], [ISLAND.to, to, wallAt]] : [[from, to, wallAt]]);
-  for (const [from, to, wallAt, hidden] of pieces) {
-    const count = Math.max(1, Math.round((to - from) / PIECE));
-    for (let k = 0; k < count; k++) {
-      const a = from + (to - from) * k / count, b = from + (to - from) * (k + 1) / count, bend = climbFrame(a - 8).tangent.dot(climbFrame(b + 8).tangent) < 0.93;
-      for (const [mesh, shape] of [[bend ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, SHAPE], [meshes.CollisionMedian, SOLID]]) {
-        if (hidden && shape === SHAPE) continue;
-        const near = row(a, shape, wallAt), far = row(b, shape, wallAt), n = shape.length;
-        for (let c = 0; c < (shape === SOLID ? n : n - 1); c++) { const e = (c + 1) % n; flat(mesh, far[c], near[c], near[e], far[e]); }
-        for (let c = 1; c + 1 < n; c++) {
-          if (!k) flat(mesh, near[0], near[c + 1], near[c]);
-          if (k === count - 1) flat(mesh, far[0], far[c], far[c + 1]);
-        }
-      }
+  return pieces.flatMap(piece => piece.from < ISLAND.to ? [{ ...piece, to: ISLAND.to, hidden: true }, { ...piece, from: ISLAND.to }] : [piece]);
+}
+/** Where a piece is cut. Between two cuts it is straight. */
+const cutsOf = ({ from, to }) => { const count = Math.max(1, Math.round((to - from) / WALL_PIECE)); return Array.from({ length: count + 1 }, (_, k) => from + (to - from) * k / count); };
+/** Points [metres aside, height] of a shape on the wall at a distance. */
+const wallRow = (d, shape, wallAt) => { const { x, z, rx, rz } = between(ROADS.climb, d), middle = wallAt(d); return shape.map(([aside, y]) => { const o = middle + aside, px = x + rx * o, pz = z + rz * o; return [px, climbSurfaceAt(d, px, pz) + y, pz]; }); };
+
+/** Metres of the climb at which the table changes what divides the ways. */
+const BORDERS = [...new Set([...DIVIDERS, ...INNER].flatMap(({ from, to }) => [from, to]).concat(HELD.flat()))].sort((a, b) => a - b);
+let dividers;
+/**
+ * wallRuns() -> { way: 'up' | 'down', type, from, to, places, rows }[]: what the table puts on the wall between the ways and on the one beside the way down, without the guardhouse and the toll.
+ * `places` are { x, y, z, ox, oz, d, k } along the middle of the wall that cars run into, which is straight between them: the level of the road, the hand of the way up, and the number of the cut before. `rows(shape)` gives the points of a shape at each.
+ */
+export const wallRuns = () => dividers ??= wallPieces().filter(({ hidden }) => !hidden).flatMap(piece => {
+  const { way, wallAt } = piece, marks = [piece.from, ...BORDERS.filter(d => d > piece.from && d < piece.to), piece.to], cuts = cutsOf(piece);
+  let runs = [];
+  marks.slice(1).forEach((to, i) => {
+    const type = drawnDivider((marks[i] + to) / 2, way), last = runs.at(-1);
+    if (last?.type === type) last.to = to; else runs.push({ way, type, from: marks[i], to });
+  });
+  for (let i; runs.length > 1 && (i = runs.findIndex(({ from, to }) => to - from < LEAST_DIVIDER)) >= 0;) {
+    const near = runs[i ? i - 1 : 1];
+    near.from = Math.min(near.from, runs[i].from); near.to = Math.max(near.to, runs[i].to);
+    runs = runs.filter((_, k) => k !== i);
+  }
+  /** What `of` gives at a distance, as lists of numbers: between two cuts on the straight line from one to the other. */
+  const on = (d, of) => {
+    const k = Math.min(cuts.length - 2, cuts.findLastIndex(cut => cut <= d)), t = (d - cuts[k]) / (cuts[k + 1] - cuts[k]), a = of(cuts[k]);
+    return t ? of(cuts[k + 1]).map((b, i) => b.map((v, j) => a[i][j] + (v - a[i][j]) * t)) : a;
+  };
+  return runs.map(run => {
+    const stops = [run.from, ...cuts.filter(d => d > run.from && d < run.to), run.to];
+    const places = stops.map(d => { const [[x, y, z], [ox, oz]] = on(d, at => { const { rx, rz } = between(ROADS.climb, at); return [...wallRow(at, [[0, 0]], wallAt), [rx, rz]]; }); return { x, y, z, ox, oz, d, k: cuts.findLastIndex(cut => cut <= d) }; });
+    return { ...run, places, rows: shape => stops.map(d => on(d, at => wallRow(at, shape, wallAt))) };
+  });
+});
+/** What divides the ways at a distance, as drawn: the wall beside the way up, or the one beside the way down. Undefined where that has none of its own. */
+export const wallTypeAt = (d, way) => wallRuns().find(run => run.way === way && d >= run.from && d <= run.to)?.type;
+
+/** The solid wall between the two ways, and what of it is drawn here: concrete, black and yellow in tight bends, and the beams of a steel rail. scenery/dividers.mjs draws the rest. */
+function buildWall(meshes) {
+  const H = MEDIAN_HALF, SHAPE = [[H, -0.1], [H, 0.14], [0.14, 0.42], [0.1, 0.85], [-0.1, 0.85], [-0.14, 0.42], [-H, 0.14], [-H, -0.1]], SOLID = [[H, -0.3], [H, 1.4], [-H, 1.4], [-H, -0.3]];
+  const flat = (mesh, ...corners) => { const ids = corners.map(c => mesh.point(...c)); mesh.triangle(ids[0], ids[1], ids[2]); if (ids[3] !== undefined) mesh.triangle(ids[0], ids[2], ids[3]); };
+  /** One piece of a shape between two rows; `foot` closes it below, `first` and `last` at its ends. */
+  const put = (mesh, near, far, { foot, first, last }) => {
+    const n = near.length;
+    for (let c = 0; c < (foot ? n : n - 1); c++) { const e = (c + 1) % n; flat(mesh, far[c], near[c], near[e], far[e]); }
+    for (let c = 1; c + 1 < n; c++) {
+      if (first) flat(mesh, near[0], near[c + 1], near[c]);
+      if (last) flat(mesh, far[0], far[c], far[c + 1]);
     }
+  };
+  for (const piece of wallPieces()) {
+    const rows = cutsOf(piece).map(d => wallRow(d, SOLID, piece.wallAt));
+    for (let i = 1; i < rows.length; i++) put(meshes.CollisionMedian, rows[i - 1], rows[i], { foot: true, first: i === 1, last: i === rows.length - 1 });
+  }
+  for (const { type, places, rows } of wallRuns()) {
+    if (type === 'rail') putMedianRail(meshes.MedianRail, rows(MEDIAN_RAIL));
+    if (type !== 'concrete' && type !== 'today') continue;
+    const drawn = rows(SHAPE);
+    for (let i = 1; i < drawn.length; i++) {
+      const { k, d } = places[i - 1], bend = climbFrame(d - 8).tangent.dot(climbFrame(places[i].d + 8).tangent) < 0.93;
+      put(bend ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, drawn[i - 1], drawn[i], { first: i === 1, last: i === drawn.length - 1 });
+    }
+  }
+}
+/** Both beams of a steel rail on one row of posts, [metres aside, height]: up the side of the way up and down the other. */
+const MEDIAN_RAIL = (side => [...side, ...side.toReversed().map(([aside, high]) => [-aside, high])])([0.2, 0.25, 0.2, 0.25, 0.2].map((aside, i) => [aside, 0.35 + i * 0.1]));
+function putMedianRail(mesh, rows) {
+  const half = MEDIAN_RAIL.length / 2, ids = rows.map(row => row.map(p => mesh.point(...p)));
+  for (let i = 1; i < ids.length; i++) for (let c = 0; c + 1 < 2 * half; c++) if (c !== half - 1) mesh.quad(ids[i - 1][c + 1], ids[i][c + 1], ids[i - 1][c], ids[i][c]);
+  // At either end a plate joins the beams.
+  for (const [row, ahead] of [[rows[0], false], [rows.at(-1), true]]) for (let c = 0; c + 1 < half; c++) {
+    const [a, b, far, on] = [row[c], row[c + 1], row[2 * half - 1 - c], row[2 * half - 2 - c]].map(p => mesh.point(...p));
+    mesh.quad(...ahead ? [a, far, b, on] : [a, b, far, on]);
   }
 }
 
@@ -507,7 +565,7 @@ function liftPaint({ positions: p, indices }, meshes) {
 }
 
 const built = new WeakMap(), edgesOf = new WeakMap();
-/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbYellow, KerbDark, KerbPlain, Edge, Center, Yellow, Median, MedianLight, MedianDark, CollisionMedian, CollisionGround, TunnelRoad, Tunnel, TunnelShell, TunnelRoof }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision; CollisionGround is the part of Verge between the two ways. */
+/** buildRoads(ground) -> { Pavement, Shoulder, Verge, Wall, Rail, CollisionRail, KerbLight, KerbYellow, KerbDark, KerbPlain, Edge, Center, Yellow, Median, MedianLight, MedianDark, MedianRail, CollisionMedian, CollisionGround, TunnelRoad, Tunnel, TunnelShell, TunnelRoof }, each { positions, normals, indices }, of both roads together. Shoulder and Wall are also collision; CollisionGround is the part of Verge between the two ways. */
 export function buildRoads(ground) {
   if (!built.has(ground)) built.set(ground, build(ground));
   return built.get(ground);
@@ -520,7 +578,7 @@ export function edgeRuns(ground) {
 
 function build(ground) {
   const { heightAt, underpass } = ground, runs = [];
-  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbYellow', 'KerbDark', 'KerbPlain', 'Edge', 'Center', 'Yellow', 'TunnelRoad', 'Median', 'MedianLight', 'MedianDark', 'CollisionMedian', 'CollisionGround'].map(name => [name, new Mesh()])), { Pavement, Yellow } = meshes;
+  const meshes = Object.fromEntries(['Pavement', 'Shoulder', 'Verge', 'Wall', 'Rail', 'CollisionRail', 'KerbLight', 'KerbYellow', 'KerbDark', 'KerbPlain', 'Edge', 'Center', 'Yellow', 'TunnelRoad', 'Median', 'MedianLight', 'MedianDark', 'MedianRail', 'CollisionMedian', 'CollisionGround'].map(name => [name, new Mesh()])), { Pavement, Yellow } = meshes;
   // Close columns under the edge lines keep them on the surface in twisted bends.
   const ACROSS = [-HALF, -EDGE_LINE - 0.1, -EDGE_LINE + 0.1, -2, 0, 2, EDGE_LINE - 0.1, EDGE_LINE + 0.1, HALF];
   // The columns at 2 m move under the dashes beside the wall. Two more, at the feet of the walls, hold the ground between the ways.

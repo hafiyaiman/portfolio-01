@@ -581,10 +581,10 @@ export function planTwinLamps(road, from, to, free) {
   });
 }
 
-/** One of them on a foot at the top of the wall. `arms` are the sides it lights. */
-export function putTwinLamp(mesh, foot, right, tangent, arms = [-1, 1]) {
+/** One of them on a foot at the top of the wall. `arms` are the sides it lights. On a lower wall its pole goes on `low` metres below the foot, and nothing else changes. */
+export function putTwinLamp(mesh, foot, right, tangent, arms = [-1, 1], low = 0) {
   const STEEL = [0.62, 0.65, 0.66], up = y => foot.clone().addScaledVector(UP, y);
-  mesh.tube([up(0), up(8.2)], [0.1, 0.06], 6, 'metal', STEEL, right);
+  mesh.tube([up(-low), up(8.2)], [0.1 + low * 0.04 / 8.2, 0.06], 6, 'metal', STEEL, right);
   mesh.lamps.push({ p: up(8.85), arms: arms.map(s => up(8.8).addScaledVector(right, s * 2.1)) });
   for (const s of arms) {
     const arm = (x, y) => up(y).addScaledVector(right, s * x);
@@ -754,7 +754,7 @@ function buildChevrons(mesh, chevrons, course) {
 function buildLamps(mesh, lamps, course) {
   const STEEL = [0.86, 0.88, 0.88];
   for (const { p, inward, twin } of lamps) {
-    if (twin) { putTwinLamp(mesh, p.clone().setY(p.y + 0.6), twin.right, twin.tangent, twin.arms); continue; }
+    if (twin) { putTwinLamp(mesh, p.clone().setY(p.y + 0.6), twin.right, twin.tangent, twin.arms, twin.low); continue; }
     const along = UP.clone().cross(inward), base = course.bottom(p.x, p.z), foot = course.top(p.x, p.z), frame = { origin: new Vector3(p.x, 0, p.z), x: along, z: inward };
     const point = (x, y) => new Vector3(p.x, foot + y, p.z).addScaledVector(inward, x);
     // The arm stops above the kerb line, shorter where another leg of the road is near.

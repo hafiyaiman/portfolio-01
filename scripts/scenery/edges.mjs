@@ -15,8 +15,10 @@ export const SEAM = 0.12;
 /** Metres from the barrier to a wall, its greatest thickness, its foot under the road, the length of a piece, metres from a wall to its core, and the most that a piece may stray from the line. */
 const GAP = 0.025, THICK = 0.345, FOOT = -0.2, PIECE = 1.2, INSET = 0.04, STRAY = 0.01;
 /** Metres that a picture covers along and up a wall. Concrete is cast in panels as long as its picture, which does not repeat: some show it mirrored. */
-const LONG = 2 * PIECE, HIGH = 1.2;
-const STONE = [1, 1, 0.97], CONCRETE = [0.66, 0.66, 0.6], RUST = [0.62, 0.3, 0.1], YELLOW = [1, 0.66, 0.05], BLACK = [0.07, 0.07, 0.075], TURF = [0.8, 0.48, 0.66];
+export const LONG = 2 * PIECE;
+const HIGH = 1.2;
+export const STONE = [1, 1, 0.97], CONCRETE = [0.66, 0.66, 0.6], TURF = [0.8, 0.48, 0.66];
+const RUST = [0.62, 0.3, 0.1], YELLOW = [1, 0.66, 0.05], BLACK = [0.07, 0.07, 0.075];
 /** Width of a band on a chevron wall, along it. */
 const BAND = PIECE / 2;
 
@@ -24,7 +26,7 @@ const mix = (a, b, t) => a + (b - a) * t, blend = (a, b, t) => a.map((v, i) => m
 /** 0 to 1 and back again, for pictures that do not repeat. */
 const fold = n => { const t = Math.abs(n) % 2; return t > 1 ? 2 - t : t; };
 /** Tone of old stone and concrete: it changes slowly along a wall, and the foot is dark with dirt. */
-const weathered = (color, seed) => (s, high) => {
+export const weathered = (color, seed) => (s, high) => {
   const k = Math.floor(s / 3), tone = (0.84 + 0.16 * mix(hash(k, seed, 983), hash(k + 1, seed, 983), s / 3 - k)) * (high <= SEAM ? mix(0.6, 0.85, within(high / SEAM)) : 1);
   return color.map(v => v * tone);
 };
@@ -32,7 +34,7 @@ const weathered = (color, seed) => (s, high) => {
 /** What changes along a line. `lip` is how much lower turf lies at the asphalt, where a line has it. */
 const KEYS = ['x', 'y', 'z', 'ox', 'oz', 'lip'], between = (a, b, t) => Object.fromEntries(['s', ...KEYS].filter(key => key in a).map(key => [key, mix(a[key], b[key], t)]));
 /** Cuts a line of { x, y, z, ox, oz } into sections: every `piece` metres, at `more`, and at those of its own places where a straight piece would leave it. Each has `s`, its metres along the line. */
-function sectionsOf(line, { piece = PIECE, more = [] } = {}) {
+export function sectionsOf(line, { piece = PIECE, more = [] } = {}) {
   const at = [0];
   for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z));
   const to = at.at(-1), marks = [0, to, ...more];
@@ -115,10 +117,10 @@ function bandsIn(s0, s1, w0, w1, lean) {
 
 /**
  * A closed wall along a line of { x, y, z, ox, oz }. `profile` are points [metres to the side of ox, oz; metres above y] from the foot on the near side over the top to the other foot; its second and its last but one lie at the seam.
- * `tint(s, high)` gives the colour over the tile, `more` are places for further cuts. With `lean(s)`, 1 or -1, black bands at 45 degrees cover it, their tops ahead on the line or behind.
+ * `tint(s, high)` gives the colour over the tile, `piece` is the longest piece, at most LONG, and `more` are places for further cuts. With `blocks` every piece is a block of its own, whose middle `tint` gets too. With `lean(s)`, 1 or -1, black bands at 45 degrees cover it, their tops ahead on the line or behind.
  */
-export function putWall(mesh, line, profile, { tile, tint, more, lean, closed = false }) {
-  const { u0, v0, u1, v1 } = mesh.uv[tile], sections = sectionsOf(line, { more });
+export function putWall(mesh, line, profile, { tile, tint, piece, more, blocks, lean, closed = false }) {
+  const { u0, v0, u1, v1 } = mesh.uv[tile], sections = sectionsOf(line, { piece, more });
   if (sections.length < 2) return;
   const cellAt = i => Math.floor((sections[i].s + sections[i + 1].s) / 2 / LONG), turnedRound = cell => tile === 'concrete' && hash(cell, Math.round(line[0].x), 997) > 0.5;
   const across = (s, cell) => { const t = within(s / LONG - cell); return mix(u0, u1, turnedRound(cell) ? 1 - t : t); }, down = w => mix(v0, v1, within(w / HIGH));
@@ -128,8 +130,8 @@ export function putWall(mesh, line, profile, { tile, tint, more, lean, closed = 
   const hang = (f, w) => f < first ? walked[first] - w : f < last ? w - walked[first] : w - walked[last];
   if (!lean) putFaces(mesh, sections, profile, ({ s }, f, end, piece) => {
     mesh.uvs.push(across(s, cellAt(piece)), down(hang(f, walked[f + end])));
-    mesh.colors.push(...tint(s, profile[f + end][1]));
-  }, i => cellAt(i) !== cellAt(i - 1));
+    mesh.colors.push(...tint(s, profile[f + end][1], (sections[piece].s + sections[piece + 1].s) / 2));
+  }, i => blocks || cellAt(i) !== cellAt(i - 1));
   else {
     const turned = isTurned(sections);
     for (let i = 0; i + 1 < sections.length; i++) facesOf(profile).forEach((face, f) => {
@@ -177,11 +179,25 @@ export const createFlat = () => ({ positions: [], normals: [], indices: [], colo
 /** A wall with an upright back, `slope` metres thinner at the top in front. */
 const upright = (high, slope = 0, from = GAP) => [[from, FOOT], [from, SEAM], [from + slope, high], [from + THICK, high], [from + THICK, SEAM], [from + THICK, FOOT]];
 /** The clipped hedge on its wall: half its width, its greatest height above the road, and half the width and the height of its core, inside the lowest crease. */
-const HEDGE = { base: 0.5, half: 0.17, high: 1.2, core: 0.05, coreHigh: 0.9, round: 0.6 };
+const HEDGE = { base: 0.5, half: 0.17, high: 1.2, core: 0.05, coreHigh: 0.9 };
 /** By how much a line turns at a place. In a tight corner a hedge is slimmer, or its straight pieces would reach over the barrier. */
 const sharp = (line, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)]; return Math.hypot(a.ox - b.ox, a.oz - b.oz); };
 /** putHedge lets its highest shrub stand 3% over the height it is given. */
 const TALLEST = 1.03;
+/** Metres at either end of a hedge where its round end is lower than its core. */
+const ROUND = 0.6;
+/**
+ * A clipped hedge on top of a wall, `middle` metres to the side of its line, and its plain core. `base` is the top of the wall, `half` half the width of the hedge and `high` its greatest height above the road, a number or what gives one for each place of the line.
+ * `core` and `coreHigh` are half the width and the height of the core, inside the lowest crease; `piece` is as for putCore.
+ */
+export function putHedgeOn(mesh, flat, line, { base, half, high, middle = 0, core, coreHigh, piece, seed }) {
+  const level = (x, z, t) => { const i = Math.min(line.length - 2, Math.floor(t)); return mix(line[i].y, line[i + 1].y, t - i) + base; }, highAt = typeof high === 'function' ? high : () => high;
+  putHedge(mesh, line.map(({ x, z, ox, oz }, i) => ({ x: x + ox * middle, z: z + oz * middle, half: half - Math.min(0.04, sharp(line, i) * 0.2), high: (highAt(i) - base) / TALLEST })), level, { low: 0.05, seed, sprigs: false });
+  // Round a corner as sharp as a hairpin's inner edge the leaves take a short cut, and the core stops on either side of it.
+  const parts = [[line[0]]];
+  line.slice(1).forEach((p, i) => { parts.at(-1).push(p); if (sharp(line, i + 1) > 0.6) parts.push([p]); });
+  for (const part of parts) if (part.length > 1) putCore(flat, part, [[middle - core, base - INSET], [middle - core, coreHigh], [middle + core, coreHigh], [middle + core, base - INSET]], CORES.hedge, { piece, trim: ROUND, inset: 0 });
+}
 
 /** Rust that runs down from the top of a parapet: the colour, and where its streaks begin, peak and end. */
 function rusty(line, seed) {
@@ -250,14 +266,8 @@ export function buildEdges(mesh, flat, runs) {
     if (type === 'stained') wall(PARAPET, { tile: 'concrete', ...rusty(line, seed) }, CORES.concrete);
     if (type === 'chevron') wall(PARAPET, { tile: 'concrete', tint: weathered([1, 1, 1], seed), lean: leanOf(run, line) }, CORES.chevron);
     if (type === 'hedge') {
-      const { base, half, high, core, coreHigh, round } = HEDGE, middle = GAP + THICK / 2;
-      wall(upright(base), stone, CORES.stone);
-      const level = (x, z, t) => { const i = Math.min(line.length - 2, Math.floor(t)); return mix(line[i].y, line[i + 1].y, t - i) + base; };
-      putHedge(mesh, line.map(({ x, z, ox, oz }, i) => ({ x: x + ox * middle, z: z + oz * middle, half: half - Math.min(0.04, sharp(line, i) * 0.2), high: (high - base) / TALLEST })), level, { low: 0.05, seed, sprigs: false });
-      // Round a corner as sharp as a hairpin's inner edge the leaves take a short cut, and the core stops on either side of it.
-      const parts = [[line[0]]];
-      line.slice(1).forEach((p, i) => { parts.at(-1).push(p); if (sharp(line, i + 1) > 0.6) parts.push([p]); });
-      for (const part of parts) if (part.length > 1) putCore(flat, part, [[middle - core, base - INSET], [middle - core, coreHigh], [middle + core, coreHigh], [middle + core, base - INSET]], CORES.hedge, { trim: round, inset: 0 });
+      wall(upright(HEDGE.base), stone, CORES.stone);
+      putHedgeOn(mesh, flat, line, { ...HEDGE, middle: GAP + THICK / 2, seed });
     }
   }
 }
@@ -274,9 +284,10 @@ export function buildEdgeGround(mesh, runs) {
     putStrip(mesh, places.map(place => ({ ...place, lip: place.step ? shoulder(0) - fall : 0 })), [BESIDE, wide].map(out => [out, shoulder(out) + LIFT]), tile, s => tint(s, 1));
   }
 }
-function putStrip(mesh, line, profile, tile, tint) {
+/** One upward face along a line, from one point of its profile to the other. */
+export function putStrip(mesh, line, profile, tile, tint, piece) {
   const { u0, v0, u1, v1 } = mesh.uv[tile];
-  putFaces(mesh, sectionsOf(line), profile, ({ s, lip }, f, end) => {
+  putFaces(mesh, sectionsOf(line, { piece }), profile, ({ s, lip = 0 }, f, end) => {
     if (!end) mesh.positions[mesh.positions.length - 2] -= lip;
     mesh.uvs.push(mix(u0, u1, fold(s / LONG)), mix(v0, v1, end * (profile[1][0] - profile[0][0]) / LONG));
     mesh.colors.push(...tint(s));

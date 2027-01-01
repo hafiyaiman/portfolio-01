@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { betweenWays, clearLegs, CLIMB_LENGTH, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
-import { bandAt, plazaExtra } from '../components/game/environment/toll.ts';
+import { bandAt, lowerWallAt, MEDIAN_HALF, medianAt, plazaExtra } from '../components/game/environment/toll.ts';
 import { RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../components/game/environment/track.ts';
 import { PRESETS } from '../components/game/graphics/quality.ts';
 import { ForestTiles, packClimbForest, readClimbForest, TILE } from '../components/game/world/climbForest.ts';
@@ -12,7 +12,7 @@ import { placeClimbForest, readLoopPlants, replantClimb } from './build-climb-fo
 import { checkFarPlants, createCover, isAroundHill } from './build-plants.mjs';
 import { PINES, SIGN } from './climb/entrance.mjs';
 import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
-import { VERGE as STRIP } from './climb/road.mjs';
+import { VERGE as STRIP, wallTypeAt } from './climb/road.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
 import { planRoute } from './scenery/climbRoadside.mjs';
@@ -61,6 +61,19 @@ test('between the two ways plants stand on the slope and clear of both walls: a 
   console.log(`Between the ways: ${trees} trees, ${bushes} smaller plants`);
   // The views on the billboards cost some trees.
   assert.ok(trees > 130 && bushes > 3000);
+});
+
+test('bushes between the ways leave the shrubs on a hedge or a strip free', () => {
+  let beside = 0;
+  for (const plant of median) {
+    const [x, , z, scale, , variant] = plant, [{ distance: d }] = clearLegs(x, z, 0), { point, right } = climbFrame(d), across = (x - point.x) * right.x + (z - point.z) * right.z;
+    if (TREES.includes(variant) || variant === VERGE) continue;
+    for (const [way, away] of [['up', medianAt(d) - across], ['down', across - lowerWallAt(d)]]) if (['hedge', 'strip'].includes(wallTypeAt(d, way))) {
+      beside++;
+      assert.ok(away - MEDIAN_HALF - crownRadius(variant) * scale > 0.1, `${label(plant)} reaches into the ${way} wall at ${d.toFixed(0)}`);
+    }
+  }
+  assert.ok(beside > 300, `${beside}`);
 });
 
 test('nothing grows on either road, over a barrier, in the turning area, in a building or in front of a sign', () => {

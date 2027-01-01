@@ -14,7 +14,7 @@ import { outsideCarpark } from './climb/tunnels.mjs';
 import { buildUnderpass } from './climb/underpass.mjs';
 import { buildRouteRoadside, buildTollPlaza, planRoute } from './scenery/climbRoadside.mjs';
 import { CORES } from './scenery/edges.mjs';
-import { CLIMB_LENGTH, outsideClimb } from '../components/game/environment/climb.ts';
+import { CLIMB_LENGTH, climbFrame, outsideClimb } from '../components/game/environment/climb.ts';
 import { outsideYard, yardLevel } from '../components/game/environment/hotelDrive.ts';
 import { PLAZA, terraceAt } from '../components/game/environment/papanSuhu.ts';
 import { outsideResort, resortFrame, ROAD_NAMES, roadLength, TUNNELS } from '../components/game/environment/resortRoads.ts';
@@ -40,7 +40,8 @@ async function readMeshes(file) {
       const positions = readAccessor(gltf, views, p.attributes.POSITION), point = new Vector3();
       for (let i = 0; i < positions.length; i += 3) point.fromArray(positions, i).applyMatrix4(matrix).toArray(positions, i);
       list.push({ node: node.name, material: gltf.materials?.[p.material], positions, indices: readAccessor(gltf, views, p.indices),
-        colors: p.attributes.COLOR_0 !== undefined ? readAccessor(gltf, views, p.attributes.COLOR_0) : null });
+        colors: p.attributes.COLOR_0 !== undefined ? readAccessor(gltf, views, p.attributes.COLOR_0) : null,
+        uvs: p.attributes.TEXCOORD_0 !== undefined ? readAccessor(gltf, views, p.attributes.TEXCOORD_0) : null });
     }
   }
   return { list, gltf };
@@ -50,9 +51,9 @@ const cells = [];
 for (const entry of manifest.cells) cells.push({ entry, meshes: (await readMeshes(root + entry.file)).list });
 const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
-const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), edges = (await buildRouteRoadside(ground)).flat, { lamps } = (await planRoute(ground)).climb;
+const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { flat: edges, atlas } = await buildRouteRoadside(ground), { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
-const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', KerbPlain: 'Concrete', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
+const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', MedianRail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', KerbPlain: 'Concrete', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
 /** Cores of walls of concrete are `weathered` like the dividing wall. */
 const KERBS = { light: [0.62, 0.62, 0.57], yellow: [0.7, 0.4, 0.02], paint: YELLOW_PAINT, weathered: CORES.concrete, stone: CORES.stone, hedge: CORES.hedge, chevron: CORES.chevron, dark: [0.03, 0.032, 0.034] };
 const triangles = list => list.reduce((sum, m) => sum + m.indices.length / 3, 0);
@@ -217,6 +218,17 @@ test('authored roadside and resort replace the old details', () => {
     assert.ok(triangles(all(name)) > 1000, name);
     for (const m of all(name)) assert.ok(m.colors);
   }
+});
+
+test('stone and leaves of the divider reach the cells at KM 7.7', () => {
+  const { point, right, tangent } = climbFrame(7700), counts = { rubble: 0, leaves: 0 };
+  for (const m of all('Mat_Roadside')) for (let i = 0; i < m.indices.length; i += 3) {
+    const v = m.indices[i], dx = m.positions[v * 3] - point.x, dz = m.positions[v * 3 + 2] - point.z;
+    // On the middle of the road, where nothing but the wall between the ways stands.
+    if (Math.abs(dx * right.x + dz * right.z) > 1 || Math.abs(dx * tangent.x + dz * tangent.z) > 15) continue;
+    for (const name of Object.keys(counts)) { const { u0, v0, u1, v1 } = atlas.uv[name], [s, t] = [m.uvs[v * 2], m.uvs[v * 2 + 1]]; if (s > u0 - 1e-3 && s < u1 + 1e-3 && t > v0 - 1e-3 && t < v1 + 1e-3) counts[name]++; }
+  }
+  assert.ok(counts.leaves > 200 && counts.rubble > 100, JSON.stringify(counts));
 });
 
 test('geometry is finite and in range, and loads in Three.js under its node names', async () => {
