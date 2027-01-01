@@ -48,7 +48,9 @@ const dialStart = 135;
 const dialSweep = 225;
 // Server and browser disagree on the last digits of sines, which React reports as a mismatch.
 const fixed = (value: number) => Math.round(value * 1000) / 1000;
-const rpmAngle = (rpm: number) => dialStart + Math.max(0, Math.min(8000, rpm)) / 8000 * dialSweep;
+/** The dial ends at 8,000 rpm, or at 9,000 for an engine that turns faster. */
+const dialEnd = (redline: number) => redline > 8000 ? 9000 : 8000;
+const rpmAngle = (rpm: number, end: number) => dialStart + Math.max(0, Math.min(end, rpm)) / end * dialSweep;
 function dialPoint(radius: number, angle: number) {
   const radians = angle * Math.PI / 180;
   return [fixed(110 + Math.cos(radians) * radius), fixed(110 + Math.sin(radians) * radius)];
@@ -57,8 +59,8 @@ function dialArc(radius: number, from: number, to: number) {
   const a = dialPoint(radius, from), b = dialPoint(radius, to);
   return `M${a[0]} ${a[1]} A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${b[0]} ${b[1]}`;
 }
-const ticks = Array.from({ length: 41 }, (_, i) => {
-  const angle = rpmAngle(i * 200);
+const ticksTo = (end: number) => Array.from({ length: end / 200 + 1 }, (_, i) => {
+  const angle = rpmAngle(i * 200, end);
   return { i, inner: dialPoint(i % 5 === 0 ? 82 : 88, angle), outer: dialPoint(95, angle), label: dialPoint(71, angle) };
 });
 const boostScale = 0.85;
@@ -109,7 +111,7 @@ const AidLamp = ({ ref, name, x }: { ref: Ref<SVGGElement>; name: string; x: num
 </g>;
 
 function RacingTelemetry({ dress }: { dress: Dress }) {
-  const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build);
+  const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build), end = dialEnd(redline);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   // The race puts its own words where the score is.
   const hunted = useHuntStore(({ view }) => view !== "off"), paired = useTandemStore(({ view }) => view !== "off"), racing = useRaceStore(state => viewOf(state) !== null) || hunted || paired;
@@ -162,7 +164,7 @@ function RacingTelemetry({ dress }: { dress: Dress }) {
       writeAttribute(highBeam.current, "visibility", localCar.state.highBeam ? "visible" : "hidden");
       writeText(speed.current, String(speedValue).padStart(3, "0"));
       writeText(gear.current, gearValue);
-      writeAttribute(needle.current, "transform", `rotate(${rpmAngle(state.rpm).toFixed(1)} 110 110)`);
+      writeAttribute(needle.current, "transform", `rotate(${rpmAngle(state.rpm, dialEnd(carOf(useGarageStore.getState().build).engine.redline)).toFixed(1)} 110 110)`);
       // Right after a reset the car's place on the route is not known yet.
       if (state.area) updateRoute(state);
       writeText(score.current, Math.floor(state.score).toLocaleString());
@@ -237,12 +239,12 @@ function RacingTelemetry({ dress }: { dress: Dress }) {
         </g>
         <path d={`${dialArc(91, dialStart, dialStart + dialSweep)} L110 110 Z`} fill="#15252c" fillOpacity=".08" />
         <path d={dialArc(96, dialStart, dialStart + dialSweep)} fill="none" stroke="white" strokeOpacity=".2" strokeWidth="5" />
-        <path d={dialArc(96, rpmAngle(redline), rpmAngle(8000))} fill="none" stroke="#ef3154" strokeWidth="7" />
-        {ticks.map(t => <g key={t.i}>
+        <path d={dialArc(96, rpmAngle(redline, end), rpmAngle(end, end))} fill="none" stroke="#ef3154" strokeWidth="7" />
+        {ticksTo(end).map(t => <g key={t.i}>
           <line x1={t.inner[0]} y1={t.inner[1]} x2={t.outer[0]} y2={t.outer[1]} stroke={t.i * 200 >= redline ? "#ff4164" : "white"} strokeOpacity={t.i % 5 === 0 ? 1 : .65} strokeWidth={t.i % 5 === 0 ? 3 : 1.5} />
           {t.i % 5 === 0 && <text x={t.label[0]} y={t.label[1] + 4} textAnchor="middle" fill="white" fontSize="11">{t.i / 5}</text>}
         </g>)}
-        <g ref={needle} transform={`rotate(${rpmAngle(950)} 110 110)`}><path d="M124 108 195 110 124 112Z" fill="white" /></g>
+        <g ref={needle} transform={`rotate(${rpmAngle(950, end)} 110 110)`}><path d="M124 108 195 110 124 112Z" fill="white" /></g>
         <text x="110" y="87" textAnchor="middle" fill="white" opacity=".85" fontSize="10">rpm x1000</text>
         <circle cx="110" cy="110" r="18" fill="var(--night)" fillOpacity=".5" stroke="var(--pick)" strokeWidth="2" />
         <text ref={gear} x="108" y="110" textAnchor="middle" dominantBaseline="central" fill="var(--pick)" fontSize="25" fontStyle="italic">1</text>

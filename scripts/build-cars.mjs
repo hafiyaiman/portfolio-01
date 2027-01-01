@@ -21,14 +21,16 @@ const MATERIALS = {
   rubber: { name: 'tire', color: [0.006, 0.0065, 0.008], metal: 0, rough: 0.95 },
   head: { name: 'headlights', color: [1, 1, 1], metal: 0, rough: 0.1, light: [0.9, 0.95, 1], role: 'head' },
   tail: { name: 'tail lights', color: [0.16, 0.005, 0.006], metal: 0, rough: 0.4, light: [1, 0.003, 0.0024], role: 'tail' },
+  // The third one, high in the middle: only for braking.
+  brake: { name: 'brake light', color: [0.16, 0.005, 0.006], metal: 0, rough: 0.4, light: [1, 0.003, 0.0024], role: 'brake' },
   reverse: { name: 'reverse lights', color: [0.66, 0.75, 0.81], metal: 0, rough: 0.4, light: [0.79, 0.89, 1], role: 'reverse' },
 };
 // Surface error in metres, and the error that a normal pointing the wrong way counts for. Ripples show most in
 // the paint, where a small "bend" makes the car look dented, and least in the black trim.
 const LEVELS = {
   full: { error: 0.0004, wheelError: 0.0005, bend: 0.01, kinds: { paint: { error: 0.00012, bend: 0.045 }, glass: { error: 0.0003, bend: 0.03 } } },
-  medium: { error: 0.0016, wheelError: 0.0022, bend: 0.005, kinds: { paint: { error: 0.0008, bend: 0.6 }, trim: { error: 0.0025, bend: 0.002 } } },
-  low: { error: 0.008, wheelError: 0.009, bend: 0.0008, kinds: { paint: { error: 0.0025, bend: 0.8 }, gloss: { error: 0.003, bend: 0.2 }, trim: { error: 0.013, bend: 0.0002 } } },
+  medium: { error: 0.0016, wheelError: 0.0022, bend: 0.005, kinds: { paint: { error: 0.0008, bend: 0.6 }, trim: { error: 0.0025, bend: 0.002 }, brake: { error: 0.001, bend: 0.002 } } },
+  low: { error: 0.008, wheelError: 0.009, bend: 0.0008, kinds: { paint: { error: 0.0025, bend: 0.8 }, gloss: { error: 0.003, bend: 0.2 }, trim: { error: 0.013, bend: 0.0002 }, brake: { error: 0.002, bend: 0.0008 } } },
 };
 // Each material of a wheel is drawn four times, so simpler cars share them.
 const SHARED = { full: {}, medium: { disc: 'gloss' }, low: { disc: 'gloss', rubber: 'gloss' } };

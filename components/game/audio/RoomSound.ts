@@ -11,7 +11,7 @@ import { steadyFilter } from "./steadyFilter";
 import { ENGINE, hear, HORN, loudness, MOST_ENGINES, slideNoise } from "./hearing";
 
 /** Two notes in Hz, as a real pair of horns. One pair per kind of car, to tell them apart. */
-const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554], civic: [392, 494] };
+const NOTES: Record<CarId, [number, number]> = { s15: [415, 523], s70: [349, 440], saga: [370, 466], x50: [330, 415], axia: [494, 622], myvi: [440, 554], civic: [392, 494], satria: [466, 587] };
 const HORN_LEVEL = 0.6, SIREN_LEVEL = 0.5, ENGINE_LEVEL = 0.9, TIRE_LEVEL = 0.9;
 /** A horn must not hang on after the connection stalls. */
 const HORN_SILENT_AFTER = 1200;
