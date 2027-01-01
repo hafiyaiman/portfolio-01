@@ -8,8 +8,11 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import { Board } from "../ui/Board";
 import { useMenuKeys } from "../ui/useMenuKeys";
 import menu from "../ui/menu.module.css";
+import { rideOf, rideText, type Ride } from "./carClass";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CAR_LIVERIES, CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, liveryOf, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
+import { FIXED, saveBuild } from "./changeCar";
+import { followGivenBack } from "./lendCar";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { WorkshopScene } from "./WorkshopScene";
@@ -17,11 +20,11 @@ import styles from "./Garage.module.css";
 
 const Message = ({ children }: { children: string }) => <Html center><p role="status" className={`${menu.strip} ${styles.message}`}>{children}</p></Html>;
 
-function Option({ name, detail, fitted, swatch, choose }: { name: string; detail?: ReactNode; fitted: boolean; swatch?: string; choose: () => void }) {
+function Option({ name, detail, ride, fitted, swatch, choose }: { name: string; detail?: ReactNode; /** Shows its class and points. */ ride?: Ride; fitted: boolean; swatch?: string; choose: () => void }) {
   return <button type="button" data-item data-first={fitted || undefined} aria-pressed={fitted}
     className={`${menu.row} ${styles.option} ${swatch ? styles.paint : ""} ${fitted ? menu.picked : ""}`}
     style={swatch ? { "--paint": swatch } as CSSProperties : undefined} onClick={choose}>
-    <span><strong>{name}</strong>{detail && <small>{detail}</small>}</span>
+    <span className={ride && styles.rated}><strong>{name}</strong>{ride && <span className={styles.points}><span className="sr-only">class </span>{rideText(ride)}</span>}{detail && <small>{detail}</small>}</span>
     {fitted && <Check size={20} aria-hidden="true" />}
   </button>;
 }
@@ -51,7 +54,7 @@ type Page = Category | "car" | "setup" | "paint" | "livery" | "plate";
 export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => void; onDrive: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
-  const [page, setPage] = useState<Page>("car");
+  const [chosen, setPage] = useState<Page>("car"), [notice, setNotice] = useState("");
   // The player's own colour stays here while another paint is looked at.
   const [mixing, setMixing] = useState(() => !PAINTS.some(({ color }) => color === build.paint));
   const [mix, setMix] = useState<Mix | null>(() => mixing ? mixOf(build.paint) : null);
@@ -63,15 +66,18 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
+  useEffect(() => followGivenBack(setBuild), []);
   useMenuKeys(root, onLeave);
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
   const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(liveries.length ? [{ id: "livery" as const, label: "Livery" }] : []), ...(liveryOf(build) !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), { id: "plate", label: "Plate" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  // The car can change back under an open page that the own one does not have.
+  const page = pages.some(({ id }) => id === chosen) ? chosen : "car";
   const options = page === "car"
-    ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
+    ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} ride={rideOf({ ...build, car: id })} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"
-      ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
+      ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} ride={{ car: car.id, setup: id }} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
     : page === "livery"
       ? liveries.map(id => <Option key={id} {...LIVERY_TEXT[id]} fitted={liveryOf(build) === id} choose={() => setBuild(now => ({ ...now, livery: id }))} />)
     : page === "plate"
@@ -87,7 +93,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }));
   };
   const save = () => {
-    useGarageStore.getState().save(build);
+    if (!saveBuild(build)) return setNotice(FIXED);
     (driving ? onDrive : onLeave)();
   };
   return <section ref={root} role="dialog" aria-modal="true" aria-label="Workshop" className={`${menu.theme} ${styles.shop}`}>
@@ -99,6 +105,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
           <div><dt>Maker</dt><dd>{car.maker}</dd></div>
           <div><dt>Engine</dt><dd>{engine.name}</dd></div>
           <div><dt>Drive</dt><dd>{car.drive}</dd></div>
+          <div><dt>Class</dt><dd>{rideText(rideOf(build))}</dd></div>
         </dl>
         <p className={styles.hint}>Drag to orbit the car.</p>
       </div>
@@ -106,6 +113,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     <Board className={styles.sign} title="Workshop" leave={{ label: "Leave without saving", run: onLeave, back: true }}
       sections={{ label: "Workshop pages", list: pages, at: page, go: id => setPage(id as Page) }}
       foot={<>
+        {notice && <p role="alert" className={`${menu.note} ${styles.refused}`}>{notice}</p>}
         <button type="button" data-item className={`${menu.button} ${styles.foot}`} onClick={defaults}>Original build</button>
         <button type="button" data-item className={`${menu.button} ${menu.primary} ${styles.foot}`} onClick={save}>{driving ? "Fit & drive" : "Save car"}</button>
       </>}>

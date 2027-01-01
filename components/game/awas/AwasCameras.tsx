@@ -45,9 +45,9 @@ export function AwasCameras() {
       parts.flashes[i].color.setScalar(left > 0 ? 1 : 0.42 - 0.3 * daylight.night);
       return Math.max(0, left - dt);
     });
-    const { paused, speed } = useGameStore.getState(), body = carBody.current;
+    const { paused, speed, resetId } = useGameStore.getState(), body = carBody.current;
     if (paused || !body) return;
-    const caught = watch.current.step(localCar.state.routeDistance, speed, mayCatch());
+    const caught = watch.current.step(localCar.state.routeDistance, speed, mayCatch(), resetId);
     if (!caught) return;
     const which = AWAS_CAMERAS.indexOf(caught.camera), { pole } = places[which], car = body.translation(), saman = writeSaman(caught, car);
     reportSpeed(saman, useGarageStore.getState().build.car);

@@ -13,9 +13,9 @@ async function until(check, what, seconds = 5) {
 }
 
 const clients = new Set();
-async function join(name, race, wet = true) {
+async function join(name, race, wet = true, classes = false) {
   const socket = new WebSocket(`${base}/room/${code}`), client = { socket, race: null, slot: null, closed: null };
-  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `token-of-${name}`, name, build: '1', ...(race && { race }), ...(wet && { wet }) }));
+  socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL, token: `token-of-${name}`, name, build: '1', ...(race && { race }), ...(wet && { wet }), ...(classes && { classes }) }));
   socket.onmessage = ({ data }) => {
     const message = parseServerMessage(data);
     assert.ok(message, data);
@@ -107,6 +107,23 @@ await wait(300);
 // Whoever is left has answered, so the race counts down without waiting.
 await until(() => f.race.phase === 'countdown', 'the countdown');
 console.log('a wet race keeps old pages out and tells them to reload');
+for (const client of [...clients]) client.socket.close(1000);
+await until(() => !clients.size, 'everyone to leave');
+await wait(300);
+
+// A race of one class. Nobody finishes it, and these players have no key, so it leaves no result.
+code = newRoomCode();
+const g = await join('G', undefined, true, true), h = await join('H', undefined, true, true);
+g.say({ t: 'race-start', kind: 'time', cls: 'A', car: 's70', setup: 'modded' });
+await everyone(({ race }) => race?.phase === 'joining', 'the invitation of the class');
+assert.equal(h.race.cls, 'A');
+h.say({ t: 'race-answer', id: h.race.id, join: true, car: 'axia', setup: 'stock' });
+await wait(300);
+assert.deepEqual([g.race.phase, g.race.racers.map(({ name }) => name)], ['joining', ['G']], 'a car of another class does not enter');
+h.say({ t: 'race-answer', id: h.race.id, join: true, car: 'civic', setup: 'stock' });
+await everyone(({ race }) => race.phase === 'countdown', 'the countdown');
+assert.deepEqual(g.race.racers.map(({ name, car, setup }) => `${name} ${car} ${setup}`), ['G s70 modded', 'H civic stock']);
+console.log('a race of one class refuses a car of another, and takes one that fits');
 for (const client of [...clients]) client.socket.close(1000);
 await wait(500);
 console.log('all race checks passed');

@@ -123,7 +123,7 @@ export function formatKeyCode(code: string): string {
   return named[code] ?? code;
 }
 
-const SPARE_KEYS = [..."GTYUIOPKLMXZEQCVBFHR"].map(letter => `Key${letter}`);
+const SPARE_KEYS = [..."GTYUIOPLMXZEQCVBFHR"].map(letter => `Key${letter}`);
 
 export function mergeBindings(saved?: Partial<KeyBindings>): KeyBindings {
   const merged = { ...DEFAULT_KEY_BINDINGS };
@@ -132,7 +132,7 @@ export function mergeBindings(saved?: Partial<KeyBindings>): KeyBindings {
     const code = saved[id];
     if (typeof code === "string" && code && code !== "Escape") merged[id] = code;
   }
-  // An action newer than what was saved may want a key that the player has given to another one. J and N answer races.
+  // An action newer than what was saved may want a key that the player has given to another one. J, K and N answer races, so none of them is given out.
   for (const { id } of KEY_ACTIONS) {
     if (saved[id] || !KEY_ACTIONS.some(other => other.id !== id && merged[other.id] === merged[id])) continue;
     merged[id] = SPARE_KEYS.find(code => !Object.values(merged).includes(code)) ?? merged[id];

@@ -82,6 +82,8 @@ export function RaceDirector() {
       if (worldGround.ready(x, z) && !localCar.held) control.armSolo();
     }
     const run = activeRun.current!;
+    // Not in the menu: turning through the modes there drives with none of them.
+    if (localStatus() === "driving") run.noteMode(useGameStore.getState().assistLevel);
     control.report(run);
     if (race.kind !== "pack") return;
     const { routeDistance, teleport } = localCar.state, { x, y, z } = car!.translation(), now = packNow();

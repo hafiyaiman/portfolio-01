@@ -24,6 +24,7 @@ test('what pause offers', () => {
     ['waiting', false, ['resume', 'recover', 'leave', 'friends', 'settings']],
     ['asking', false, ['join', ...free]],
   ]) assert.deepEqual(pauseButtons({ view, solo }), buttons, `${view} ${solo}`);
+  assert.deepEqual(pauseButtons({ view: null, solo: true, saman: true }), ['resume', 'race', 'fun', 'friends', 'recover', 'restart', 'car', 'saman', 'settings', 'home']);
 });
 
 test('free drive has its buttons in groups, and no button is lost', () => {

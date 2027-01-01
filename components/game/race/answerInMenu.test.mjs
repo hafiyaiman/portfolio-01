@@ -14,7 +14,7 @@ const { openScreen, closeScreens, useMenu } = await import('../ui/menuStore.ts')
 const { useRaceStore } = await import('./useRaceStore.ts');
 const { answerInMenu } = await import('./answerInMenu.ts');
 
-const ask = (kind = 'time') => useRaceStore.setState({ race: { id: 9, kind, route: 'full', phase: 'joining', by: 'Ali', closes: 0, go: 0, racers: [] }, own: null, answered: false, resultOpen: false });
+const ask = (kind = 'time', more = {}) => useRaceStore.setState({ race: { id: 9, kind, route: 'full', phase: 'joining', by: 'Ali', closes: 0, go: 0, racers: [], ...more }, offer: null, own: null, answered: false, resultOpen: false });
 const answered = () => useRaceStore.getState().answered;
 test.beforeEach(() => {
   useRoomStore.setState({ status: 'joined' });
@@ -63,4 +63,18 @@ test('a car that cannot drift joins a drift race in the S15', () => {
   ask('drift');
   answerInMenu('KeyJ', false);
   assert.equal(useGarageStore.getState().build.car, 's15');
+});
+
+test('in a menu K turns to another car of the class and stays there', () => {
+  ask('time', { cls: 'S' });
+  openScreen('settings');
+  assert.equal(answerInMenu('KeyK', true), false, 'a letter in a field');
+  assert.equal(answerInMenu('KeyK', false), true);
+  assert.deepEqual([answered(), useGameStore.getState().paused, useMenu.getState().stack], [false, true, ['settings']]);
+  const { offer } = useRaceStore.getState();
+  answerInMenu('KeyJ', false);
+  const { build } = useGarageStore.getState();
+  assert.deepEqual({ car: build.car, setup: build.setups[build.car] }, offer);
+  ask('time');
+  assert.equal(answerInMenu('KeyK', false), false);
 });

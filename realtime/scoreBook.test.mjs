@@ -14,11 +14,11 @@ const race = (book, name, result, at, more) => book.race({ key: keyOf(name), nam
 const names = (book, viewer = 'nobody', kind = 'time') => book.list(keyOf(viewer)).global[kind].rows.map(({ place, name, result }) => `${place} ${name} ${result}`);
 
 /** A run alone that reports every kilometre at an even speed. Returns the news. */
-function solo(book, name, { seconds = 500, kind = 'time', car = 's15', points = 0, wait = 0, time = seconds * 1000, begin = 0, skip = () => false } = {}) {
-  const key = keyOf(name), run = book.start(key, kind, car, begin), length = FINISH_METRES - START_METRES;
+function solo(book, name, { seconds = 500, kind = 'time', car = 's15', points = 0, wait = 0, time = seconds * 1000, begin = 0, skip = () => false, setup, mode } = {}) {
+  const key = keyOf(name), run = book.start(key, kind, car, begin, undefined, undefined, setup), length = FINISH_METRES - START_METRES;
   for (let driven = 1000; driven < length; driven += 1000)
     if (!skip(driven)) book.progress(key, run, START_METRES + driven, points * driven / length, begin + driven / length * seconds * 1000);
-  return book.finish(key, run, name, time, points, begin + (seconds + wait) * 1000);
+  return book.finish(key, run, name, time, points, begin + (seconds + wait) * 1000, mode);
 }
 
 test('the fastest time and the most points are first, and the first of equals stays ahead', () => {
@@ -346,6 +346,255 @@ test('a run alone counts on the road it was started on', () => {
   assert.deepEqual([names(book), book.list(key, 'full', undefined, 'wet').global.time.rows[0].result], [[], 500_000]);
 });
 
+const MODDED = { car: 's70', setup: 'modded' }, X50 = { car: 'x50', setup: 'modded' }, AXIA = { car: 'axia', setup: 'stock' };
+const CLASSES = ['S', 'A', 'B', 'C'];
+const inClass = (book, cls, { viewer = 'nobody', route, road } = {}) => book.list(keyOf(viewer), route, undefined, road, cls).global.time.rows.map(({ place, name, car, result }) => `${place} ${name} ${car} ${result}`);
+const classLists = (book, more) => CLASSES.map(cls => inClass(book, cls, more));
+
+test('a time counts in Open and in its class', () => {
+  const { book } = open();
+  assert.deepEqual(race(book, 'Ali', 500_000, 1, MODDED).inClass, { place: 1, best: 500_000, improved: true });
+  const slower = race(book, 'Ali', 560_000, 2, AXIA);
+  assert.deepEqual([slower.standing.improved, slower.inClass], [false, { place: 1, best: 560_000, improved: true }]);
+  assert.deepEqual(names(book), ['1 Ali 500000']);
+  assert.deepEqual(classLists(book), [[], ['1 Ali s70 500000'], [], ['1 Ali axia 560000']]);
+  const asked = book.list(keyOf('Ali'), 'full', undefined, 'dry', 'A'), all = book.list(keyOf('Ali'));
+  assert.deepEqual([asked.classes, asked.cls, all.classes, 'cls' in all], [true, 'A', true, false]);
+});
+
+test('one row for each player and class', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1, MODDED);
+  assert.deepEqual(race(book, 'Ali', 490_000, 2, X50).inClass, { place: 1, best: 490_000, improved: true });
+  assert.deepEqual(inClass(book, 'A'), ['1 Ali x50 490000']);
+  assert.equal(book.list(keyOf('Ali'), 'full', undefined, 'dry', 'A').global.time.of, 1);
+  race(book, 'Mei', 495_000, 3, MODDED);
+  assert.deepEqual(race(book, 'Mei', 498_000, 4, X50).inClass, { place: 2, best: 495_000, improved: false });
+});
+
+test('of equal times in a class the first stays ahead, and the same again is no better', () => {
+  const { book } = open();
+  race(book, 'Ali', 500_000, 1, MODDED);
+  assert.deepEqual(race(book, 'Mei', 500_000, 2, MODDED).inClass, { place: 2, best: 500_000, improved: true });
+  for (const ride of [MODDED, X50]) assert.deepEqual(race(book, 'Ali', 500_000, 3, ride).inClass, { place: 1, best: 500_000, improved: false });
+  assert.deepEqual(inClass(book, 'A'), ['1 Ali s70 500000', '2 Mei s70 500000']);
+});
+
+test('a class list has the best 50 and who is around the player', () => {
+  const { book } = open();
+  for (let i = 1; i <= 60; i++) { race(book, `P${i}`, 400_000 + i * 1000, i, MODDED); race(book, `P${i}`, 400_500 + i * 1000, i, X50); }
+  const { time } = book.list(keyOf('P55'), 'full', undefined, 'dry', 'A').global;
+  assert.deepEqual([time.rows.length, time.of, time.own.place, time.near.map(({ place }) => place)], [50, 60, 55, [53, 54, 55, 56, 57]]);
+});
+
+test('a car that changes class takes its results along', () => {
+  const { sql } = open(), table = cls => new ResultTable(sql, ({ car }) => (car === 's70' ? cls : 'C'));
+  table('A').put('time', { key: keyOf('Ali'), number: 4821, name: 'Ali', result: 500_000, at: 1, ...MODDED });
+  const rows = (cls, asked) => table(cls).lists('', undefined, 50, 'full', undefined, 'dry', asked).time.rows.length;
+  assert.deepEqual([rows('A', 'A'), rows('A', 'B'), rows('B', 'A'), rows('B', 'B')], [1, 0, 0, 1]);
+});
+
+/** As the server from before the classes made and filled them. */
+const BEFORE = [
+  "CREATE TABLE IF NOT EXISTS players (key TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, hidden INTEGER NOT NULL, blocked INTEGER NOT NULL) WITHOUT ROWID",
+  "CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, id TEXT NOT NULL, kind TEXT NOT NULL, car TEXT NOT NULL, began INTEGER NOT NULL, metres REAL NOT NULL, points REAL NOT NULL, at INTEGER NOT NULL, fair INTEGER NOT NULL) WITHOUT ROWID",
+  ...['results', 'route_results'].map(table => `CREATE TABLE IF NOT EXISTS ${table} (kind TEXT NOT NULL, key TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, car TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key)) WITHOUT ROWID`),
+  "CREATE TABLE IF NOT EXISTS car_results (kind TEXT NOT NULL, key TEXT NOT NULL, car TEXT NOT NULL, number INTEGER, name TEXT NOT NULL, result REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (kind, key, car)) WITHOUT ROWID",
+];
+const OLD_ROWS = [['Ali', 1001, 's70', 500_000], ['Mei', 1002, 's15', 480_000], ['Siti', 1003, 'myvi', 610_000]];
+const oldPut = (sql, name, number, car, result, at) => {
+  sql("INSERT OR REPLACE INTO results (kind, key, number, name, car, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)", 'time', keyOf(name), number, name, car, result, at);
+  sql("INSERT OR REPLACE INTO car_results (kind, key, car, number, name, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)", 'time', keyOf(name), car, number, name, result, at);
+};
+function openOld() {
+  const db = new DatabaseSync(':memory:'), sql = (query, ...values) => db.prepare(query).all(...values).map(row => ({ ...row }));
+  BEFORE.forEach(query => sql(query));
+  for (const [name, number, car, result] of OLD_ROWS) {
+    sql("INSERT OR REPLACE INTO players (key, number, name, hidden, blocked) VALUES (?, ?, ?, ?, ?)", keyOf(name), number, name, 0, 0);
+    oldPut(sql, name, number, car, result, 1);
+  }
+  return sql;
+}
+
+test('old results stay in Open and get no class', () => {
+  const sql = openOld(), stored = table => sql(`SELECT kind, key, number, name, car, result, at FROM ${table}`), before = ['results', 'car_results'].map(stored);
+  const book = new ScoreBook(sql), { rows } = book.list(keyOf('x')).global.time;
+  assert.deepEqual(rows, [
+    { place: 1, name: 'Mei', number: 1002, car: 's15', result: 480_000 },
+    { place: 2, name: 'Ali', number: 1001, car: 's70', result: 500_000 },
+    { place: 3, name: 'Siti', number: 1003, car: 'myvi', result: 610_000 },
+  ]);
+  assert.deepEqual(classLists(book), [[], [], [], []]);
+  assert.deepEqual(['results', 'car_results'].map(stored), before, 'no row is changed');
+  race(book, 'Ali', 520_000, 2, MODDED);
+  assert.deepEqual([names(book)[1], inClass(book, 'A')], ['2 Ali 500000', ['1 Ali s70 520000']]);
+});
+
+test('a run under way while the server changes still counts, in Open only', () => {
+  const sql = openOld(), key = keyOf('New'), length = FINISH_METRES - START_METRES;
+  sql("INSERT OR REPLACE INTO runs (key, id, kind, car, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)", key, 'abcdefghjkmn', 'time', 's70', 0, START_METRES, 0);
+  const book = new ScoreBook(sql);
+  for (let driven = 1000; driven < length; driven += 1000) book.progress(key, 'abcdefghjkmn', START_METRES + driven, 0, driven / length * 500_000);
+  const news = book.finish(key, 'abcdefghjkmn', 'New', 500_000, 0, 500_000, 'pro');
+  assert.deepEqual([news.counted, 'inClass' in news, classLists(book)], [true, false, [[], [], [], []]]);
+});
+
+test('opening twice changes nothing', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1, { ...MODDED, mode: 'pro' });
+  race(book, 'Mei', 560_000, 2, AXIA);
+  const all = one => [undefined, ...CLASSES].map(cls => one.list(keyOf('Ali'), 'full', undefined, 'dry', cls));
+  const schema = () => sql('SELECT sql FROM sqlite_master'), before = schema();
+  assert.deepEqual(all(new ScoreBook(sql)), all(book));
+  assert.deepEqual(schema(), before);
+});
+
+test('the server from before the classes still works on this database', () => {
+  const { sql, book } = open(() => 0.25);
+  race(book, 'Ali', 500_000, 1, { ...MODDED, mode: 'pro' });
+  const [{ number }] = book.owner({ act: 'list' }).time;
+  // What it does when it opens, starts a run and stores a result.
+  BEFORE.forEach(query => sql(query));
+  for (const table of ['results', 'route_results', 'car_results']) sql(`SELECT kind, key, number, name, car, result, at FROM ${table}`);
+  sql("INSERT OR REPLACE INTO runs (key, id, kind, car, began, metres, points, at, fair) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 1)", keyOf('Ali'), 'abcdefghjkmn', 'time', 's15', 0, START_METRES, 0);
+  sql("UPDATE runs SET metres = ?, points = ?, at = ?, fair = ? WHERE key = ?", 1000, 0, 1, 1, keyOf('Ali'));
+  assert.equal(sql("SELECT * FROM runs WHERE key = ? AND id = ?", keyOf('Ali'), 'abcdefghjkmn')[0].car, 's15');
+  oldPut(sql, 'Ali', number, 's15', 470_000, 2);
+  const again = new ScoreBook(sql);
+  assert.deepEqual(again.list(keyOf('x')).global.time.rows, [{ place: 1, name: 'Ali', number, car: 's15', result: 470_000 }], 'its result has no setup and no mode');
+  assert.deepEqual(inClass(again, 'A'), ['1 Ali s70 500000']);
+});
+
+test('a result carries its mode', () => {
+  const { sql, book } = open(), shown = () => [undefined, 'A'].map(cls => book.list(keyOf('x'), 'full', undefined, 'dry', cls).global.time.rows.map(({ setup, mode, result }) => [setup, mode, result]));
+  race(book, 'Ali', 500_000, 1, { ...MODDED, mode: 'arcade' });
+  race(book, 'Ali', 510_000, 2, { ...MODDED, mode: 'pro' });
+  assert.deepEqual(shown(), [[['modded', 'arcade', 500_000]], [['modded', 'arcade', 500_000]]]);
+  race(book, 'Ali', 490_000, 3, { ...MODDED, mode: 'pro' });
+  assert.deepEqual(shown(), [[['modded', 'pro', 490_000]], [['modded', 'pro', 490_000]]]);
+  // From a page that tells neither.
+  race(book, 'Ali', 480_000, 4, { car: 's70' });
+  for (const one of [book, new ScoreBook(sql)]) for (const car of [undefined, 's70']) {
+    const [row] = one.list(keyOf('x'), 'full', car).global.time.rows;
+    assert.deepEqual([row.result, 'setup' in row, 'mode' in row], [480_000, false, false]);
+  }
+  assert.deepEqual(shown()[1], [['modded', 'pro', 490_000]]);
+});
+
+test('hidden, blocked and removed players leave the class lists', () => {
+  const { sql, book } = open(), number = name => book.owner({ act: 'list' }).time.find(row => row.name === name).number;
+  const both = expected => { for (const one of [book, new ScoreBook(sql)]) assert.deepEqual(inClass(one, 'A'), expected); };
+  for (const [i, name] of ['Ali', 'Mei', 'Siti', 'Zul'].entries()) race(book, name, 500_000 + i, i, MODDED);
+  race(book, 'Siti', 600_000, 5, { ...MODDED, road: 'wet' });
+  book.show(keyOf('Mei'), false);
+  assert.equal(race(book, 'Mei', 499_000, 6, MODDED).inClass, null);
+  assert.deepEqual(race(book, 'Zul', 500_003, 6, MODDED).inClass, { place: 3, best: 500_003, improved: false }, 'who is hidden takes no place');
+  both(['1 Ali s70 500000', '2 Siti s70 500002', '3 Zul s70 500003']);
+  book.owner({ act: 'block', number: number('Ali') });
+  book.owner({ act: 'remove', number: number('Siti'), kind: 'time' });
+  both(['1 Zul s70 500003']);
+  assert.deepEqual(inClass(book, 'A', { road: 'wet' }), ['1 Siti s70 600000'], 'removed from one board only');
+  book.race({ key: keyOf('Zul'), name: 'Zul B', kind: 'time', ...AXIA, result: 710_000 }, 8);
+  both(['1 Zul B s70 500003']);
+  book.owner({ act: 'remove', number: number('Zul B') });
+  both([]);
+  assert.deepEqual(sql('SELECT name FROM setup_results ORDER BY name'), [{ name: 'Mei' }, { name: 'Siti' }]);
+});
+
+test('who an older server has removed or renamed is so in the class lists too', () => {
+  const { sql, book } = open(), cheated = () => race(book, 'Ali', 301_000, 1, MODDED);
+  cheated();
+  race(book, 'Mei', 480_000, 1, MODDED);
+  sql('DELETE FROM results WHERE name = ?', 'Ali');
+  sql('UPDATE results SET name = ?', 'Mei B');
+  let again = new ScoreBook(sql);
+  assert.deepEqual(inClass(again, 'A'), ['1 Mei B s70 480000']);
+  race(again, 'Ali', 520_000, 2, AXIA);
+  race(again, 'Ali', 290_000, 3);
+  again = new ScoreBook(sql);
+  assert.deepEqual(classLists(again), [[], ['1 Mei B s70 480000'], [], ['1 Ali axia 520000']], 'what was removed does not come back with a new result');
+});
+
+test('a result that an older server has removed does not come back with one it stored later', () => {
+  const { sql, book } = open(() => 0.25);
+  race(book, 'Ali', 301_000, 1, MODDED);
+  sql('DELETE FROM results');
+  oldPut(sql, 'Ali', 3250, 's15', 500_000, 2);
+  const again = new ScoreBook(sql);
+  assert.deepEqual(inClass(again, 'A'), []);
+  race(again, 'Ali', 300_500, 3);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), []);
+});
+
+test('a class row that its car has lost is passed over, and stays stored', () => {
+  const { sql, book } = open(() => 0.25);
+  race(book, 'Ali', 500_000, 1, MODDED);
+  race(book, 'Mei', 510_000, 1, MODDED);
+  const stored = sql('SELECT * FROM setup_results');
+  // An older server has removed Ali, who then drove another car, faster.
+  for (const table of ['results', 'car_results']) sql(`DELETE FROM ${table} WHERE name = ?`, 'Ali');
+  oldPut(sql, 'Ali', 3250, 's15', 470_000, 2);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Mei s70 510000']);
+  // Or the same car, slower.
+  oldPut(sql, 'Ali', 3250, 's70', 505_000, 3);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Mei s70 510000']);
+  assert.deepEqual(sql('SELECT * FROM setup_results'), stored);
+  // The same time is the row's own.
+  oldPut(sql, 'Ali', 3250, 's70', 500_000, 4);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Ali s70 500000', '2 Mei s70 510000']);
+});
+
+test('a run alone counts in its class', () => {
+  const { book } = open(), first = { place: 1, best: 500_000, improved: true };
+  assert.deepEqual(solo(book, 'Ali', { ...MODDED, mode: 'sport' }), { counted: true, global: first, room: null, inClass: { cls: 'A', global: first, room: null } });
+  const [row] = book.list(keyOf('Ali'), 'full', undefined, 'dry', 'A').global.time.rows;
+  assert.deepEqual(row, { place: 1, name: 'Ali', number: row.number, car: 's70', setup: 'modded', mode: 'sport', result: 500_000, you: true });
+  assert.equal('inClass' in solo(book, 'Mei', { car: 's70', seconds: 480 }), false);
+  assert.deepEqual([names(book), inClass(book, 'A')], [['1 Mei 480000', '2 Ali 500000'], ['1 Ali s70 500000']]);
+  book.show(keyOf('Ali'), false);
+  assert.deepEqual(solo(book, 'Ali', { ...MODDED, seconds: 470 }), { counted: true, global: null, room: null, inClass: { cls: 'A', global: null, room: null } });
+});
+
+test('drift results have no class', () => {
+  const { sql, book } = open(), news = solo(book, 'Ali', { kind: 'drift', points: 9000, car: 's15', setup: 'modded', mode: 'pro' });
+  assert.deepEqual([news.counted, 'inClass' in news], [true, false]);
+  const { setup, mode } = book.list(keyOf('Ali')).global.drift.rows[0];
+  assert.deepEqual([setup, mode], ['modded', 'pro']);
+  assert.deepEqual(book.list(keyOf('Ali'), 'full', undefined, 'dry', 'S').global.drift, { rows: [], own: null, of: 0 });
+  assert.equal(sql('SELECT * FROM setup_results').length, 0);
+});
+
+test('each route and road has class lists of its own', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1, MODDED);
+  race(book, 'Ali', 210_000, 2, { ...MODDED, route: 'downhill' });
+  race(book, 'Mei', 250_000, 3, { ...X50, route: 'downhill', road: 'wet' });
+  for (const one of [book, new ScoreBook(sql)])
+    assert.deepEqual([{}, { route: 'downhill' }, { route: 'downhill', road: 'wet' }, { road: 'wet' }].map(more => inClass(one, 'A', more)), [['1 Ali s70 500000'], ['1 Ali s70 210000'], ['1 Mei x50 250000'], []]);
+});
+
+test('a room list has classes too, and forgets them with the rest', () => {
+  const { sql } = open(), table = new ResultTable(sql), key = keyOf('Ali');
+  const rows = one => one.lists(key, undefined, 50, 'full', undefined, 'dry', 'A').time.rows;
+  table.put('time', { key, number: null, name: 'Ali', result: 500_000, at: 1, ...MODDED });
+  assert.deepEqual(table.classStanding('time', key, 'A', 500_000), { place: 1, best: 500_000, improved: true });
+  table.put('time', { key, number: 4821, name: 'Ali', result: 510_000, at: 2, ...MODDED });
+  for (const one of [table, new ResultTable(sql)]) assert.deepEqual(rows(one).map(({ number, result }) => [number, result]), [[4821, 500_000]]);
+  table.put('time', { key, number: 4821, name: 'Ali', car: 's70', result: 490_000, at: 3 });
+  for (const one of [table, new ResultTable(sql)]) for (const car of [undefined, 's70']) assert.deepEqual(one.lists('', undefined, 50, 'full', car).time.rows, [{ place: 1, name: 'Ali', number: 4821, car: 's70', result: 490_000 }], 'nothing stays from the result before');
+  table.clear();
+  for (const one of [table, new ResultTable(sql)]) assert.deepEqual(rows(one), []);
+  assert.equal(sql('SELECT * FROM setup_results').length, 0);
+});
+
+test('a stored car or setup that this server does not know is passed over', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1, MODDED);
+  race(book, 'Mei', 501_000, 1, MODDED);
+  sql("UPDATE setup_results SET car = 'later' WHERE name = 'Ali'");
+  assert.deepEqual(classLists(new ScoreBook(sql)), [[], ['1 Mei s70 501000'], [], []]);
+});
+
 test('the fastest at the AWAS cameras is first, each player once, and no impossible speed counts', () => {
   const { sql, book } = open(), speeds = (from = book, viewer = 'nobody') => from.awasList(keyOf(viewer)).speeds.rows.map(({ place, name, car, result }) => `${place} ${name} ${car} ${result}`);
   assert.deepEqual(book.awas(keyOf('Ali'), 'Ali', 'myvi', 150.26, 1), { counted: true, global: { best: 150.3, improved: true, place: 1 }, room: null });
@@ -371,4 +620,69 @@ test('the owner takes a speed away with the player, and a blocked one sets no ot
   book.owner({ act: 'block', number: number('Mei') });
   assert.deepEqual(book.awasList('x').speeds, { rows: [], own: null, of: 0 });
   assert.deepEqual(book.awas(keyOf('Mei'), 'Mei', 's15', 140, 2), { counted: false, why: 'blocked' });
+});
+
+const STORED = ['results', 'route_results', 'car_results', 'setup_results', 'speeds'];
+const storedIn = sql => Object.fromEntries(STORED.map(table => [table, sql(`SELECT * FROM ${table}`)]));
+const speedsOf = (book, viewer = 'nobody') => book.awasList(keyOf(viewer)).speeds.rows.map(({ place, name, car, result }) => `${place} ${name} ${car} ${result}`);
+/** Results of every kind for one player. */
+function everything(book, name, at = 1) {
+  book.awas(keyOf(name), name, 'civic', 200 + at, at);
+  race(book, name, 500_000 + at, at, { ...MODDED, mode: 'pro' });
+  race(book, name, 210_000 + at, at, { ...MODDED, route: 'downhill' });
+  race(book, name, 900 + at, at, { kind: 'drift', setup: 'drift' });
+}
+
+test('speeds have no class, setup or mode, and a class list has no speeds', () => {
+  const { book } = open(() => 0.25);
+  everything(book, 'Ali');
+  assert.deepEqual(book.awasList(keyOf('x')), { speeds: { rows: [{ place: 1, name: 'Ali', number: 3250, car: 'civic', result: 201 }], own: null, of: 1 }, shown: true });
+  assert.equal('inClass' in book.awas(keyOf('Ali'), 'Ali', 'civic', 250, 2), false);
+  assert.deepEqual(classLists(book), [[], ['1 Ali s70 500001'], [], []]);
+});
+
+test('a result of one kind leaves the stored rows of the others alone', () => {
+  const { sql, book } = open();
+  everything(book, 'Ali');
+  everything(book, 'Mei', 2);
+  const before = storedIn(sql);
+  book.awas(keyOf('Ali'), 'Ali', 's15', 250, 3);
+  const faster = storedIn(sql);
+  assert.notDeepEqual(faster.speeds, before.speeds);
+  assert.deepEqual({ ...faster, speeds: null }, { ...before, speeds: null });
+  race(book, 'Ali', 400_000, 4, AXIA);
+  race(book, 'Ali', 5000, 4, { kind: 'drift' });
+  book.owner({ act: 'remove', number: book.owner({ act: 'list' }).time[0].number, kind: 'time' });
+  assert.deepEqual([names(book), storedIn(sql).speeds], [['1 Mei 500002'], faster.speeds], 'removed from one list of races, the speed stays');
+});
+
+test('a new name, hiding, blocking and removing reach every list', () => {
+  const { sql, book } = open(), number = name => book.owner({ act: 'list' }).time.find(row => row.name === name).number;
+  const seen = one => [names(one), names(one, 'x', 'drift'), inClass(one, 'A'), inClass(one, 'A', { route: 'downhill' }), inCar(one, 's70'), speedsOf(one)].map(rows => rows.map(row => row.split(' ')[1]).sort());
+  const all = (...expected) => { for (const one of [book, new ScoreBook(sql)]) assert.deepEqual(seen(one), Array(6).fill(expected)); };
+  for (const [i, name] of ['Ali', 'Mei', 'Siti'].entries()) everything(book, name, i + 1);
+  all('Ali', 'Mei', 'Siti');
+  book.awas(keyOf('Ali'), 'Ben', 'myvi', 90, 5);
+  all('Ben', 'Mei', 'Siti');
+  race(book, 'Ali', 700_000, 6, AXIA);
+  all('Ali', 'Mei', 'Siti');
+  book.show(keyOf('Mei'), false);
+  all('Ali', 'Siti');
+  book.show(keyOf('Mei'), true);
+  book.owner({ act: 'block', number: number('Siti') });
+  all('Ali', 'Mei');
+  book.owner({ act: 'remove', number: number('Ali') });
+  all('Mei');
+  for (const [table, rows] of Object.entries(storedIn(sql))) assert.deepEqual([...new Set(rows.map(({ key }) => key))], [keyOf('Mei')], table);
+});
+
+test('a name from a camera also reaches a result that is not stored by car yet', () => {
+  const { sql, book } = open();
+  race(book, 'Ali', 500_000, 1, MODDED);
+  sql('DELETE FROM car_results');
+  const again = new ScoreBook(sql);
+  again.awas(keyOf('Ali'), 'Ben', 'myvi', 90, 2);
+  race(again, 'Mei', 600_000, 3);
+  for (const one of [again, new ScoreBook(sql)]) assert.deepEqual(inCar(one, 's70'), ['1 Ben 500000']);
+  assert.deepEqual(sql('SELECT name FROM car_results ORDER BY name'), [{ name: 'Ben' }, { name: 'Mei' }]);
 });

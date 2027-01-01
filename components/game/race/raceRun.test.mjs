@@ -87,3 +87,20 @@ test('a time attack has no points', () => {
   run.slide(50, 1);
   assert.equal(run.points, 0);
 });
+
+test('a run counts under the easiest mode used between Go and the finish', () => {
+  const run = new RaceRun('time', 'full', FINISH_METRES - 30);
+  run.noteMode('arcade');
+  run.follow(FINISH_METRES - 30, 0, -500);
+  run.noteMode('arcade');
+  assert.equal(run.mode, null, 'not before Go');
+  run.follow(FINISH_METRES - 20, 10, 100);
+  const seen = ['pro', 'sport', 'arcade', 'pro'].map(mode => { run.noteMode(mode); return run.mode; });
+  assert.deepEqual(seen, ['pro', 'sport', 'arcade', 'arcade']);
+  const after = new RaceRun('time', 'full', FINISH_METRES - 30);
+  after.follow(FINISH_METRES - 20, 10, 100);
+  after.noteMode('pro');
+  after.follow(FINISH_METRES + 1, 10, 200_000);
+  after.noteMode('arcade');
+  assert.equal(after.mode, 'pro', 'not after the finish');
+});

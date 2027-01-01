@@ -176,9 +176,9 @@ The start screen, settings, pause menu, workshop, controller test and error page
 
 `ui/Poster.tsx` is the mountain behind the start screen, the first load and the error page. Its ridges and the road on them come from the real route: run `node components/game/ui/import-poster.mjs` after the route changes.
 
-Home (`ui/StartScreen.tsx`) and pause (`ui/PauseMenu.tsx`) are short lists of buttons. Race, Friends, Settings and Leaderboard are screens of their own that open from both. Pause also has Change car (`garage/CarScreen.tsx`): it loads the car while the menu is open, then swaps it on the spot, with the place, the score and the room kept. The workshop opens from there too. Neither is offered in a race, whose result counts for the car it began in. `ui/menuStore.ts` keeps them in a stack, so Back always returns to where the player came from, with the focus on the button that was used. Home keeps the run waiting until the player continues it.
+Home (`ui/StartScreen.tsx`) and pause (`ui/PauseMenu.tsx`) are short lists of buttons. Race, Friends, Settings and Leaderboard are screens of their own that open from both. Pause also has Recover car, Restart, the Workshop, which swaps the car on the spot with the place, the score and the room kept, and Summons once a speed camera has caught the player. In a race there is no Workshop, as its result counts for the car it began in. The screen Change car (`garage/CarScreen.tsx`) is still there, but no button opens it. `ui/menuStore.ts` keeps them in a stack, so Back always returns to where the player came from, with the focus on the button that was used. Home keeps the run waiting until the player continues it.
 
-All menus use `ui/menuKeys.ts`: arrows, the D-pad or the left stick move to the nearest `[data-item]`, `[data-first]` has the focus at the start, left and right turn a `[data-stepper]`, Q/E or LB/RB change the page of Settings, Escape or B goes back, and Start drives on. When someone asks for a race, `race/RaceInvitation.tsx` shows a strip on every menu except the workshop: J or R3 joins, N or L3 declines.
+All menus use `ui/menuKeys.ts`: arrows, the D-pad or the left stick move to the nearest `[data-item]`, `[data-first]` has the focus at the start, left and right turn a `[data-stepper]`, Q/E or LB/RB change the page of Settings, Escape or B goes back, and Start drives on. When someone asks for a race, `race/RaceInvitation.tsx` shows a strip on every menu except the workshop: J or R3 joins, K takes another car that fits the class, N or L3 declines.
 
 The start screen and the workshop show the player's own car live (`garage/CarStage.tsx`), so a new car needs no picture. The start screen uses the same model file as the road, which is then already there when the drive begins.
 
@@ -192,17 +192,17 @@ The start screen and the workshop show the player's own car live (`garage/CarSta
 
 ## Races
 
-On one of five routes between Genting Sempah and the resort, as a time attack or for drift points. The Race screen (`race/RaceScreen.tsx`) chooses the event, route and car and shows the route on a map; nothing counts before Start race. Alone it starts at once. In a room it asks everyone first: 15 s to answer, 8 s to load the start line and count down, then Go. Those who decline or come later drive on freely.
+On one of five routes between Genting Sempah and the resort, as a time attack or for drift points. The Race screen (`race/RaceScreen.tsx`) chooses the event, route, class (see Car classes), car and setup and shows the route on a map; nothing counts before Start race. Alone it starts at once. In a room it asks everyone first: 15 s to answer, 8 s to load the start line and count down, then Go. Those who decline or come later drive on freely.
 
 - **The room server runs the race** (`realtime/raceRules.ts`, kept in the room's storage and woken by its alarm). Each game measures its own time and points and reports them every 2 s; the server checks them, orders the drivers and ends the race: when everyone is done, 3 minutes after the first finisher (5 in a drift race), or after 40 minutes.
 - Out of the race: who leaves, covers less than 50 m of new road in 90 s, or stays disconnected for 60 s. The seat is kept for that minute. In a drift race those still driving at the end keep their points.
 - `race/raceRun.ts` follows one car. A jump of more than 60 m ahead is a missed part of the road: nothing counts until the car is recovered to where it left it. Drift points count on new road only, so circling earns nothing.
 - **Routes** (`multiplayer/raceRoutes.ts`): Full climb, Half climb (Sempah to Gohtong Jaya), Resort sprint (Gohtong Jaya to the resort), Full downhill (`descent`, the resort to Sempah) and Short downhill (`downhill`, the resort to Gohtong Jaya). Progress in a race is counted in metres that begin at `START_METRES` on every route, so the server and the lists need no direction; `placeOf` turns it into a place on the road. A message without a route means the full climb. A page from before the routes would race the wrong road, so rooms ask it to reload (`PROTOCOL`).
 - To add a route on the climb, add it to `ROUTE_IDS` and `RACE_ROUTES`; `raceRoutes.test.mjs` checks its grid, finish and limits.
-- `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car (`race/bests.ts`).
+- `race/useRaceStore.ts` holds the race as the server tells it, `race/raceControl.ts` is what the player does and the clock, `race/RaceDirector.tsx` puts the car on the grid, holds it (`physics/startHold.ts`) and reports, `race/RaceHud.tsx` is everything on the screen. Best results are kept on the device, for each car and for each of its setups (`race/bests.ts`).
 - `race/FinishLine.tsx` stands at the end of the route only for those in the race. Its shape is in `race/finishShape.ts`; where a wall divides the road it crosses the driver's side only.
 - Only the S15 scores drift points, so the driver of any other car is offered it.
-- J or R3 joins and races again; N or L3 declines and closes the result.
+- J or R3 joins and races again; K takes another car that fits the class; N or L3 declines and closes the result.
 - With `?perf`, `window.__RACE__` starts and inspects races.
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
@@ -234,6 +234,37 @@ Two cars slide door to door on the roof circuit (Fun Play, Tandem drift). A pair
 - Changing the layout: raise `LAYOUT_VERSION` in `tandemLine.ts`. Old points are dropped and pages of different versions do not pair up.
 - Beaten drivers and best points are in `localStorage` (`genting_tandem`). With `?perf`, `window.__TANDEM__` starts and inspects runs.
 
+## Car classes
+
+Every car has points for each of its setups, and the points give the class. A time attack is open to all or for one class, and each class has its own leaderboard. The other events have no classes. Body parts, paint, livery and plate do not count.
+
+The points come from what the car is in the physics (`physics/carPoints.ts`), for a dry road in Sport:
+
+    seconds = exp(6.4626 - 0.1015 ln(power) - 0.2296 ln(grip))
+    points  = 1000 (313.43 / seconds)^2
+
+`power` is the highest power at the wheels in PS per tonne with the driver. `grip` is the mean grip of the front and rear tires, times what Sport adds in bends. `seconds` stands for three stretches of the climb together, one of them downhill. The four numbers are fitted to the times of a simulated driver, so that the best ride has 891 points.
+
+The Satria came later and has its points from the same four numbers: the fit was kept, so no other car moved. Both its axles together get the whole power, and its grip is the mean of all four tires like that of the others. The formula does not know that four driven wheels pull away better.
+
+| Class | Points | Cars |
+|---|---|---|
+| S | 800 and up | S15 Modded 891, Civic Modded 867, Satria Tarmac 852 |
+| A | 710 to 799 | Satria Gravel 782, Civic Stock 779, S70 Modded 759, X50 Modded 748, S15 Stock 732, S15 Drift 725 |
+| B | 640 to 709 | Myvi Modded 705, Saga Modded 696, S70 Stock 685, X50 Stock 675, Axia Modded 671 |
+| C | below 640 | Myvi Stock 632, Saga Stock 621, Axia Stock 591 |
+
+- **One table for game and server:** `POINTS` and `LEAST` in `garage/carClass.ts`, as plain numbers. The room server bundles that file, so it may import no physics and no Three.js.
+- **The formula decides,** without exceptions by hand. By its time alone S15 Stock would be in B, Myvi Modded in A and Myvi Stock in B; the user has agreed to that. Satria Tarmac would stay in S, but with 900 points ahead of the S15.
+- `node --experimental-strip-types scripts/class-times.mjs` drives every car and setup at its recorded speeds (`physics/classTimes.recorded.json`) in about half a minute. It warns when a time has changed, is more than 5% off the formula or belongs to another class, and never fails for that. With `--record` it searches for the best speeds again and writes the file, with `--add` only for rides that are not in it.
+- **A new car, or one that drives differently:**
+  1. Add the car to `garage/catalog.ts` and `garage/cars.ts`, its physics to `SHARED` in `physics/carPoints.ts`, and any number for each of its setups to `POINTS`. Two tests count the rides (17 now): `garage/carClass.test.mjs` and `physics/carPoints.test.mjs`.
+  2. Run `scripts/class-times.mjs --add`. It finds the times of the new rides only and keeps the others and `FIT`, as was done for the Satria; `physics/carPoints.test.mjs` leaves such a car out when it fits again. To fit anew with every car, run it with `--record` instead and copy the `FIT` it prints to `physics/carPoints.ts`.
+  3. Run `garage/carClass.test.mjs`. It names the number to write in `POINTS`, one at a time; copy it until the test passes. `physics/carPoints.test.mjs` checks the rest.
+  4. Run `scripts/class-times.mjs` once more and look at its warnings. A new `FIT` moves the other cars too. If a class is left with one car, move the limit in `LEAST` to the next wide gap.
+- **Stored results move with their car.** The server keeps the best time of each player for each car and setup (table `setup_results`) and works out the class lists from it. Older results have no setup, so they stay in Open.
+- **Deploy the room server before the website.** An older server knows no classes. In a room the page then hides them; alone the Race screen still offers Class, and the list of a class cannot be loaded. An older page can join open races, and is told to reload for one of a class.
+
 ## AWAS cameras
 
 Two speed cameras stand on the straight at Gohtong Jaya, the longest of the route, one for each way (`awas/awasRule.ts`). They work in a free drive only, alone or with friends: every race and mode puts them to sleep (`mayCatch` in `awas/awasControl.ts`).
@@ -241,11 +272,11 @@ Two speed cameras stand on the straight at Gohtong Jaya, the longest of the rout
 - `AwasWatch` keeps the top speed from the sign to the camera. Above 60 km/h the camera flashes and the player gets a summons. Turning round or being put elsewhere starts again.
 - `awas/samanPhoto.ts` draws the scene once more from the pole, in the way the present quality draws, and `awas/samanImage.ts` adds the black strip of a real AWAS picture and a bar with the name and link of the game. That bar also says that it is no real summons, and the serial number begins with PR. Keep both: the picture is made to be shared.
 - The player shares or saves it from the notice while driving, or from pause as long as the page is open. It is made on the device and sent nowhere.
-- The list "AWAS" of the leaderboard has the fastest speed of each player. The server cannot see the car, so it only refuses speeds above `MOST_KMH`. A new car or a stronger part needs a look at that table; `awas/awasRule.test.mjs` compares it with the engines.
+- The list "AWAS" of the leaderboard has the fastest speed of each player (table `speeds`), on every route and in every car, without classes. Hiding, blocking, removing and a new name reach it together with the race lists. The server cannot see the car, so it only refuses speeds above `MOST_KMH`. A new car or a stronger part needs a look at that table; `awas/awasRule.test.mjs` compares it with the engines.
 
 ## Leaderboards
 
-A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the route, the event, all cars or one car, and everyone or this room. The result card says where a run stands and who is next to beat.
+A global list and one for each room, both for time attack and drift races on every route: one row for each player, with the best result and its car. The leaderboard opens from Home and from the Race screen, with one choice each for the event, the route, the class of a time attack, all cars or one car, and everyone or this room. Times show the handling mode, the setup and, in the open list, the class. Results from before the classes have none of these. The result card says where a run stands, in its class first, and who is next to beat.
 
 The server also keeps the best result per car (table `car_results`), and sends the number of drivers (`of`) and the rows around the player (`near`). **Deploy the server before the site.** A new page on an older server shows all cars only.
 
@@ -369,7 +400,7 @@ All cars with driven front wheels share `physics/frontDrive.ts`. `setupsFor` the
 
 Every car has number plates with the player's own text, or none when it is empty. `models/numberPlate.ts` builds them where `plates` in `garage/cars.ts` says, one front place for each front bumper of the S15; the Civic has them in its model. It also has a livery (`LIVERIES` in `garage/catalog.ts`). `models/livery.ts` draws both in the shader of the paint, so changing them needs no new model and a friend's car no extra draw call. The livery is a digit of the build code; the plate is a field of its own beside it (`plate` in `multiplayer/protocol.ts`), which only a room server from after this change passes on. The roof bar, the plates and the letters on the windows are parts that only some builds show (`CIVIC_PARTS`). Rebuild the pictures with `scripts/build-civic-liveries.mjs`.
 
-`SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `setupsFor`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size, and friends are not told about it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
+`SETUPS` in `garage/catalog.ts` lists the setups of each car, and the numbers are in `S15_SETUPS` and `setupsFor`. Drift needs driven rear wheels (`physics/setups.test.mjs` checks it). A setup never changes the car's size. Friends are told of it only by a race, whose class depends on it. The horsepower, tire and spring figures of the setups are estimates, not measured cars.
 
 Real tire grip feels stubborn on this road, so in Sport and Arcade every setup except Drift corners 15 to 38 per cent harder, eases the engine off while the steering is held over at speed, never turns the front wheels further than their tires can use, and takes half a second to reach full steering. Pro keeps the real grip.
 

@@ -23,13 +23,15 @@ const JUMP = 40;
 /** Follows the car through the straight and says when a camera has caught it. */
 export class AwasWatch {
   private last: number | null = null;
+  private car = 0;
   private readonly tops: (number | null)[] = AWAS_CAMERAS.map(() => null);
 
   private forget() { this.tops.fill(null); }
 
-  /** `distance` is null away from the road. Only a free drive counts. */
-  step(distance: number | null, kmh: number, free: boolean): Caught | null {
-    const before = this.last;
+  /** `distance` is null away from the road. Only a free drive counts. `car` is another number for every car put on the road, which begins without the speed of the one before. */
+  step(distance: number | null, kmh: number, free: boolean, car = 0): Caught | null {
+    const before = car === this.car ? this.last : null;
+    this.car = car;
     this.last = free ? distance : null;
     if (!free || distance === null || before === null || Math.abs(distance - before) > JUMP) { this.forget(); return null; }
     let caught: Caught | null = null;

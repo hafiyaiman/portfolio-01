@@ -1,29 +1,27 @@
 import { useEffect } from "react";
-import { carOf } from "../garage/cars.ts";
-import { useGarageStore } from "../garage/useGarageStore.ts";
 import { answersHunt, goAgain, leaveHunt, useHuntStore } from "../hunt/huntControl.ts";
 import { acceptFriend, leaveTandem, onward, useTandemStore } from "../tandem/tandemControl.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
-import { answerRace, closeResult, startRace, switchToS15 } from "./raceControl.ts";
-import { useRaceStore, viewOf } from "./useRaceStore.ts";
+import { answerRace, closeResult, startFitted } from "./raceControl.ts";
+import { canTurnOffer, turnOffer, useRaceStore, viewOf } from "./useRaceStore.ts";
 
-/** This car would earn nothing in the race on the screen. */
-export const needsS15 = () => useRaceStore.getState().race?.kind === "drift" && !carOf(useGarageStore.getState().build).drifts;
-
-export const joinRace = () => answerRace(true, needsS15());
+export const joinRace = () => answerRace(true);
 
 export function raceAgain() {
   const { race } = useRaceStore.getState();
-  if (!race || startRace(race.kind, race.route, race.road) !== "needs-s15") return;
-  switchToS15();
-  startRace(race.kind, race.route, race.road);
+  if (race) startFitted(race.kind, race.route, race.road, race.cls);
 }
 
-/** J says yes to what a race or the end of a hunt asks, N says no. True when it was heard. */
+/** J says yes to what a race or the end of a hunt asks, N says no, and K turns to another car that may join. True when it was heard. */
 export function raceKey(code: string): boolean {
   const hunted = useHuntStore.getState().view;
   const tandem = useTandemStore.getState().view;
-  if ((code !== "KeyJ" && code !== "KeyN") || useGameStore.getState().paused) return false;
+  if (useGameStore.getState().paused) return false;
+  if (code === "KeyK" && canTurnOffer(useRaceStore.getState())) {
+    turnOffer(1);
+    return true;
+  }
+  if (code !== "KeyJ" && code !== "KeyN") return false;
   const view = viewOf(useRaceStore.getState()), yes = code === "KeyJ";
   if (hunted === "caught" || hunted === "escaped") {
     if (answersHunt()) (yes ? goAgain : leaveHunt)();

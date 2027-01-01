@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardEmpty, boardMessage, boardView, gapText, standingText } from './boardView.ts';
+import { boardEmpty, boardMessage, boardView, classFilter, firstClass, gapText, justDriven, rowWords, standingText } from './boardView.ts';
 
 const row = (place, you) => ({ place, name: `P${place}`, number: place, car: 's15', result: 480_000 + place * 1000, ...(you && { you: true }) });
 const list = (of, own) => { const rows = Array.from({ length: Math.min(50, of) }, (_, i) => row(i + 1, i + 1 === own)); return { rows, own: own > 50 ? row(own, true) : null, of, ...(own > 50 && { near: [own - 2, own - 1, own, own + 1, own + 2].filter(p => p <= of).map(p => row(p, p === own)) }) }; };
@@ -71,4 +71,49 @@ test('an empty wet list asks for a wet race', () => {
   assert.equal(wet({ kind: 'drift' }), 'No wet points yet. Finish a wet drift race to be the first.');
   assert.equal(wet({ place: 'room' }), 'No wet times yet in this room. Finish a wet race to be the first.');
   assert.equal(wet({ car: 'myvi' }), 'No wet times in the Myvi yet. Set the first one.');
+});
+
+test('an empty list of a class says which car it needs', () => {
+  const none = more => boardEmpty(now({ cls: 'C', lists: { global: { time: empty, drift: empty }, room: { time: empty, drift: empty }, shown: true }, ...more }));
+  assert.equal(none(), 'No times in class C yet. Finish a time attack in a class C car to be the first.');
+  assert.equal(none({ place: 'room' }), 'No times in class C yet in this room. Finish a time attack in a class C car to be the first.');
+  assert.equal(none({ road: 'wet' }), 'No wet times in class C yet. Finish a wet race in a class C car to be the first.');
+});
+
+test('a row says class, setup and mode where they are known, and nothing else', () => {
+  assert.deepEqual(rowWords('time', { ...row(1), car: 'myvi', setup: 'modded', mode: 'sport' }), { cls: 'B', setup: 'Modded', mode: 'Sport' });
+  assert.deepEqual(rowWords('time', row(1)), { cls: null, setup: '', mode: '' });
+  assert.deepEqual(rowWords('time', { ...row(1), mode: 'pro' }), { cls: null, setup: '', mode: 'Pro' });
+  assert.deepEqual(rowWords('drift', { ...row(1), setup: 'drift', mode: 'arcade' }), { cls: null, setup: '', mode: 'Arcade' }, 'drift points have a mode, but no class and no setup');
+  assert.deepEqual(rowWords('drift', row(1)), { cls: null, setup: '', mode: '' }, 'an old one has none');
+});
+
+test('the leaderboard opens on the class of the race just driven, else on that of the Race screen', () => {
+  const driven = { kind: 'time', phase: 'finished', cls: 'B', racers: [{ grid: 0, outcome: 'finished' }] }, at = more => firstClass({ race: driven, own: 0, chosen: 'C', fromRace: false, ...more });
+  assert.equal(at(), 'B');
+  assert.equal(at({ race: { ...driven, cls: undefined } }), null, 'it was open to all');
+  for (const more of [{ race: null }, { race: { ...driven, kind: 'drift' } }, { race: { ...driven, phase: 'racing', racers: [{ grid: 0, outcome: 'racing' }] } }, { own: null }]) assert.equal(at(more), 'C', JSON.stringify(more));
+  assert.equal(at({ fromRace: true }), 'C', 'just chosen on the Race screen');
+  assert.equal(at({ fromRace: true, chosen: null }), 'B', 'the Race screen always begins on Open');
+  assert.equal(at({ race: null, chosen: null }), null);
+});
+
+test('a race is driven once this player has finished, while others are still on their way', () => {
+  const race = (phase, ...outcomes) => ({ kind: 'time', phase, cls: 'B', road: 'wet', racers: outcomes.map((outcome, grid) => ({ grid, outcome })) });
+  const going = race('racing', 'finished', 'racing', 'out');
+  assert.equal(justDriven(going, 0), going);
+  for (const own of [1, 2, null]) assert.equal(justDriven(going, own), null, `grid ${own}`);
+  const over = race('finished', 'finished', 'late');
+  assert.equal(justDriven(over, 1), over);
+  assert.equal(justDriven(over, null), null, 'only watched');
+  assert.equal(justDriven(null, null), null);
+  assert.equal(firstClass({ race: going, own: 0, chosen: null, fromRace: false }), 'B');
+  assert.equal(firstClass({ race: going, own: 1, chosen: null, fromRace: false }), null);
+});
+
+test('only time attack has classes, and the one chosen is there again after the cameras', () => {
+  const seen = ['time', 'awas', 'drift', 'time'].map(event => classFilter(event, true, 'B'));
+  assert.deepEqual(seen, [{ offered: true, cls: 'B' }, { offered: false, cls: null }, { offered: false, cls: null }, { offered: true, cls: 'B' }]);
+  assert.deepEqual(classFilter('time', null, 'B'), { offered: true, cls: 'B' }, 'from a summons the server has not said yet whether it knows classes');
+  assert.deepEqual(classFilter('time', false, 'B'), { offered: false, cls: null }, 'an older server');
 });
