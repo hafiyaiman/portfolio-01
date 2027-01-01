@@ -1,6 +1,6 @@
 # Drift cameras
 
-Status: waiting for the user's approval. Size: a project. The cockpit view is a separate project that follows this one.
+Status: approved by the user on 2027-01-01. Size: a project. The cockpit view is a separate project that follows this one.
 
 ## Why
 
@@ -95,7 +95,7 @@ Checked on the wanted place and again on the sprung one:
 3. **Nothing solid between** the car and the camera: `keepInTunnel`, as now, and a ray from the roof of the car against fixed colliders.
 4. **In the picture**: the middle of the car stays within the inner 70%; beyond that the aim spring is overruled smoothly.
 
-The rails along the road (`Col_Rail`) do not count as solid here. They are low or invisible, and would pull the camera in at every bend. So it may hang over the edge of the road. Ground, walls and buildings do count.
+The rails along the road do not count as solid here. `Col_Rail` also holds tunnel roofs and solid buildings, so a hit on something slippery counts only if a second ray, 3.2 m above the ground under the car, is stopped too. They are low or invisible, and would pull the camera in at every bend. So it may hang over the edge of the road. Ground, walls and buildings do count.
 
 When there is no room, in this order: turn back towards straight behind, come nearer, rise to at most 2.5 m. It gives way quickly and returns slowly. If rule 1 still cannot be kept, Follow takes over until there is room again.
 
