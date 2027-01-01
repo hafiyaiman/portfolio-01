@@ -13,7 +13,7 @@ test('a needle goes clockwise from the low end to the high end, and no farther',
 });
 
 test('half way round the speedometer the needle points straight up', () => {
-  const { speed } = DIALS;
+  const speed = { from: 0, to: 220 };
   assert.ok(Math.abs(needleTurn(speed, (speed.from + speed.to) / 2)) < 1e-9);
 });
 

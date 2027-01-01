@@ -9,7 +9,7 @@ export const CAMERA_MODES: readonly { id: CameraMode; name: string; help: string
   { id: "close", name: "Close chase", help: "Nearer and lower behind the car. Drag to look around while it stands." },
   { id: "bonnet", name: "Bonnet", help: "Over the bonnet, as the driver sees the road." },
   { id: "bumper", name: "Bumper", help: "Low at the front, with nothing but road before it." },
-  { id: "cockpit", name: "Cockpit", help: "From the driver's seat. It is downloaded the first time, and Bonnet shows until it is here." },
+  { id: "cockpit", name: "Cockpit", help: "From the driver's seat. Bonnet shows until you have downloaded it." },
   { id: "chase", name: "Drift chase", help: "Behind the car, swinging round to show its side as it slides." },
   { id: "sideways", name: "Sideways", help: "Beside the car in a slide, with the rear wheel and the smoke in view." },
   { id: "low", name: "Low angle", help: "Close to the road behind the car." },

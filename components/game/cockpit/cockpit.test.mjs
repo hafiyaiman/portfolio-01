@@ -34,12 +34,13 @@ for (const [id, { file, eye }] of Object.entries(COCKPITS)) test(`${id}: the dri
     const up = y * half - onboardTilt('cockpit', id), side = x * Math.atan(Math.tan(half) * 2.2);
     assert.ok(hits(at.clone().add(new Vector3(Math.tan(side), Math.tan(up), 1))) > 0.14, `too near at ${x} ${y}`);
   }
-  for (const name of ['DialSpeed', 'DialRevs', 'DialFuel', 'DialBoost']) {
+  for (const name of ['DialSpeed', 'DialRevs', ...id === 's15' ? ['DialFuel', 'DialBoost'] : []]) {
     const dial = scene.getObjectByName(name), middle = dial.getWorldPosition(new Vector3()), facing = new Vector3(0, 0, 1).transformDirection(dial.matrixWorld);
     assert.ok(facing.dot(at.clone().sub(middle).normalize()) > 0.8, `${name} faces the driver`);
     assert.ok(hits(middle) > middle.distanceTo(at) - 0.004, `${name} is hidden`);
     assert.ok(dial.userData.radius > 0.02 && dial.userData.radius < 0.06);
   }
+  assert.ok(scene.getObjectByName('DialFuel') || scene.getObjectByName('Lamps'), 'a place for the lamps');
   assert.ok(scene.getObjectByName('Screen') && scene.getObjectByName('SteeringWheel'));
 });
 
@@ -59,6 +60,10 @@ test('s15: the glass of each mirror is one pane, without its housing', async () 
   assert.deepEqual(Object.keys(boxes).sort(), ['left', 'middle', 'right']);
   assert.ok(size('middle').x > 0.22 && size('middle').x < 0.24 && size('middle').y < 0.065);
   for (const side of ['left', 'right']) assert.ok(size(side).x > 0.12 && size(side).x < 0.145 && size(side).y > 0.09 && size(side).y < 0.105, `${side} ${boxes[side].count} ${size(side).toArray()}`);
+});
+
+test('the dials of a car reach past its red line', () => {
+  for (const [id, { revs }] of Object.entries(COCKPITS)) assert.ok(revs > CARS[id].engine.redline && revs < CARS[id].engine.redline + 2500, id);
 });
 
 test('a cockpit belongs to a car that has one', () => assert.deepEqual([hasCockpit('s15'), hasCockpit('myvi')], [true, false]));

@@ -7,7 +7,7 @@ import { partId } from '../models/silviaParts.mjs';
 /** Names that CockpitModel.tsx gives their textures. */
 export const LOOKS = {
   dash: 'Cockpit soft plastic', panel: 'Cockpit hard plastic', black: 'Cockpit black plastic', leather: 'Cockpit leather', fabric: 'Cockpit fabric',
-  carpet: 'Cockpit carpet', lining: 'Cockpit headlining', metal: 'Cockpit metal', mirror: 'Cockpit mirror', glass: 'Cockpit glass', lamps: 'Cockpit dial base', print: 'Cockpit button print',
+  carpet: 'Cockpit carpet', lining: 'Cockpit headlining', metal: 'Cockpit metal', mirror: 'Cockpit mirror', glass: 'Cockpit glass', lamps: 'Cockpit dial base', print: 'Cockpit button print', gloss: 'Cockpit gloss black', red: 'Cockpit red trim',
 };
 /** As in silviaParts.mjs: the wheel lies flat round its own middle in the kit. */
 export const WHEEL_PLACE = new Matrix4().makeTranslation(-0.371, 0.805, 0.128).multiply(new Matrix4().makeRotationX(-1.318));
@@ -107,7 +107,7 @@ function sortMesh(mesh, into) {
   }
 }
 
-function geometryOf({ position, normal, uv }) {
+export function geometryOf({ position, normal, uv }) {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
@@ -124,7 +124,7 @@ const RAYS = Array.from({ length: 96 }, (_, i) => {
 const REACH = 0.9, DARKEST = 0.25;
 
 /** Writes into the colours how open each corner is to the cabin and the windows. `place` is where the mesh stands. */
-function shade(geometry, blockers, place) {
+export function shade(geometry, blockers, place) {
   const { position, normal } = geometry.attributes, colors = new Uint8Array(position.count * 4).fill(255);
   const from = new Vector3(), facing = new Vector3(), turn = new Quaternion(), ray = new Ray(), up = new Vector3(0, 0, 1), middle = new Vector3(-0.1, 0.85, -0.3);
   for (let i = 0; i < position.count; i++) {
@@ -147,7 +147,7 @@ function shade(geometry, blockers, place) {
 }
 
 /** Middle, radius and facing of a flat round piece. */
-function discOf(points) {
+export function discOf(points) {
   const middle = new Vector3(), low = new Vector3(Infinity, Infinity, Infinity), high = low.clone().negate();
   for (const point of points) { low.min(point); high.max(point); }
   middle.addVectors(low, high).divideScalar(2);
@@ -156,7 +156,7 @@ function discOf(points) {
   return { middle, up, toDriver, width: high.x - low.x, height: 2 * top.distanceTo(middle) };
 }
 /** A node whose +z faces the driver and whose +x is to their right. */
-function anchor(name, { middle, up, toDriver }, extras) {
+export function anchor(name, { middle, up, toDriver }, extras) {
   const node = new Object3D();
   node.name = name;
   node.userData = extras;

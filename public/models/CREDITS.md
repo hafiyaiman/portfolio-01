@@ -35,6 +35,13 @@ The original GLB was supplied by the user. Its embedded asset metadata identifie
 
 Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`: left out the cabin; scaled the car to the wheelbase of a real Beetle and turned it round; kept one wheel, which the game draws four times; kept the pictures of the paint and the wheel, saved again as JPEG; replaced all other materials with plain ones; made the windows dark and solid; split the lamps into headlights, tail lights, indicators and covers. The game darkens the paint. The creator does not endorse these modifications or this game.
 
+# Proton Saga
+
+- **Body and interior:** "Proton Saga MC2" v1.1, a mod for Assetto Corsa by Danzy, with v1.1 by ACTK, supplied by the user. Its parts are named after fazt3ds.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Proton.
+
+Changes for this game: the outside is made by `scripts/build-cars.mjs`. The interior, `cockpit/saga.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
 # Honda Civic Type R
 
 - **Body:** "Honda Civic Type R 2018 police norwegian" for GTA V, supplied by the user. Its readme names CSR2 as the source of the model, Harut1234 for the conversion to GTA V, tiki le kiwi for the police version, skyrix for the plates and Rockstar for the lights. Source: https://www.gta5-mods.com/vehicles/honda-civic-type-r-2018-norwegian-police-noels-els

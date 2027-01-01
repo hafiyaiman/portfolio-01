@@ -17,30 +17,31 @@ import { CockpitMirrors } from "./cockpitMirrors";
 import { COCKPITS } from "./cockpits";
 import { dressCockpit, type DressedCockpit } from "./dressCockpit";
 import { loadCockpit } from "./loadCockpit";
+import { useCockpitFiles } from "./useCockpitFiles";
 import { seat, useCockpitStore } from "./useCockpitStore";
 
 /** Of the car as seen from outside: the smoked glass, and the plain cabin that it hides. */
-const OUTSIDE: ReadonlySet<string> = new Set(["Smoked glass", "Graphite trim"]);
+const OUTSIDE = /^(Smoked glass|Graphite trim)$| (dark glass|black trim)$/;
 const showOutside = (car: Object3D | null | undefined, visible: boolean) => car?.traverse(node => {
-  if (node instanceof Mesh && OUTSIDE.has((node.material as Material).name)) node.visible = visible;
+  if (node instanceof Mesh && OUTSIDE.test((node.material as Material).name)) node.visible = visible;
 });
 /** How long the view waits for the shaders at most. */
 const PATIENCE_MS = 4000;
 
-/** The interior of the player's own car. It is fetched when Cockpit is first chosen, and drawn only from the driver's seat. `car` holds the car as seen from outside, in the same place. */
+/** The interior of the player's own car. It is fetched when Cockpit is chosen and the player has asked for the download, and drawn only from the driver's seat. `car` holds the car as seen from outside, in the same place. */
 export function CockpitModel({ car: outside }: { car: RefObject<Group | null> }) {
   const build = useGarageStore(state => state.build), { id, spec, bodyScale, engine } = carOf(build), cockpit = COCKPITS[id];
-  const wanted = useCameraStore(state => state.mode === "cockpit") && !!cockpit, file = cockpit?.file;
+  const asked = useCockpitFiles(state => state.wanted.includes(id)), wanted = useCameraStore(state => state.mode === "cockpit") && !!cockpit && asked;
   const [model, setModel] = useState<DressedCockpit | null>(null);
   const hidden = useRef(false), place = useRef<Group>(null), mirrors = useRef<CockpitMirrors | null>(null), { effects } = useQuality();
   const get = useThree(state => state.get);
 
   useEffect(() => {
-    if (!wanted || model || !file) return;
+    if (!wanted || model || !cockpit) return;
     let here = true;
     useCockpitStore.setState({ state: "loading" });
-    loadCockpit(file).then(files => {
-      if (here) setModel(dressCockpit(files, engine.redline));
+    loadCockpit(cockpit.file).then(files => {
+      if (here) setModel(dressCockpit(files, { ...cockpit, redline: engine.redline }));
     }).catch(() => {
       if (here) useCockpitStore.setState({ state: "failed" });
     });
@@ -48,7 +49,7 @@ export function CockpitModel({ car: outside }: { car: RefObject<Group | null> })
       here = false;
       if (useCockpitStore.getState().state !== "ready") useCockpitStore.setState({ state: "away" });
     };
-  }, [wanted, model, file, engine.redline]);
+  }, [wanted, model, cockpit, engine.redline]);
 
   useEffect(() => {
     if (!model) return;

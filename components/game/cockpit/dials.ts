@@ -1,9 +1,7 @@
 /** Where a dial begins and ends, and from where on it is red. */
 export type Dial = { from: number; to: number; red?: number };
+/** Those for speed and revs end where cockpits.ts says. */
 export const DIALS = {
-  speed: { from: 0, to: 260 },
-  /** As on the real one. `red` comes from the engine. */
-  revs: { from: 0, to: 9000 },
   boost: { from: -1, to: 2, red: 1.5 },
 } satisfies Record<string, Dial>;
 

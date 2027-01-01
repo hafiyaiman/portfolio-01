@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Download } from "lucide-react";
 import { cameraOf } from "../camera/cameraModes";
 import { useCameraStore } from "../camera/useCameraStore";
+import { COCKPITS } from "../cockpit/cockpits";
+import { useCockpitFiles } from "../cockpit/useCockpitFiles";
 import { useCockpitStore } from "../cockpit/useCockpitStore";
 import { useGarageStore } from "../garage/useGarageStore";
 import styles from "./SimpleGameHUD.module.css";
 
 const SHOWN_MS = 1500, FAILED_MS = 4000;
 
-/** Names the camera for a moment after a change, and tells how the download of a cockpit goes. */
+/** Names the camera for a moment after a change, offers the cockpit for download, and tells how that goes. */
 export function CameraNotice() {
   const [name, setName] = useState<string | null>(null);
   const cockpit = useCockpitStore(({ state }) => state), chosen = useCameraStore(({ mode }) => mode === "cockpit");
+  const car = useGarageStore(({ build }) => build.car), { wanted, download } = useCockpitFiles(), offer = chosen && !wanted.includes(car) ? COCKPITS[car] : undefined;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const show = (text: string, ms: number) => {
@@ -35,5 +39,8 @@ export function CameraNotice() {
     };
   }, []);
   const text = chosen && cockpit === "loading" ? "Loading cockpit" : name;
-  return <div className={`${styles.toll} ${styles.cameraName}`} role="status">{text && <p><b>Camera</b>{text}</p>}</div>;
+  return <div className={`${styles.toll} ${styles.cameraName}`}>
+    <div role="status">{offer ? <p><b>Cockpit</b>Not downloaded yet</p> : text && <p><b>Camera</b>{text}</p>}</div>
+    {offer && <button type="button" className={styles.download} onClick={() => download(car)}><Download size={16} aria-hidden="true" /> Download cockpit, {offer.megabytes} MB</button>}
+  </div>;
 }

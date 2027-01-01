@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useAudioStore } from "../audio/useAudioStore";
 import { useCameraStore } from "../camera/useCameraStore";
+import { useCockpitFiles } from "../cockpit/useCockpitFiles";
 import { useGraphicsStore } from "../graphics/useGraphicsStore";
 import { useRadioStore } from "../radio/useRadioStore";
 import { useControllerSettings } from "../stores/useControllerSettings";
@@ -28,6 +29,7 @@ let last: SettingsPage = "Driving";
 function useSettings() {
   useAudioStore();
   useCameraStore();
+  useCockpitFiles();
   useGraphicsStore();
   useRadioStore();
   useControllerSettings();

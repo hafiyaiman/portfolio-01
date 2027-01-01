@@ -26,6 +26,8 @@ const LOOKS: Record<string, Look> = {
   "Cockpit metal": { color: "#a5a8ac", roughness: 0.3, metalness: 1, reflects: 0.9 },
   "Cockpit mirror": { color: "#cfd6da", roughness: 0.03, metalness: 1, reflects: 1 },
   "Cockpit dial base": { color: "#0c0d0f", roughness: 0.6, surface: "grain", relief: 0.2 },
+  "Cockpit gloss black": { color: "#0d0e10", roughness: 0.16, surface: "grain", relief: 0.05 },
+  "Cockpit red trim": { color: "#8f1218", roughness: 0.42, surface: "grain", relief: 0.3 },
   "Cockpit button print": { color: "#55585e", roughness: 0.45, surface: "grain", relief: 0.2 },
 };
 /** How much of the sky's picture a dull surface in the cabin still shows: the roof hides most of it. */
@@ -49,7 +51,8 @@ function showDrops(pane: MeshStandardMaterial) {
 export type Dashboard = { rpm: number; speed: number; boost: number; gear: number; steer: number; handbrake: boolean; highBeam: boolean; night: number };
 
 /** The interior with its materials, dials and screen. One for each time that it is mounted; the files are shared. */
-export function dressCockpit({ scene, surfaces }: CockpitFiles, redline: number) {
+export function dressCockpit({ scene, surfaces }: CockpitFiles, { redline, revs, speed }: { redline: number; revs: number; speed: number }) {
+  const ranges = { speed: { from: 0, to: speed }, revs: { from: 0, to: revs, red: redline } };
   const root = scene.clone(true), materials: MeshStandardMaterial[] = [], geometries: BufferGeometry[] = [], textures: Texture[] = [], lit: { material: MeshStandardMaterial; day: number; night: number }[] = [];
   const named = new Map<string, MeshStandardMaterial>();
   const keep = (material: MeshStandardMaterial) => { lightByLamps(material); materials.push(material); return material; };
@@ -116,13 +119,14 @@ export function dressCockpit({ scene, surfaces }: CockpitFiles, redline: number)
     return turning;
   };
 
-  const speedDial = place("DialSpeed"), revDial = place("DialRevs"), fuelDial = place("DialFuel"), boostDial = place("DialBoost");
+  // Not every car has the last two. Without a dial for the fuel, the lamps have a place of their own.
+  const speedDial = place("DialSpeed"), revDial = place("DialRevs"), fuelDial = root.getObjectByName("DialFuel"), boostDial = root.getObjectByName("DialBoost");
   const disc = (to: Object3D, face: Face) => show(to, face, new CircleGeometry(to.userData.radius, 48), {});
   const thousands = (value: number) => String(Math.round(value / 1000));
-  disc(speedDial, dialFace({ dial: DIALS.speed, step: 20, fine: 10, label: String, title: "km/h", letters: 0.135 }));
-  disc(revDial, dialFace({ dial: { ...DIALS.revs, red: redline }, step: 1000, fine: 250, label: thousands, title: "x1000 rpm", letters: 0.2 }));
-  disc(boostDial, dialFace({ dial: DIALS.boost, step: 1, fine: 0.25, label: String, title: "BOOST", unit: "bar", letters: 0.26 }));
-  disc(fuelDial, fuelFace());
+  disc(speedDial, dialFace({ dial: ranges.speed, step: 20, fine: 10, label: String, title: "km/h", letters: 0.135 }));
+  disc(revDial, dialFace({ dial: ranges.revs, step: 1000, fine: 250, label: thousands, title: "x1000 rpm", letters: 0.2 }));
+  if (boostDial) disc(boostDial, dialFace({ dial: DIALS.boost, step: 1, fine: 0.25, label: String, title: "BOOST", unit: "bar", letters: 0.26 }));
+  if (fuelDial) disc(fuelDial, fuelFace());
   const window = (to: Object3D, face: Face, wide: number, high: number) => {
     const { radius } = to.userData;
     show(to, face, new PlaneGeometry(wide * radius, high * radius), { y: -0.5 * radius, z: 0.0008, day: 0.8, night: 1 });
@@ -130,11 +134,11 @@ export function dressCockpit({ scene, surfaces }: CockpitFiles, redline: number)
   const speedWindow = windowFace(290), gearWindow = windowFace(128), lampWindow = lampFace(), screenFace = new Face(512, 300);
   window(speedDial, speedWindow, 0.86, 0.38);
   window(revDial, gearWindow, 0.44, 0.44);
-  show(fuelDial, lampWindow, new PlaneGeometry(0.72 * fuelDial.userData.radius, 0.36 * fuelDial.userData.radius), { y: -0.52 * fuelDial.userData.radius, z: 0.0008, day: 1.2, night: 1, clear: true });
-  const speedNeedle = needle(speedDial, speedDial.userData.radius), revNeedle = needle(revDial, revDial.userData.radius), boostNeedle = needle(boostDial, boostDial.userData.radius);
+  const lampPlace = fuelDial ?? place("Lamps"), lampWidth = fuelDial ? 0.72 * fuelDial.userData.radius : lampPlace.userData.width;
+  show(lampPlace, lampWindow, new PlaneGeometry(lampWidth, lampWidth / 2), { y: fuelDial ? -0.52 * fuelDial.userData.radius : 0, z: 0.0008, day: 1.2, night: 1, clear: true });
+  const speedNeedle = needle(speedDial, speedDial.userData.radius), revNeedle = needle(revDial, revDial.userData.radius), boostNeedle = boostDial && needle(boostDial, boostDial.userData.radius);
   // The game has neither fuel nor heat: three quarters full, and warm.
-  needle(fuelDial, fuelDial.userData.radius, 0.74).rotation.z = 1.177;
-  needle(fuelDial, fuelDial.userData.radius, 0.74).rotation.z = -Math.PI / 2;
+  if (fuelDial) for (const turn of [1.177, -Math.PI / 2]) needle(fuelDial, fuelDial.userData.radius, 0.74).rotation.z = turn;
   const screen = place("Screen"), { width } = screen.userData;
   show(screen, screenFace, new PlaneGeometry(width, width * 300 / 512), { day: 0.9, night: 0.8 });
 
@@ -161,9 +165,9 @@ export function dressCockpit({ scene, surfaces }: CockpitFiles, redline: number)
       const follow = 1 - Math.exp(-18 * Math.min(dt, 0.1));
       rpm += (now.rpm - rpm) * follow;
       boost += (now.boost - boost) * follow;
-      revNeedle.rotation.z = needleTurn(DIALS.revs, rpm);
-      boostNeedle.rotation.z = needleTurn(DIALS.boost, boost);
-      speedNeedle.rotation.z = needleTurn(DIALS.speed, now.speed);
+      revNeedle.rotation.z = needleTurn(ranges.revs, rpm);
+      if (boostNeedle) boostNeedle.rotation.z = needleTurn(DIALS.boost, boost);
+      speedNeedle.rotation.z = needleTurn(ranges.speed, now.speed);
       steering.quaternion.copy(straight);
       steering.rotateY(wheelTurn(now.steer));
       const kmh = Math.round(Math.max(0, now.speed)), lamps = lampsOf(now);

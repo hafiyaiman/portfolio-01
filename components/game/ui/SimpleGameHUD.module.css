@@ -21,6 +21,10 @@
 .toll b { margin-right: 8px; font-weight: 700; }
 /* Below the toll, which may show at the same time. */
 .cameraName { top: 156px; }
+.download { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 8px auto 0; padding: 0 18px; border: 0; border-radius: 22px; background: #15252ce6; color: white; font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.download:hover { background: #22383f; }
+.download:active { background: #0b1417; }
+.download:focus-visible { outline: 3px solid var(--pick); outline-offset: 2px; }
 /* On one line, above the list of drivers. */
 [data-race] .routeMessage p .area { max-width: none; white-space: nowrap; }
 /* A missed part of the road, or a missed race, matters more. */

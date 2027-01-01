@@ -12,7 +12,7 @@ The user wants to drive from the driver's seat. Interiors are big, so nobody sho
 - Cockpit comes after Bumper on the camera button, and only for cars that have one.
 - The interior is a file of its own, fetched the first time Cockpit is chosen. Until it is ready, or if it fails, the view is Bonnet and the notice says so.
 - The steering wheel turns. The dials work and light up at night. The centre screen shows the radio.
-- The mirror shows a simple reflection, not a live view behind: that would cost frame rate.
+- The mirror shows a simple reflection at first. Since then it is live, see the end.
 - The windscreen is clear. The smoked glass of the car is hidden while one sits inside.
 - The dial on the screen hides, since the car's own show the same.
 - Everything is textured: grained plastic, leather, fabric. No plain boxes.
@@ -34,3 +34,11 @@ The user wants to drive from the driver's seat. Interiors are big, so nobody sho
 ## Working mirrors (added later)
 
 The inside mirror and both door mirrors show the road and the cars behind. The driver's eye is fixed in the car, so `mirrorView.ts` works out one camera per glass once. `cockpitMirrors.ts` draws one mirror in sight at a time, at most 40 pictures a second, or 15 with low effects. It costs about 2 ms of processor time a picture on the PC it was measured on. A car behind with its high beam on dazzles in the mirrors (`highBeams` in `friendLights.ts`).
+
+## Download on request (added later)
+
+Choosing Cockpit no longer fetches anything by itself. Bonnet shows with a button, "Download cockpit, 2.4 MB", and Settings has a Cockpit line that downloads, uses it, or says that the car has none. The answer is kept for each car (`useCockpitFiles.ts`).
+
+## Other cars (added later)
+
+Cars that were made from KN5 files share `cockpit/cabins/buildCabin.mjs`. A short file for each car says what its parts are. The Saga is the first.
