@@ -1,0 +1,32 @@
+# Cockpit camera, S15 first
+
+Status: approved by the user on 2027-01-01. Size: a small project.
+
+## Why
+
+The user wants to drive from the driver's seat. Interiors are big, so nobody should download one that they never look at.
+
+## Decided with the user
+
+- The S15 first. The other seven cars each need a look at their interior and their licence before they get one.
+- Cockpit comes after Bumper on the camera button, and only for cars that have one.
+- The interior is a file of its own, fetched the first time Cockpit is chosen. Until it is ready, or if it fails, the view is Bonnet and the notice says so.
+- The steering wheel turns. The dials work and light up at night. The centre screen shows the radio.
+- The mirror shows a simple reflection, not a live view behind: that would cost frame rate.
+- The windscreen is clear. The smoked glass of the car is hidden while one sits inside.
+- The dial on the screen hides, since the car's own show the same.
+- Everything is textured: grained plastic, leather, fabric. No plain boxes.
+
+## My calls
+
+- The radio is live and sends no song titles, so the screen shows the station.
+- On a screen lower than 500 px the dial on the screen stays: the car's own are too small to read there.
+- The fuel and temperature needles stand still, as the game has neither.
+- A hunt, a fall or a spin by a pack gives the view to the camera behind the car, as from Bonnet.
+- `CarModel.tsx` stays as it is. The cockpit hides the two materials of the car that are in its way.
+
+## Approaches
+
+1. **A file of its own, drawn in the car's own space. Chosen.** No cost for others, and the next car is one more file and one more line in a table.
+2. The cabin that is already in the car's model. No download, but without dials and textures, and merged with outside parts.
+3. A flat picture of a dashboard. Cheap, but it does not turn with the head, the light or the car.

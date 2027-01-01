@@ -30,7 +30,7 @@ for (const car of Object.values(CARS)) test(`${car.name}: the bonnet shows below
     assert.ok(hits(bonnet, x, y, 1) > 0.2, `bonnet ${x} ${y}: ${hits(bonnet, x, y, 1)}`);
     assert.equal(hits(bumper, x, y, 1), Infinity, `bumper ${x} ${y}`);
   }
-  assert.ok(Math.atan(0.68) + 0.08 < onboardLens('bonnet', 0, true) / 2 * Math.PI / 180 + onboardTilt('bonnet'), 'so far down the picture goes');
+  assert.ok(Math.atan(0.68) + 0.08 < onboardLens('bonnet', 0, true) / 2 * Math.PI / 180 + onboardTilt('bonnet', car.id), 'so far down the picture goes');
   assert.ok(hits(bonnet, 0, -0.68, 1) < 1.5, 'the bonnet is in it');
   assert.equal(hits(bonnet, 0, -0.15, 1), Infinity, 'it does not hide the road ahead');
   // A wall before the nose pushes it back. It rises over the nose, or it would look into the car.

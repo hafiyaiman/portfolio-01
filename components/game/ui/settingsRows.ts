@@ -58,7 +58,7 @@ type Around = {
 
 /** Every setting of the game as it is now. They count at once. */
 export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, say }: Around): SettingsRows {
-  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode, step } = useCameraStore.getState(), camera = cameraOf(mode);
+  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode, step } = useCameraStore.getState(), camera = cameraOf(mode, useGarageStore.getState().build.car);
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();

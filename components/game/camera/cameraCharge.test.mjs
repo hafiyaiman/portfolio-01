@@ -7,7 +7,7 @@ const clear = { hunting: false, falling: false, spins: false, noRoom: false };
 
 test('the drift styles hold the camera, the others never', () => {
   assert.deepEqual(CAMERA_MODES.filter(({ id }) => driftInCharge({ mode: id, ...clear })).map(({ id }) => id), ['chase', 'sideways', 'low', 'orbit', 'replay']);
-  assert.deepEqual(CAMERA_MODES.filter(({ id }) => onboardInCharge({ mode: id, ...clear })).map(({ id }) => id), ['bonnet', 'bumper']);
+  assert.deepEqual(CAMERA_MODES.filter(({ id }) => onboardInCharge({ mode: id, ...clear })).map(({ id }) => id), ['bonnet', 'bumper', 'cockpit']);
 });
 
 test('a hunt, a fall, a spin by a pack and a tight place give it to the follow camera', () => {

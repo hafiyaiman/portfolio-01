@@ -97,7 +97,7 @@ components/game/
     CarOrbitCamera.tsx            Car-following 360-degree orbit, zoom and recenter
     lookAround.ts                 Drag to look around while the car stands; swings back behind it
     DriftCamera.tsx               The drift styles in the game; the files it is made of are beside it
-    OnboardCamera.tsx             Bonnet and Bumper, fixed to the car (places in onboardShots.ts)
+    OnboardCamera.tsx             Bonnet, Bumper and Cockpit, fixed to the car (places in onboardShots.ts)
     cameraModes.ts                All cameras, in the order of the button
     useCameraStore.ts             The camera chosen, kept in the browser
   graphics/                       Settings, frame pacing, lighting, performance probe
@@ -353,8 +353,9 @@ Exponential distance fog approximates altitude mist; from effects Medium up the 
 - F (pressing the left stick on a controller, a pad on touch screens): a tap goes from normal headlights to high beam to off, holding it flashes.
 - Space: rear handbrake; Escape: pause; R: put the car back on the road where it is. The full restart is in the pause menu and asks first. In a menu, R does this in pause only.
 - Pointer controls support simultaneous steering and throttle.
-- V, Y on a controller and a button on touch screens step through the cameras in `camera/cameraModes.ts`: Behind the car, Close chase, Bonnet, Bumper, five drift styles, and Free. The choice is kept in the browser, except Free. C puts the camera at its place at once. In Free, drag or swipe to turn and scroll or pinch to zoom (4-18 metres).
+- V, Y on a controller and a button on touch screens step through the cameras in `camera/cameraModes.ts`: Behind the car, Close chase, Bonnet, Bumper, Cockpit, five drift styles, and Free. The choice is kept in the browser, except Free. C puts the camera at its place at once. In Free, drag or swipe to turn and scroll or pinch to zoom (4-18 metres).
 - Bonnet and Bumper are fixed to the car (`OnboardCamera.tsx`) at the places in `onboardShots.ts`; its test holds them against the models, so a new car or part that blocks the view fails there. With reduced motion their horizon stays level. During a hunt, a fall or a spin by a pack the camera behind the car takes over.
+- Cockpit (`cockpit/`) follows Bumper in cars that have one, which `cockpits.ts` lists; only the S15 so far. `loadCockpit.ts` fetches the interior the first time it is chosen, and the view is Bonnet until `CockpitModel.tsx` says it is ready, also when the download fails. From the driver's seat the car's smoked glass and plain cabin are hidden. `dressCockpit.ts` gives the materials, dials, needles and screen. For another car: list its parts as in `cockpitParts.mjs`, write its file with nodes named like the S15's, add a line to `cockpits.ts` and its credit to `public/models/CREDITS.md`; `cockpit.test.mjs` then checks that its driver sees the road and the dials.
 - The drift styles follow the way the car goes, not its nose, and stand on the side that the nose points to, where the flank shows. `slideReader.ts` reads the slide from the body, `driftShots.ts` says where each style stands, `driftRig.ts` moves the camera there on springs, `clearView.ts` keeps it out of walls, ground and car, and `roadsideShots.ts` directs Replay. Only `DriftCamera.tsx` knows the scene. During a hunt, a fall, a spin by a pack, or without room, `CarOrbitCamera.tsx` has the camera (`cameraCharge.ts`). Rails and buildings share one collision mesh, so what is hit counts as a rail when the way 3.2 m above the road is free.
 - Losing focus pauses the simulation and clears input.
 

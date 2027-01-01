@@ -47,6 +47,8 @@
 .minimap .overview { width: 36%; margin: 0 0 6px 5%; overflow: visible; }
 .minimap svg { display: block; width: 100%; filter: drop-shadow(0 2px 7px #0003); }
 .gauge { position: absolute; right: 27px; bottom: 24px; width: clamp(170px, 20vw, 258px); filter: drop-shadow(0 2px 5px #0006); font-variant-numeric: tabular-nums; }
+/* The car has dials of its own. On a low screen they are too small to read. Still there for screen readers. */
+@media (min-height: 500px) { .gauge[data-inside] { opacity: 0; } }
 .gauge > svg { display: block; width: 100%; overflow: visible; }
 /* Touch pads. The group reaches a little past its pads, so that a thumb landing beside one still presses it. */
 .pads { display: none; position: absolute; bottom: 0; padding: 20px 14px 14px; gap: 8px; pointer-events: auto; touch-action: none; }

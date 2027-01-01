@@ -20,6 +20,7 @@ import { MAX_PLAYERS, playerNumber } from "../multiplayer/protocol";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { RadioButton, RadioDial } from "../radio/RadioDial";
 import { cameraOf } from "../camera/cameraModes";
+import { useCockpitStore } from "../cockpit/useCockpitStore";
 import { useCameraStore } from "../camera/useCameraStore";
 import { carBody } from "../physics/carBody";
 import { temperatureNow } from "../weather/useWeatherStore";
@@ -116,6 +117,7 @@ const AidLamp = ({ ref, name, x }: { ref: Ref<SVGGElement>; name: string; x: num
 
 function RacingTelemetry({ dress }: { dress: Dress }) {
   const build = useGarageStore(state => state.build), { drifts, aids, engine: { redline } } = carOf(build), end = dialEnd(redline);
+  const inside = useCockpitStore(state => state.inside);
   const abs = useRef<SVGGElement>(null), stability = useRef<SVGGElement>(null);
   // The race puts its own words where the score is.
   const hunted = useHuntStore(({ view }) => view !== "off"), paired = useTandemStore(({ view }) => view !== "off"), racing = useRaceStore(state => viewOf(state) !== null) || hunted || paired;
@@ -228,7 +230,7 @@ function RacingTelemetry({ dress }: { dress: Dress }) {
         <g ref={car}><path d="m100 88 8 19-8-4-8 4Z" fill="#37e5e7" stroke="white" strokeWidth="2" /></g>
       </svg>
     </div>
-    <div className={styles.gauge} style={dress("dial").style}>
+    <div className={styles.gauge} data-inside={inside || undefined} style={dress("dial").style}>
       <svg viewBox="0 0 225 210" role="img" aria-label="Speedometer">
         <desc ref={description}>Speed in kilometres per hour, gear, engine RPM and turbo boost in bar.</desc>
         <g transform={boostTransform} aria-hidden="true">
@@ -307,8 +309,8 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
 }
 
 function CameraButton({ style }: { style?: CSSProperties }) {
-  const { mode, step } = useCameraStore();
-  return <button type="button" className={`${styles.pause} ${styles.camera}`} style={style} aria-label={`Camera: ${cameraOf(mode).name}. Switch camera`} onClick={() => step(1)}><SwitchCamera size={20} aria-hidden="true" /></button>;
+  const { mode, step } = useCameraStore(), car = useGarageStore(state => state.build.car);
+  return <button type="button" className={`${styles.pause} ${styles.camera}`} style={style} aria-label={`Camera: ${cameraOf(mode, car).name}. Switch camera`} onClick={() => step(1)}><SwitchCamera size={20} aria-hidden="true" /></button>;
 }
 
 export function SimpleGameHUD() {

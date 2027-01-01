@@ -19,6 +19,10 @@ Changes for this game: assembled selected components from the exploded parts kit
 
 `silvia-drive-medium.glb` and `silvia-drive-low.glb` are simplified copies of the two files above, made by `scripts/build-car-lods.mjs` from the same Silvia S15 kit by ZapupaNekra (CC BY 4.0).
 
+## Cockpit
+
+`cockpit/s15.glb` is the interior of the same Silvia S15 kit by ZapupaNekra (CC BY 4.0), made by `components/game/cockpit/prepare-cockpit.mjs`. Changes: only the parts that the driver sees were kept, assembled in Y-up coordinates and sorted by material; new texture coordinates, baked shading and places for dials and a screen were added. The pictures in `cockpit/` were drawn for this game by `components/game/cockpit/build-textures.mjs`, and the dial faces are drawn by the game.
+
 # Volkswagen Beetle
 
 Original model: **68 VW Beetle Bumblebee Skin GMOD** by **Pipogame**.
