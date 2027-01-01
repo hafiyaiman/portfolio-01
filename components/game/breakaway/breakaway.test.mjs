@@ -3,6 +3,7 @@ import test from 'node:test';
 import { BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial } from 'three';
 import { around, car, course, dt, R } from '../physics/climbDriver.mjs';
 import { resortFrame, resortLevel, TUNNELS } from '../environment/resortRoads.ts';
+import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { ROUTE_LENGTH, routeFrame } from '../environment/route.ts';
 import { startRace, leaveRace } from '../race/raceControl.ts';
 import { useCrash } from '../physics/crashJokes.ts';
@@ -13,6 +14,8 @@ import { findBreak, throwCar } from './findBreak.ts';
 import { openWorld } from './openWorld.ts';
 import { breaks, opening } from './rule.ts';
 import { buildEdges, createFlat } from '../../../scripts/scenery/edges.mjs';
+import { readGround } from '../../../scripts/climb/ground.mjs';
+import { buildRoads, edgeRuns } from '../../../scripts/climb/road.mjs';
 import { Mesh as RoadsideMesh } from '../../../scripts/scenery/roadside.mjs';
 
 const kmh = value => value / 3.6;
@@ -86,19 +89,29 @@ test('the gap lets through, its sides do not, and mended it is as before', () =>
   world.free();
 });
 
+const meshOf = (name, { positions, indices }) => {
+  const geometry = new BufferGeometry(), mesh = new Mesh(geometry, new MeshStandardMaterial({ name }));
+  geometry.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
+  geometry.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
+  mesh.parent = {};
+  return mesh;
+};
+/** The nearest place on a line of { x, y, z, d } between two of its metres. */
+function placeBy(foot, x, z, low, high) {
+  let best = { away: Infinity };
+  foot.slice(1).forEach((q, i) => {
+    const p = foot[i], dx = q.x - p.x, dz = q.z - p.z, t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1))), away = Math.hypot(p.x + dx * t - x, p.z + dz * t - z);
+    if (q.d >= low && p.d <= high && away < best.away) best = { away, y: p.y + (q.y - p.y) * t, d: p.d + (q.d - p.d) * t };
+  });
+  return best;
+}
+
 test('a wall beside the real road breaks out whole, its core too, and comes back', () => {
   const D = 15200, SIDE = 1, run = { type: 'stone', road: 'loop', side: SIDE, closed: false, places: [] };
   for (let d = D - 10; d <= D + 10; d++) { const { point, right } = routeFrame(d); run.places.push({ x: point.x + right.x * 6 * SIDE, y: point.y, z: point.z + right.z * 6 * SIDE, ox: right.x * SIDE, oz: right.z * SIDE, d, rail: 0.65 }); }
   const mesh = new RoadsideMesh({ rubble: { u0: 0, v0: 0, u1: 1, v1: 1 } }), flat = createFlat(), edge = gapLine(D, 6.65 * SIDE, 0, 1, { ahead: 5, behind: 5 });
   buildEdges(mesh, flat, [run]);
-  const drawn = new Map([['Mat_Roadside', mesh], ['Flat', flat]].map(([name, { positions, indices }]) => {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(Float32Array.from(positions), 3));
-    geometry.setIndex(new BufferAttribute(Uint32Array.from(indices), 1));
-    const one = new Mesh(geometry, new MeshStandardMaterial({ name }));
-    one.parent = {};
-    return [name, one];
-  }));
+  const drawn = new Map([['Mat_Roadside', mesh], ['Flat', flat]].map(([name, data]) => [name, meshOf(name, data)]));
   const wholes = [...drawn.values()].map(({ geometry }) => geometry), world = new R.World({ x: 0, y: 0, z: 0 });
   const { pieces, mend } = openWorld([{ data: { drawn: [], colliders: [] }, meshes: drawn, colliders: [] }], edge, { world, rapier: R });
   /** Metres from a place to the nearer end of the gap, to its line, and up from the road there. */
@@ -123,6 +136,37 @@ test('a wall beside the real road breaks out whole, its core too, and comes back
   mend();
   [...drawn.values()].forEach((one, i) => { assert.equal(one.geometry, wholes[i]); assert.ok(standing(one) > 0, 'it stood there before'); });
   world.free();
+});
+
+/** Places on the real road, by route metre: a slope, one where the road widens, one where its edge tilts away from its middle. */
+const HARD = [[15210, 'chevron', 1], [16945, 'hedge', 1], [17380, 'footway', 1]];
+test('nothing of a wall hangs in the gap on a slope or where the road widens', async () => {
+  const ground = await readGround(), runs = edgeRuns(ground), barrier = buildRoads(ground).CollisionRail, tile = { u0: 0, v0: 0, u1: 1, v1: 1 }, bad = [];
+  for (const [distance, type, side] of HARD) for (const ahead of [5, 18]) {
+    const at = distance - CLIMB_LENGTH, run = runs.find(run => run.type === type && run.road === 'loop' && run.side === side && run.places[1].d <= at && run.places.at(-1).d >= at);
+    const foot = run.places.map(({ x, y, z, ox, oz, rail, d }) => ({ x: x + ox * rail, y, z: z + oz * rail, d })), hit = foot.find(({ d }) => d >= at), { point, right } = routeFrame(hit.d + CLIMB_LENGTH);
+    const edge = gapLine(hit.d + CLIMB_LENGTH, (hit.x - point.x) * right.x + (hit.z - point.z) * right.z, hit.y - point.y, 1, { ahead, behind: 3 });
+    const mesh = new RoadsideMesh({ rubble: tile, concrete: tile, leaves: tile }), high = new Map(), flat = createFlat(), world = new R.World({ x: 0, y: 0, z: 0 });
+    buildEdges(mesh, flat, [run]);
+    const meshes = new Map([['Mat_Roadside', mesh], ['Flat', flat]].map(([name, data]) => [name, meshOf(name, data)])), wholes = [...meshes.values()].map(({ geometry }) => geometry);
+    const { mend } = openWorld([{ data: { drawn: [], colliders: [{ name: 'Col_Rail', vertices: barrier.positions, indices: barrier.indices, friction: 0.25 }] }, meshes, colliders: [world.createCollider(R.ColliderDesc.trimesh(barrier.positions, barrier.indices))] }], edge, { world, rapier: R });
+    // Beside the barrier as it was built, 1.5 m inside both ends of the gap.
+    const from = hit.d - 1.5, to = hit.d + ahead - 1.5;
+    for (const [name, { geometry: { attributes: { position }, index } }] of meshes) for (const corner of index.array) {
+      const [x, y, z] = position.array.subarray(corner * 3, corner * 3 + 3), spot = placeBy(foot, x, z, hit.d - 6, hit.d + ahead + 6);
+      if (spot.d > from && spot.d < to && spot.away < 0.8) high.set(name, Math.max(high.get(name) ?? 0, y - spot.y));
+    }
+    for (const [name, up] of high) if (up > 0.15) bad.push(`${name} at ${distance}, ${ahead} m ahead: ${up.toFixed(2)} m high`);
+    mend();
+    [...meshes.values()].forEach(({ geometry }, i) => assert.equal(geometry, wholes[i]));
+    world.free();
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a kilometre post behind a wall stays whole', () => {
+  const side = [-0.3, -0.8, 0.3, 0.3, 1, 0.3, -0.3, 1, 0.3], top = [-0.3, 0.6, 0.2, 0.3, 0.6, 0.2, 0.3, 0.6, 0.9];
+  for (const part of [side, top]) assert.equal(cutOut(part, [0, 1, 2], line, DRAWN).removed.length, 0);
 });
 
 test('a map cell that is dropped during the fall is left alone', () => {
