@@ -15,6 +15,7 @@ import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
 import { VERGE as STRIP } from './climb/road.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
+import { planRoute } from './scenery/climbRoadside.mjs';
 import { buildResort } from './scenery/resort.mjs';
 import { buildTowns } from './scenery/towns.mjs';
 
@@ -192,6 +193,18 @@ test('no trunk shows its foot above a slope, on either road', () => {
     assert.ok(shown < 0.12, `${label(plant)} shows ${shown.toFixed(2)} m of its foot`);
   }
   assert.ok(checked > 10_000, `${checked} stems`);
+});
+
+test('no plant stands within the cover of a slope', async () => {
+  const { loop, climb } = await planRoute(), nodes = [...climb.slopes, ...loop.slopes].flatMap(s => s.nodes), on = [];
+  for (const plant of [...plants, ...loopTrees, ...loopPlants]) {
+    const [x, , z] = plant;
+    if (Math.min(site.climbDistance(x, z), site.loopDistance(x, z)) < 70 && nodes.some(({ toe, out, cover }) => {
+      const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z;
+      return back > 0 && back < cover && Math.abs(dx * out.z - dz * out.x) < 1.2;
+    })) on.push(label(plant));
+  }
+  assert.equal(on.length, 0, `${on.length} plants, first ${on[0]}`);
 });
 
 const ROADS = [['climb', CLIMB_LENGTH, d => climbFrame(Math.max(0, Math.min(CLIMB_LENGTH, d)))], ['loop', ROAD_LENGTH, d => roadFrame((d + ROAD_LENGTH) % ROAD_LENGTH / ROAD_LENGTH)]];

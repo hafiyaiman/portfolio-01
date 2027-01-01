@@ -9,6 +9,7 @@ import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts
 import { isRoadsidePosition, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { railPosts as postsOfRail } from '../climb/road.mjs';
 import { createAtlas } from './signs.mjs';
+import { WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoadside, GRID, LEFT, planRoadside, RIGHT } from './roadside.mjs';
 
 const layout = await planRoadside(), source = await buildRoadside(layout);
@@ -145,17 +146,32 @@ test('every sign post, chevron post and lamp reaches into the ground', () => {
 
 test('cut slopes start below ground, lean back, end in the hill and stay clear of every road', () => {
   assert.ok(slopes.length > 5);
-  const retaining = slopes.filter(s => s.nodes.some(n => n.bank)).flatMap(s => s.nodes.map(n => n.d));
-  assert.ok(Math.min(...retaining) < 110 && Math.max(...retaining) > 525);
   for (const { side, nodes } of slopes) for (const node of nodes) {
     const { d, toe, out, base, rows, fill, ground } = node, { right } = frame(d);
     assert.ok(out.dot(right) * side > 0.99);
     assert.ok(base < ground + 1.2, `foot near ground at ${d}: ${base - ground}`);
-    assert.ok(rows >= 1 && fill[0][0] > GRID.run * rows, `leans back at ${d}`);
+    assert.ok(rows >= 0 && fill[0][0] > GRID.run * rows, `leans back at ${d}`);
     const [x, y] = fill.at(-1), end = toe.clone().addScaledVector(out, x);
     assert.ok(y - course.top(end.x, end.z) < 0.6, `joins the hill at ${d}: ${y - course.top(end.x, end.z)}`);
     for (const [distance] of [[0], ...fill]) assert.ok(isRoadsidePosition(toe.clone().addScaledVector(out, distance), GRID.offset - 0.2), `road clearance at ${d}`);
   }
+});
+
+/** Places 0 to 8 m behind the foot of a wall, every 5 m on both sides, that are steeper than `limit` and that no slope covers. */
+function bareSteepPlaces(limit) {
+  const nodes = slopes.flatMap(s => s.nodes), bare = [];
+  const covered = (x, z) => nodes.some(({ toe, out, cover, half, fill }) => { const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z; return back > -0.5 && back < Math.max(cover, fill.at(-1)[0]) + 0.3 && Math.abs(dx * out.z - dz * out.x) < half; });
+  for (let d = 0; d < ROAD_LENGTH; d += 5) for (const side of [LEFT, RIGHT]) {
+    const { point, right } = frame(d), open = Array.from({ length: 9 }, (_, o) => point.clone().addScaledVector(right, side * (WALL_FOOT + o))).filter(p =>
+      course.ground.steepness(p.x, p.z) > limit && !course.built(p.x, p.z) && isRoadsidePosition(p, WALL_FOOT - 0.2) && outsideClimb(p.x, p.z) >= 3.5 && outsideSideRoads(p.x, p.z) >= 3.5 && !covered(p.x, p.z));
+    if (open.length) bare.push(`${d} ${side === LEFT ? 'left' : 'right'}`);
+  }
+  return bare;
+}
+test('steep ground beside the loop is covered by rock', () => {
+  // With the grids 82 places were bare, 32 if their turf counts. Only these are left, where the ground falls away from the road and no driver sees its face.
+  const FALLS = { left: [[1440, 1495], [6560, 6620]], right: [[6750, 6825]] };
+  assert.deepEqual(bareSteepPlaces(52).filter(place => { const [d, side] = place.split(' '); return !FALLS[side].some(([from, to]) => d >= from && d <= to); }), []);
 });
 
 test('no guide sign, wall or chevron stands inside a building', () => {

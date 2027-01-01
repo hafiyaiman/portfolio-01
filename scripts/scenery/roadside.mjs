@@ -3,21 +3,23 @@
 import { Vector3 } from 'three';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { CLIMB_LENGTH, climbFrame, outsideClimb, TURNAROUND } from '../../components/game/environment/climb.ts';
+import { SLOPES, slopeAt } from '../../components/game/environment/roadsideTable.ts';
 import { ROUTE_LENGTH } from '../../components/game/environment/route.ts';
 import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, inTunnel, resortFrame, ROAD_NAMES, roadLength } from '../../components/game/environment/resortRoads.ts';
+import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { SPLIT } from '../../components/game/environment/toll.ts';
 import { isRoadsidePosition, LANE_WIDTH, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, SPAWN_DISTANCE } from '../../components/game/environment/track.ts';
 import { readGround, WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE, railPosts } from '../climb/road.mjs';
-import { createAtlas, guideSize } from './signs.mjs';
+import { createAtlas, guideSize, hash } from './signs.mjs';
 
 const COURSE = 'public/maps/genting/blender/course.glb';
 export const LEFT = 1, RIGHT = -1;
 const CLEARANCE = ROAD_WIDTH / 2 + 0.6;
 export const UP = new Vector3(0, 1, 0), WHITE = [1, 1, 1];
-/** A road to furnish. `at(d)` gives its frame; a closed road starts again at its end. `extra(d, side)` is the pavement added by a wall or a toll, `split(d)` the metres from the frame to the middle of the way its drivers use, `ground(d, side)` the part of it that is open ground between two ways, and `fall(d, side)` the metres the edge on that side lies below the frame. */
-export const LOOP = { length: ROAD_LENGTH, closed: true, at: d => roadFrame((((d % ROAD_LENGTH) + ROAD_LENGTH) % ROAD_LENGTH) / ROAD_LENGTH) };
+/** A road to furnish. `at(d)` gives its frame, `start` is its first metre of the route; a closed road starts again at its end. `extra(d, side)` is the pavement added by a wall or a toll, `split(d)` the metres from the frame to the middle of the way its drivers use, `ground(d, side)` the part of it that is open ground between two ways, and `fall(d, side)` the metres the edge on that side lies below the frame. */
+export const LOOP = { length: ROAD_LENGTH, start: CLIMB_LENGTH, closed: true, at: d => roadFrame((((d % ROAD_LENGTH) + ROAD_LENGTH) % ROAD_LENGTH) / ROAD_LENGTH) };
 const at = LOOP.at;
 const extraOf = (road, d, side) => road.extra?.(d, side) ?? 0;
 /** Height of the pavement's edge on one side of a road. */
@@ -76,12 +78,15 @@ export async function readCourse(ground) {
   };
 }
 
-// Cut slopes: a low concrete wall with a drain, then grid beams that lean back until they meet the hill.
+// Slopes as roadsideTable.ts names them. `low`: a concrete wall with a drain. `anchored`: the same wall below a smooth face that leans back until it meets the hill, held by anchors. `tall`: two walls of rubble. `rock`: the steep part of the hill itself.
 export const GRID = { width: 2.4, rise: 1.62, run: 1.13, toeWall: 0.9, offset: WALL_FOOT };
-const RETAINING = [100, 540];
 const MAX_ROWS = 6, MAX_FILL = 6;
+/** Walls of rubble: height and thickness of each, turf between them, and the most the ground may lie below the road where there are two. */
+const TALL = { rise: 1.5, thick: 0.35, step: 1, below: 1 };
+/** Rock: degrees of ground that is bare stone, of ground beside the loop that may not stay bare and how far back, where a face may begin, and its greatest height. It lies `proud` of the ground, uneven by up to `rough`. */
+const ROCK = { steep: 40, bare: 52, near: 8, reach: 30, high: 12, proud: 0.15, rough: 0.25, step: 1.6 };
 
-/** Rows of beams that fit between a toe and the hill behind it. */
+/** Rows of anchors that fit between a toe and the hill behind it. */
 function fitRows(hill, foot) {
   let best = 0;
   for (let rows = 1; rows <= MAX_ROWS; rows++) {
@@ -93,37 +98,34 @@ function fitRows(hill, foot) {
   }
   return best;
 }
-/** Profile [distance behind the toe, height] of the turf that joins the last beam to the hill. */
-function fillFor({ hill, base, bank, reach }, rows) {
-  const crest = rows * GRID.run + 0.2, height = base + GRID.toeWall + rows * GRID.rise, profile = [[crest, height]];
-  let x = crest + 0.5, y = height;
-  if (bank) {
-    profile.push([x = crest + 1.3, y = height + 0.1]);
-    while (x < crest + 22 && hill(x) < y + 0.15) { x += 0.5; y -= 0.42; }
-    y = Math.min(y, hill(x));
-  } else {
-    if (!rows && reach) x = crest + reach;
-    else while (x < crest + MAX_FILL + 0.5 && hill(x) < height) x += 0.4;
-    y = hill(x) + 0.05;
-  }
-  const [startX, startY] = profile.at(-1), steps = Math.max(1, Math.round((x - startX) / 1.5));
+/** Top edge of a wall or face: metres behind the toe, and height. */
+const crestOf = ({ face, base, steps }, rows) => face === 'tall'
+  ? [steps * (TALL.thick + TALL.step) - TALL.step - 0.12, base + steps * TALL.rise] : [rows * GRID.run + 0.2, base + GRID.toeWall + rows * GRID.rise];
+/** Profile [distance behind the toe, height] of the turf that joins the top edge to the hill. */
+function fillFor(node, rows) {
+  const { hill, reach } = node, [crest, height] = crestOf(node, rows), profile = [[crest, height]];
+  // The back of a wall that stands free is closed; behind it lies the ground.
+  if (node.face === 'tall' && node.steps === 1) return [0, TALL.step].map((x, k) => [crest + x, hill(crest + x) + (k ? -0.05 : 0.05)]);
+  let x = crest + 0.5;
+  if (!rows && reach) x = crest + reach;
+  else while (x < crest + MAX_FILL + 0.5 && hill(x) < height) x += 0.4;
+  const y = hill(x) + 0.05, steps = Math.max(1, Math.round((x - crest) / 1.5));
   for (let k = 1; k <= steps; k++) {
-    const at = startX + (x - startX) * k / steps, line = startY + (y - startY) * k / steps;
+    const at = crest + (x - crest) * k / steps, line = height + (y - height) * k / steps;
     // The turf covers every bump of the hill on its way, and its last edge lies just below the ground.
-    profile.push([at, k === steps ? Math.min(y, hill(at) - 0.05) : Math.max(line, bank ? line : hill(at) + 0.05)]);
+    profile.push([at, k === steps ? Math.min(y, hill(at) - 0.05) : Math.max(line, hill(at) + 0.05)]);
   }
   return profile;
 }
-/** Bays over which a wall and its beams sink into the ground at both ends. */
+/** Bays over which a wall sinks into the ground at both ends. */
 const TAPER = 6, SUNK = 0.12;
 /** Height of a point of the slope, `x` behind the toe: as planned, or towards the ends of the wall closer to the hill. */
 const settle = (node, x, y) => node.stand === 1 ? y : y * node.stand + (node.hill(x) - SUNK) * (1 - node.stand);
-const isMapped = (side, d) => side === RIGHT && d >= RETAINING[0] && d <= RETAINING[1];
 
 /** Distance to the foot of the hill, from the centreline of a road without extra pavement, for each 5 m of the road; undefined where there is no cutting. */
-function planToes(course, road, side, mapped) {
+function planToes(course, road, side, typeAt) {
   const raw = Array.from({ length: Math.ceil(road.length / 5) }, (_, i) => {
-    if (mapped(side, i * 5)) return GRID.offset;
+    if (typeAt(side, i * 5) !== 'anchored') return;
     const { point, right } = road.at(i * 5);
     point.y = levelOf(road, i * 5, side);
     for (let offset = GRID.offset; offset <= 20; offset += 0.8) {
@@ -131,30 +133,111 @@ function planToes(course, road, side, mapped) {
       if (Math.abs(hill(0) - point.y) < 5 && fitRows(hill, hill(0) + GRID.toeWall) >= 3) return offset;
     }
   });
-  const toes = raw.map((_, i) => {
-    const near = raw.slice(Math.max(0, i - 3), i + 4), found = near.filter(v => v !== undefined);
-    return found.length >= 3 ? found.reduce((a, b) => a + b, 0) / found.length : undefined;
-  });
   // A wall must not swing away from the road faster than 0.15 m per metre.
-  const ease = (i, from) => { if (toes[i] !== undefined && toes[from] !== undefined) toes[i] = Math.min(toes[i], toes[from] + 0.75); };
-  for (let i = 1; i < toes.length; i++) ease(i, i - 1);
-  for (let i = toes.length - 2; i >= 0; i--) ease(i, i + 1);
+  return ease(raw.map((_, i) => between(raw, i)), 0.75);
+}
+/** Mean of a toe and its neighbours, where at least three of seven are found. */
+function between(toes, i) {
+  const found = toes.slice(Math.max(0, i - 3), i + 4).filter(v => v !== undefined);
+  return found.length >= 3 ? found.reduce((a, b) => a + b, 0) / found.length : undefined;
+}
+/** Brings each toe as near to the road as its neighbours ask for: at most `swing` metres from one to the next. */
+function ease(toes, swing) {
+  const pull = (i, from) => { if (toes[i] !== undefined && toes[from] !== undefined) toes[i] = Math.min(toes[i], toes[from] + swing); };
+  for (let i = 1; i < toes.length; i++) pull(i, i - 1);
+  for (let i = toes.length - 2; i >= 0; i--) pull(i, i + 1);
   return toes;
 }
 
-/** Fields of beams shorter than this look like a leftover; a low wall with a drain takes their place. */
-const MIN_BAYS = 8;
+/** The same for rock: where the ground first rises steeply. Beside the loop that is asked of every bank. */
+function planRock(course, road, side, typeAt) {
+  const raw = Array.from({ length: Math.ceil(road.length / 5) }, (_, i) => {
+    const d = i * 5, type = typeAt(side, d), { point, right } = road.at(d), row = type === 'rock';
+    if (!row && !(type === 'bank' && road.closed)) return;
+    const place = x => point.clone().addScaledVector(right, side * (GRID.offset + x + extraOf(road, d, side)));
+    const hill = x => { const p = place(x); return course.top(p.x, p.z); };
+    const rises = (x, limit) => { const p = place(x); return course.ground.steepness(p.x, p.z) > limit && hill(x + 0.5) > hill(x - 0.5) + 0.2; };
+    for (let x = 0; x <= (row ? ROCK.reach : ROCK.near); x += 0.5) {
+      if (!rises(x, row ? ROCK.steep : ROCK.bare)) continue;
+      // A step in the ground is no rock face.
+      if (row && hill(x + 2) - hill(x) < 1.2) continue;
+      while (x >= 0.5 && rises(x - 0.5, ROCK.steep)) x -= 0.5;
+      return GRID.offset + x;
+    }
+  });
+  return ease(raw.map((toe, i) => {
+    const type = typeAt(side, i * 5), mean = between(raw, i);
+    // In a row of rock the face runs on past a gap in the steep ground, and a few steep metres alone make none.
+    if (type === 'rock') return mean && Math.min(mean, toe ?? mean);
+    // On a bank it begins and ends one station before and after the steep ground.
+    const near = road.closed && type === 'bank' ? raw.slice(Math.max(0, i - 1), i + 2).filter(v => v !== undefined) : [];
+    return near.length ? Math.min(...near) : undefined;
+  }), 5);
+}
 
-/** `mapped` forces a wall, `limit` caps its beam rows (0 leaves a low wall with a drain), `free` keeps places open. */
-export function planSlopes(course, road = LOOP, { mapped = () => false, limit = () => MAX_ROWS, free = () => true } = {}) {
-  const slopes = [];
+/** Metres from the toe of a rock face to where the hill is flatter, or the face as high as it may be. */
+function rockReach({ toe, out, hill, ground }, steepness) {
+  let end = 0;
+  for (let x = 0.4; x < ROCK.reach && hill(x) - ground < ROCK.high - ROCK.proud - ROCK.rough; x += 0.4) {
+    if (steepness(toe.x + out.x * x, toe.z + out.z * x) > ROCK.steep && hill(x) > hill(x - 0.4)) end = x;
+    // Before the steep ground there may lie some metres that are flatter, and within it a ledge.
+    else if (x - end > (end ? 2 : 12)) break;
+  }
+  return end;
+}
+/** Points of a rock face from below its foot to below the turf at its top: { p, e }, where `e` is 0 at the edges that the ground hides. */
+function rockFace(node) {
+  const { toe, out, hill, cover, stand } = node, points = [];
+  const put = (x, up, e = 0) => points.push({ p: new Vector3(toe.x + out.x * x, hill(x) + up, toe.z + out.z * x), e });
+  put(-0.2, -0.3);
+  for (let x = 0, last = 0; x < cover - 0.3;) {
+    const slope = Math.atan2(hill(x + 0.3) - hill(x - 0.3), 0.6), key = v => Math.round(v * 10);
+    const away = stand ? ROCK.proud + ROCK.rough * hash(key(toe.x + out.x * x), key(toe.z + out.z * x), 977) : 0;
+    put(x, stand ? 0 : -SUNK, away);
+    points.at(-1).p.addScaledVector(out, -Math.sin(slope) * away).y += Math.cos(slope) * away;
+    last = x;
+    while (x < cover && Math.hypot(x - last, hill(x) - hill(last)) < ROCK.step) x += 0.1;
+  }
+  put(cover + 0.2, -0.15);
+  return points;
+}
+/** Lifts a run of faces until no ground shows through them; neighbours share their points, so no crack opens. */
+function clearRock(run, top) {
+  for (let round = 0; round < 4; round++) for (let i = 0; i + 1 < run.length; i++) {
+    const a = run[i].points, b = run[i + 1].points, rows = Math.max(a.length, b.length) - 1;
+    for (let row = 0; row < rows; row++) {
+      const corners = [a[Math.min(row, a.length - 1)], b[Math.min(row, b.length - 1)], b[Math.min(row + 1, b.length - 1)], a[Math.min(row + 1, a.length - 1)]];
+      // At the edges the ground is meant to win.
+      if (corners.some(({ e }) => !e)) continue;
+      for (const s of [0.25, 0.5, 0.75]) for (const t of [0.25, 0.5, 0.75]) {
+        const q = corners[0].p.clone().lerp(corners[1].p, s).lerp(corners[3].p.clone().lerp(corners[2].p, s), t), under = top(q.x, q.z) + 0.04 - q.y;
+        if (under > 0) for (const corner of new Set(corners)) corner.p.y += Math.min(under, 0.5);
+      }
+    }
+  }
+}
+
+/**
+ * planSlopes(course, road, { typeAt, free }) -> { side, nodes }[]. `typeAt(side, d)` names the slope, `free` keeps places open.
+ * A node has `toe`, `out` away from the road, `base`, `hill(x)`, `fill`, `rows` of anchors, `face`: 'low' | 'tall' | 'rock' | 'anchored', `cover`: metres behind the toe that the built face reaches, `half`: metres to either side that the node speaks for, `d` and `route`.
+ */
+export function planSlopes(course, road = LOOP, { typeAt = (side, d) => slopeAt(road.start + d, side), free = () => true } = {}) {
+  const slopes = [], open = p => isClear(p, GRID.offset - 0.1) && outsideSideRoads(p.x, p.z) > 1.5 && !course.built(p.x, p.z);
   for (const side of [LEFT, RIGHT]) {
-    const nodes = [], toes = planToes(course, road, side, mapped);
-    let previous;
+    const nodes = [], toes = planToes(course, road, side, typeAt), rock = planRock(course, road, side, typeAt);
+    /** Face and distance of the toe at each 5 m. */
+    const stations = toes.map((toe, i) => {
+      const type = typeAt(side, i * 5);
+      if (rock[i] !== undefined) return { face: 'rock', toe: rock[i], least: type === 'rock' ? 12 : 3 };
+      if (type === 'anchored') return toe === undefined ? undefined : { face: type, toe, least: 12 };
+      return type === 'bank' ? undefined : { face: type === 'tall' ? type : 'low', toe: GRID.offset, least: 12 };
+    });
+    let previous, face;
     for (let d = 0; d < road.length; d += 0.3) {
-      const k = Math.floor(d / 5), from = toes[k], to = road.closed ? toes[(k + 1) % toes.length] : toes[k + 1];
-      if (from === undefined || to === undefined) { previous = undefined; continue; }
-      const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), level = levelOf(road, d, side), start = from + (to - from) * (d / 5 - k) + extraOf(road, d, side);
+      const k = Math.floor(d / 5), from = stations[k], to = road.closed ? stations[(k + 1) % stations.length] : stations[k + 1];
+      if (!from || from.face !== to?.face) { previous = undefined; continue; }
+      if (face !== from.face) { face = from.face; previous = undefined; }
+      const { point, right, tangent } = road.at(d), out = right.multiplyScalar(side), level = levelOf(road, d, side), start = from.toe + (to.toe - from.toe) * (d / 5 - k) + extraOf(road, d, side);
       let offset = start;
       const toe = new Vector3();
       do toe.copy(point).addScaledVector(out, offset); while (!isClear(toe, GRID.offset - 0.08) && (offset += 0.3) < start + 4);
@@ -164,63 +247,80 @@ export function planSlopes(course, road = LOOP, { mapped = () => false, limit = 
         // Inside a tight bend the offset line folds back on itself.
         if (move.dot(tangent) <= 0 || move.length() < GRID.width * 0.98) continue;
       }
-      nodes.push({ d, toe, out, road: level, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
+      nodes.push({ d, route: road.start + d, face, least: from.least, toe, out, road: level, rows: 0, linked: !!previous && plan(toe, previous) < GRID.width * 1.5 });
       previous = toe;
     }
     for (const node of nodes) {
       node.ground = course.top(node.toe.x, node.toe.z);
       node.hill = x => course.top(node.toe.x + node.out.x * x, node.toe.z + node.out.z * x);
     }
-    const window = (i, reach) => nodes.slice(Math.max(0, i - reach), i + reach + 1).filter(other => Math.abs(other.d - nodes[i].d) < 25);
+    const window = (i, reach) => nodes.slice(Math.max(0, i - reach), i + reach + 1).filter(other => other.face === nodes[i].face && Math.abs(other.d - nodes[i].d) < 25);
     nodes.forEach((node, i) => {
+      if (node.face === 'rock') { node.base = node.ground; node.reached = rockReach(node, course.ground.steepness); return; }
       const near = window(i, 3);
       node.base = Math.max(near.reduce((sum, other) => sum + other.ground - other.road, 0) / near.length + node.road, node.ground - 0.35);
       node.base = Math.min(node.base, node.ground + 0.8);
-      node.fitted = fitRows(node.hill, node.base + GRID.toeWall);
-      node.bank = mapped(side, node.d);
-      // Where the hill starts further back, the wall carries an earth bank of its own.
-      if (node.bank) node.fitted = Math.max(node.hill(11), node.hill(16)) > node.road - 0.4 ? 2 : 1;
+      if (node.face === 'anchored') node.fitted = fitRows(node.hill, node.base + GRID.toeWall);
+      if (node.face === 'tall') node.steps = node.base < node.road - TALL.below ? 1 : 2;
     });
     nodes.forEach((node, i) => {
-      const near = window(i, node.bank ? 7 : 2).map(other => other.fitted).sort((a, b) => a - b);
-      const fitted = near[near.length >> 1];
-      node.rows = Math.min(fitted, limit(side, node.d));
+      const at = x => node.toe.clone().addScaledVector(node.out, x), fits = x => open(at(x)) && Number.isFinite(node.hill(x));
+      if (node.face === 'rock') {
+        // The top edge runs even, and ends before a building or another road.
+        const near = window(i, 2).map(other => Math.max(...window(nodes.indexOf(other), 2).map(({ reached }) => reached)));
+        node.cover = near.reduce((a, b) => a + b, 0) / near.length;
+        while (node.cover > node.reached && node.hill(node.cover) - node.ground > ROCK.high - ROCK.proud - ROCK.rough) node.cover -= 0.2;
+        while (node.cover > 1 && !fits(node.cover + 0.5)) node.cover -= 0.4;
+        node.open = node.cover > 1 && free(node.toe.x, node.toe.z) && fits(0);
+        return;
+      }
+      if (node.face === 'anchored') {
+        const near = window(i, 2).map(other => other.fitted).sort((a, b) => a - b);
+        node.rows = near[near.length >> 1];
+      }
       node.fill = fillFor(node, node.rows);
-      node.open = fitted > 0 && free(node.toe.x, node.toe.z) && Math.abs(node.ground - node.road) < 5 && [0, node.fill[0][0], node.fill.at(-1)[0]].every(x => {
-        const p = node.toe.clone().addScaledVector(node.out, x);
-        return isClear(p, GRID.offset - 0.1) && !course.built(p.x, p.z) && Number.isFinite(node.hill(x));
-      });
+      node.open = (node.face !== 'anchored' || node.rows > 0) && free(node.toe.x, node.toe.z) && Math.abs(node.ground - node.road) < 5 && [0, node.fill[0][0], node.fill.at(-1)[0]].every(fits);
     });
     let run = [];
     const finish = () => {
-      if (run.length >= 12 && (run[0].bank || Math.max(...run.map(n => n.fitted)) >= 3)) {
-        // Step down one row at a time, so no wall ends as a cliff.
-        run.forEach((node, i) => { node.rows = Math.min(node.rows, (run[i - 1]?.rows ?? 0) + 1); });
-        for (let i = run.length - 1; i >= 0; i--) run[i].rows = Math.min(run[i].rows, (run[i + 1]?.rows ?? 0) + 1);
-        for (let i = 0, from = 0; i <= run.length; i++) if (!run[i]?.rows) {
-          if (i - from <= MIN_BAYS) for (const node of run.slice(from, i)) node.rows = 0;
-          from = i + 1;
+      const last = run.length - 1;
+      if (run.length && run.length >= run[0].least && (run[0].face !== 'anchored' || Math.max(...run.map(n => n.fitted)) >= 3)) {
+        if (run[0].face === 'rock') {
+          // Only the last node on either side lies in the ground: rock has no height of its own that would need a longer way down.
+          run.forEach((node, i) => { node.stand = i && i < last ? 1 : 0; node.points = rockFace(node); node.fill = [[node.cover, node.hill(node.cover)], [node.cover + 0.5, node.hill(node.cover + 0.5) - 0.05]]; });
+          clearRock(run, course.top);
+        } else {
+          // Step down one row at a time, so no face ends as a cliff.
+          run.forEach((node, i) => { node.rows = Math.min(node.rows, (run[i - 1]?.rows ?? 0) + 1); });
+          for (let i = last; i >= 0; i--) run[i].rows = Math.min(run[i].rows, (run[i + 1]?.rows ?? 0) + 1);
+          // Behind a wall the turf ends in an even line instead of following every bump of the hill.
+          const reaches = run.map(node => { const fill = fillFor(node, 0); return fill.at(-1)[0] - fill[0][0]; });
+          run.forEach((node, i) => { const near = reaches.slice(Math.max(0, i - 4), i + 5); node.reach = near.reduce((a, b) => a + b, 0) / near.length; });
+          run.forEach((node, i) => {
+            const t = Math.min(1, Math.min(i, last - i) / Math.min(TAPER, last / 2));
+            node.stand = t * t * (3 - 2 * t);
+            node.cover = node.face === 'tall' ? 2.5 : node.rows * GRID.run + 0.2;
+            node.fill = fillFor(node, node.rows).map(([x, y]) => [x, settle(node, x, y)]);
+          });
         }
-        // Behind a low wall the turf ends in an even line instead of following every bump of the hill.
-        const reaches = run.map(node => fillFor(node, 0).at(-1)[0] - 0.2);
-        run.forEach((node, i) => { const near = reaches.slice(Math.max(0, i - 4), i + 5); node.reach = near.reduce((a, b) => a + b, 0) / near.length; });
-        run.forEach((node, i) => {
-          const t = Math.min(1, Math.min(i, run.length - 1 - i) / Math.min(TAPER, (run.length - 1) / 2));
-          node.stand = t * t * (3 - 2 * t);
-          node.fill = fillFor(node, node.rows).map(([x, y]) => [x, settle(node, x, y)]);
-        });
+        // Round the outside of a bend the lines spread out behind the toe.
+        const top = node => node.toe.clone().addScaledVector(node.out, node.cover);
+        run.forEach((node, i) => { node.half = Math.max(GRID.width * 0.75, ...[run[i - 1], run[i + 1]].filter(Boolean).map(other => plan(top(node), top(other)) / 2 + 0.05)); });
         slopes.push({ side, nodes: run });
       }
       run = [];
     };
     for (const node of nodes) {
-      if (!node.open || (run.length && !node.linked)) finish();
+      if (!node.open || run.length && (!node.linked || node.face !== run[0].face || node.steps !== run[0].steps)) finish();
       if (node.open) run.push(node);
     }
     finish();
   }
   return slopes;
 }
+/** Where stones may fall on a road: its rows of rock and of anchored faces, in its own metres. The warnings count them as three rows high. */
+export const fallZones = road => SLOPES.filter(({ type, from }) => (type === 'rock' || type === 'anchored') && from >= road.start && from < road.start + road.length)
+  .map(({ side, from, to }) => ({ side, from: from - road.start, to: to - road.start, rows: 3 }));
 
 export function planBends(road = LOOP) {
   const STEP = 5, count = Math.floor(road.length / STEP), bends = [];
@@ -341,7 +441,7 @@ export function putBendSigns(put, bends, from) {
   return hairpins;
 }
 
-function planSigns(course, slopes, taken, lamps) {
+function planSigns(course, slopes, zones, taken, lamps) {
   const lap = Array.from({ length: Math.ceil(ROAD_LENGTH / 10) }, (_, i) => at(i * 10).point);
   const nearest = p => lap.reduce((best, q, i) => plan(p, q) < plan(p, lap[best]) ? i : best, 0) * 10;
   const heightAt = d => lap[Math.floor(((d + ROAD_LENGTH) % ROAD_LENGTH) / 10) % lap.length].y;
@@ -389,7 +489,7 @@ function planSigns(course, slopes, taken, lamps) {
   spaced(900, d => grade(d) < -0.115, d => put({ name: 'descent', d: d - 30, panels: [DIAMOND('descent'), PLATE('lowGear')] }));
   const turning = d => bends.reduce((sum, b) => sum + (b.start > d && b.start < d + 260 ? b.angle : 0), 0);
   spaced(1500, d => grade(d) < -0.05 && turning(d) > 150, d => put({ name: 'slippery', d: d - 40, panels: [DIAMOND('slippery'), PLATE('slipperyRoad')], range: 60 }));
-  const cuts = slopes.filter(s => Math.max(...s.nodes.map(n => n.bank ? 0 : n.rows)) >= 3).map(s => s.nodes[0].d);
+  const cuts = zones.map(zone => zone.from);
   spaced(600, d => cuts.some(cut => cut - d > 40 && cut - d <= 50), d => put({ name: 'rocks', d, panels: [DIAMOND('rocks')], range: 60 }));
   const heights = lap.map(p => p.y), low = Math.min(...heights), mist = low + 0.74 * (Math.max(...heights) - low);
   let first = true;
@@ -504,16 +604,16 @@ export function planKilometrePosts(course, road, start, from, to, side = RIGHT) 
   });
 }
 
-/** planRoadside() -> { course, slopes, signs, guides, lamps, chevrons, railPosts, kilometrePosts }: where everything stands. */
+/** planRoadside() -> { course, slopes, zones, signs, guides, lamps, chevrons, railPosts, kilometrePosts }: where everything stands. */
 export async function planRoadside(ground) {
-  const course = await readCourse(ground), slopes = planSlopes(course, LOOP, { mapped: isMapped });
+  const course = await readCourse(ground), slopes = planSlopes(course), zones = fallZones(LOOP);
   const lamps = planLamps(LOOP, 20, 20 + Math.floor(ROAD_LENGTH / 55) * 55), chevrons = planChevrons(course);
   const kilometrePosts = planKilometrePosts(course, LOOP, CLIMB_LENGTH, Math.ceil(CLIMB_LENGTH / 1000), KILOMETRES);
   const taken = [...lamps.map(({ p }) => ({ p, r: 2 })), ...chevrons.map(({ p }) => ({ p, r: 3 })), ...kilometrePosts.map(({ p }) => ({ p, r: 3 }))];
   const sideLamps = planSideLamps(course);
   taken.push(...sideLamps.map(({ p }) => ({ p, r: 2 })));
-  const planned = planSigns(course, slopes, taken, lamps);
-  return { course, slopes, chevrons, kilometrePosts, railPosts: planRailPosts('loop'), ...planned, lamps: [...planned.lamps, ...sideLamps] };
+  const planned = planSigns(course, slopes, zones, taken, lamps);
+  return { course, slopes, zones, chevrons, kilometrePosts, railPosts: planRailPosts('loop'), ...planned, lamps: [...planned.lamps, ...sideLamps] };
 }
 
 /** Collects flat-shaded quads. Corners run anticlockwise from bottom left as seen from the front. */
@@ -653,40 +753,44 @@ function buildKilometrePosts(mesh, posts) {
   }
 }
 
-/** `rock` is a face of grey sprayed concrete with anchors, as beside the toll, instead of grass between the beams. */
-function buildSlope(mesh, { side, nodes, rock = false }, seed) {
+/** Everything of a slope that is built: drain and wall with what the face asks for above them, or rock. */
+function buildSlope(mesh, { side, nodes }, seed) {
   // Read from the road, the wall runs left to right: forwards on the left side, backwards on the right.
-  const line = side === LEFT ? nodes : nodes.toReversed();
+  const line = side === LEFT ? nodes : nodes.toReversed(), { face } = nodes[0];
   const at3 = (node, x, y) => new Vector3(node.toe.x + node.out.x * x, y, node.toe.z + node.out.z * x);
-  const foot = node => settle(node, 0, node.base + GRID.toeWall);
-  const grid = (node, row) => at3(node, row * GRID.run, settle(node, row * GRID.run, node.base + GRID.toeWall + row * GRID.rise));
-  /** Behind the beams of a bay: up the slope of a neighbour with one more row, then along the turf. */
-  const behind = (node, rows) => {
-    const up = [], [x, y] = [rows * GRID.run + 0.2, node.base + GRID.toeWall + rows * GRID.rise];
-    if (node.rows === rows) return node.fill.map(([x, y]) => at3(node, x, y));
-    up.push(at3(node, x, settle(node, x, y + 0.2 * GRID.rise / GRID.run)));
-    for (let row = rows + 1; row <= node.rows; row++) up.push(grid(node, row));
-    return [...up, ...node.fill.map(([x, y]) => at3(node, x, y))];
-  };
+  /** Part of a tile, from 0 to 1 across and down it, on any number of corners. */
+  const patch = (points, tile, parts, color) => { const { u0, v0, u1, v1 } = mesh.uv[tile]; mesh.face(points, parts.map(([s, t]) => [u0 + (u1 - u0) * s, v0 + (v1 - v0) * t]), color); };
   /** Turf between two profiles of any number of points. */
   function turf(a, b) {
     const reach = line => line.map(p => plan(p, line[0]) / plan(line.at(-1), line[0])), [s, t] = [reach(a), reach(b)];
     for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) {
       const left = k + 1 === b.length || i + 1 < a.length && s[i + 1] <= t[k + 1], points = left ? [a[i], b[k], a[i + 1]] : [a[i], b[k], b[k + 1]];
       const [c, d, e] = points, from = Math.min(plan(c, a[0]), plan(d, b[0])), v = (p, line) => 1 - Math.max(0, Math.min(1, (plan(p, line[0]) - from) / 3.2));
-      const { u0, v0, u1, v1 } = mesh.uv.turf, uv = (u, h) => [u0 + (u1 - u0) * u, v0 + (v1 - v0) * h];
       // Inside a tight bend the profiles cross; what turns over there lies under its neighbours.
-      if (d.clone().sub(c).cross(e.clone().sub(c)).normalize().y > 0.2) mesh.face(points, [uv(0, v(c, a)), uv(1, v(d, b)), left ? uv(0, v(e, a)) : uv(1, v(e, b))], [0.8, 0.48, 0.66]);
+      if (d.clone().sub(c).cross(e.clone().sub(c)).normalize().y > 0.2) patch(points, 'turf', [[0, v(c, a)], [1, v(d, b)], left ? [0, v(e, a)] : [1, v(e, b)]], [0.8, 0.48, 0.66]);
       if (left) i++; else k++;
     }
   }
+  if (face === 'rock') { buildRock(line, patch); return; }
+  const walled = face === 'tall', crest = node => at3(node, ...node.fill[0]), foot = node => settle(node, 0, node.base + GRID.toeWall);
+  const level = (node, row) => at3(node, row * GRID.run, settle(node, row * GRID.run, node.base + GRID.toeWall + row * GRID.rise));
+  /** A wall of rubble from `x` behind the toe: front, top and, where it stands free, back. The stones keep their size and follow the top. */
+  function rubble(a, b, i, x, rise, free) {
+    const HIGH = 1.2, top = (node, back, down = 0) => { const p = at3(node, back, settle(node, back, node.base + rise)); p.y -= down; return p; }, tone = 0.9 + 0.1 * hash(i >> 2, seed, 983), color = [tone, tone, tone * 0.97];
+    for (const down of [0, HIGH]) {
+      mesh.quad([top(a, x, down + HIGH), top(b, x, down + HIGH), top(b, x, down), top(a, x, down)], 'rubble', color);
+      if (free) mesh.quad([top(b, x + TALL.thick, down + HIGH), top(a, x + TALL.thick, down + HIGH), top(a, x + TALL.thick, down), top(b, x + TALL.thick, down)], 'rubble', color);
+    }
+    mesh.quad([top(a, x), top(b, x), top(b, x + TALL.thick), top(a, x + TALL.thick)], 'rubble', color, [0, 0, 1, TALL.thick / HIGH]);
+  }
   for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i], b = line[i + 1], rows = Math.min(a.rows, b.rows);
-    const low = Math.min(a.ground, b.ground, course3(a), course3(b)) - 0.6;
-    const wall = [at3(a, -0.12, low), at3(b, -0.12, low), at3(b, -0.12, foot(b)), at3(a, -0.12, foot(a))];
-    const tile = `wall${(seed + (i >> 1)) % 2}`, half = i % 2 / 2;
-    mesh.quad(wall, tile, WHITE, [half, 0, half + 0.5, 1]);
-    mesh.quad([wall[3], wall[2], at3(b, 0.05, foot(b)), at3(a, 0.05, foot(a))], 'beam', [0.95, 0.96, 0.92]);
+    const a = line[i], b = line[i + 1];
+    const low = Math.min(a.ground, b.ground, a.hill(-0.12), b.hill(-0.12)) - 0.6, half = i % 2 / 2;
+    if (!walled) {
+      const wall = [at3(a, -0.12, low), at3(b, -0.12, low), at3(b, -0.12, foot(b)), at3(a, -0.12, foot(a))];
+      mesh.quad(wall, `wall${(seed + (i >> 1)) % 2}`, WHITE, [half, 0, half + 0.5, 1]);
+      mesh.quad([wall[3], wall[2], at3(b, 0.05, foot(b)), at3(a, 0.05, foot(a))], 'beam', [0.95, 0.96, 0.92]);
+    }
 
     const drain = x => [at3(a, x, settle(a, x, a.hill(x) + 0.03)), at3(b, x, settle(b, x, b.hill(x) + 0.03))], lift = (points, y) => points.map((p, k) => p.clone().setY(p.y + y * (y > 0 ? (k ? b : a).stand : 1)));
     const [outer, inner, bed] = [drain(-0.78), drain(-0.64), drain(-0.12)], rim = [lift(outer, 0.17), lift(inner, 0.17)];
@@ -695,32 +799,58 @@ function buildSlope(mesh, { side, nodes, rock = false }, seed) {
     mesh.quad([inner[1], inner[0], rim[1][0], rim[1][1]], 'beam', [0.45, 0.47, 0.42]);
     mesh.quad([inner[0], inner[1], bed[1], bed[0]], 'drain');
 
-    for (let row = 0; row < rows; row++) {
-      const p = [grid(a, row), grid(b, row), grid(b, row + 1), grid(a, row + 1)];
-      const normal = p[1].clone().sub(p[0]).cross(p[3].clone().sub(p[0])).normalize();
-      const on = (s, t, depth = 0) => p[0].clone().multiplyScalar((1 - s) * (1 - t)).addScaledVector(p[1], s * (1 - t)).addScaledVector(p[2], s * t).addScaledVector(p[3], (1 - s) * t).addScaledVector(normal, depth);
-      const s0 = 0.075, s1 = 0.925, t0 = 0.09, t1 = 0.91, sunk = -0.2;
-      const pick = (i * 7 + row * 3 + seed * 5 + (i * row) % 3) % 4, mirrored = (i + row) % 3 === 0, tone = 0.86 + ((i * 5 + row * 11 + seed) % 7) * 0.023;
-      const panel = [on(s0, t0, sunk), on(s1, t0, sunk), on(s1, t1, sunk), on(s0, t1, sunk)], part = mirrored ? [1, 0, 0, 1] : [0, 0, 1, 1];
-      if (rock) {
-        mesh.quad(panel, 'concrete', [tone * 0.66, tone * 0.63, tone * 0.57], part);
-        mesh.quad([[0.45, 0.45], [0.55, 0.45], [0.55, 0.55], [0.45, 0.55]].map(([s, t]) => on(s, t, sunk + 0.05)), 'white', [0.16, 0.16, 0.15]);
-      } else mesh.quad(panel, `cell${pick}`, [tone, tone, tone], part);
-      mesh.quad([on(s0, t1, sunk), on(s1, t1, sunk), on(s1, t1), on(s0, t1)], 'beam', [0.42, 0.43, 0.4]);
-      mesh.quad([on(s0, t0), on(s1, t0), on(s1, t0, sunk), on(s0, t0, sunk)], 'beam', [0.85, 0.9, 0.78]);
-      mesh.quad([on(s0, t0), on(s0, t0, sunk), on(s0, t1, sunk), on(s0, t1)], 'beamDown', [0.6, 0.61, 0.57]);
-      mesh.quad([on(s1, t0, sunk), on(s1, t0), on(s1, t1), on(s1, t1, sunk)], 'beamDown', [0.6, 0.61, 0.57]);
-      mesh.quad([on(0, 0), on(1, 0), on(1, t0), on(0, t0)], 'beam', WHITE, [0, 0, 1, 0.5]);
-      mesh.quad([on(0, t1), on(1, t1), on(1, 1), on(0, 1)], 'beam', WHITE, [0, 0.5, 1, 1]);
-      mesh.quad([on(0, t0), on(s0, t0), on(s0, t1), on(0, t1)], 'beamDown', WHITE, [0, 0, 0.5, 1]);
-      mesh.quad([on(s1, t0), on(1, t0), on(1, t1), on(s1, t1)], 'beamDown', WHITE, [0.5, 0, 1, 1]);
-    }
-    const back = [behind(a, rows), behind(b, rows)];
-    mesh.quad([grid(a, rows), grid(b, rows), back[1][0], back[0][0]], 'beam');
-    turf(...back);
+    if (walled) {
+      const second = TALL.thick + TALL.step - 0.12, free = a.steps === 1;
+      rubble(a, b, i, -0.12, TALL.rise, free);
+      if (!free) {
+        const step = node => [second - TALL.step, second + 0.02].map((x, k) => at3(node, x, settle(node, x, node.base + TALL.rise + 0.08 * k)));
+        turf(step(a), step(b));
+        rubble(a, b, i + 2, second, TALL.rise * 2);
+      }
+    } else if (a.rows || b.rows) {
+      // Two bays and two rows show the tile once, the next two its mirror image: so its stains run on without a seam. The tone belongs to the place.
+      const tone = node => row => { const v = 0.62 + 0.16 * hash(Math.round(node.toe.x * 10), Math.round(node.toe.z * 10) + row, 981); return [v, v * 0.97, v * 0.9]; };
+      const fold = n => { const t = n % 4 / 2; return t > 1 ? 2 - t : t; }, [s0, s1] = [fold(i), fold(i + 1)], [left, right] = [tone(a), tone(b)], rows = Math.min(a.rows, b.rows);
+      for (let row = 0; row < rows; row++) {
+        const p = [level(a, row), level(b, row), level(b, row + 1), level(a, row + 1)], [t0, t1] = [1 - fold(row), 1 - fold(row + 1)];
+        patch(p, 'concrete', [[s0, t0], [s1, t0], [s1, t1], [s0, t1]], [left(row), right(row), right(row + 1), left(row + 1)]);
+        if (Math.min(a.stand, b.stand) < 0.6) continue;
+        const z = p[1].clone().sub(p[0]).cross(p[3].clone().sub(p[0])).normalize(), x = p[1].clone().sub(p[0]).normalize(), y = z.clone().cross(x), middle = p[0].clone().lerp(p[2], 0.5);
+        const on = (u, v, out) => middle.clone().addScaledVector(x, u * 0.15).addScaledVector(y, v * 0.15).addScaledVector(z, out), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        mesh.quad(corners.map(([u, v]) => on(u, v, 0.06)), 'concrete', [0.9, 0.9, 0.86], [0.1, 0.5, 0.35, 0.75]);
+        corners.forEach(([u, v], k) => { const [m, n] = corners[(k + 1) % 4]; mesh.quad([on(u, v, -0.03), on(m, n, -0.03), on(m, n, 0.06), on(u, v, 0.06)], 'concrete', k === 0 ? [0.3, 0.3, 0.28] : [0.62, 0.62, 0.58], [0.1, 0.5, 0.35, 0.6]); });
+      }
+      // Where one side is a row higher, the edge climbs to it.
+      if (a.rows !== b.rows) {
+        const [t0, t1] = [1 - fold(rows), 1 - fold(rows + 1)], up = a.rows > b.rows;
+        patch([level(a, rows), level(b, rows), level(up ? a : b, rows + 1)], 'concrete', [[s0, t0], [s1, t0], [up ? s0 : s1, t1]], [left(rows), right(rows), (up ? left : right)(rows + 1)]);
+      }
+      mesh.quad([level(a, a.rows), level(b, b.rows), crest(b), crest(a)], 'beam');
+    } else mesh.quad([at3(a, 0, foot(a)), at3(b, 0, foot(b)), crest(b), crest(a)], 'beam');
+    turf(...[a, b].map(node => node.fill.map(([x, y]) => at3(node, x, y))));
   }
 }
-const course3 = node => node.hill(-0.12);
+/** Facets between the points of neighbouring nodes. Two bays and three steps show the tile once. */
+function buildRock(line, patch) {
+  const shade = ({ p, e }, top) => {
+    const v = 0.7 + 0.3 * hash(Math.round(p.x * 10), Math.round(p.z * 10), 985);
+    // Moss where the turf begins.
+    return top || !e ? [v * 0.72, v * 0.8, v * 0.55] : [v, v * 0.98, v * 0.94];
+  };
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i].points, b = line[i + 1].points, out = line[i].out, turned = hash(i >> 1, Math.round(line[0].toe.x), 987) > 0.5;
+    for (let row = 0; row < Math.max(a.length, b.length) - 1; row++) {
+      const corner = (points, k, s) => { const n = Math.min(k, points.length - 1); return { ...points[n], uv: [turned ? 1 - s : s, 1 - (row % 3 + (k - row)) / 3], color: shade(points[n], n === points.length - 1) }; };
+      const half = i % 2 / 2, q = [corner(a, row, half), corner(b, row, half + 0.5), corner(b, row + 1, half + 0.5), corner(a, row + 1, half)];
+      const halves = hash(i, row, 989) > 0.5 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]];
+      for (const three of halves) {
+        const corners = three.map(k => q[k]), normal = corners[1].p.clone().sub(corners[0].p).cross(corners[2].p.clone().sub(corners[0].p));
+        // One side may have fewer steps; and inside a tight bend the lines cross, where what turns over lies under its neighbours.
+        if (normal.length() > 1e-3 && normal.y - normal.dot(out) > 0) patch(corners.map(c => c.p), 'rock', corners.map(c => c.uv), corners.map(c => c.color));
+      }
+    }
+  }
+}
 
 /** Meshes of a planned road; `uv` comes from an atlas that holds its guide signs and kilometre posts. */
 export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts, kilometrePosts }, uv) {

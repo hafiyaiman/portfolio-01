@@ -95,7 +95,7 @@ export function kilometrePostSvg(post) {
 }
 
 // Surface tiles painted with seeded value noise.
-function hash(x, y, seed) {
+export function hash(x, y, seed) {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1274126177);
   h = Math.imul(h ^ (h >>> 13), 1103515245);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -105,12 +105,18 @@ function noise(x, y, seed) {
   const top = hash(ix, iy, seed) * (1 - u) + hash(ix + 1, iy, seed) * u, low = hash(ix, iy + 1, seed) * (1 - u) + hash(ix + 1, iy + 1, seed) * u;
   return top * (1 - v) + low * v;
 }
+/** Noise in squares of `size` pixels that repeats after `nx` by `ny` of them, for tiles that are laid side by side. */
+function repeating(x, y, size, nx, ny, seed) {
+  const u = x / size, v = y / size, ix = Math.floor(u), iy = Math.floor(v), s = t => t * t * (3 - 2 * t), a = s(u - ix), b = s(v - iy);
+  const at = (i, j) => hash((i % nx + nx) % nx, (j % ny + ny) % ny, seed);
+  return (at(ix, iy) * (1 - a) + at(ix + 1, iy) * a) * (1 - b) + (at(ix, iy + 1) * (1 - a) + at(ix + 1, iy + 1) * a) * b;
+}
 const fbm = (x, y, seed) => noise(x, y, seed) * 0.5 + noise(x * 2.1, y * 2.1, seed + 1) * 0.28 + noise(x * 4.3, y * 4.3, seed + 2) * 0.22;
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, t)));
 const step = (from, to, x) => { const t = Math.max(0, Math.min(1, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
 const CLEAN = rgb('#b3b3a6'), STAIN = rgb('#6d7264'), ALGAE = rgb('#3c4433'), MOSS = rgb('#5f7434');
-const LEAF = [rgb('#1c4022'), rgb('#35682c'), rgb('#7ba03c'), rgb('#a8a24a')], LATERITE = rgb('#7d5238'), SOIL = rgb('#6a4a31');
+const LEAF = [rgb('#1c4022'), rgb('#35682c'), rgb('#7ba03c'), rgb('#a8a24a')], SOIL = rgb('#6a4a31');
 
 function paint(w, h, color) {
   const data = Buffer.alloc(w * h * 3);
@@ -130,13 +136,6 @@ function grass(x, y, seed, light = 0) {
   const c = tone < 0.4 ? mix(LEAF[0], LEAF[1], tone / 0.4) : tone < 0.8 ? mix(LEAF[1], LEAF[2], (tone - 0.4) / 0.4) : mix(LEAF[2], LEAF[3], (tone - 0.8) / 0.3);
   return c.map(v => v + grain(x, y, seed) * 0.6);
 }
-/** One opening of a grid-beam slope: turf, moss and patches of bare red soil under the shade of the beam above. */
-const cell = (seed, bare) => paint(248, 248, (x, y) => {
-  const soil = mix(LATERITE, SOIL, fbm(x / 30, y / 18, seed + 20)).map(v => v * (0.72 + 0.4 * noise(x / 5, y / 7, seed + 21)));
-  const cover = step(bare - 0.1, bare + 0.1, fbm(x / 44, y / 38, seed + 9) + (y / 248) * 0.12);
-  const edge = Math.min(x, 247 - x, 247 - y), shade = 0.5 + 0.5 * step(0, 46, y + noise(x / 12, 0, seed) * 12);
-  return mix(soil, grass(x, y, seed), cover).map(v => v * shade * (0.72 + 0.28 * step(0, 22, edge)));
-});
 const wall = seed => paint(496, 200, (x, y) => {
   let c = concrete(x, y, seed, 200);
   if (x % 248 < 3 || Math.abs(y - 100) < 1.5) c = c.map(v => v * 0.66);
@@ -149,8 +148,58 @@ const wall = seed => paint(496, 200, (x, y) => {
   return c;
 });
 
+/** A clipped shrub seen from close by: small pointed leaves, darker ones below lighter ones. They run on over the edges. */
+function drawLeaves(size) {
+  const COUNT = 1100, SHADES = ['#1c3514', '#28491a', '#345c20', '#437027', '#578430', '#6f9a3a'], leaves = [];
+  for (let i = 0; i < COUNT; i++) {
+    const x = hash(i, 1, 701) * size, y = hash(i, 2, 701) * size, long = 7 + hash(i, 3, 701) * 5, wide = long * 0.42, turn = hash(i, 4, 701) * 360, shade = SHADES[Math.min(5, Math.floor(i / COUNT * 5 + hash(i, 5, 701) * 1.6))];
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) if (Math.abs(x + dx - size / 2) < size / 2 + 14 && Math.abs(y + dy - size / 2) < size / 2 + 14)
+      leaves.push(`<g transform="translate(${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}) rotate(${turn.toFixed(0)})"><path d="M${-long} 0 Q0 ${-wide * 1.7} ${long} 0 Q0 ${wide * 1.7} ${-long} 0 Z" fill="${shade}"/><path d="M${-long * 0.8} 0 H${long * 0.8}" stroke="#c5d88a" stroke-opacity="0.22" stroke-width="1"/></g>`);
+  }
+  return svg(size, size, `<rect width="${size}" height="${size}" fill="#101f0c"/>${leaves.join('')}`);
+}
+const LEAVES = [248, 248, () => sharp(drawLeaves(248)).png().toBuffer()];
+/** Where a place lies among points strewn over `nx` by `ny` fields: distance to the nearest and to the second nearest, the way from the nearest, and a seed of its own. The pattern repeats. */
+function stones(x, y, wide, high, nx, ny, seed, squash = 1) {
+  let first = Infinity, second = Infinity, nearest;
+  for (let i = Math.floor(x / wide) - 1; i <= x / wide + 1; i++) for (let j = Math.floor(y / high) - 1; j <= y / high + 1; j++) {
+    const column = (i + nx) % nx, row = (j + ny) % ny, dx = (x - (i + 0.2 + 0.6 * hash(column, row, seed)) * wide) * squash, dy = y - (j + 0.2 + 0.6 * hash(column, row, seed + 1)) * high, away = Math.hypot(dx, dy);
+    if (away < first) { second = first; first = away; nearest = { column, row, dx, dy }; } else second = Math.min(second, away);
+  }
+  return { first, second, ...nearest, own: hash(nearest.column, nearest.row, seed + 2) };
+}
+// Rubble laid in mortar: each stone is the area nearest to its middle.
+const RUBBLE = [248, 120, () => paint(248, 120, (x, y) => {
+  const { first, second, own } = stones(x, y, 31, 24, 8, 5, 611, 0.8);
+  const face = mix([92, 88, 80], [150, 143, 130], own).map(v => v * (0.82 + 0.3 * repeating(x, y, 8, 31, 15, 614)));
+  return mix([44, 43, 39], face, step(1.2, 4, second - first)).map(v => v + grain(x, y, 615));
+})];
+/** A cut in weathered granite: broken blocks, each leaning its own way, in light from above; grey to rust-brown, with cracks, and moss on what faces up. */
+const ROCK = [248, 248, () => {
+  const SIZE = 248, wrap = v => (v % SIZE + SIZE) % SIZE, soft = (x, y, n, seed) => repeating(x, y, SIZE / n, n, n, seed);
+  const height = new Float32Array(SIZE * SIZE), split = new Float32Array(SIZE * SIZE);
+  /** One layer of blocks: how far its faces stand out, and how close the nearest crack is. */
+  const blocks = (x, y, nx, ny, seed, lean) => {
+    const { dx, dy, first, second, column, row, own } = stones(x, y, SIZE / nx, SIZE / ny, nx, ny, seed, 1.5);
+    return [(own - 0.5) * 9 * lean + (hash(column, row, seed + 3) - 0.5) * dx * lean + (hash(column, row, seed + 4) - 0.35) * dy * lean, second - first];
+  };
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const u = wrap(x + (soft(x, y, 10, 701) - 0.5) * 16 + (soft(x, y, 40, 702) - 0.5) * 3), v = wrap(y + (soft(x, y, 10, 703) - 0.5) * 16 + (soft(x, y, 40, 704) - 0.5) * 3);
+    const [big, crack] = blocks(u, v, 5, 4, 711, 1), [mid] = blocks(u, v, 11, 9, 721, 0.8), [small] = blocks(u, v, 24, 20, 731, 0.6);
+    height[y * SIZE + x] = big + mid + small + soft(x, y, 31, 741) * 3.4 + soft(x, y, 62, 742) * 1.7 + soft(x, y, 124, 743) * 0.9;
+    split[y * SIZE + x] = crack;
+  }
+  return paint(SIZE, SIZE, (x, y) => {
+    const at = (i, j) => height[wrap(y + j) * SIZE + wrap(x + i)], lean = v => Math.max(-0.75, Math.min(0.75, v / 2)), across = lean(at(1, 0) - at(-1, 0)), down = lean(at(0, 1) - at(0, -1));
+    const light = (0.62 + 0.62 * down - 0.3 * across) / Math.hypot(1, across, down), rust = step(0.42, 0.74, soft(x, y, 4, 751) * 0.62 + soft(x, y, 16, 752) * 0.38);
+    const crack = step(0, 3, split[y * SIZE + x] + soft(x, y, 12, 753) * 3.4), face = mix(mix([158, 153, 143], [150, 112, 78], rust * 0.7), [92, 88, 80], 0.55 * step(0.5, 0.8, soft(x, y, 9, 754)));
+    const moss = step(0.55, 0.74, soft(x, y, 7, 755) * 0.6 + soft(x, y, 31, 756) * 0.4 + 0.12 * Math.min(1, down)) * 0.55;
+    return mix(face, [92, 102, 62], moss).map(v => v * Math.max(0.25, Math.min(1.25, 0.34 + light)) * (0.6 + 0.4 * crack) + grain(x, y, 761));
+  });
+}];
+
 const SURFACES = {
-  cell0: [248, 248, () => cell(11, 0.3)], cell1: [248, 248, () => cell(47, 0.38)], cell2: [248, 248, () => cell(83, 0.24)], cell3: [248, 248, () => cell(131, 0.45)],
+  leaves: LEAVES, rubble: RUBBLE, rock: ROCK,
   wall0: [496, 200, () => wall(5)], wall1: [496, 200, () => wall(29)],
   beam: [248, 56, () => paint(248, 56, (x, y) => mix(concrete(x, y * 2, 61, 112), MOSS, step(0.5, 0.95, fbm(x / 19, y / 14, 77)) * 0.75))],
   beamDown: [56, 248, () => paint(56, 248, (x, y) => mix(concrete(x, y, 68, 248), MOSS, step(0.5, 0.95, fbm(x / 16, y / 21, 79)) * 0.7))],
@@ -196,17 +245,6 @@ const CLIMB_PANELS = {
   townGohtong: town('SELAMAT DATANG KE', 'GOHTONG JAYA', 56),
 };
 
-/** A clipped shrub seen from close by: small pointed leaves, darker ones below lighter ones. They run on over the edges. */
-function drawLeaves(size) {
-  const COUNT = 1100, SHADES = ['#1c3514', '#28491a', '#345c20', '#437027', '#578430', '#6f9a3a'], leaves = [];
-  for (let i = 0; i < COUNT; i++) {
-    const x = hash(i, 1, 701) * size, y = hash(i, 2, 701) * size, long = 7 + hash(i, 3, 701) * 5, wide = long * 0.42, turn = hash(i, 4, 701) * 360, shade = SHADES[Math.min(5, Math.floor(i / COUNT * 5 + hash(i, 5, 701) * 1.6))];
-    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) if (Math.abs(x + dx - size / 2) < size / 2 + 14 && Math.abs(y + dy - size / 2) < size / 2 + 14)
-      leaves.push(`<g transform="translate(${(x + dx).toFixed(1)} ${(y + dy).toFixed(1)}) rotate(${turn.toFixed(0)})"><path d="M${-long} 0 Q0 ${-wide * 1.7} ${long} 0 Q0 ${wide * 1.7} ${-long} 0 Z" fill="${shade}"/><path d="M${-long * 0.8} 0 H${long * 0.8}" stroke="#c5d88a" stroke-opacity="0.22" stroke-width="1"/></g>`);
-  }
-  return svg(size, size, `<rect width="${size}" height="${size}" fill="#101f0c"/>${leaves.join('')}`);
-}
-
 const plate = (w, h, color, body) => svg(w, h, `<rect width="${w}" height="${h}" fill="${color}"/>${body}`);
 const zigzag = (w, h, step, dark, light) => plate(w, h, light, Array.from({ length: Math.ceil(h / step) + 2 }, (_, i) => `<path d="M0 ${i * step * 2 - step} L${w / 2} ${i * step * 2 - step * 2.2} L${w} ${i * step * 2 - step} V${i * step * 2} L${w / 2} ${i * step * 2 - step * 1.2} L0 ${i * step * 2} Z" fill="${dark}"/>`).join(''));
 const saloon = (x, y, scale, color) => `<g transform="translate(${x} ${y}) scale(${scale})"><path d="M-42 10 V-5 L-26 -9 L-12 -24 H16 L30 -9 L42 -5 V10 Z" fill="${color}"/><circle cx="-23" cy="11" r="9" fill="${color}"/><circle cx="23" cy="11" r="9" fill="${color}"/></g>`;
@@ -235,17 +273,7 @@ const TOLL_PANELS = {
   suhuName: [800, 252, () => plate(800, 252, '#8f9694', `${[200, 400, 600].map(x => `<rect x="${x - 2}" width="3" height="252" fill="#4d5352"/>`).join('')}${
     [['Selamat Datang ke', 84, 58], ['Genting Highlands', 180, 82]].map(([line, y, size]) => [['#4a504e', 4], ['#f6f6f1', 0]].map(([fill, off]) =>
       `<text x="${400 + off}" y="${y + off}" font-size="${size}" fill="${fill}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="bold">${line}</text>`).join('')).join('')}`)],
-  leaves: [248, 248, () => sharp(drawLeaves(248)).png().toBuffer()],
-  // Rubble laid in mortar: each stone is the area nearest to its middle.
-  rubble: [248, 120, () => paint(248, 120, (x, y) => {
-    let first = Infinity, second = Infinity, stone = 0;
-    for (let i = Math.floor(x / 31) - 1; i <= x / 31 + 1; i++) for (let j = Math.floor(y / 24) - 1; j <= y / 24 + 1; j++) {
-      const column = (i + 8) % 8, away = Math.hypot((x - (i + 0.2 + 0.6 * hash(column, j, 611)) * 31) * 0.8, y - (j + 0.2 + 0.6 * hash(column, j, 612)) * 24);
-      if (away < first) { second = first; first = away; stone = hash(column, j, 613); } else second = Math.min(second, away);
-    }
-    const face = mix([92, 88, 80], [150, 143, 130], stone).map(v => v * (0.82 + 0.3 * noise(x / 7, y / 7, 614)));
-    return mix([44, 43, 39], face, step(1.2, 4, second - first)).map(v => v + grain(x, y, 615));
-  })],
+  leaves: LEAVES, rubble: RUBBLE,
   // The entrance at Genting Sempah. The badge before the name is made up: a peak in a ring.
   entranceName: [1536, 200, async () => sharp(await paint(1536, 200, (x, y) => {
     const spark = hash(x >> 1, y >> 1, 801), c = mix([30, 31, 33], [48, 49, 50], fbm(x / 60, y / 40, 802)), joint = x % 256 < 2 ? 0.55 : 1;

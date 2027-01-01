@@ -8,7 +8,6 @@ import { CELL_SIZE } from '../../components/game/world/cells.ts';
 import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, prepareTrees, resortViewAt, treeTop } from '../../components/game/world/forestCells.ts';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { planRoute } from '../scenery/climbRoadside.mjs';
-import { GRID } from '../scenery/roadside.mjs';
 import { HELIPAD } from '../scenery/resort.mjs';
 import { frontOf, planTowns, townFootprints } from '../scenery/towns.mjs';
 import { readGround } from './ground.mjs';
@@ -150,17 +149,18 @@ function binned(things, boxOf, reach) {
   return (x, z) => bins.get(`${Math.floor(x / BIN)}:${Math.floor(z / BIN)}`) ?? [];
 }
 
-/** slopeAt(x, z): how far a point lies behind the crest of a concrete slope (negative: on it or in front) and the turf height there, or null. */
+/** slopeAt(x, z): how far a point lies behind the wall or face of a slope (negative: on it or in front) and the turf height there, or null. */
 export function slopeLookup(slopes) {
-  const near = binned(slopes.flatMap(slope => slope.nodes), ({ toe }) => [toe.x, toe.z, toe.x, toe.z], 20);
+  const reachOf = ({ cover, fill }) => Math.max(cover, fill.at(-1)[0]) + 0.5;
+  const near = binned(slopes.flatMap(slope => slope.nodes), node => { const { toe } = node, reach = Math.max(reachOf(node), 3) + node.half; return [toe.x - reach, toe.z - reach, toe.x + reach, toe.z + reach]; }, 0);
   return (x, z) => {
-    let best = null, nearest = GRID.width * 0.75;
-    for (const { toe, out, rows, fill } of near(x, z)) {
-      const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z, across = Math.abs(dx * out.z - dz * out.x);
-      if (back < -3 || back > fill.at(-1)[0] + 0.5 || across > nearest) continue;
+    let best = null, nearest = Infinity;
+    for (const node of near(x, z)) {
+      const { toe, out, cover, half, fill } = node, dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z, across = Math.abs(dx * out.z - dz * out.x);
+      if (back < -3 || back > reachOf(node) || across > Math.min(nearest, half)) continue;
       nearest = across;
-      const k = Math.max(1, fill.findIndex(([at]) => at >= back)), [x0, y0] = fill[k - 1], [x1, y1] = fill[k];
-      best = { behind: back - rows * GRID.run - 0.2, top: y0 + (y1 - y0) * Math.min(1, Math.max(0, (back - x0) / (x1 - x0 || 1))) };
+      const past = fill.findIndex(([at]) => at >= back), k = past < 0 ? fill.length - 1 : Math.max(1, past), [x0, y0] = fill[k - 1], [x1, y1] = fill[k];
+      best = { behind: back - cover, top: y0 + (y1 - y0) * Math.min(1, Math.max(0, (back - x0) / (x1 - x0 || 1))) };
     }
     return best;
   };

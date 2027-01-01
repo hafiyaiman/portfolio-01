@@ -7,7 +7,7 @@ import { ISLAND } from '../climb/entrance.mjs';
 import { readGround } from '../climb/ground.mjs';
 import { LEDGE } from '../climb/road.mjs';
 import { readMap } from '../climb/sources.mjs';
-import { beside, buildMeshes, buildSigns, DIAMOND, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
+import { beside, buildMeshes, buildSigns, DIAMOND, fallZones, forkTurn, GOHTONG, GRID, isClear, LEFT, Mesh, plan, PLATE, planBends, planChevrons, planKilometrePosts, planRailPosts, planRoadside, planSlopes, planTwinLamps, putBendSigns, remaining, RIGHT, roadsideMaterial, ROUND, signPlacer, UP, WHITE } from './roadside.mjs';
 import { createAtlas, createTollAtlas } from './signs.mjs';
 import { buildEntrance } from './entrance.mjs';
 import { buildPapanSuhu } from './papanSuhu.mjs';
@@ -15,7 +15,7 @@ import { buildToll } from './toll.mjs';
 import { townFootprints } from './towns.mjs';
 
 const split = d => SPLIT * splitAt(d) * (1 - plazaOpen(d));
-export const CLIMB = { length: CLIMB_LENGTH, closed: false, at: climbFrame, extra: plazaExtra, split, fall: (d, side) => side < 0 ? dropAt(d) : 0, ground: (d, side) => (side < 0 ? bandAt(d) : 0) + laybyAt(d, side) };
+export const CLIMB = { length: CLIMB_LENGTH, start: 0, closed: false, at: climbFrame, extra: plazaExtra, split, fall: (d, side) => side < 0 ? dropAt(d) : 0, ground: (d, side) => (side < 0 ? bandAt(d) : 0) + laybyAt(d, side) };
 export const DOWN = { length: CLIMB_LENGTH, closed: false, split: d => split(CLIMB_LENGTH - d) + bandAt(CLIMB_LENGTH - d), fall: (d, side) => side > 0 ? dropAt(CLIMB_LENGTH - d) : 0, ground: (d, side) => (side > 0 ? bandAt(CLIMB_LENGTH - d) : 0) + laybyAt(CLIMB_LENGTH - d, -side), extra: (d, side) => plazaExtra(CLIMB_LENGTH - d, -side), at: d => {
   const { point, tangent, right } = climbFrame(CLIMB_LENGTH - d);
   return { point, tangent: tangent.negate(), right: right.negate() };
@@ -44,23 +44,6 @@ async function readBuildings(ground) {
   const outlines = [...(await readMap()).places, ...await townFootprints(ground)].map(({ outline }) => outline);
   const boxes = outlines.map(o => ({ o, x0: Math.min(...o.map(p => p[0])) - 3, x1: Math.max(...o.map(p => p[0])) + 3, z0: Math.min(...o.map(p => p[1])) - 3, z1: Math.max(...o.map(p => p[1])) + 3 }));
   return (x, z) => !boxes.some(({ o, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && outlineDistance(o, x, z) < 3);
-}
-
-/** The highest cut in every 450 m of each side gets grid beams; the others get a low wall and a drain. */
-function planGridZones(course) {
-  const zones = [], WINDOW = 450, STEP = 10;
-  for (const side of [LEFT, RIGHT]) for (let from = 60; from < CLIMB_LENGTH - 200; from += WINDOW) {
-    const length = 90 + (from * 7 + (side + 1) * 31) % 80;
-    let best = 0, start;
-    for (let d = from; d + length <= from + WINDOW && d + length < CLIMB_LENGTH - 60; d += STEP) {
-      if (inTown(d) || inTown(d + length)) continue;
-      let sum = 0, n = 0;
-      for (let at = d; at <= d + length; at += STEP, n++) { const p = beside(CLIMB, at, side * 34); sum += Math.min(18, course.ground.heightAt(p.x, p.z) - climbFrame(at).point.y); }
-      if (sum / n > best) { best = sum / n; start = d; }
-    }
-    if (best > 11) zones.push({ side, from: start, to: start + length, rows: 4 + (from / WINDOW | 0) % 3 });
-  }
-  return zones;
 }
 
 /** Places along retaining walls that reach 3 m, in runs: the face from the concrete ledge down to the lower ground. */
@@ -143,13 +126,7 @@ function planSigns(course, slopes, zones, taken, lamps, loopPlaces) {
 /** planClimb(loop) -> { course, slopes, signs, guides, lamps, chevrons, railPosts, kilometrePosts, walls, zones }: where everything stands. `loop` is the plan of the loop. */
 export async function planClimb(loop) {
   const open = await readBuildings(loop.course.ground), course = { ...loop.course, built: (x, z) => loop.course.built(x, z) || !open(x, z) };
-  const zones = planGridZones(course).filter(({ side, from, to }) => side !== LEFT || to < PLAZA_REACH.from || from > PLAZA_REACH.to);
-  // The cutting beside the real toll is the highest on the road.
-  zones.push({ side: LEFT, from: TOLL.distance - 30, to: PLAZA_REACH.to + 10, rows: 6 });
-  const limit = (side, d) => Math.max(0, ...zones.filter(zone => zone.side === side && d >= zone.from && d <= zone.to).map(zone => zone.rows));
-  const slopes = planSlopes(course, CLIMB, { limit, free: (x, z) => !course.built(x, z) });
-  const toll = climbFrame(TOLL.distance).point;
-  for (const slope of slopes) slope.rock = slope.side === LEFT && slope.nodes.some(({ toe }) => Math.hypot(toe.x - toll.x, toe.z - toll.z) < 60);
+  const zones = fallZones(CLIMB), slopes = planSlopes(course, CLIMB, { free: (x, z) => !course.built(x, z) });
   const kilometrePosts = planKilometrePosts(course, CLIMB, 0, 0, Math.floor(CLIMB_LENGTH / 1000), LEFT);
   // The toll has lamps of its own.
   const twins = planTwinLamps(CLIMB, WALL.from + 12, WALL.to, d => hasWall(d - 2) && hasWall(d + 2) && (d < PLAZA_REACH.from || d > PLAZA_REACH.to));
@@ -238,20 +215,21 @@ export async function buildTollPlaza(ground) {
   return { material: roadsideMaterial(atlas, 'Toll'), meshes: [{ name: 'Toll', onRoad: true, ...drawn }, { name: 'TollRates', ...rates.data() }, { name: 'PapanSuhu', onRoad: true, ...papan.drawn }, { name: 'Entrance', onRoad: true, ...entrance.drawn }], solid: together(together(solid, papan.solid), entrance.solid), tollSolid: solid, atlas };
 }
 
-/** plantStop(plan) -> (x, z) => whether no plant may stand there: ground too steep to hold one, a concrete slope, or the foot of a retaining wall. */
+/** plantStop(plan) -> (x, z) => whether no plant may stand there: ground too steep to hold one, a wall or face of a slope, or the foot of a retaining wall. */
 export function plantStop({ course, slopes, walls }) {
   const STEEP = 52, BIN = 24, bins = new Map();
-  const add = (x, z, out, from, to) => {
-    for (let i = Math.floor((x - 12) / BIN); i <= (x + 12) / BIN; i++) for (let j = Math.floor((z - 12) / BIN); j <= (z + 12) / BIN; j++) {
+  const add = (x, z, out, from, to, half = GRID.width * 0.75) => {
+    const reach = to + half;
+    for (let i = Math.floor((x - reach) / BIN); i <= (x + reach) / BIN; i++) for (let j = Math.floor((z - reach) / BIN); j <= (z + reach) / BIN; j++) {
       const key = `${i}:${j}`;
       if (!bins.has(key)) bins.set(key, []);
-      bins.get(key).push({ x, z, out, from, to });
+      bins.get(key).push({ x, z, out, from, to, half });
     }
   };
-  for (const { nodes } of slopes) for (const { toe, out, rows } of nodes) add(toe.x, toe.z, out, -1.2, rows * GRID.run + 0.7);
+  for (const { nodes } of slopes) for (const { toe, out, cover, half } of nodes) add(toe.x, toe.z, out, -1.2, cover + 0.5, half);
   for (const { p, out } of walls.flat()) add(p.x, p.z, out, -1, 1.2);
   return (x, z) => course.ground.steepness(x, z) > STEEP || (bins.get(`${Math.floor(x / BIN)}:${Math.floor(z / BIN)}`) ?? []).some(o => {
     const dx = x - o.x, dz = z - o.z, back = dx * o.out.x + dz * o.out.z;
-    return back > o.from && back < o.to && Math.abs(dx * o.out.z - dz * o.out.x) < GRID.width * 0.75;
+    return back > o.from && back < o.to && Math.abs(dx * o.out.z - dz * o.out.x) < o.half;
   });
 }

@@ -4,6 +4,7 @@ import test from 'node:test';
 import sharp from 'sharp';
 import { Vector3 } from 'three';
 import { clearLegs, CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, legClearance, outsideClimb } from '../../components/game/environment/climb.ts';
+import { SLOPES } from '../../components/game/environment/roadsideTable.ts';
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
 import { isRoadsidePosition, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
 import { downAt, hasWall, lowerWallAt, MEDIAN_HALF, PLAZA_REACH, plazaExtra, WALL } from '../../components/game/environment/toll.ts';
@@ -13,11 +14,12 @@ import { buildRoads, LEDGE } from '../climb/road.mjs';
 import { readSite } from '../climb/site.mjs';
 import { UNDERPASS, underpassAt } from '../climb/underpass.mjs';
 import { buildRouteRoadside, buildTollPlaza, CLIMB, DOWN, outlineDistance, planRoute, plantStop, TOLL_BOARDS } from './climbRoadside.mjs';
-import { LEFT, planBends, RIGHT } from './roadside.mjs';
+import { LEFT, LOOP, planBends, planSlopes, RIGHT } from './roadside.mjs';
 import { drawGuide } from './signs.mjs';
 
-const { loop, climb } = await planRoute(), source = await buildRouteRoadside(), toll = await buildTollPlaza(), { uv, height } = source.atlas;
+const { loop, climb } = await planRoute(), source = await buildRouteRoadside(), toll = await buildTollPlaza(), { atlas } = source, { uv, height } = atlas;
 const { course, signs, slopes, chevrons, lamps, railPosts, kilometrePosts, walls } = climb;
+const allSlopes = [...loop.slopes, ...climb.slopes];
 const own = source.meshes.filter(m => m.name.startsWith('Climb')), meshOf = name => own.find(m => m.name === `Climb${name}`);
 const UP = new Vector3(0, 1, 0), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const vertex = (mesh, i) => new Vector3().fromArray(mesh.positions, i * 3);
@@ -199,10 +201,11 @@ test('signs, lamps and chevrons stand 1 to 2 m behind the rail', () => {
   }
 });
 
-test('walls and grids begin right behind the drain where the hill comes that close', () => {
+test('walls begin right behind the drain, and rock no nearer to the road', () => {
   for (const [name, { slopes }, frame] of [['climb', climb, climbFrame], ['loop', loop, d => roadFrame(d / ROAD_LENGTH)]]) {
-    const away = slopes.flatMap(({ side, nodes }) => nodes.map(({ d, toe }) => toe.clone().sub(frame(d).point).dot(frame(d).right) * side - (name === 'climb' ? plazaExtra(d, side) : 0)));
-    assert.ok(Math.min(...away) > WALL_FOOT - 0.05, `${name}: ${Math.min(...away)}`);
+    const places = slopes.flatMap(({ side, nodes }) => nodes.map(({ d, toe, face }) => ({ face, away: toe.clone().sub(frame(d).point).dot(frame(d).right) * side - (name === 'climb' ? plazaExtra(d, side) : 0) })));
+    const nearest = Math.min(...places.map(p => p.away)), away = places.filter(p => p.face !== 'rock').map(p => p.away);
+    assert.ok(nearest > WALL_FOOT - 0.05, `${name}: ${nearest}`);
     assert.ok(away.filter(v => v < WALL_FOOT + 0.3).length > away.length / 3, `${name}: ${away.filter(v => v < WALL_FOOT + 0.3).length} of ${away.length}`);
   }
 });
@@ -266,7 +269,6 @@ test('twin lamps stand on the dividing wall all the way, the first on the island
 
 test('cut slopes start below ground, end in the hill and carry a drain in front', () => {
   const nodes = slopes.flatMap(s => s.nodes);
-  assert.ok(nodes.filter(n => n.rows >= 3).length > 300 && nodes.filter(n => n.rows === 0).length > 1000);
   for (const { d, toe, out, base, fill, ground } of nodes) {
     assert.ok(base < ground + 1.2, `foot near ground at ${d}: ${base - ground}`);
     const [x, y] = fill.at(-1), end = toe.clone().addScaledVector(out, x), over = y - course.top(end.x, end.z);
@@ -310,18 +312,57 @@ test('one unbroken wall carries the upper of the stacked legs', () => {
   assert.ok(run && run[0].d < 11145 && run.at(-1).d > 11270, `${run?.[0].d} to ${run?.at(-1).d}`);
 });
 
-test('grid beams come in fields of at least 8 bays', () => {
-  for (const { nodes } of slopes) for (let i = 0; i < nodes.length;) {
-    let end = i;
-    while (end < nodes.length && nodes[end].rows > 0) end++;
-    assert.ok(end === i || end - i >= 9, `${end - i - 1} bays at ${nodes[i].d}`);
-    i = end + 1;
+test('no raised beams are left, and anchored faces stand at the two real places', () => {
+  for (const tile of ['cell0', 'cell1', 'cell2', 'cell3']) assert.equal(atlas.uv[tile], undefined);
+  for (const tile of ['leaves', 'rubble', 'rock']) assert.ok(atlas.uv[tile], tile);
+  const nodes = allSlopes.flatMap(s => s.nodes), anchored = nodes.filter(n => n.face === 'anchored').map(n => n.route);
+  assert.ok(anchored.every(d => d >= 2895 && d <= 3045 || d >= 20095 && d <= 20205));
+  assert.ok(anchored.some(d => d < 3045) && anchored.some(d => d > 20095));
+  assert.ok(nodes.every(n => n.rows === 0 || n.face === 'anchored'));
+});
+
+test('every rock, tall and anchored row is built over at least 70% of its length', () => {
+  // Where the ground behind the foot falls, or rises steeply only beyond 30 m, there is no rock to show: a low wall takes its place.
+  const SHORT = { 20960: 'the land drops 4 to 20 m on most of it', 14600: 'past KM 14.71 it climbs at less than 40 degrees and then falls' };
+  for (const { from, to, side, type } of SLOPES.filter(row => row.type !== 'bank')) {
+    const nodes = allSlopes.filter(s => s.side === side).flatMap(s => s.nodes), share = faces => {
+      let hit = 0, all = 0;
+      for (let at = from + 1; at < to; at += 2, all++) if (nodes.some(n => faces.includes(n.face) && Math.abs(n.route - at) < 2)) hit++;
+      return hit / all;
+    };
+    const own = share([type]), any = share([type, 'low']);
+    assert.ok(any >= 0.7, `${type} ${from} to ${to}: a slope on ${(any * 100).toFixed(0)}%`);
+    assert.ok(own >= 0.7 || SHORT[from], `${type} ${from} to ${to}: ${(own * 100).toFixed(0)}%`);
   }
+});
+
+test('the climb carries slopes only where the table has a row, and no ground shows through rock', () => {
+  for (const { side, nodes } of slopes) for (const { route } of nodes) assert.ok(SLOPES.some(r => r.type !== 'bank' && r.side === side && route >= r.from && route < r.to), `${route}`);
+  const { rock } = uv;
+  let faces = 0, under = 0;
+  for (const name of ['Slopes', 'ClimbSlopes']) {
+    const mesh = source.meshes.find(m => m.name === name), inRock = i => mesh.uvs[i * 2] >= rock.u0 - 1e-6 && mesh.uvs[i * 2] <= rock.u1 + 1e-6 && mesh.uvs[i * 2 + 1] >= rock.v0 - 1e-6 && mesh.uvs[i * 2 + 1] <= rock.v1 + 1e-6;
+    const over = p => p.y - course.top(p.x, p.z);
+    for (const t of triangles(mesh)) if (t.every(inRock)) {
+      const p = t.map(i => vertex(mesh, i));
+      // The edges go below the ground on purpose.
+      if (p.some(q => over(q) < 0.05)) continue;
+      faces++;
+      if (over(p[0].clone().add(p[1]).add(p[2]).divideScalar(3)) < 0) under++;
+    }
+  }
+  assert.ok(faces > 1500 && under < faces * 0.01, `${under} of ${faces}`);
+});
+
+test('a tall slope is one closed wall where the ground at its foot lies far below the road', () => {
+  const nodes = planSlopes(loop.course, LOOP, { typeAt: () => 'tall' }).flatMap(s => s.nodes), low = nodes.filter(n => n.base < n.road - 1);
+  assert.ok(low.length > 20 && nodes.length > low.length);
+  for (const n of nodes) assert.equal(n.steps, n.base < n.road - 1 ? 1 : 2);
 });
 
 test('plants keep off steep ground, walls and concrete slopes', () => {
   const stop = plantStop(climb), { steepness } = course.ground;
-  for (const { nodes } of slopes) for (const { toe, out, rows } of nodes) assert.ok(stop(toe.x + out.x * (rows + 0.1), toe.z + out.z * (rows + 0.1)));
+  for (const { nodes } of slopes) for (const { toe, out, cover } of nodes) for (const x of [0.1, cover / 2, cover]) assert.ok(stop(toe.x + out.x * x, toe.z + out.z * x));
   for (const { p, out } of walls.flat()) assert.ok(stop(p.x + out.x * 0.3, p.z + out.z * 0.3));
   let open = 0, steep = 0;
   for (let d = 100; d < CLIMB_LENGTH; d += 20) for (const offset of [-40, -25, 25, 40]) {
