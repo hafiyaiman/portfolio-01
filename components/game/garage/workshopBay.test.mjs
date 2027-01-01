@@ -18,8 +18,9 @@ test('the parked car and temperature display fit the default Workshop framing', 
   const display = [-SCREEN.width / 2, SCREEN.width / 2].flatMap(x =>
     [SCREEN.bottom, SCREEN.top].map(y => displayPoint(x, y)));
   const degrees = displayPoint(0, SCREEN.board.top);
-  const car = [-1.05, 1.05].flatMap(x =>
-    [-2.55, 2.55].flatMap(z => [0, 1.65].map(y => besideBay(x, z, y))));
+  // The ground under the largest car, and its roof, which ends well before the bumpers.
+  const car = [-1, 1].flatMap(x =>
+    [-1, 1].flatMap(z => [besideBay(1.05 * x, 2.55 * z), besideBay(0.75 * x, 1.4 * z, 1.65)]));
   const landmark = (u, v, height = 0) => {
     const { x, z } = yardAt(u, v);
     return new Vector3(x, yardLevel(x, z) + height, z);

@@ -1,21 +1,24 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { MeshBasicMaterial, Object3D, PerspectiveCamera, type Group, type SpotLight } from "three";
+import { Object3D, PerspectiveCamera, type Group } from "three";
+import type { OrbitControls as Orbit } from "three-stdlib";
 import { SuhuScreen } from "../environment/SuhuScreen";
 import { blobTexture, Lighting } from "../graphics/Lighting";
 import { Curtain } from "../graphics/Curtain";
-import { daylight } from "../graphics/nightLights";
+import { useReducedMotion } from "../graphics/useReducedMotion";
 import { CarModel } from "../models/CarModel";
 import { LoadBoundary } from "../models/LoadBoundary";
 import { LoadingSign } from "../ui/LoadingSign";
+import { Poster } from "../ui/Poster";
 import { Forest } from "../world/Forest";
 import { WorldCells } from "../world/StreamedWorld";
 import { carOf } from "./cars";
 import type { Build } from "./catalog";
-import { bayRotation, besideBay, keepWorkshopCamera, workshopBay, workshopEye, workshopFocus, workshopFov } from "./workshopBay";
+import { bayRotation, besideBay, keepWorkshopCamera, workshopBay, workshopEye, workshopFocus, workshopFov, workshopTime } from "./workshopBay";
+import styles from "./Garage.module.css";
 
 const initialCamera = { position: workshopEye.toArray(), near: 0.1, far: 500, fov: workshopFov(1) };
 
@@ -26,8 +29,21 @@ function CameraControls() {
     if (!(camera instanceof PerspectiveCamera) || !width || !height) return;
     const fov = workshopFov(width / height) * Math.PI / 180;
     camera.setFocalLength(camera.getFilmHeight() / (2 * Math.tan(fov / 2)));
+    // The dock covers the lower end of a tall narrow screen, so the car stands higher there.
+    camera.setViewOffset(width, height, 0, height * (width <= 730 && height > width ? 0.07 : 0.01), width, height);
   }, [camera, width, height]);
-  return <OrbitControls makeDefault target={workshopFocus} minDistance={4.6} maxDistance={11}
+  const orbit = useRef<Orbit>(null);
+  const still = useReducedMotion();
+  // Without a mouse, V goes round the car in steps.
+  useEffect(() => {
+    const turn = (event: KeyboardEvent) => {
+      if (event.code !== "KeyV" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement) return;
+      orbit.current?.setAzimuthalAngle(orbit.current.getAzimuthalAngle() + Math.PI / 4);
+    };
+    window.addEventListener("keydown", turn);
+    return () => window.removeEventListener("keydown", turn);
+  }, []);
+  return <OrbitControls ref={orbit} makeDefault enableDamping={!still} target={workshopFocus} minDistance={4.6} maxDistance={11}
     minPolarAngle={0.3} maxPolarAngle={1.55} enablePan={false}
     onChange={() => {
       keepWorkshopCamera(camera.position, workshopFocus);
@@ -35,46 +51,13 @@ function CameraControls() {
     }} />;
 }
 
-function WorkLamp({ side, ahead }: { side: number; ahead: number }) {
-  const light = useRef<SpotLight>(null);
-  const glow = useRef<MeshBasicMaterial>(null);
+/** Light on the car, from where no lamp stands in the way of the camera. It casts no shadow: every shader of the scene would have to be made again for one. */
+function ShowLight({ side, ahead, height, power, color }: { side: number; ahead: number; height: number; power: number; color: string }) {
   const [target] = useState(() => new Object3D());
-  const stand = besideBay(side, ahead), head = besideBay(side, ahead, 2.05);
-  const aim = besideBay(0, 0, 0.85);
-  const direction = aim.clone().sub(head);
-  const yaw = Math.atan2(direction.x, direction.z);
-  const pitch = Math.atan2(-direction.y, Math.hypot(direction.x, direction.z));
-  useFrame(() => {
-    if (light.current) light.current.intensity = daylight.night * 195;
-    glow.current?.color.setRGB(0.55 + 0.45 * daylight.night, 0.48 + 0.38 * daylight.night, 0.36 + 0.29 * daylight.night);
-  });
   return <>
-    <primitive object={target} position={aim} />
-    <spotLight ref={light} position={head} target={target} distance={18} angle={0.57} penumbra={0.6}
-      intensity={0} color="#ffe2b9" layers-mask={3} />
-    <group position={stand} rotation-y={yaw}>
-      <mesh position-y={1}>
-        <cylinderGeometry args={[0.027, 0.045, 2, 10]} />
-        <meshStandardMaterial color="#42474a" roughness={0.78} />
-      </mesh>
-      {[0, 2 * Math.PI / 3, 4 * Math.PI / 3].map(angle =>
-        <group key={angle} rotation-y={angle}>
-          <mesh position={[0, 0.12, 0.27]} rotation-x={0.32}>
-            <boxGeometry args={[0.055, 0.05, 0.58]} />
-            <meshStandardMaterial color="#2f3538" />
-          </mesh>
-        </group>)}
-      <group position-y={2.05} rotation-x={pitch}>
-        <mesh>
-          <boxGeometry args={[0.47, 0.29, 0.16]} />
-          <meshStandardMaterial color="#3b4042" />
-        </mesh>
-        <mesh position-z={0.085}>
-          <planeGeometry args={[0.37, 0.21]} />
-          <meshBasicMaterial ref={glow} color="#9e8c72" />
-        </mesh>
-      </group>
-    </group>
+    <primitive object={target} position={besideBay(0, 0, 0.6)} />
+    <spotLight position={besideBay(side, ahead, height)} target={target} distance={18} angle={0.57} penumbra={0.9}
+      intensity={power} color={color} layers-mask={3} />
   </>;
 }
 
@@ -104,7 +87,22 @@ function Arrived({ tell }: { tell: () => void }) {
 /** Milliseconds. On a very slow connection the car is shown before its surroundings. */
 const LONGEST_WAIT = 20_000;
 
-export function WorkshopScene({ build, loading, failed }: { build: Build; loading: ReactNode; failed: ReactNode }) {
+type WorkshopProps = { build: Build; loading: ReactNode; failed: ReactNode };
+
+export function WorkshopScene(props: WorkshopProps) {
+  const [supported] = useState(() => {
+    const context = document.createElement("canvas").getContext("webgl2");
+    context?.getExtension("WEBGL_lose_context")?.loseContext();
+    return Boolean(context);
+  });
+  if (!supported) return <>
+    <Poster />
+    <p className={styles.unavailable} role="status">WebGL is unavailable. Enable hardware acceleration and reload to preview your car.</p>
+  </>;
+  return <WorkshopCanvas {...props} />;
+}
+
+function WorkshopCanvas({ build, loading, failed }: WorkshopProps) {
   const [placeReady, setPlaceReady] = useState(false);
   const [carHere, setCarHere] = useState(false), [placeHere, setPlaceHere] = useState(false), [late, setLate] = useState(false);
   const [curtain, setCurtain] = useState<"loading" | "drawing" | "open">("loading");
@@ -122,12 +120,12 @@ export function WorkshopScene({ build, loading, failed }: { build: Build; loadin
     onCreated={({ camera }) => camera.lookAt(workshopFocus)}
     fallback={<p role="status">WebGL is unavailable. Enable hardware acceleration and reload.</p>}>
     <LoadBoundary files={[]} fallback={<hemisphereLight intensity={1.6} />}>
-      <Lighting anchor={workshopBay} waiting={curtain === "loading"} />
+      <Lighting anchor={workshopBay} waiting={curtain === "loading"} timeOverride={workshopTime} />
     </LoadBoundary>
     <CameraControls />
     {curtain !== "open" && <Curtain loaded={late || (carHere && placeHere && placeReady)} onDraw={tell.draw} onOpen={tell.open} />}
-    <WorkLamp side={-4.8} ahead={2.7} />
-    <WorkLamp side={5.5} ahead={1.5} />
+    <ShowLight side={-4.5} ahead={5.5} height={4.2} power={170} color="#ffd9a8" />
+    <ShowLight side={-3.5} ahead={-5.5} height={3.6} power={150} color="#ffb061" />
     {!placeReady && <group position={workshopBay} quaternion={bayRotation}>
       <mesh rotation-x={-Math.PI / 2} position-y={-0.09} receiveShadow>
         <planeGeometry args={[36, 36]} />
@@ -149,6 +147,6 @@ export function WorkshopScene({ build, loading, failed }: { build: Build; loadin
       </Suspense>
     </LoadBoundary>
   </Canvas>
-    {curtain !== "open" && <LoadingSign>Opening the workshop...</LoadingSign>}
+    {curtain !== "open" && <><Poster /><LoadingSign full={false}>Loading the car preview...</LoadingSign></>}
   </>;
 }

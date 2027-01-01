@@ -37,7 +37,7 @@ import { carBody } from "../physics/carBody";
 import { useGameStore } from "../stores/useGameStore";
 import { Scene } from "../weather/scene";
 import { sunAt } from "../weather/sun";
-import type { TimeChoice } from "../weather/times";
+import { instantOf, type TimeChoice } from "../weather/times";
 import type { Skies } from "../weather/skies";
 import { roadInRace, useRaceStore } from "../race/useRaceStore";
 import { flashAt } from "../weather/lightning";
@@ -92,7 +92,7 @@ const PRIORITY = -0.5;
 type LightAnchor = { x: number; y: number; z: number };
 
 /** The driving scene uses Physics. A stationary preview supplies its own anchor. While `waiting`, reflections are not drawn, only their shaders are asked for. */
-export function Lighting({ anchor, waiting = false }: { anchor?: LightAnchor; waiting?: boolean } = {}) {
+export function Lighting({ anchor, waiting = false, timeOverride }: { anchor?: LightAnchor; waiting?: boolean; timeOverride?: TimeChoice } = {}) {
   const { viewDistance: distance, shadows, reflections, effects } = useQuality();
   const viewDistance = anchor ? Math.min(400, distance) : distance;
   const shadow = SHADOWS[shadows];
@@ -100,7 +100,7 @@ export function Lighting({ anchor, waiting = false }: { anchor?: LightAnchor; wa
   const [uniforms] = useState(createSkyUniforms);
   useEffect(() => () => uniforms.uNoise.value.dispose(), [uniforms]);
   return <>
-    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} light={!anchor && isLight({ effects })} anchor={anchor} />
+    <Air sun={sun} uniforms={uniforms} viewDistance={viewDistance} fine={effects !== "low"} light={!anchor && isLight({ effects })} anchor={anchor} timeOverride={timeOverride} />
     <Sun light={sun} shadow={shadow.method === "sun" ? shadow : null} anchor={anchor} />
     {!anchor && shadow.method === "blob" && <BlobShadow />}
     <ViewDistance far={cameraFar(viewDistance)} />
@@ -202,7 +202,7 @@ const patchy = (x: number, z: number) => 0.55 + 0.45 * Math.sin(x / 210 + 1.6 * 
 const lowMist = { mist: null as number | null, rain: 0, wet: 0 };
 
 /** Fog, sky and light follow the car's altitude and the weather. */
-function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
+function Air({ sun, uniforms, viewDistance, fine, light, anchor, timeOverride }: {
   sun: RefObject<DirectionalLight | null>;
   uniforms: SkyUniforms;
   viewDistance: number;
@@ -211,6 +211,7 @@ function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
   /** Whether the picture is kept as light, with the richer air that goes with it. */
   light: boolean;
   anchor?: LightAnchor;
+  timeOverride?: TimeChoice;
 }) {
   const air = useRef(createAir());
   const background = useRef<Color>(null);
@@ -219,7 +220,7 @@ function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
 
   const still = useReducedMotion(), settled = useRef(false);
   const scene = useRef<Scene | null>(null), hour = useRef<Hour | null>(null);
-  const time = useWeatherStore(state => (state.forced ?? state).time), choice = useWeatherStore(state => (state.forced ?? state).choice), pretend = useWeatherStore(state => state.pretend);
+  const time = useWeatherStore(state => timeOverride ?? (state.forced ?? state).time), choice = useWeatherStore(state => (state.forced ?? state).choice), pretend = useWeatherStore(state => state.pretend);
   const invalidate = useThree(state => state.invalidate);
   // Chosen in the pause menu, where nothing is drawn by itself.
   useEffect(() => { invalidate(); }, [time, choice, pretend, invalidate]);
@@ -233,7 +234,8 @@ function Air({ sun, uniforms, viewDistance, fine, light, anchor }: {
     const known = useWeatherStore.getState().weather !== null;
     (scene.current ??= new Scene()).follow(height => skiesNow(height, race), wall, still || anchor ? `${choice} ${race} ${known}` : `${race} ${known}`, choice);
     // The chosen afternoon keeps the light that it always had.
-    const skies = scene.current.at(y), day = sunAt((hour.current ??= new Hour()).at(time, gentingNow(), wall, still || anchor !== undefined)), moves = hour.current.moves(wall);
+    const instant = timeOverride ? instantOf(timeOverride, serverNow()) : gentingNow();
+    const skies = scene.current.at(y), day = sunAt((hour.current ??= new Hour()).at(time, instant, wall, still || anchor !== undefined)), moves = hour.current.moves(wall);
     turnSun(time === "afternoon" ? null : day, !known || pretend !== null || !settled.current, moves ? 1 - Math.exp(-3 * Math.min(seconds, 0.1)) : 1);
     settled.current = true;
     // A paused picture is only drawn when asked, and the change should be seen there too.

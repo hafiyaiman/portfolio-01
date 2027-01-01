@@ -6,19 +6,20 @@ let sent = 0;
 class AudioNode {
   constructor(kind) { this.kind = kind; this.running = false; this.to = []; }
   connect(next) { this.to.push(next); return next; }
-  disconnect() { this.to = []; } start() { this.running = true; } stop() { this.running = false; } setPeriodicWave() {}
+  disconnect() { this.to = []; } start(...args) { this.running = true; this.startedAt = args; } stop() { this.running = false; } setPeriodicWave() {}
 }
 globalThis.AudioNode = AudioNode;
-const PARAMS = ['gain', 'frequency', 'detune', 'Q', 'delayTime', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release'];
+const PARAMS = ['gain', 'frequency', 'detune', 'Q', 'delayTime', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release', 'pan'];
 const param = () => ({ value: 1, automationRate: 'a-rate', setTargetAtTime(value) { sent++; this.value = value; }, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
 const buffer = () => ({ sampleRate: 10, length: 40, numberOfChannels: 1, getChannelData: () => new Float32Array(40) });
 const made = [];
 const node = kind => { const one = Object.assign(new AudioNode(kind), Object.fromEntries(PARAMS.map(name => [name, param()]))); made.push(one); return one; };
 const context = () => ({
-  currentTime: 0, sampleRate: 10, destination: node('destination'), createPeriodicWave: () => ({}), close: async () => {}, createBuffer: buffer, decodeAudioData: async () => buffer(),
-  ...Object.fromEntries(['Gain', 'DynamicsCompressor', 'BiquadFilter', 'WaveShaper', 'Delay', 'Oscillator', 'BufferSource'].map(kind => [`create${kind}`, () => node(kind)])),
+  currentTime: 0, state: 'running', sampleRate: 10, destination: node('destination'), createPeriodicWave: () => ({}), close: async () => {}, createBuffer: buffer, decodeAudioData: async () => buffer(),
+  ...Object.fromEntries(['Gain', 'DynamicsCompressor', 'BiquadFilter', 'WaveShaper', 'Delay', 'Oscillator', 'BufferSource', 'StereoPanner'].map(kind => [`create${kind}`, () => node(kind)])),
 });
 const { VehicleSound } = await import('./VehicleSound.ts');
+const { playEmoteCue } = await import('./EmoteSound.ts');
 const state = (change = {}) => ({ paused: false, resetId: 1, softResetId: 1, throttle: 0.5, rpm: 4000, gear: 3, boost: 0.4, speed: 80, angle: 0, tireSlip: 0, braking: false, grounded: 4, ...change });
 
 test('a sound that does not change costs nothing', () => {
@@ -32,6 +33,28 @@ test('a sound that does not change costs nothing', () => {
   assert.equal(sent, 0);
   sound.update(state({ rpm: 4100 }), 0.8, false);
   assert.ok(sent > 0 && sound.firing.source.frequency.value === 4100 / 30, 'a change is heard');
+});
+
+test('emotes share one download and play their own slots through the stereo mix', async t => {
+  const audio = context(), mixer = node('room-mix');
+  audio.decodeAudioData = async () => ({ duration: 22 });
+  const fetch = t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+  made.length = 0;
+  await playEmoteCue(audio, mixer, 'tarik', 0, 0.6);
+  await playEmoteCue({ ...audio, state: 'suspended' }, mixer, 'tarik', 1, 0);
+  assert.equal(made.length, 0);
+  assert.equal(fetch.mock.callCount(), 0);
+  await playEmoteCue(audio, mixer, 'tarik', 0.5, 0.6);
+  const [source, gain, panner] = made;
+  assert.deepEqual(source.startedAt, [0, 4 * 2.2, 2.12]);
+  assert.equal(panner.pan.value, 0.6);
+  assert.deepEqual([source.to[0], gain.to[0], panner.to[0]], [gain, panner, mixer]);
+  source.onended();
+  assert.ok(made.every(node => node.to.length === 0));
+  await playEmoteCue(audio, mixer, 'finish', 1, 0);
+  assert.equal(made[3].startedAt[1], 9 * 2.2);
+  assert.deepEqual(fetch.mock.calls[0].arguments, ['/emotes/pit-crew-voiced.mp3']);
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test('small changes add up, and silence is exact', () => {
