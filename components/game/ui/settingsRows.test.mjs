@@ -51,8 +51,8 @@ test('the rows change the settings, both ways', () => {
   row('Driving', 'Transmission').prev();
   assert.equal(row('Driving', 'Transmission').value, 'Automatic');
   row('Driving', 'Camera').next();
-  assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['chase', 'Drift chase']);
-  assert.equal(JSON.parse(kept.get('genting-camera')).state.mode, 'chase');
+  assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['close', 'Close chase']);
+  assert.equal(JSON.parse(kept.get('genting-camera')).state.mode, 'close');
   row('Driving', 'Camera').prev();
   row('Driving', 'Camera').prev();
   assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['free', 'Free']);

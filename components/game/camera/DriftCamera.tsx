@@ -16,8 +16,8 @@ import { isHunting } from "../hunt/huntControl";
 import { carBody, carPlace } from "../physics/carBody";
 import { drivingInput } from "../physics/useDrivingInput";
 import { useGameStore } from "../stores/useGameStore";
-import { charge, driftInCharge } from "./cameraCharge";
-import { isDriftMode, type CameraMode } from "./cameraModes";
+import { charge, driftInCharge, onboardInCharge } from "./cameraCharge";
+import { isDriftMode, isOnboard, type CameraMode } from "./cameraModes";
 import { ClearView, type Probes } from "./clearView";
 import { DriftRig } from "./driftRig";
 import { GivingBack, ResetHold, turned, TURNS_OVER } from "./handover";
@@ -51,6 +51,8 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
   const now = useRef({
     /** The style that held the camera in the last frame. */
     held: null as CameraMode | null,
+    /** The camera before was fixed to the car. */
+    aboard: false,
     /** Seconds since the view began to turn over to another camera. */
     turning: Infinity,
     from: new Quaternion(),
@@ -89,12 +91,12 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
     const reset = parts.hold.step(dt);
     if (reset) { reader.clear(nose); view.clear(); charge.noRoom = false; n.looked = Infinity; }
     const slide = reader.step({ nose, vx, vy, vz, grounded: useGameStore.getState().grounded }, dt);
-    if (!isDriftMode(mode)) { charge.noRoom = false; n.held = null; return; }
+    if (!isDriftMode(mode)) { charge.noRoom = false; n.held = null; n.aboard = isOnboard(mode); return; }
 
     const holds = inCharge(), far = camera.position.distanceTo(n.road) > FAR;
     let cut = false;
     if (holds && (n.held !== mode || reset)) {
-      const jumps = reset || far || mode === "replay" || n.held === "replay";
+      const jumps = reset || far || n.aboard || mode === "replay" || n.held === "replay";
       if (mode === "replay") director.clear();
       else if (jumps) rig.place(mode, n.road, slide);
       else if (n.held === null) rig.takeOver(camera.position, n.road, slide, camera.fov);
@@ -103,6 +105,7 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
       n.turning = jumps ? Infinity : 0;
       n.from.copy(camera.quaternion);
     }
+    n.aboard = false;
     n.held = holds ? mode : null;
 
     if (mode === "replay" && (n.looked += dt) > LOOKS) { n.looked = 0; n.place = besideRoute(n.road); }
@@ -153,6 +156,7 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
         camera.quaternion.slerpQuaternions(n.seen, n.rotation, part);
       }
     }
+    if (onboardInCharge({ mode, hunting: isHunting(), falling: !!breakaway.current, spins: carBody.spins })) return;
     const fov = parts.lens.to(USUAL_LENS, 5, dt);
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = Math.abs(fov - USUAL_LENS) < 0.02 ? USUAL_LENS : fov;
