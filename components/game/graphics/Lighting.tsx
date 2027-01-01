@@ -45,6 +45,8 @@ import { gentingNow, serverNow, skiesNow, useWeatherStore } from "../weather/use
 import { Splashes } from "../effects/Splashes";
 import { Spray } from "../effects/Spray";
 import { Wake } from "../effects/Wake";
+import { seat } from "../cockpit/useCockpitStore";
+import { withoutOwnRoof } from "./beaconCast";
 import { carEnvironment } from "./carEnvironment";
 import { compileAhead } from "./compileAhead";
 import { setAirFog } from "./airFog";
@@ -453,7 +455,9 @@ class LiveReflection {
     // The shadow map from the previous frame is good enough here.
     shadowMap.autoUpdate = shadowMap.needsUpdate = false;
     gl.setRenderTarget(this.cube, face);
-    gl.render(scene, this.camera.children[face] as PerspectiveCamera);
+    const draw = () => gl.render(scene, this.camera.children[face] as PerspectiveCamera);
+    if (seat.taken) withoutOwnRoof(this.camera.position, draw);
+    else draw();
     gl.setRenderTarget(target);
     shadowMap.autoUpdate = autoUpdate;
     shadowMap.needsUpdate = needsUpdate;

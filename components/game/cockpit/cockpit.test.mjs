@@ -65,3 +65,15 @@ test('s15: the glass of each mirror is one pane, without its housing', async () 
 test('the dials of a car reach past its red line', () => {
   for (const [id, { revs }] of Object.entries(COCKPITS)) assert.ok(revs > CARS[id].engine.redline && revs < CARS[id].engine.redline + 2500, id);
 });
+
+test('nothing of the plain cabin that the Civic shows from outside stays in front of its dials', async () => {
+  for (const level of ['full', 'medium']) {
+    const { scene } = await loadGeometryGLB(await fs.readFile(new URL(`models/civic-${level}.glb`, PUBLIC))), carbon = scene.getObjectByName('Body_carbon');
+    scene.updateMatrixWorld(true);
+    const { attributes: { position }, index } = carbon.geometry, corner = position.clone().applyMatrix4(carbon.matrixWorld);
+    let inside = 0;
+    // The black trim is hidden from the seat, the carbon is not: it is also on the bumpers and sills.
+    for (const v of index.array) if (Math.abs(corner.getX(v)) < 0.6 && corner.getY(v) > 0.8 && corner.getZ(v) > -0.8 && corner.getZ(v) < 0.5) inside++;
+    assert.equal(inside, 0, level);
+  }
+});

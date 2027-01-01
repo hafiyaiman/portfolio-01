@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Color, MeshStandardMaterial, PerspectiveCamera, Quaternion, ShaderLib, UniformsUtils, Vector3 } from 'three';
 import { CARS } from '../garage/cars.ts';
 import { COCKPITS } from '../cockpit/cockpits.ts';
-import { addBeacon, BeaconCast } from './beaconCast.ts';
+import { addBeacon, BeaconCast, withoutOwnRoof } from './beaconCast.ts';
 import { inCabin, lightByLamps, nightUniforms } from './nightLights.ts';
 
 const { civic } = CARS, glareFrom = at => {
@@ -33,4 +33,16 @@ test('a roof keeps its own lamps out of the cabin, and only there', () => {
   const cabin = inCabin(new MeshStandardMaterial()), paint = new MeshStandardMaterial();
   assert.ok('IN_CABIN' in cabin.defines && 'STANDARD' in cabin.defines && !('IN_CABIN' in paint.defines));
   assert.match(source(cabin), /#ifdef IN_CABIN[^#]*distance\(uBeacons\[i\]\.xyz/);
+});
+
+test('the reflection for the cabin leaves out the own roof lights, but not those of another car', () => {
+  const lit = nightUniforms.uBeacons.value;
+  lit[0].set(0, 1.5, 0, 1);
+  lit[1].set(6, 1.5, 0, 0.7);
+  let during;
+  withoutOwnRoof(new Vector3(0, 0.9, 0), () => { during = lit.map(({ w }) => w); });
+  assert.deepEqual(during, [0, 0.7]);
+  assert.deepEqual(lit.map(({ w }) => w), [1, 0.7]);
+  assert.throws(() => withoutOwnRoof(new Vector3(), () => { throw new Error('lost'); }), /lost/);
+  assert.equal(lit[0].w, 1);
 });

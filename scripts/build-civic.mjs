@@ -74,6 +74,9 @@ const onCar = (x, y, z) => [-x, z - height + spec.radius, (y - hub('wheel_lf')[1
 const onHub = (x, y, z) => [(inner + outer) / 2 - x, (z - (low + high) / 2) * round, y * round];
 console.log(`along x ${along.toFixed(4)}, wheel x ${round.toFixed(4)}, ${(outer - inner).toFixed(3)} wide`);
 
+/** The seats and the hood of the dials are of the same material as the carbon outside. Behind the smoked glass they are as black as the trim, and like it they make way for the cockpit. */
+const inCabin = (positions, corners) => corners.every(v => Math.abs(positions[v * 3]) < 0.8 && positions[v * 3 + 1] > 0.4 && positions[v * 3 + 2] > -0.85 && positions[v * 3 + 2] < 0.5);
+
 /** The part of a build that this belongs to, if not every car has it. */
 function partOf(bone) {
   if (bone === 'plate_front' || bone === 'plate_rear') return 'plate';
@@ -84,17 +87,17 @@ function partOf(bone) {
 function sort(meshes, place, kindFor) {
   return meshes.flatMap(mesh => {
     const kinds = new Map();
-    for (let i = 0; i < mesh.indices.length; i += 3) {
-      const corners = mesh.indices.subarray(i, i + 3), bone = mesh.bones[corners[0]], kind = kindFor(mesh, bone);
-      if (!kind) continue;
-      const key = `${kind} ${partOf(bone) ?? ''}`;
-      if (!kinds.has(key)) kinds.set(key, []);
-      kinds.get(key).push(...corners);
-    }
     const positions = Float32Array.from(mesh.positions), normals = Float32Array.from(mesh.normals);
     for (let v = 0; v < positions.length; v += 3) {
       positions.set(place(...positions.subarray(v, v + 3)), v);
       normals.set([-normals[v], normals[v + 2], normals[v + 1]], v);
+    }
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const corners = mesh.indices.subarray(i, i + 3), bone = mesh.bones[corners[0]], found = kindFor(mesh, bone), kind = found === 'carbon' && inCabin(positions, corners) ? 'trim' : found;
+      if (!kind) continue;
+      const key = `${kind} ${partOf(bone) ?? ''}`;
+      if (!kinds.has(key)) kinds.set(key, []);
+      kinds.get(key).push(...corners);
     }
     const source = mesh.second ?? mesh.picture;
     return [...kinds].map(([key, indices]) => {
