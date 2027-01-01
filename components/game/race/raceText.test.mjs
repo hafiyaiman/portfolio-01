@@ -123,9 +123,9 @@ test('an invitation names the class, and the car where it is not the own one', (
   assert.equal(popupText(asked, 0, s15, { car: 'x50', setup: 'stock' }).join, 'Join in the X50 Stock');
 });
 
-test('class and mode stand in the rows of a time attack only', () => {
+test('the class stands in the rows of a time attack only, the mode in those of a drift race too', () => {
   const racers = [racer(0, { car: 'myvi', setup: 'modded', mode: 'sport', outcome: 'finished', time: 500_000 }), racer(1, { car: 's15', setup: 'drift' }), racer(2, { car: 's15' })];
   for (const rows of [resultRows(race(racers), 0), listRows(race(racers), 0, 8)]) assert.deepEqual(rows.map(({ cls, mode }) => [cls, mode]), [['B', 'sport'], ['A', null], [null, null]]);
-  for (const kind of ['drift', 'pack']) for (const rows of [resultRows(race(racers, { kind }), 0), listRows(race(racers, { kind }), 0, 8)]) assert.ok(rows.every(({ cls, mode }) => cls === null && mode === null), kind);
+  for (const [kind, first] of [['drift', 'sport'], ['pack', null]]) for (const rows of [resultRows(race(racers, { kind }), 0), listRows(race(racers, { kind }), 0, 8)]) assert.deepEqual(rows.map(({ cls, mode }) => [cls, mode]), [[null, first], [null, null], [null, null]], kind);
   assert.deepEqual(MODE_TEXT, { arcade: 'Arcade', sport: 'Sport', pro: 'Pro' });
 });

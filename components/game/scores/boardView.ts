@@ -44,9 +44,9 @@ export function standingText(list: ScoreList, kind: ScoredKind): string {
   return above?.place === mine.place - 1 ? `${where} ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} behind ${showName(above, rows)}.` : where;
 }
 
-/** What a row of the time list says besides the driver, the car and the result. Empty for what was never saved. */
-export function rowWords({ car, setup, mode }: ScoreRow): { cls: CarClass | null; setup: string; mode: string } {
-  const ride = readRide(car, setup);
+/** What a row says besides the driver, the car and the result. Empty for what was never saved. Drift points have no class, and are only for the S15. */
+export function rowWords(kind: ScoredKind, { car, setup, mode }: ScoreRow): { cls: CarClass | null; setup: string; mode: string } {
+  const ride = kind === "time" ? readRide(car, setup) : null;
   return { cls: ride && classOf(ride), setup: ride ? setupIn(ride).name : "", mode: mode ? MODE_TEXT[mode] : "" };
 }
 

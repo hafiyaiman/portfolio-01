@@ -81,9 +81,11 @@ test('an empty list of a class says which car it needs', () => {
 });
 
 test('a row says class, setup and mode where they are known, and nothing else', () => {
-  assert.deepEqual(rowWords({ ...row(1), car: 'myvi', setup: 'modded', mode: 'sport' }), { cls: 'B', setup: 'Modded', mode: 'Sport' });
-  assert.deepEqual(rowWords(row(1)), { cls: null, setup: '', mode: '' });
-  assert.deepEqual(rowWords({ ...row(1), mode: 'pro' }), { cls: null, setup: '', mode: 'Pro' });
+  assert.deepEqual(rowWords('time', { ...row(1), car: 'myvi', setup: 'modded', mode: 'sport' }), { cls: 'B', setup: 'Modded', mode: 'Sport' });
+  assert.deepEqual(rowWords('time', row(1)), { cls: null, setup: '', mode: '' });
+  assert.deepEqual(rowWords('time', { ...row(1), mode: 'pro' }), { cls: null, setup: '', mode: 'Pro' });
+  assert.deepEqual(rowWords('drift', { ...row(1), setup: 'drift', mode: 'arcade' }), { cls: null, setup: '', mode: 'Arcade' }, 'drift points have a mode, but no class and no setup');
+  assert.deepEqual(rowWords('drift', row(1)), { cls: null, setup: '', mode: '' }, 'an old one has none');
 });
 
 test('the leaderboard opens on the class of the race just driven, else on that of the Race screen', () => {

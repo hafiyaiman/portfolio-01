@@ -78,12 +78,12 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
         <p className="sr-only" role="status">{message || empty || `${RACE_ROUTES[route].label}, from ${wayOf(route)}${cls ? `, class ${cls}` : ""}${road === "wet" ? ", wet road" : ""}. ${list ? standingText(list, kind) : ""}`}</p>
         {(message || empty) && <p className={message ? styles.message : styles.empty} aria-hidden="true">{message || empty}</p>}
         {rows.length > 0 && <ol className={styles.list} data-timed={kind === "time" || undefined} data-open={(classes && !cls) || undefined} aria-label={`${RACE_ROUTES[route].label}, ${cls ? `class ${cls}, ` : ""}${road === "wet" ? "wet road, " : ""}${kind === "time" ? "best times" : "most drift points"}`} data-scroll={all || undefined} data-item={all || undefined} tabIndex={all ? 0 : undefined}>
-          {rows.map((row, i) => { const words = row !== "gap" && kind === "time" ? rowWords(row) : null; return row === "gap" ? <li key="gap" className={styles.gap} aria-hidden="true">...</li> : <li key={row.place} value={row.place} className={row.you ? styles.own : undefined} aria-current={row.you || undefined}>
+          {rows.map((row, i) => { const words = row !== "gap" ? rowWords(kind, row) : null; return row === "gap" ? <li key="gap" className={styles.gap} aria-hidden="true">...</li> : <li key={row.place} value={row.place} className={row.you ? styles.own : undefined} aria-current={row.you || undefined}>
             <span className={styles.place}>{row.place}</span>
             <span className={styles.driver}>{row.you ? "You" : showName(row, named)}{words?.mode && <small>{words.mode}</small>}</span>
             {words && classes && !cls && <ClassLetter cls={words.cls} />}
             {/* Drift points are only for the S15. */}
-            <span className={styles.car}>{words && CARS[row.car].short}{words?.setup && <small>{words.setup}</small>}</span>
+            <span className={styles.car}>{kind === "time" && CARS[row.car].short}{words?.setup && <small>{words.setup}</small>}</span>
             <span className={styles.result}>{kind === "time" ? formatTime(row.result) : formatPoints(row.result)}</span>
             <span className={styles.behind}>{gapText(kind, row, i ? (rows[i - 1] === "gap" ? undefined : rows[i - 1] as typeof row) : undefined)}</span>
           </li>; })}

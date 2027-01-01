@@ -45,11 +45,11 @@ export function clockText(kind: RaceKind, { elapsed, time, points, farthest, fin
   return kind !== "drift" ? [clock, time === null ? left : "Finished"] : [formatPoints(points), `${clock}, ${time === null ? left : "finished"}`];
 }
 
-type Row = { grid: number; name: string; detail: string; you: boolean; /** This and `mode` are for a time attack only, and null where they are not known. */ cls: CarClass | null; mode: Mode | null };
+type Row = { grid: number; name: string; detail: string; you: boolean; /** For a time attack only. Null where it is not known, like `mode`. */ cls: CarClass | null; /** Not for a pack race, where all cars are alike. */ mode: Mode | null };
 
 function driven(kind: RaceKind, { car, setup, mode }: Racer): Pick<Row, "cls" | "mode"> {
   const ride = kind === "time" ? readRide(car, setup) : null;
-  return { cls: ride && classOf(ride), mode: kind === "time" ? mode ?? null : null };
+  return { cls: ride && classOf(ride), mode: kind === "pack" ? null : mode ?? null };
 }
 
 /** Who is where while driving. With room for four: the first, and those around you. `order` is that of the referee of a pack race, who sees every car many times a second. What the players report themselves is seconds older, so no distances stand beside it. */
