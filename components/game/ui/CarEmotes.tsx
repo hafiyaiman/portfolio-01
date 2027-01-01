@@ -1,5 +1,6 @@
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
 import { useRef, type CSSProperties } from "react";
 import type { Group } from "three";
 import { EMOTES } from "../multiplayer/emotes";
@@ -29,15 +30,16 @@ export function LocalCarEmote() {
 }
 
 function LocalEmoteAnchor({ slot }: { slot: number }) {
+  const { rigidBodyStates } = useRapier();
   const place = useRef<Group>(null);
   const anchor = useRef<HTMLDivElement>(null);
   useFrame(() => {
     const body = carBody.current;
-    if (anchor.current) anchor.current.style.display = body ? "" : "none";
-    if (body && place.current) {
-      const { x, y, z } = body.translation();
-      // Above an open umbrella, as the names of others are.
-      place.current.position.set(x, y + (slotTopped(slot, packNow()) ? 2.35 : 1.45), z);
+    const car = body && rigidBodyStates.get(body.handle)?.object;
+    if (anchor.current) anchor.current.style.display = car ? "" : "none";
+    if (car && place.current) {
+      // Follow the interpolated car between physics steps, above any open umbrella.
+      place.current.position.copy(car.position).y += slotTopped(slot, packNow()) ? 2.35 : 1.45;
     }
   }, -2.3);
   return <group ref={place}>

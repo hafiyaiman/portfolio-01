@@ -6,7 +6,7 @@ export const EMOTES = {
   tarik: { label: "Teh tarik pit stop", color: "#f0bf91" },
   toll: { label: "Toll dulu, boss", color: "#ffe398" },
   rain: { label: "Hujan lagi?!", color: "#a0d5ff" },
-  fog: { label: "Kabut pekat, bro", color: "#d3e2ec" },
+  fog: { label: "Kabus tebal, bro!", color: "#d3e2ec" },
   rematch: { label: "Jom rematch?", color: "#ccbbff" },
   finish: { label: "Sampai juga!", color: "#fbf2ce" },
 } as const;
