@@ -13,8 +13,11 @@ import { useMenuKeys } from "../ui/useMenuKeys";
 import { usePad } from "../ui/usePad";
 import { useTouch } from "../ui/useTouch";
 import menu from "../ui/menu.module.css";
+import { rideOf, rideText, type Ride } from "./carClass";
 import { CAR_IDS, CARS, carOf, setupOf } from "./cars";
 import { CAR_LIVERIES, CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, liveryOf, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
+import { FIXED, saveBuild } from "./changeCar";
+import { followGivenBack } from "./lendCar";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { WorkshopScene } from "./WorkshopScene";
@@ -26,6 +29,8 @@ const Message = ({ children }: { children: string }) => <Html center><p role="st
 
 type CardProps = {
   name: string; detail?: ReactNode; art?: ReactNode;
+  /** Shows its class and points. */
+  ride?: Ride;
   /** The one that stands out: what the car wears, or where the focus is among the categories. */
   lit: boolean;
   /** Something the car wears or not, rather than a way to more cards. */
@@ -34,11 +39,12 @@ type CardProps = {
 };
 
 /** One card of the dock, at every level of the menu. */
-function Card({ name, detail, art, lit, choice = false, onFocus, run }: CardProps) {
+function Card({ name, detail, art, ride, lit, choice = false, onFocus, run }: CardProps) {
   return <button type="button" data-item data-first={lit || undefined} data-current={lit || undefined} aria-pressed={choice ? lit : undefined}
     className={styles.card} onFocus={onFocus} onClick={run}>
     {art}
     <strong>{name}</strong>
+    {ride && <span className={styles.points}><span className="sr-only">class </span>{rideText(ride)}</span>}
     {detail && <small>{detail}</small>}
     {choice && lit && <Check className={styles.fitted} size={18} strokeWidth={3} aria-hidden="true" />}
   </button>;
@@ -75,7 +81,7 @@ const above = (page: Page): Page => page === "mix" ? "paint" : isPart(page) ? "b
 export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => void; onDrive: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
-  const [page, setPage] = useState<Page>("main");
+  const [chosen, setPage] = useState<Page>("main"), [refused, setRefused] = useState("");
   /** The lit card where the cards lead on. */
   const [at, setAt] = useState<string>("car");
   const dock = useRef<HTMLDivElement>(null);
@@ -94,6 +100,10 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
   const wears = liveryOf(build);
+  useEffect(() => followGivenBack(setBuild), []);
+  // The car can change back under an open page that the own one does not have.
+  const gone = chosen === "body" || isPart(chosen) ? car.id !== "s15" : chosen === "livery" ? !liveries.length : (chosen === "paint" || chosen === "mix") && wears !== "normal";
+  const page = gone ? "main" : chosen;
   const go = (to: Page, lit = "") => { setPage(to); setAt(lit); };
   const back = () => go(above(page), page);
   const picture = (file: string) => <Image className={styles.picture} src={`/img/game/${file}.webp`} width={400} height={200} alt="" unoptimized loading="eager" />;
@@ -124,7 +134,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     way("setup", "Performance", `${setupOf(build).name} setup`, icon("setup")),
     <Card key="exhaust" name="Exhaust Sound" detail="Press to rev the engine" art={icon("exhaust")} lit={at === "exhaust"} onFocus={() => setAt("exhaust")} run={rev} />,
   ] : page === "car"
-    ? CAR_IDS.map(id => <Card key={id} choice name={CARS[id].name} detail={CARS[id].engine.name} lit={build.car === id} run={() => setBuild(now => ({ ...now, car: id }))} art={picture(`cars/${id}`)} />)
+    ? CAR_IDS.map(id => <Card key={id} choice name={CARS[id].name} detail={CARS[id].engine.name} ride={rideOf({ ...build, car: id })} lit={build.car === id} run={() => setBuild(now => ({ ...now, car: id }))} art={picture(`cars/${id}`)} />)
   : page === "body"
     ? CATEGORIES.map(id => way(id, CATALOG[id].label, CATALOG[id].options[build.parts[id]].name, partArt(id, build.parts[id])))
   : page === "finish" ? [
@@ -132,7 +142,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     liveries.length > 0 && way("livery", "Livery", LIVERY_TEXT[wears].name, icon("finish")),
     way("plate", "Number plate", build.plate.trim() || "No plate", <span className={styles.plateArt} aria-hidden="true">{build.plate.trim() || "- - -"}</span>),
   ] : page === "setup"
-    ? car.setups.map(({ id, name, detail: text }) => <Card key={id} choice name={name} detail={text} lit={build.setups[car.id] === id} run={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
+    ? car.setups.map(({ id, name, detail: text }) => <Card key={id} choice name={name} detail={text} ride={{ car: car.id, setup: id }} lit={build.setups[car.id] === id} run={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
   : page === "livery"
     ? liveries.map(id => <Card key={id} choice {...LIVERY_TEXT[id]} lit={wears === id} run={() => setBuild(now => ({ ...now, livery: id }))} />)
   : page === "paint" ? [
@@ -150,7 +160,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
     setBuild(now => ({ ...DEFAULT_BUILD, car: now.car, setups: now.setups, parts: now.car === "s15" ? DEFAULT_BUILD.parts : now.parts }));
   };
   const save = () => {
-    useGarageStore.getState().save(build);
+    if (!saveBuild(build)) return setRefused(FIXED);
     (driving ? onDrive : onLeave)();
   };
   return <section ref={root} role="dialog" aria-modal="true" aria-labelledby="workshop-title" className={`${menu.theme} ${styles.shop}`}>
@@ -165,7 +175,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
           <h2 id="workshop-category" className={styles.customize}>{titleOf(page)}</h2>
           <div className={styles.vehicle}>
             <strong>{car.maker} {car.name}</strong>
-            <span>{engine.name}{car.id === "s15" && ` ${engine.detail}`} <span aria-hidden="true">|</span> {setupOf(build).name}</span>
+            <span>{engine.name}{car.id === "s15" && ` ${engine.detail}`} <span aria-hidden="true">|</span> {setupOf(build).name} <span aria-hidden="true">|</span> <span className="sr-only">Class </span>{rideText(rideOf(build))}</span>
           </div>
           <div className={styles.actions}>
             <button type="button" data-item aria-label="Original build" title="Original build" onClick={defaults}><RotateCcw aria-hidden="true" size={16} /><span>Original build</span></button>
@@ -194,7 +204,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
           {!controller && page === "main" && <span className={styles.revHint}><kbd>Space</kbd> Rev engine</span>}
           {!controller && <span><kbd>V</kbd> Orbit view</span>}
         </footer>}
-        {notice && <p role="status" className={styles.soundNotice}>{notice}</p>}
+        {(refused || notice) && <p role={refused ? "alert" : "status"} className={styles.soundNotice}>{refused || notice}</p>}
       </div>
     </MenuBoard>
   </section>;

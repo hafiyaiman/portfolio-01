@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseClientMessage, parseServerMessage, PROTOCOL } from './protocol.ts';
-import { parseListReply, parseScoreNews, parseScoreRequest } from './scoreMessages.ts';
+import { parseAwasReply, parseListReply, parseScoreNews, parseScoreRequest } from './scoreMessages.ts';
 
 const key = 'k'.repeat(24), run = 'abcdefghjkmn';
 const read = value => parseScoreRequest(JSON.stringify(value));
@@ -73,4 +73,53 @@ test('the road is dry unless a page says wet', () => {
   assert.equal(parseListReply({ global: lists, shown: true, road: 'wet' }).road, 'wet');
   assert.equal('road' in parseListReply({ global: lists, shown: true }), false, 'an older server');
   assert.equal(parseListReply({ global: lists, shown: true, road: 'snow' }), null);
+});
+
+test('a request may name a class, a setup and a mode', () => {
+  const full = { route: 'full', road: 'dry' };
+  assert.deepEqual(read({ t: 'list', key, cls: 'A' }), { t: 'list', key, ...full, cls: 'A' });
+  const begin = { t: 'start', key, kind: 'time', ...full, car: 's15', setup: 'modded' }, finish = { t: 'finish', key, run, name: 'Ali', time: 5, points: 0, mode: 'sport' };
+  assert.deepEqual(read(begin), begin);
+  assert.deepEqual(read(finish), finish);
+  for (const bad of [
+    { t: 'list', key, car: 's15', cls: 'A' }, { t: 'list', key, cls: 'Z' }, { t: 'list', key, cls: null },
+    { ...begin, setup: 'rally' }, { ...begin, car: 'axia', setup: 'drift' }, { ...begin, setup: null }, { ...begin, car: undefined },
+    { ...finish, mode: 'easy' }, { ...finish, mode: null },
+  ]) assert.equal(read(bad), null, JSON.stringify(bad));
+});
+
+test('a row may have a setup and a mode, and unknown ones are left out', () => {
+  const global = one => ({ time: { rows: [one], own: one, near: [one] }, drift: lists.drift });
+  const full = { ...row, setup: 'stock', mode: 'pro' };
+  assert.deepEqual(parseListReply({ global: global(full), shown: true }).global, global(full));
+  assert.deepEqual(parseListReply({ global: global({ ...row, setup: 'rally', mode: 'easy' }), shown: true }).global, global(row));
+  assert.deepEqual(parseListReply({ global: global({ ...row, car: 'axia', setup: 'drift' }), shown: true }).global, global({ ...row, car: 'axia' }));
+});
+
+test('a server that knows classes says so, and whose lists these are', () => {
+  const reply = { global: lists, shown: true, classes: true, cls: 'B' };
+  assert.deepEqual(parseListReply(reply), reply);
+  assert.deepEqual(parseListReply({ ...reply, classes: 'yes', cls: undefined }), { global: lists, shown: true });
+  assert.equal(parseListReply({ ...reply, cls: 'Z' }), null);
+});
+
+test('news may say the place in the class', () => {
+  const standing = { place: 3, best: 500_000, improved: true }, good = { counted: true, global: standing, room: null, inClass: { cls: 'B', global: standing, room: null } };
+  assert.deepEqual(parseScoreNews(good), good);
+  for (const inClass of [null, { cls: 'Z', global: null, room: null }, { cls: 'B', global: null }, { cls: 'B', global: { place: 'a' }, room: null }])
+    assert.equal(parseScoreNews({ ...good, inClass }), null, JSON.stringify(inClass));
+});
+
+test('the longest finish still fits', () => {
+  const finish = { t: 'finish', key: 'k'.repeat(64), run, name: '\u{20BB7}'.repeat(16), time: 1234567.8901234567, points: 1234567.8901234567, mode: 'arcade' };
+  assert.deepEqual(read(finish), finish);
+});
+
+test('a speed at an AWAS camera, and the list of them', () => {
+  assert.deepEqual(read({ t: 'awas', key, name: ' Ali ', car: 'myvi', kmh: 142.3 }), { t: 'awas', key, name: 'Ali', car: 'myvi', kmh: 142.3 });
+  for (const bad of [{ kmh: -5 }, { kmh: '142' }, { kmh: null }, { car: 'tank' }, { name: '' }, { key: 'x' }]) assert.equal(read({ t: 'awas', key, name: 'Ali', car: 'myvi', kmh: 142.3, ...bad }), null, JSON.stringify(bad));
+  assert.deepEqual(read({ t: 'awas-list', key }), { t: 'awas-list', key });
+  const reply = { speeds: { rows: [], own: null, of: 0 }, shown: true };
+  assert.deepEqual(parseAwasReply(reply), reply);
+  for (const bad of [null, {}, { shown: true }, { speeds: { rows: [{}], own: null }, shown: true }]) assert.equal(parseAwasReply(bad), null);
 });

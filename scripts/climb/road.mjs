@@ -220,14 +220,16 @@ function curves(offset, nose, lanes) {
   return [...Object.keys(ROADS).flatMap(road => [beside(road, 1), beside(road, -1)]), circle, yard, ...caps];
 }
 
+/** Metres by which the edge of a road may come nearer to its own middle than it should before it counts as folded over itself. */
+const FOLD = 0.1;
 /** Whether a place at `offset` from its own centreline is that far from every road. */
-function isOutside({ x, z, road, d, nose }, offset, lanes) {
+function isOutside({ x, z, road, d, nose, end }, offset, lanes) {
   const own = offset + nose - 0.08;
   const least = own + (lanes && road !== 'climb' && road !== 'circle' ? edgeShift(road === 'loop' ? d : nearestLoopPoint(x, z).distance) : 0);
   if (road !== 'circle' && Math.hypot(x - start.point.x, z - start.point.z) < TURNAROUND - HALF + least) return false;
   if (road !== 'yard' && outsideYard(x, z) < pastOf('yard', own, lanes)) return false;
-  // No road bends so sharply that it folds over itself, so none is asked about its own edge.
-  if (resortPlaces(x, z).some(place => place.name !== road && outsideOf(place) < pastOf(place.name, own, lanes))) return false;
+  // Inside a hairpin tighter than this the edge folds over itself, and what lies in the fold is left out. A little nearer is only the bend between two frames, and the ends of roads have corners of their own.
+  if (resortPlaces(x, z).some(place => !(end && place.name === road) && outsideOf(place) < pastOf(place.name, own, lanes) - (place.name === road ? FOLD : 0))) return false;
   if (road !== 'climb' && climbClearance(x, z) < least) return false;
   return road === 'climb' && d < CLIMB_LENGTH - 200 || isBesideLoop({ x, z }, least);
 }
@@ -735,7 +737,8 @@ function build({ heightAt, underpass }) {
     const { length } = ROADS[name], from = s => end ? length - s : s, side = end ? 1 : -1;
     let s = 1;
     while (s < 40 && isTaken(name, ...(({ x, z }) => [x, z])(between(ROADS[name], from(s))), 0.7)) s += 0.25;
-    if (name === 'tunnel' && !end) continue;
+    // A short link that lies in its junctions from end to end has no place for one.
+    if (name === 'tunnel' && !end || s > length) continue;
     // Both hands of a single lane come to it.
     for (let o = isWide(name) ? 0.4 : 0.6 - halfAt(name, from(s), -side); o < halfAt(name, from(s), side) - 1; o += 1) {
       const ids = [[0, 0], [0.35, 0], [0, 0.6], [0.35, 0.6]].map(([ahead, aside]) => { const { x, z, rx, rz } = between(ROADS[name], from(s + ahead)), at = side * (o + aside), px = x + rx * at, pz = z + rz * at; return meshes.Edge.point(px, roadSurfaceHeightAt(px, pz) + PAINT, pz); });

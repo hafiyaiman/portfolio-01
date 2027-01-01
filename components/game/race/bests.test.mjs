@@ -45,3 +45,23 @@ test('a wet best and a dry one leave each other alone, and those from before the
   assert.equal(keepBest('s15', 'time', 'full', 'wet', 610_000), false);
   assert.deepEqual(['full', 'half'].flatMap(route => ['dry', 'wet'].map(road => readBests('s15', route, road).time)), [500_000, 600_000, 300_000, undefined]);
 });
+
+test('each setup of a car has bests of its own beside those of the car', () => {
+  stored.clear();
+  assert.equal(keepBest('myvi', 'time', 'full', 'dry', 500_000, 'stock'), true);
+  assert.deepEqual([readBests('myvi', 'full', 'dry').time, readBests('myvi', 'full', 'dry', 'stock').time], [500_000, 500_000]);
+  assert.equal(keepBest('myvi', 'time', 'full', 'dry', 510_000, 'modded'), false, 'not a best of the car');
+  assert.deepEqual(['stock', 'modded'].map(setup => readBests('myvi', 'full', 'dry', setup).time), [500_000, 510_000]);
+  assert.equal(readBests('myvi', 'full', 'dry').time, 500_000);
+  assert.equal(keepBest('myvi', 'time', 'full', 'dry', 505_000, 'modded'), false);
+  assert.equal(readBests('myvi', 'full', 'dry', 'modded').time, 505_000);
+  assert.ok(Object.keys(JSON.parse(stored.get('genting_drift_bests'))).includes('myvi:stock'));
+});
+
+test('a best from before setups is of the car only, and a broken entry of a setup does no harm', () => {
+  stored.set('genting_drift_bests', '{"myvi":{"time":500000},"myvi:stock":7,"myvi:turbo":{"time":1}}');
+  assert.equal(readBests('myvi', 'full', 'dry').time, 500_000);
+  assert.deepEqual(['stock', 'modded'].map(setup => readBests('myvi', 'full', 'dry', setup)), [{}, {}]);
+  assert.equal(keepBest('myvi', 'time', 'full', 'dry', 600_000, 'stock'), false);
+  assert.deepEqual([readBests('myvi', 'full', 'dry').time, readBests('myvi', 'full', 'dry', 'stock').time], [500_000, 600_000]);
+});

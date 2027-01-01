@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { useGarageStore } from '../garage/useGarageStore.ts';
 import { useGameStore } from '../stores/useGameStore.ts';
 import { useRoomStore } from '../multiplayer/useRoomStore.ts';
-import { seesFinish, useRaceStore, viewOf } from './useRaceStore.ts';
+import { offerIn, seesFinish, useRaceStore, viewOf } from './useRaceStore.ts';
 import { onRaceKey, raceKey } from './useRaceKeys.ts';
 
 const race = (phase, kind = 'time') => ({ id: 9, kind, phase, by: 'Ali', closes: 0, go: 0, racers: [{ grid: 0, slot: 3, name: 'Ali', progress: 60, points: 0, time: null, outcome: 'racing' }] });
@@ -14,7 +14,7 @@ const press = (code, more = {}) => {
   onRaceKey({ code, repeat: false, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault: () => { stopped = true; }, ...more });
   return stopped;
 };
-test.beforeEach(() => { useRoomStore.setState({ status: 'joined' }); useGameStore.setState({ paused: false }); show({}); });
+test.beforeEach(() => { useRoomStore.setState({ status: 'joined', classes: true }); useGameStore.setState({ paused: false }); show({}); });
 
 test('J joins and N declines while a popup is open', () => {
   for (const code of ['KeyJ', 'KeyN']) {
@@ -84,4 +84,38 @@ test('only those in the race see the finish line, until it is over for them', ()
     [{ race: mine('racing', 'finished'), own: 0 }, true], [{ race: mine('finished', 'finished'), own: 0, resultOpen: true }, true],
     [{ race: mine('finished', 'finished'), own: 0 }, false],
   ]) { show(more); assert.equal(seesFinish(state()), seen, JSON.stringify(more)); }
+});
+
+const drive = (car, setup) => useGarageStore.setState(({ build }) => ({ build: { ...build, car, setups: { ...build.setups, [car]: setup } } }));
+const driven = () => { const { build } = useGarageStore.getState(); return [build.car, build.setups[build.car]]; };
+
+test('K turns to another car of the class, and J joins in it', () => {
+  drive('myvi', 'stock');
+  show({ race: { ...race('joining'), cls: 'B' } });
+  assert.deepEqual(offerIn(state()), { car: 'myvi', setup: 'modded' });
+  assert.equal(press('KeyK'), true);
+  const { car, setup } = offerIn(state());
+  assert.notEqual(car, 'myvi');
+  assert.deepEqual(driven(), ['myvi', 'stock'], 'nothing is fitted yet');
+  press('KeyJ');
+  assert.deepEqual([driven(), state().answered], [[car, setup], true]);
+});
+
+test('K is not heard where there is nothing to turn', () => {
+  drive('myvi', 'modded');
+  show({ race: { ...race('joining'), cls: 'B' } });
+  assert.equal(press('KeyK'), false, 'the own car fits');
+  drive('myvi', 'stock');
+  show({ race: race('joining') });
+  assert.equal(press('KeyK'), false, 'open to all');
+  show({ race: { ...race('joining'), cls: 'B' }, answered: true });
+  assert.equal(press('KeyK'), false, 'answered');
+});
+
+test('Race again asks for the same class, in the nearest car that fits', () => {
+  useRoomStore.setState({ status: 'solo' });
+  drive('myvi', 'modded');
+  show({ race: { ...race('finished'), id: -4, cls: 'C' }, own: 0, resultOpen: true });
+  raceKey('KeyJ');
+  assert.deepEqual([state().race.phase, state().race.cls, driven()], ['countdown', 'C', ['myvi', 'stock']]);
 });

@@ -130,3 +130,39 @@ test('race messages pass both ways, and older sides are understood', () => {
   assert.equal(parseClientMessage(JSON.stringify({ ...hello, packs: true })).packs, true);
   assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, packs: 1 })), hello);
 });
+
+test('hello and welcome say that classes are known', () => {
+  const hello = { t: 'hello', v: PROTOCOL, token: 'abcdefgh1234', name: 'Ali', build: '1' };
+  assert.equal(parseClientMessage(JSON.stringify({ ...hello, classes: true })).classes, true);
+  assert.deepEqual(parseClientMessage(JSON.stringify({ ...hello, classes: 1 })), hello);
+  const welcome = { t: 'welcome', slot: 0, players: [], race: null };
+  assert.deepEqual(parseServerMessage(JSON.stringify({ ...welcome, classes: true })), { ...welcome, classes: true });
+  assert.deepEqual(parseServerMessage(JSON.stringify({ ...welcome, classes: 'yes' })), welcome);
+});
+
+test('the longest messages from a page fit', () => {
+  const hello = { t: 'hello', v: PROTOCOL, token: 't'.repeat(64), name: '\u{20BB7}'.repeat(16), build: '1'.repeat(16), plate: 'ABCDEFGHIJ', race: 4294967295, key: 'k'.repeat(64), wet: true, packs: true, classes: true };
+  const start = { t: 'race-start', kind: 'time', route: 'downhill', road: 'wet', cls: 'S', car: 'civic', setup: 'modded' };
+  for (const message of [hello, start]) assert.deepEqual(parseClientMessage(JSON.stringify(message)), message);
+});
+
+test('the longest race and welcome stay small enough', () => {
+  // Names are counted in code points, so these take twice the room of plain letters on the wire.
+  for (const name of ['\u{20BB7}'.repeat(16), '"'.repeat(16)]) {
+    const long = 12345.678901234567, clock = 4294967295;
+    const plain = Array.from({ length: 8 }, (_, grid) => ({ grid, slot: grid, name, progress: long, points: 1234567.8901234567, time: 1234567.8901234567, outcome: 'finished' }));
+    const base = { id: clock, route: 'downhill', road: 'wet', phase: 'finished', by: name, closes: clock, go: clock };
+    const evening = Array.from({ length: 16 }, () => ({ grid: null, name, points: 1000, added: 100 })), hits = plain.map(({ grid }) => ({ grid, got: 1000, gave: 1000 }));
+    // A pack race never carries car, setup or mode.
+    const pack = { ...base, kind: 'pack', route: 'loop', racers: plain, evening, hits };
+    const timed = { ...base, kind: 'time', cls: 'S', racers: plain.map(racer => ({ ...racer, car: 'civic', setup: 'modded', mode: 'arcade' })) };
+    const players = plain.slice(1).map(({ slot }) => ({ slot, name, build: '1'.repeat(16), plate: 'ABCDEFGHIJ' }));
+    for (const race of [pack, timed]) {
+      for (const message of [{ t: 'race', race }, { t: 'welcome', slot: 0, players, race, emotes: true, classes: true }]) {
+        const text = JSON.stringify(message);
+        assert.ok(text.length < 4096, `${message.t} ${race.kind} ${name}: ${text.length}`);
+        assert.deepEqual(parseServerMessage(text), message);
+      }
+    }
+  }
+});

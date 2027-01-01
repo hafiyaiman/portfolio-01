@@ -9,9 +9,10 @@ process.env.NEXT_PUBLIC_GENTING_ROOMS_URL = 'wss://rooms.test/';
 
 const { ownKey } = await import('../multiplayer/connection.ts');
 const { FINISH_METRES } = await import('../multiplayer/raceMessages.ts');
-const { fetchList, followSolo, hearRoomScore, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
-const { useScoreStore } = await import('./useScoreStore.ts');
+const { fetchList, followSolo, hearRoomScore, listKey, loadScores, showMe, waitForRoomScore } = await import('./scores.ts');
+const { boardOf, useScoreStore } = await import('./useScoreStore.ts');
 
+const s15 = { car: 's15', setup: 'drift' }, s70 = { car: 's70', setup: 'stock' };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const state = () => useScoreStore.getState();
 const asked = [];
@@ -39,14 +40,14 @@ test('the key is made once and kept', () => {
 test('a run alone is told at Go, at each kilometre and at the finish', async () => {
   server({ start: { run: 'abcdefghjkmn' }, finish: counted });
   const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
-  followSolo(run, 's70', 'Ali');
+  followSolo(run, s70, 'Ali');
   await settle();
-  assert.deepEqual(asked, [{ t: 'start', key: ownKey(), kind: 'time', route: 'half', car: 's70' }]);
-  for (run.farthest = 60; run.farthest < 2500; run.farthest += 10) { followSolo(run, 's70', 'Ali'); await settle(); }
+  assert.deepEqual(asked, [{ t: 'start', key: ownKey(), kind: 'time', route: 'half', car: 's70', setup: 'stock' }]);
+  for (run.farthest = 60; run.farthest < 2500; run.farthest += 10) { followSolo(run, s70, 'Ali'); await settle(); }
   assert.deepEqual(asked.slice(1).map(({ t, run, metres }) => [t, run, metres]), [['progress', 'abcdefghjkmn', 1060], ['progress', 'abcdefghjkmn', 2060]]);
   run.farthest = FINISH_METRES; run.time = 500_000.4;
-  followSolo(run, 's70', 'Ali');
-  followSolo(run, 's70', 'Ali');
+  followSolo(run, s70, 'Ali');
+  followSolo(run, s70, 'Ali');
   assert.equal(state().news, 'sending');
   await settle(); await settle();
   assert.deepEqual(asked.slice(3).filter(({ t }) => t !== 'list'), [{ t: 'finish', key: ownKey(), run: 'abcdefghjkmn', name: 'Ali', time: 500_000, points: 0 }]);
@@ -56,10 +57,10 @@ test('a run alone is told at Go, at each kilometre and at the finish', async () 
 test('without a connection at the start nothing more is sent, and the card can say so', async () => {
   server({ start: () => { throw new TypeError('offline'); } });
   const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
-  followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  followSolo(run, s15, 'Ali'); await settle(); await settle();
   assert.equal(state().news, null, 'nobody is disturbed while driving');
-  run.farthest = 1500; followSolo(run, 's15', 'Ali');
-  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  run.farthest = 1500; followSolo(run, s15, 'Ali');
+  run.time = 500_000; followSolo(run, s15, 'Ali'); await settle(); await settle();
   assert.equal(asked.length, 1);
   assert.equal(state().news, 'failed');
 });
@@ -68,20 +69,20 @@ test('a lost report is made up for by the next one, and a used up day is told', 
   let lost = true;
   server({ start: { run: 'abcdefghjkmn' }, progress: () => { if (lost) throw new TypeError('offline'); return {}; }, finish: () => Response.json({ error: 'daily' }, { status: 503 }) });
   const run = { kind: 'drift', route: 'half', farthest: 60, points: 0, time: null };
-  followSolo(run, 's15', 'Ali'); await settle();
-  run.farthest = 1100; followSolo(run, 's15', 'Ali'); await settle(); await settle();
+  followSolo(run, s15, 'Ali'); await settle();
+  run.farthest = 1100; followSolo(run, s15, 'Ali'); await settle(); await settle();
   lost = false;
-  run.farthest = 2100; run.points = 12.4; followSolo(run, 's15', 'Ali'); await settle();
+  run.farthest = 2100; run.points = 12.4; followSolo(run, s15, 'Ali'); await settle();
   assert.deepEqual(asked.filter(({ t }) => t === 'progress').map(({ metres, points }) => [metres, points]), [[1100, 0], [2100, 12]]);
-  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle(); await settle();
+  run.time = 500_000; followSolo(run, s15, 'Ali'); await settle(); await settle(); await settle();
   assert.equal(state().news, 'daily');
 });
 
 test('a finish that was sent and not answered may still have counted', async () => {
   server({ start: { run: 'abcdefghjkmn' }, finish: () => { throw new TypeError('offline'); } });
   const run = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null };
-  followSolo(run, 's15', 'Ali'); await settle(); await settle();
-  run.time = 500_000; followSolo(run, 's15', 'Ali'); await settle(); await settle(); await settle();
+  followSolo(run, s15, 'Ali'); await settle(); await settle();
+  run.time = 500_000; followSolo(run, s15, 'Ali'); await settle(); await settle(); await settle();
   assert.equal(state().news, 'unanswered');
 });
 
@@ -89,9 +90,9 @@ test('an answer about an earlier run is not shown with a later one', async () =>
   let answer;
   server({ start: { run: 'abcdefghjkmn' }, finish: () => new Promise(resolve => { answer = resolve; }) });
   const first = { kind: 'time', route: 'half', farthest: 60, points: 0, time: null }, second = { ...first };
-  followSolo(first, 's15', 'Ali'); await settle(); await settle();
-  first.time = 500_000; followSolo(first, 's15', 'Ali'); await settle(); await settle();
-  followSolo(second, 's15', 'Ali');
+  followSolo(first, s15, 'Ali'); await settle(); await settle();
+  first.time = 500_000; followSolo(first, s15, 'Ali'); await settle(); await settle();
+  followSolo(second, s15, 'Ali');
   assert.equal(state().news, null);
   answer(counted); await settle(); await settle();
   assert.equal(state().news, null);
@@ -187,7 +188,7 @@ test('after a counted run alone the list it stands on is asked for once', async 
   const slower = { ...counted, global: { ...counted.global, improved: false } };
   for (const [news, car, name] of [[counted, undefined, 'all'], [slower, 's15', 'inCar']]) {
     server({ start: { run: 'abcdefghjkmn' }, finish: news, list: { global: lists, shown: true } });
-    followSolo({ kind: 'time', route: 'half', farthest: 9000, time: 500_000, points: 0 }, 's15', 'Ali');
+    followSolo({ kind: 'time', route: 'half', farthest: 9000, time: 500_000, points: 0 }, s15, 'Ali');
     for (let i = 0; i < 6; i++) await settle();
     const wanted = asked.filter(({ t }) => t === 'list');
     assert.deepEqual(wanted.map(({ car, route }) => [car, route]), [[car, 'half']]);
@@ -198,9 +199,9 @@ test('after a counted run alone the list it stands on is asked for once', async 
 test('a list that comes after the next race began is not shown', async () => {
   let answer;
   server({ start: { run: 'abcdefghjkmn' }, finish: counted, list: () => new Promise(done => { answer = done; }) });
-  followSolo({ kind: 'time', route: 'full', farthest: 13000, time: 500_000, points: 0 }, 's15', 'Ali');
+  followSolo({ kind: 'time', route: 'full', farthest: 13000, time: 500_000, points: 0 }, s15, 'Ali');
   for (let i = 0; i < 6; i++) await settle();
-  followSolo({ kind: 'time', route: 'full', farthest: 60, time: null, points: 0 }, 's15', 'Ali');
+  followSolo({ kind: 'time', route: 'full', farthest: 60, time: null, points: 0 }, s15, 'Ali');
   answer({ global: lists, shown: true });
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(state().around, null);
@@ -223,10 +224,10 @@ test('a server that knows lists of one car is remembered while the next list loa
 });
 
 const drive = async run => {
-  followSolo(run, 's15', 'Ali');
+  followSolo(run, s15, 'Ali');
   for (let i = 0; i < 3; i++) await settle();
-  run.farthest = 1500; followSolo(run, 's15', 'Ali');
-  run.time = 500_000; followSolo(run, 's15', 'Ali');
+  run.farthest = 1500; followSolo(run, s15, 'Ali');
+  run.time = 500_000; followSolo(run, s15, 'Ali');
   for (let i = 0; i < 6; i++) await settle();
 };
 test('a wet run says so at the start, and stands on the wet list', async () => {
@@ -253,4 +254,91 @@ test('a server that knows wet lists is remembered, and dry rows of an older one 
   assert.deepEqual([state().roads, state().lists], [false, null]);
   assert.equal(await fetchList(null, 'full', undefined, 'wet'), null);
   assert.deepEqual(await fetchList(null, 'full', undefined, 'dry'), { global: lists, shown: true });
+});
+
+test('the finish tells the easiest mode of the run', async () => {
+  server({ start: { run: 'abcdefghjkmn' }, finish: counted, list: { global: lists, shown: true } });
+  await drive({ kind: 'time', route: 'half', mode: 'arcade', farthest: 60, points: 0, time: null });
+  assert.deepEqual(asked.filter(({ t }) => t !== 'list').map(({ t, setup, mode }) => [t, setup, mode]), [['start', 'drift', undefined], ['progress', undefined, undefined], ['finish', undefined, 'arcade']]);
+});
+
+test('a list of one class is asked for, and another answer is not taken for it', async () => {
+  server({ list: ({ cls }) => ({ global: lists, shown: true, road: 'dry', ...(cls && { classes: true, cls }) }) });
+  assert.equal((await fetchList(null, 'half', undefined, 'dry', 'B')).cls, 'B');
+  assert.equal(asked.at(-1).cls, 'B');
+  assert.ok(await fetchList(null, 'half', undefined, 'dry', null));
+  assert.equal('cls' in asked.at(-1), false);
+  server({ list: { global: lists, shown: true, road: 'dry' } });
+  assert.equal(await fetchList(null, 'half', undefined, 'dry', 'B'), null);
+});
+
+const knowing = ({ cls, road }) => ({ global: { ...lists, time: { rows: [{ place: 1, name: cls ?? 'Open', number: 1, car: 's15', result: 1 }], own: null, of: 1 } }, shown: true, road, classes: true, ...(cls && { cls }) });
+const leader = () => state().lists?.global.time.rows[0].name;
+test('the leaderboard of a class is asked for, and a server without classes is remembered', async () => {
+  server({ list: knowing });
+  await loadScores(null, 'half', undefined, 'dry', 'B');
+  assert.deepEqual([asked[0].cls, leader(), state().classes], ['B', 'B', true]);
+  await showMe(false);
+  assert.deepEqual(asked.filter(({ t }) => t === 'list').map(({ cls }) => cls), ['B', 'B'], 'hiding keeps the class');
+  server({ list: { global: lists, shown: true, road: 'dry' } });
+  await loadScores(null, 'half', undefined, 'dry', 'B');
+  assert.deepEqual([state().lists, state().classes], [null, false], 'the open list is not that of class B');
+  await loadScores(null, 'half');
+  assert.deepEqual([!!state().lists, state().classes, state().status], [true, false, 'ready']);
+});
+
+test('a late answer does not take the place of a newer one, and is never shown under another heading', async () => {
+  const answers = [];
+  server({ list: message => new Promise(done => { answers.push(() => done(knowing(message))); }) });
+  const shown = cls => boardOf(state(), listKey(null, 'full', undefined, 'dry', cls));
+  const isAsked = async count => { while (answers.length < count) await new Promise(done => setTimeout(done, 20)); };
+  const first = loadScores(null, 'full', undefined, 'dry', 'S');
+  await isAsked(1);
+  const second = loadScores(null, 'full', undefined, 'dry', 'A');
+  await isAsked(2);
+  answers[1](); await second;
+  answers[0](); await first;
+  assert.equal(leader(), 'A');
+  assert.equal(shown('A').lists.global.time.rows[0].name, 'A');
+  assert.deepEqual(shown('B'), { status: 'loading', lists: null }, 'chosen, and not asked for yet');
+});
+
+test('turning quickly asks only for the list it stops at, and slow turning stays within the limit of the server', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 600_000 });
+  server({ list: knowing });
+  const turn = cls => { loadScores(null, 'full', undefined, 'dry', cls); };
+  turn('S');
+  assert.equal(asked.length, 1, 'the first at once');
+  for (const cls of ['A', 'B', 'C']) { t.mock.timers.tick(100); await settle(); turn(cls); }
+  t.mock.timers.tick(300); await settle();
+  assert.deepEqual(asked.map(({ cls }) => cls), ['S', 'C']);
+  t.mock.timers.tick(60_000);
+  const from = asked.length;
+  for (let ms = 0; ms < 60_000; ms += 500) { turn(ms % 1000 ? 'A' : 'B'); t.mock.timers.tick(500); await settle(); }
+  assert.ok(asked.length - from > 30 && asked.length - from <= 50, `${asked.length - from} in a minute`);
+  t.mock.timers.tick(5000); await settle();
+  assert.equal(asked.at(-1).cls, 'A', 'the last one is asked for in any case');
+});
+
+test('after a run alone the list of its class is asked for, unless the best there stands', async () => {
+  const within = improved => ({ ...counted, inClass: { cls: 'S', global: { place: 1, best: 500_000, improved }, room: null } });
+  for (const improved of [true, false]) {
+    server({ start: { run: 'abcdefghjkmn' }, finish: within(improved), list: knowing });
+    followSolo({ kind: 'time', route: 'half', road: 'dry', farthest: 9000, time: 500_000, points: 0 }, s15, 'Ali');
+    for (let i = 0; i < 6; i++) await settle();
+    assert.deepEqual(asked.filter(({ t }) => t === 'list').map(({ cls, car }) => [cls, car]), improved ? [['S', undefined]] : []);
+    assert.equal(state().around?.inClass?.rows[0].name, improved ? 'S' : undefined);
+  }
+});
+
+test('the lists of the Race screen count towards the limit too', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 1_800_000 });
+  server({ list: lists });
+  for (let i = 0; i < 20; i++) await fetchList(null, 'full');
+  assert.equal(asked.length, 20);
+  t.mock.timers.tick(1000);
+  loadScores(null, 'half');
+  assert.equal(asked.length, 20, 'not at once');
+  t.mock.timers.tick(1000); await settle();
+  assert.equal(asked.length, 21);
 });

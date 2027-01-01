@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from '../environment/climb.ts';
 import { START_POINTS } from '../environment/route.ts';
-import { FINISH_METRES, inOrder, parseRace, parseRaceRequest, START_METRES } from './raceMessages.ts';
+import { easiest, FINISH_METRES, inOrder, isMode, MODES, parseRace, parseRaceRequest, START_METRES } from './raceMessages.ts';
 
 const racer = grid => ({ grid, slot: grid, name: 'Sixteen letters!', progress: 12345.6, points: 1234567, time: 1234567, outcome: 'finished' });
 const race = { id: 1798000000, kind: 'drift', route: 'downhill', road: 'wet', phase: 'racing', by: 'Sixteen letters!', closes: 4294967295, go: 4294967295, racers: Array.from({ length: 8 }, (_, i) => racer(i)) };
@@ -75,4 +75,47 @@ test("the evening's score and the hits are read strictly, and an older server se
   assert.ok(!('evening' in parseRace(packs)) && !('hits' in parseRace(packs)));
   const bad = [{ evening: 5 }, { evening: [{ ...row, grid: 8 }] }, { evening: [{ ...row, name: 1 }] }, { evening: [{ ...row, points: -1 }] }, { evening: Array(17).fill(row) }, { hits: [{ ...hit, got: 1.5 }] }, { hits: [null] }, { hits: Array(9).fill(hit) }];
   bad.forEach((more, i) => assert.equal(parseRace({ ...full, ...more }), null, `${i}`));
+});
+
+test('the easiest mode wins', () => {
+  assert.deepEqual([...MODES], ['arcade', 'sport', 'pro']);
+  assert.equal(easiest('pro', 'arcade'), 'arcade');
+  assert.equal(easiest('arcade', 'pro'), 'arcade');
+  assert.equal(easiest('sport', 'sport'), 'sport');
+  assert.equal(easiest(null, 'pro'), 'pro');
+  assert.ok(MODES.every(isMode) && !isMode('easy') && !isMode(undefined));
+});
+
+const start = { t: 'race-start', kind: 'time', route: 'full', road: 'dry' }, ride = { car: 's15', setup: 'stock' };
+
+test('a start, an answer and a finish may name a class, a ride and a mode', () => {
+  for (const message of [
+    { ...start, ...ride }, { ...start, ...ride, cls: 'A' }, { ...start, kind: 'drift', car: 's15', setup: 'drift' }, { ...start, kind: 'pack', route: 'loop', ...ride },
+    { t: 'race-answer', id: 1, join: true, ...ride }, { t: 'race-finish', id: 1, time: 5, points: 0, mode: 'pro' },
+  ]) assert.deepEqual(parseRaceRequest(message), message);
+  assert.deepEqual(parseRaceRequest({ t: 'race-start', kind: 'time' }), { t: 'race-start', kind: 'time', route: 'full', road: 'dry' });
+  // Who stays out needs no car.
+  for (const more of [ride, { car: 'bus' }]) assert.deepEqual(parseRaceRequest({ t: 'race-answer', id: 1, join: false, ...more }), { t: 'race-answer', id: 1, join: false });
+});
+
+test('a wrong class, ride or mode refuses the request', () => {
+  const answer = { t: 'race-answer', id: 1, join: true }, finish = { t: 'race-finish', id: 1, time: 5, points: 0 };
+  for (const bad of [
+    { ...start, ...ride, cls: 'X' }, { ...start, ...ride, cls: null }, { ...start, ...ride, kind: 'drift', setup: 'drift', cls: 'A' }, { ...start, ...ride, kind: 'pack', route: 'loop', cls: 'A' },
+    { ...start, cls: 'A' }, { ...start, car: 's15' }, { ...start, setup: 'stock' }, { ...start, car: 'axia', setup: 'drift' },
+    { ...answer, car: 'axia', setup: 'drift' }, { ...answer, car: 's15' }, { ...answer, setup: 'stock' }, { ...answer, car: 'bus', setup: 'stock' },
+    { ...finish, mode: 'easy' }, { ...finish, mode: null },
+  ]) assert.equal(parseRaceRequest(bad), null, JSON.stringify(bad));
+});
+
+test('a race may have a class, and racers a car, a setup and a mode', () => {
+  const timed = { ...race, kind: 'time', cls: 'S', racers: [{ ...racer(0), car: 'civic', setup: 'modded', mode: 'arcade' }] };
+  assert.deepEqual(parseRace(timed), timed);
+  assert.equal(parseRace({ ...timed, cls: 'X' }), null);
+  // A later server may know more setups and modes.
+  const read = more => parseRace({ ...timed, racers: [{ ...racer(0), ...more }] })?.racers[0];
+  assert.deepEqual(read({ car: 'civic', setup: 'rally', mode: 'easy' }), { ...racer(0), car: 'civic' });
+  assert.deepEqual(read({ car: 'axia', setup: 'drift', mode: 'pro' }), { ...racer(0), car: 'axia', mode: 'pro' });
+  assert.deepEqual(read({ setup: 'stock' }), racer(0));
+  assert.equal(read({ car: 'bus' }), undefined);
 });

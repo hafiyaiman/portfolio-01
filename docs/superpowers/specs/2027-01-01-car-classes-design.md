@@ -1,6 +1,6 @@
 # Car classes: fair races and leaderboards
 
-Status: checked by a reviewer, waiting for the user's approval. Size: a medium project.
+Status: approved by the user on 2027-01-01, and the class table after the measurement. Size: a medium project.
 
 ## Why
 
@@ -38,20 +38,24 @@ Tuning parts that change the points, making cars in a class equally fast, handic
 
 A car's figures and its setup together give its points, since Modded has far more grip than Stock.
 
-    predicted time = 215 s / sqrt(points / 1000)
-    ln(predicted time) = 6.336 - 0.135 ln(power) - 0.384 ln(grip)
+    predicted time = 313.43 s / sqrt(points / 1000)
+    ln(predicted time) = 6.4626 - 0.1015 ln(power) - 0.2296 ln(grip)
 
 - **power**: the highest power that reaches the wheels, in PS per tonne with the driver. For front-driven cars that is the peak of torque times engine speed, times `efficiency`. For the S15 it is the peak of `turboEngine` at full boost up to 7600 rpm, times the `power` of the setup, times 0.88.
 - **grip**: the mean of front and rear tire grip, times the Sport value of `cornering`. The S15 Drift has no such value, so 1.
 
 | Class | Points | Cars (points) |
 |---|---|---|
-| **S** | 800 and up | S15 Modded (891), Civic Modded (868) |
-| **A** | 700 to 799 | Civic Stock (726), S70 Modded (720), X50 Modded (707) |
-| **B** | 570 to 699 | S15 Stock (659), Myvi Modded (654), Saga Modded (643), S15 Drift (629), Axia Modded (612), S70 Stock (607), X50 Stock (596) |
-| **C** | below 570 | Myvi Stock (544), Saga Stock (531), Axia Stock (494) |
+| **S** | 800 and up | S15 Modded (891), Civic Modded (867) |
+| **A** | 710 to 799 | Civic Stock (779), S70 Modded (759), X50 Modded (748), S15 Stock (732), S15 Drift (725) |
+| **B** | 640 to 709 | Myvi Modded (705), Saga Modded (696), S70 Stock (685), X50 Stock (675), Axia Modded (671) |
+| **C** | below 640 | Myvi Stock (632), Saga Stock (621), Axia Stock (591) |
 
-### Where the numbers come from
+The user agreed to this table on 2027-01-01, knowing that the measured times alone would put S15 Stock in B, Myvi Modded in A and Myvi Stock in B. The times behind it are in `components/game/physics/classTimes.recorded.json`.
+
+### Where the first numbers came from
+
+This is the first, rougher measurement, before the step below replaced it.
 
 All 15 combinations were driven by a simple simulated driver in the game's own physics, on a dry road in Sport, over metres 1000 to 4000 and 8250 to 11250 of the climb. The formula was fitted to the sum of both times.
 
@@ -78,12 +82,12 @@ These are a first order, not a final one. The driver stays within 5 m of its lin
 **First step of the build:** improve that driver until every combination finishes both stretches and one downhill stretch at its own best pace, fit the three numbers of the formula again, and set the limits between classes in the widest gaps near those above. The user sees the final table before the rest is built.
 
 - **Downhill counts.** Two of the five routes go down and share these classes. The three stretches are about equally long and count alike: the formula is fitted to the sum of their times. The 215 s is then replaced so that the fastest combination keeps its 891 points.
-- **The formula decides the class.** There are no exceptions set by hand. The step is done when every combination finishes all three stretches and the formula is fitted. Any combination that is more than 5% off, or whose measured time belongs to another class, is marked in the table the user sees. On today's numbers that is Civic Stock: its time is worth 661 points, class B, and the formula gives 726, class A.
+- **The formula decides the class.** There are no exceptions set by hand. The step is done when every combination finishes all three stretches and the formula is fitted. Any combination that is more than 5% off, or whose measured time belongs to another class, is marked in the table the user sees. On the first numbers that is Civic Stock: its time is worth 661 points, class B, and the formula gives 726, class A.
 - **No class may hold only one car model.** If one does, the nearest limit moves. If that does not help, there are three classes.
 
 ## What the player sees
 
-1. **Workshop and Change car.** Class and points stand beside the car, such as "A 720", and beside each setup, so choosing Stock or Modded shows what it does to the class.
+1. **Workshop and Change car.** Class and points stand beside the car, such as "A 759", and beside each setup, so choosing Stock or Modded shows what it does to the class.
 2. **Race screen, time attack.** A new row, **Class**: Open, S, A, B, C. It begins on Open. The Car row stays, and a **Setup** row joins it. With a class chosen, both rows offer only what fits. If the player's car does not fit, the nearest choice is selected: the same car in another setup, else the first car that fits. The small leaderboard beside it shows the chosen class.
 3. **Drift race.** No Class row: only the S15 scores points there. The Setup row stays.
 4. **Invitation.** It names the class: "Ali: class B, Full climb". Whoever fits presses Join as today. Otherwise the button names a car that fits, "Join in the Myvi Modded", as drift races do now with the S15, and a second button turns through the others. One press is always enough to join.

@@ -10,6 +10,7 @@ import { MenuScreen, resume } from "../ui/MenuScreen";
 import { RowList } from "../ui/RowList";
 import { openWorkshop } from "../ui/stage";
 import styles from "../ui/Screens.module.css";
+import { rideOf, rideText } from "./carClass";
 import { CAR_IDS, CARS, setupOf } from "./cars";
 import type { CarId } from "./catalog";
 import { changeCar } from "./changeCar";
@@ -38,8 +39,8 @@ export function CarScreen({ onBack }: { onBack: () => void }) {
   return <MenuScreen title="Change car" about={`You keep your place and score${together ? ", and stay in the room" : ""}.`} onBack={onBack}>
     <div className={styles.carList}><RowList label="Cars" from={CARS[build.car].name} notice={notice} rows={[
       ...CAR_IDS.map(id => {
-        const { maker, name, engine } = CARS[id], own = id === build.car;
-        return { label: name, note: own ? "Driving now" : id === wanted?.car ? "Loading..." : engine.name, help: `${maker}, ${engine.detail}. ${setupOf({ ...build, car: id }).name} setup.`, run: () => choose(id) };
+        const { maker, name, engine } = CARS[id], own = id === build.car, saved = { ...build, car: id };
+        return { label: name, note: own ? "Driving now" : id === wanted?.car ? "Loading..." : engine.name, help: `${maker}, ${engine.detail}. ${setupOf(saved).name} setup, ${rideText(rideOf(saved))}.`, run: () => choose(id) };
       }),
       { label: "Workshop", note: "Paint, setup, parts", help: "Work on your car, then drive on from here.", run: openWorkshop },
     ]} /></div>

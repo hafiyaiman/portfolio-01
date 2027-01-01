@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FINISH_METRES, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
+import { FINISH_METRES, HELD_SEAT_MS, mostPoints } from '../components/game/multiplayer/raceMessages.ts';
 import { PACK_ROWS } from '../components/game/packs/packRows.ts';
 import { finishOf, LAP_START, placeOf, ROUTE_IDS } from '../components/game/multiplayer/raceRoutes.ts';
 import { RoomRace, viewFor } from './raceRules.ts';
@@ -570,4 +570,157 @@ test('a driver the referee has lost sight of is back with the next report', () =
     room.see('t1', at(far + 2), now + 67);
     assert.ok(claim(now + 68), name);
   }
+});
+
+const MODDED = { car: 's70', setup: 'modded' }, CIVIC = { car: 'civic', setup: 'stock' }, MYVI = { car: 'myvi', setup: 'modded' }, AXIA = { car: 'axia', setup: 'stock' };
+const classSeats = count => packSeats(count).map(seat => ({ ...seat, classes: true }));
+const ridesOf = room => room.view().racers.map(({ car, setup }) => car && `${car} ${setup}`);
+/** A race for class A that the first of these players has started in the S70 Modded. */
+function classRace(all) {
+  const room = new RoomRace();
+  assert.equal(room.start('time', all[0], all, 0, 'full', 'dry', { ride: MODDED, cls: 'A' }), true);
+  return { room, id: room.race.id };
+}
+
+test('only cars of the class may start and join', () => {
+  const all = classSeats(3), none = new RoomRace();
+  assert.equal(none.start('time', all[0], all, 0, 'full', 'dry', { ride: AXIA, cls: 'A' }), false);
+  assert.equal(none.start('time', all[0], all, 0, 'full', 'dry', { cls: 'A' }), false);
+  assert.equal(none.start('drift', all[0], all, 0, 'full', 'dry', { ride: MODDED, cls: 'A' }), false, 'classes are for timed races');
+  assert.equal(none.start('pack', all[0], all, 0, 'loop', 'dry', { ride: MODDED, cls: 'A' }), false);
+  assert.equal(none.race, null);
+  const { room, id } = classRace(all);
+  assert.equal(room.view().cls, 'A');
+  assert.equal(room.answer(id, all[1], true, all, 1000, MYVI), false);
+  assert.equal(room.answer(id, all[1], true, all, 1000), false);
+  assert.deepEqual([room.race.phase, ridesOf(room)], ['joining', ['s70 modded']]);
+  assert.equal(room.answer(id, all[1], true, all, 14_000, CIVIC), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 'civic stock']);
+  room.tick(all, 15_000);
+  assert.equal(room.answer(id, all[2], true, all, 15_001, CIVIC), false, 'the entry is closed');
+});
+
+test('a second answer changes the ride while the entry is open, if it fits', () => {
+  const all = classSeats(3), { room, id } = classRace(all);
+  room.answer(id, all[1], true, all, 1000, CIVIC);
+  assert.equal(room.answer(id, all[1], true, all, 2000, MYVI), false);
+  assert.equal(room.answer(id, all[1], true, all, 2000), false);
+  assert.equal(room.answer(id, all[1], true, all, 2000, CIVIC), false, 'nothing new');
+  assert.deepEqual(ridesOf(room), ['s70 modded', 'civic stock']);
+  assert.equal(room.answer(id, all[1], true, all, 3000, MODDED), true);
+  assert.deepEqual([room.race.phase, ridesOf(room)], ['joining', ['s70 modded', 's70 modded']]);
+  room.tick(all, 15_000);
+  assert.equal(room.answer(id, all[1], true, all, 15_001, CIVIC), false);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 's70 modded']);
+});
+
+test('an open race takes every car, also from an old page that names none', () => {
+  const all = [...classSeats(2), seats(3)[2]], room = new RoomRace();
+  assert.equal(room.start('time', all[0], all, 0, 'full', 'dry', { ride: MODDED }), true);
+  const { id } = room.race;
+  assert.equal(room.answer(id, all[1], true, all, 1000, AXIA), true);
+  assert.equal(room.answer(id, all[2], true, all, 2000), true);
+  assert.equal(room.race.phase, 'countdown');
+  assert.deepEqual(ridesOf(room), ['s70 modded', 'axia stock', undefined]);
+  const view = room.view();
+  assert.equal('cls' in view, false);
+  assert.equal(['car', 'setup', 'mode'].some(field => field in view.racers[2]), false);
+  assert.equal(new RoomRace().start('time', all[2], all, 0), true, 'and it can start one');
+});
+
+test('an old page is told to reload for a race of one class', () => {
+  const all = classSeats(2), { classes: _, ...old } = all[1];
+  all[0].name = 'Ali';
+  const { room, id } = classRace(all), view = room.view(), { cls, ...open } = view;
+  assert.equal(cls, 'A');
+  assert.equal(viewFor(view, all[1]), view);
+  assert.deepEqual(viewFor(view, old), { ...open, by: 'Reload to join. Ali' });
+  assert.equal(room.answer(id, old, true, all, 1000, CIVIC), false);
+  assert.equal(new RoomRace().start('time', old, all, 0, 'full', 'dry', { ride: MODDED, cls: 'A' }), false);
+  assert.equal(room.tick(all, 14_999), false);
+  assert.equal(room.tick(all, 15_000), true);
+  assert.equal(room.race.phase, 'countdown');
+  const shown = viewFor(room.view(), old);
+  assert.deepEqual([shown.by, 'cls' in shown], ['Ali', false]);
+});
+
+test('who comes back has the same seat and ride', () => {
+  const all = classSeats(2), { room, id } = classRace(all);
+  room.answer(id, all[1], true, all, 0, CIVIC);
+  const { go } = room.race;
+  room.tick(all, go);
+  const before = room.view();
+  room.lost('t1', [all[0]], go + 1000);
+  const restored = new RoomRace(JSON.parse(JSON.stringify(room.saved)));
+  for (const one of [room, restored]) {
+    assert.deepEqual(one.held(go + 2000), [{ token: 't1', slot: 1 }]);
+    assert.equal(one.back('t1', id, go + 1000 + HELD_SEAT_MS - 1, 1), true);
+    assert.deepEqual(one.view(), before);
+    assert.deepEqual([one.view().cls, ridesOf(one)], ['A', ['s70 modded', 'civic stock']]);
+  }
+});
+
+test('the result has the ride of the entry and the mode of the finish', () => {
+  const [me] = classSeats(1), { room, id } = classRace([me]), { go } = room.race;
+  room.tick([me], go);
+  assert.equal('mode' in room.view().racers[0], false);
+  for (let at = 2000; at < 500_000; at += 2000) room.progress(id, 't0', 60 + (FINISH_METRES - 60) * at / 500_000, 0, go + at);
+  assert.equal(room.finish(id, 't0', 500_000, 0, go + 500_000, 'sport'), true);
+  assert.deepEqual(room.fairResult('t0'), { kind: 'time', route: 'full', road: 'dry', result: 500_000, ...MODDED, mode: 'sport' });
+  assert.equal(room.view().racers[0].mode, 'sport');
+  assert.equal(room.finish(id, 't0', 500_000, 0, go + 500_001, 'pro'), false, 'the first finish counts');
+  assert.equal(room.fairResult('t0').mode, 'sport');
+});
+
+test('a pack race sends no rides', () => {
+  const all = classSeats(2), room = new RoomRace();
+  const noRides = phase => {
+    assert.equal(room.view().phase, phase);
+    for (const racer of room.view().racers) for (const field of ['car', 'setup', 'mode']) assert.equal(field in racer, false, `${field} while ${phase}`);
+  };
+  assert.equal(room.start('pack', all[0], all, 0, 'loop', 'dry', { ride: MODDED }), true);
+  noRides('joining');
+  const { id } = room.race;
+  room.answer(id, all[1], true, all, 0, AXIA);
+  noRides('countdown');
+  const { go } = room.race;
+  room.tick(all, go);
+  noRides('racing');
+  for (let s = 10; s < 400; s += 10) for (const { token } of all) room.progress(id, token, 60 + s * 25, 0, go + s * 1000);
+  for (const { token } of all) assert.equal(room.finish(id, token, 400_000, 0, go + 400_000, 'pro'), true);
+  noRides('finished');
+});
+
+test('a race saved before the classes is open', () => {
+  const all = classSeats(2), before = new RoomRace();
+  before.start('time', all[0], all, 0);
+  const again = new RoomRace(JSON.parse(JSON.stringify(before.saved))), { id } = again.race;
+  assert.equal('cls' in again.view(), false);
+  assert.equal(again.answer(id, all[1], true, all, 1000, AXIA), true);
+  assert.deepEqual(ridesOf(again), [undefined, 'axia stock']);
+});
+
+test('who leaves or reloads during the entry needs a car that fits again, and the next race may be open', () => {
+  const all = classSeats(3), { room, id } = classRace(all), [, second] = all;
+  room.answer(id, second, true, all, 1000, CIVIC);
+  assert.equal(room.leave(id, 't1', 2000), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded']);
+  assert.equal(room.answer(id, second, true, all, 3000, AXIA), false);
+  assert.equal(room.answer(id, second, true, all, 3000), false);
+  assert.equal(room.answer(id, second, true, all, 4000, MODDED), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 's70 modded']);
+  // A reloaded page knows of no race.
+  room.lost('t1', [all[0], all[2]], 5000);
+  assert.equal(room.back('t1', null, 6000, 1), true);
+  assert.deepEqual([room.race.phase, ridesOf(room)], ['joining', ['s70 modded']]);
+  assert.equal(room.answer(id, second, true, all, 7000, AXIA), false);
+  assert.equal(room.answer(id, second, true, all, 7000, CIVIC), true);
+  assert.deepEqual(ridesOf(room), ['s70 modded', 'civic stock']);
+  room.tick(all, 15_000);
+  for (const token of ['t0', 't1']) room.leave(id, token, 16_000);
+  assert.equal(room.race.phase, 'finished');
+  assert.equal(room.start('time', second, all, 17_000, 'full', 'dry', { ride: AXIA }), true);
+  assert.equal('cls' in room.view(), false);
+  assert.equal(room.answer(id + 1, all[0], true, all, 18_000, MODDED), true);
+  assert.deepEqual(ridesOf(room), ['axia stock', 's70 modded']);
 });

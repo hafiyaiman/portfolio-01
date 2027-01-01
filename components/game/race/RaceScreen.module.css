@@ -30,6 +30,8 @@
 .race [data-row], .race [data-row] > button { min-height: clamp(38px, 4.8dvh, 62px); font-size: clamp(15px, 2dvh, 24px); }
 .race [data-row] > button { padding: 5px 9px; text-transform: uppercase; }
 .race [data-row] span { color: var(--text); }
+/* A value that cannot be turned reads like the others. */
+.event [data-row] > button > span + span { font-size: clamp(14px, 1.95dvh, 23px); font-weight: 700; text-transform: none; }
 .race [data-row]:focus-within::before { border-color: var(--pick); background: #34444f; }
 .race [data-row]:focus-within :is(button, span) { color: var(--text); }
 .race [data-stepper] > div > span { width: auto; min-width: 88px; font-size: clamp(14px, 1.95dvh, 23px); font-weight: 700; }
@@ -78,7 +80,7 @@
 .leaderboard h2 { margin: 0; color: var(--text); }
 .leaderboard header p { margin: 1px 0 0; color: var(--soft); font-size: clamp(13px, 1.7dvh, 21px); }
 .scope { display: flex; gap: 6px; padding: 7px 10px; border-bottom: 1px solid #c4d7ea26; }
-.scope button { border: 1px solid #becfdb5f; border-radius: 4px; padding: 2px 6px; background: #16252fc4; color: var(--soft); font-size: 12px; font-weight: 600; line-height: 1; text-transform: uppercase; cursor: pointer; }
+.scope button { min-height: 24px; border: 1px solid #becfdb5f; border-radius: 4px; padding: 2px 6px; background: #16252fc4; color: var(--soft); font-size: 12px; font-weight: 600; line-height: 1; text-transform: uppercase; cursor: pointer; }
 .scope button[aria-pressed=true] { border-color: #ffcb65b7; color: #ffda86; background: #493a27; }
 .scope button[aria-disabled=true] { cursor: default; opacity: .53; }
 .leaders { padding: 0; margin: 0; list-style: none; }
@@ -123,6 +125,21 @@
   .race [data-row], .race [data-row] > button, .race [data-stepper] > div > button { min-height: clamp(34px, 4.65dvh, 62px); }
   .race [data-stepper] > div > button { height: clamp(34px, 4.65dvh, 62px); }
 }
+/* Four rows to choose from: where they do not fit the page scrolls, and no panel cuts them off. */
+@media (min-height: 481px) and (min-width: 581px) {
+  .event { flex-basis: auto; grid-template-rows: minmax(min-content, 1fr) auto; }
+  .event .choose { grid-template-rows: max-content max-content minmax(84px, 1fr); }
+  /* The drawing takes what is left and asks for nothing. */
+  .event .map { flex-basis: 0px; }
+}
+@media (min-height: 661px) and (max-height: 800px) and (pointer: fine) {
+  .event .choose { gap: 8px; }
+  .event .panel h2 { margin-bottom: 5px; }
+  .event .switches button { min-height: 31px; }
+  .event [data-row], .event [data-row] > button, .event [data-stepper] > div > button { min-height: 31px; }
+  .event [data-stepper] > div > button { height: 31px; }
+  .event .specs { display: none; }
+}
 @media (max-height: 480px) and (min-width: 581px) {
   .race {
     grid-template: "conditions map" auto "selection leaders" auto "actions leaders" 1fr / minmax(0, 1.18fr) minmax(0, 1fr);
@@ -154,4 +171,10 @@
 @media (max-width: 580px) {
   .race { flex-basis: auto; min-height: 0; grid-template: auto auto auto / minmax(0, 1fr); }
   .go { grid-row: 2; }
+}
+/* A small phone held sideways: the event and the road beside each other, so that the rows come sooner. */
+@media (max-width: 580px) and (max-height: 480px) {
+  .event .switches { grid-template-columns: 1.1fr 1fr; }
+  .event .switches button { gap: 4px; font-size: 13px; }
+  .event .switches svg { width: 13px; }
 }

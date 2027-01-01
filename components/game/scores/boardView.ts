@@ -1,7 +1,9 @@
-import { CARS } from "../garage/cars.ts";
+import { classOf, readRide, type CarClass } from "../garage/carClass.ts";
+import { CARS, setupIn } from "../garage/cars.ts";
 import type { CarId } from "../garage/catalog.ts";
-import type { ScoredKind, Road } from "../multiplayer/raceMessages.ts";
+import type { Racer, RaceView, ScoredKind, Road } from "../multiplayer/raceMessages.ts";
 import type { ListReply, ScoreList, ScoreRow } from "../multiplayer/scoreMessages.ts";
+import { MODE_TEXT } from "../race/raceText.ts";
 import { aheadBy, everyRow, ordinal, showName } from "./scoreText.ts";
 import type { Trouble } from "./useScoreStore.ts";
 
@@ -13,6 +15,8 @@ type Now = {
   kind: ScoredKind;
   /** Only results in this car. Null for all cars. */
   car: CarId | null;
+  /** Only results in cars of this class. Null for Open. */
+  cls?: CarClass | null;
   road?: Road;
 };
 
@@ -40,6 +44,29 @@ export function standingText(list: ScoreList, kind: ScoredKind): string {
   return above?.place === mine.place - 1 ? `${where} ${aheadBy(kind, above, mine)} ${kind === "time" ? "s" : "points"} behind ${showName(above, rows)}.` : where;
 }
 
+/** What a row says besides the driver, the car and the result. Empty for what was never saved. Drift points have no class, and are only for the S15. */
+export function rowWords(kind: ScoredKind, { car, setup, mode }: ScoreRow): { cls: CarClass | null; setup: string; mode: string } {
+  const ride = kind === "time" ? readRide(car, setup) : null;
+  return { cls: ride && classOf(ride), setup: ride ? setupIn(ride).name : "", mode: mode ? MODE_TEXT[mode] : "" };
+}
+
+/** The race this player has just driven to its end. In a room the others may still be driving. */
+export const justDriven = <R extends Pick<RaceView, "phase"> & { racers: readonly Pick<Racer, "grid" | "outcome">[] }>(race: R | null, own: number | null): R | null =>
+  race && own !== null && (race.phase === "finished" || race.racers.some(({ grid, outcome }) => grid === own && outcome === "finished")) ? race : null;
+
+/** The class the leaderboard opens on: that of the race just driven, else `chosen` on the Race screen. Who comes from there with a class keeps it. */
+export function firstClass({ race, own, chosen, fromRace }: { race: (Pick<RaceView, "kind" | "phase" | "cls"> & { racers: readonly Pick<Racer, "grid" | "outcome">[] }) | null; own: number | null; chosen: CarClass | null; fromRace: boolean }): CarClass | null {
+  if (fromRace && chosen) return chosen;
+  const driven = justDriven(race, own);
+  return driven?.kind === "time" ? driven.cls ?? null : chosen;
+}
+
+/** Whether an event of the leaderboard is offered by class, and the class to show. `known`: the server knows classes, null until it has said so. */
+export function classFilter(event: ScoredKind | "awas", known: boolean | null, wanted: CarClass | null): { offered: boolean; cls: CarClass | null } {
+  const offered = event === "time" && known !== false;
+  return { offered, cls: offered ? wanted : null };
+}
+
 const inTrouble = ({ status }: Now) => status === "failed" || status === "daily";
 const listOf = ({ lists, place, kind }: Now) => lists?.[place]?.[kind];
 
@@ -55,5 +82,6 @@ export function boardEmpty(now: Now): string {
   if (inTrouble(now) || listOf(now)?.rows.length !== 0) return "";
   const where = now.place === "room" ? " in this room" : "", wet = now.road === "wet" ? "wet " : "";
   if (now.car && now.kind === "time") return `No ${wet}times in the ${CARS[now.car].short} yet${where}. Set the first one.`;
+  if (now.cls && now.kind === "time") return `No ${wet}times in class ${now.cls} yet${where}. Finish a ${wet ? "wet race" : "time attack"} in a class ${now.cls} car to be the first.`;
   return now.kind === "time" ? `No ${wet}times yet${where}. Finish a ${wet ? "wet race" : "time attack"} to be the first.` : `No ${wet}points yet${where}. Finish a ${wet}drift race to be the first.`;
 }

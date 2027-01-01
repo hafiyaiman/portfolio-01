@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { CloudRain, Gauge, Play, Sun, Timer, Trophy } from "lucide-react";
-import { CARS, setupOf } from "../garage/cars";
+import { CLASSES, classOf, rideOf, rideText, type CarClass } from "../garage/carClass";
+import { CARS, setupIn } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
-import { inRoom, useRoomStore } from "../multiplayer/useRoomStore";
+import { inRoom, knowsClasses, useRoomStore } from "../multiplayer/useRoomStore";
 import { lengthOf, RACE_ROUTES, ROUTE_IDS, type RouteId } from "../multiplayer/raceRoutes";
 import type { Road } from "../multiplayer/raceMessages";
 import type { ListReply } from "../multiplayer/scoreMessages";
@@ -17,7 +18,7 @@ import { Switch } from "../ui/Switch";
 import menu from "../ui/menu.module.css";
 import { LazyRouteMap } from "./LazyRouteMap";
 import { readBests } from "./bests";
-import { listedKind, shownCar, startChosen, turnCar, useRaceChoice } from "./raceChoice";
+import { chooseClass, listedKind, setupsShown, shownClass, shownRide, startChosen, turnCar, turnSetup, useRaceChoice } from "./raceChoice";
 import { EVENTS, formatPoints, formatTime } from "./raceText";
 import { chooseRoute, startable, useRaceStore } from "./useRaceStore";
 import styles from "./RaceScreen.module.css";
@@ -26,45 +27,52 @@ const KINDS = [{ id: "time", label: EVENTS.time, icon: Timer }, { id: "drift", l
 
 const ROADS = [{ id: "dry", label: "Dry road", icon: Sun }, { id: "wet", label: "Wet road", icon: CloudRain }] as const;
 
-/** Chooses the event, the route and the car. Nothing counts before Start race. */
+const CLASS_CHOICES = [null, ...CLASSES] as const;
+
+/** Chooses the event, the route, the class and the car. Nothing counts before Start race. */
 export function RaceScreen({ onBack }: { onBack: () => void }) {
-  const chosen = useRaceChoice(), choice = { ...chosen, kind: listedKind(chosen.kind) }, { kind, road } = choice, car = shownCar(choice);
+  const chosen = useRaceChoice(), choice = { ...chosen, kind: listedKind(chosen.kind) }, { kind, road } = choice;
   const route = useRaceStore(state => state.route), free = useRaceStore(startable);
   const room = useRoomStore(({ status, code }) => inRoom(status) ? code : null);
-  const saved = useGarageStore(state => state.build);
+  const classes = useRoomStore(knowsClasses) && kind === "time", cls = shownClass(choice), ride = shownRide(choice), { car, setup } = ride;
+  const own = rideOf(useGarageStore(state => state.build));
   const [notice, setNotice] = useState("");
   const [scope, setScope] = useState<"global" | "room">("global");
-  const [scores, setScores] = useState<{ route: RouteId; road: Road; room: string | null; lists: ListReply | null } | null>(null);
+  const [scores, setScores] = useState<{ route: RouteId; road: Road; cls: CarClass | null; room: string | null; lists: ListReply | null } | null>(null);
   useEffect(() => {
     let gone = false;
     // Turning through the routes asks only for the one it stops at.
     const timer = setTimeout(async () => {
-      const lists = await fetchList(room, route, undefined, road);
-      if (!gone) setScores({ route, road, room, lists });
+      const lists = await fetchList(room, route, undefined, road, cls);
+      if (!gone) setScores({ route, road, cls, room, lists });
     }, 300);
     return () => { gone = true; clearTimeout(timer); };
-  }, [route, road, room]);
+  }, [route, road, cls, room]);
 
   const inWords = (result: number) => (kind === "time" ? formatTime(result) : formatPoints(result));
-  const current = scores?.route === route && scores.road === road && scores.room === room ? scores : null;
+  const current = scores?.route === route && scores.road === road && scores.cls === cls && scores.room === room ? scores : null;
   const board = room ? scope : "global";
   const list = current?.lists?.[board]?.[kind], record = current?.lists?.global[kind].rows[0];
-  const best = readBests(car, route, road)[kind];
-  const { maker, name, engine, drive } = CARS[car];
+  const best = readBests(car, route, road, cls ? setup : undefined)[kind];
+  const { maker, name, short, engine, drive } = CARS[car], { name: setupName } = setupIn(ride), setups = setupsShown(choice);
+  // In a class the best is that of the setup, because the car can stand in two.
+  const ofBest = cls ? `${short} ${setupName}` : short;
   const leaders = list?.rows.slice(0, 5) ?? [];
   const leadersAndPlayer = list?.own && !leaders.some(row => row.place === list.own?.place)
     ? [...leaders, list.own]
     : leaders;
   const turnRoute = (by: 1 | -1) => { setNotice(""); chooseRoute(ROUTE_IDS[(ROUTE_IDS.indexOf(route) + by + ROUTE_IDS.length) % ROUTE_IDS.length]); };
+  const turnClass = (by: 1 | -1) => chooseClass(CLASS_CHOICES[(CLASS_CHOICES.indexOf(cls) + by + CLASS_CHOICES.length) % CLASS_CHOICES.length]);
+  const fixed = (label: string, note: string) => ({ label, note, unavailable: true, help: "", run: () => {} });
   const turning = (label: string, value: string, help: string, turn: (by: 1 | -1) => void) => ({ label, value, help, isCycler: true, run: () => turn(1), next: () => turn(1), prev: () => turn(-1) });
   const start = () => {
     if (!free) return;
     if (startChosen(choice, route) === "offline") setNotice("Not connected to the room yet. Try again in a moment.");
   };
   return <MenuScreen split title="Race" context="Race event setup" raceRoad={road}
-    about={<><Timer size={15} aria-hidden="true" /> {best === undefined ? `No personal best in the ${CARS[car].short} yet` : `Your best here in the ${CARS[car].short} · ${inWords(best)}`}</>}
+    about={<><Timer size={15} aria-hidden="true" /> {best === undefined ? `No personal best in the ${ofBest} yet` : `Your best here in the ${ofBest} · ${inWords(best)}`}</>}
     onBack={onBack}>
-    <div className={styles.race}>
+    <div className={`${styles.race} ${styles.event}`}>
       <div className={styles.choose}>
         <section className={styles.panel} aria-labelledby="race-conditions">
           <h2 id="race-conditions">Race mode and conditions</h2>
@@ -77,13 +85,16 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
           <h2 id="race-selection">Route and car selector</h2>
           <RowList aside label="Route and car" rows={[
             turning("Route", RACE_ROUTES[route].label, "", turnRoute),
-            kind === "drift" ? { label: "Car", note: name, unavailable: true, help: "", run: () => {} } : turning("Car", `${maker} ${name}`, "", turnCar),
+            ...(classes ? [turning("Class", cls ? `Class ${cls}` : "Open to all", "", turnClass)] : []),
+            kind === "drift" ? fixed("Car", name) : turning("Car", `${maker} ${name}${classes ? ` · ${rideText(ride)}` : ""}`, "", turnCar),
+            setups.length > 1 ? turning("Setup", setupName, "", turnSetup) : fixed("Setup", setupName),
           ]} />
           <p className={styles.facts} role="status">
             <strong>{(lengthOf(route) / 1000).toFixed(1)} km</strong> {RACE_ROUTES[route].way}
             {kind === "drift" && <span>Only the S15 scores drift points.</span>}
+            {cls && classOf(own) !== cls && <span>Your {CARS[own.car].short} {setupIn(own).name} is class {classOf(own)}.</span>}
           </p>
-          <p className={styles.specs}><span>{engine.name}</span><span>{setupOf({ ...saved, car }).name}</span><span>{{ "Front-wheel drive": "FWD", "Rear-wheel drive": "RWD", "Four-wheel drive": "4WD" }[drive]}</span></p>
+          <p className={styles.specs}><span>{engine.name}</span><span>{{ "Front-wheel drive": "FWD", "Rear-wheel drive": "RWD", "Four-wheel drive": "4WD" }[drive]}</span></p>
         </section>
         <section className={`${styles.panel} ${styles.routePanel}`} aria-labelledby="race-map">
           <h2 id="race-map">Route map <strong>{RACE_ROUTES[route].label}</strong>{record && <small>Record {inWords(record.result)}</small>}</h2>
@@ -95,7 +106,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
           <Trophy size={23} aria-hidden="true" />
           <div>
             <h2 id="race-leaders">{board === "room" ? "Room leaderboard" : "Global leaderboard"}</h2>
-            <p>{EVENTS[kind]} · {RACE_ROUTES[route].label}</p>
+            <p>{EVENTS[kind]}{cls && `, class ${cls}`} · {RACE_ROUTES[route].label}</p>
           </div>
         </header>
         <div className={styles.scope} role="group" aria-label="Leaderboard scope">

@@ -8,7 +8,7 @@ import { leaveHunt, startHunt } from "../hunt/huntControl.ts";
 import { askFriend, leaveTandem, meetComputer } from "../tandem/tandemControl.ts";
 import type { Level } from "../tandem/levels.ts";
 import type { Night } from "../hunt/nights.ts";
-import { closeResult, leaveRace, startRace } from "../race/raceControl.ts";
+import { closeResult, leaveRace, startFitted } from "../race/raceControl.ts";
 import { canStart, useRaceStore } from "../race/useRaceStore.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import type { StartPoint } from "../environment/route";
@@ -66,7 +66,7 @@ export function continueDriving() {
 export function driveToRace(wish: RaceWish) {
   leaveTandem();
   if (useRoomStore.getState().status === "joined") useStage.setState({ wish });
-  else startRace(wish.kind, wish.route, wish.road);
+  else startFitted(wish.kind, wish.route, wish.road, wish.cls);
   drive(false);
 }
 
@@ -97,7 +97,8 @@ export function grantWish() {
   const { wish } = useStage.getState();
   if (!wish || useRoomStore.getState().status === "reconnecting") return;
   useStage.setState({ wish: null });
-  startRace(wish.kind, wish.route, wish.road);
+  // The car may have been changed meanwhile.
+  startFitted(wish.kind, wish.route, wish.road, wish.cls);
 }
 
 /** The menu opens on the Friends page, with the code to share. */

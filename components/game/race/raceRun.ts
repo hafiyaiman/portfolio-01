@@ -1,4 +1,4 @@
-import { isScoredKind, type RaceKind, type Road, type ScoredKind } from "../multiplayer/raceMessages.ts";
+import { easiest, isScoredKind, type Mode, type RaceKind, type Road, type ScoredKind } from "../multiplayer/raceMessages.ts";
 import { directionOf, finishOf, placeOf, progressNear, START_METRES, isRoute, type RaceRouteId, type RouteId } from "../multiplayer/raceRoutes.ts";
 
 /** A place this far beyond the farthest one was not driven to. */
@@ -15,6 +15,8 @@ export class RaceRun {
   missed = false;
   /** Milliseconds from Go, once the finish is crossed. */
   time: number | null = null;
+  /** The easiest handling mode used between Go and the finish. */
+  mode: Mode | null = null;
   readonly kind: RaceKind;
   readonly route: RaceRouteId;
   readonly road: Road;
@@ -47,6 +49,11 @@ export class RaceRun {
     this.spare = Math.min(SPARE, this.spare + (distance - this.farthest) * PER_METRE);
     this.farthest = Math.min(distance, finish);
     if (distance >= finish) this.time = elapsed - (distance - finish) / Math.max(1, speed) * 1000;
+  }
+
+  /** The handling mode the car is driven with now. */
+  noteMode(mode: Mode) {
+    if (this.started && this.time === null) this.mode = easiest(this.mode, mode);
   }
 
   /** The points of one physics step, in which the car moved this many metres. */

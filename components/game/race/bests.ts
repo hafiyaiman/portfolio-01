@@ -1,4 +1,4 @@
-import type { CarId } from "../garage/catalog.ts";
+import type { CarId, SetupId } from "../garage/catalog.ts";
 import type { ScoredKind, Road } from "../multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../multiplayer/raceRoutes.ts";
 
@@ -14,9 +14,12 @@ function readAll(): Record<string, unknown> {
   }
 }
 
-/** Of one car on one route, dry or wet. */
-export function readBests(car: CarId, route: RouteId, road: Road): Bests {
-  const saved = readAll()[car] as Record<string, unknown> | undefined, bests: Bests = {};
+/** A setup's bests stand beside those of its car, which are also the ones saved before setups were told apart. */
+const entryOf = (car: CarId, setup?: SetupId) => (setup ? `${car}:${setup}` : car);
+
+/** Of one car, or one of its setups, on one route, dry or wet. */
+export function readBests(car: CarId, route: RouteId, road: Road, setup?: SetupId): Bests {
+  const saved = readAll()[entryOf(car, setup)] as Record<string, unknown> | undefined, bests: Bests = {};
   for (const kind of ["time", "drift"] as const) {
     const value = saved?.[boardOf(kind, route, road)];
     if (typeof value === "number" && value > 0) bests[kind] = value;
@@ -24,11 +27,18 @@ export function readBests(car: CarId, route: RouteId, road: Road): Bests {
   return bests;
 }
 
-/** True when it is a new best. */
-export function keepBest(car: CarId, kind: ScoredKind, route: RouteId, road: Road, result: number): boolean {
-  const best = readBests(car, route, road)[kind];
-  if (result <= 0 || (best !== undefined && (kind === "time" ? result >= best : result <= best))) return false;
-  const all = readAll();
-  try { localStorage.setItem(KEY, JSON.stringify({ ...all, [car]: { ...all[car] as object | undefined, [boardOf(kind, route, road)]: result } })); } catch { /* Not kept. */ }
-  return true;
+/** Keeps it for the car and for the setup, where it beats them. True when it is a new best of the car. */
+export function keepBest(car: CarId, kind: ScoredKind, route: RouteId, road: Road, result: number, setup?: SetupId): boolean {
+  if (result <= 0) return false;
+  const beats = (of?: SetupId) => {
+    const best = readBests(car, route, road, of)[kind];
+    return best === undefined || (kind === "time" ? result < best : result > best);
+  };
+  const newBest = beats(), all = readAll(), board = boardOf(kind, route, road);
+  const better = [...(newBest ? [car] : []), ...(setup && beats(setup) ? [entryOf(car, setup)] : [])];
+  if (better.length) {
+    for (const entry of better) all[entry] = { ...all[entry] as object | undefined, [board]: result };
+    try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* Not kept. */ }
+  }
+  return newBest;
 }

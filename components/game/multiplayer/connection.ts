@@ -246,7 +246,7 @@ function receive(message: ServerMessage) {
     wasJoined = true;
     remotes.clear();
     message.players.forEach(addPlayer);
-    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room.", emotes: message.emotes === true });
+    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room.", emotes: message.emotes === true, classes: message.classes === true });
     receiveRace(message.race, true);
     sendProfile();
     showIfNew();
@@ -312,7 +312,7 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {} });
+  set({ status, slot: null, pingMs: null, players: [], emotes: false, classes: false, nextEmote: 0, carEmotes: {} });
   receiveRace(null);
 }
 
@@ -320,7 +320,7 @@ function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, classes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }
@@ -337,7 +337,7 @@ function connect() {
   opened.onopen = () => {
     serverClock.reset();
     told = JSON.stringify(profile());
-    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true, packs: true });
+    say({ t: "hello", v: PROTOCOL, token: ownToken(), ...profile(), race: raceToResume(), key: ownKey(), wet: true, packs: true, classes: true });
     ping();
     pingBurst();
   };

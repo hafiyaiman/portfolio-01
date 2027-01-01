@@ -32,6 +32,7 @@ import { othersRace, useRaceStore, viewOf } from "../race/useRaceStore";
 import { roomBadge, roomNews } from "./friendsRows";
 import { FRIEND_DOT, nearbyPath, OVERVIEW, overviewPath, overviewPoint, ROUND_SCALE, roundMapPoint } from "./routeMap";
 import { CrashSign } from "./CrashSign";
+import { SamanNotice } from "../awas/SamanNotice";
 import { TollNotice } from "./TollNotice";
 import { TouchPads, type Dress } from "./TouchPads";
 import { placeOf, type Control } from "./touchLayout";
@@ -321,6 +322,7 @@ export function SimpleGameHUD() {
     {!paused && <>
       <RacingTelemetry dress={dress} />
       <TollNotice />
+      <SamanNotice />
       {/* Pause comes last and so lies over the others: wherever they are put, it can be pressed. */}
       <TouchPads manual={manual} dress={dress} />
       <LookBackButton {...dress("lookBack")} />

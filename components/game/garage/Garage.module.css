@@ -146,7 +146,7 @@
 }
 .vehicle strong { font-size: clamp(15px, 2.2dvh, 21px); }
 .vehicle > span { color: #ece7e1; font-size: clamp(12px, 1.8dvh, 16px); }
-.vehicle > span > span { margin-inline: 5px; color: #eac48e; }
+.vehicle > span > [aria-hidden] { margin-inline: 5px; color: #eac48e; }
 .actions {
   display: flex;
   gap: 8px;
@@ -265,6 +265,9 @@
 .art[data-icon="exhaust"] { background-position: 50% 100%; }
 .card strong { font-size: clamp(14px, min(1.67vw, 2.5dvh), 24px); line-height: 1.06; text-transform: uppercase; }
 .card small { color: #e1e2e5; font-size: clamp(12px, min(1.3vw, 1.9dvh), 17px); line-height: 1.12; font-weight: 500; }
+/* Placed, so that the words for screen readers cannot widen the row. */
+.points { position: relative; color: #ffda8c; font-size: clamp(12px, min(1.2vw, 1.9dvh), 16px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.card[data-current] .points { color: #2d2111; }
 .back {
   flex: none;
   display: grid;
@@ -286,6 +289,8 @@
 .picture { width: min(100%, calc(var(--card) * 1.08)); height: auto; filter: drop-shadow(0 3px 3px #0e0e1288); }
 /* Black parts would be lost on a dark card without a light edge. */
 .card:not([data-current]) .picture { filter: drop-shadow(0 0 1px #ffffffa8); }
+/* Room for the class, with the dock as high as on the other levels. */
+.dock[data-page="car"] .picture { width: min(100%, calc(var(--card) * .84)); }
 .none { width: auto; height: calc(var(--card) * .4); margin-bottom: 6px; opacity: .6; }
 .dock:is([data-page="car"], [data-page="body"]) .card { padding-inline: 1px; }
 .dock:is([data-page="car"], [data-page="body"]) .card strong { white-space: nowrap; font-size: clamp(13px, min(1.15vw, 2dvh), 19px); }

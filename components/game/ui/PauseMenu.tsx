@@ -1,6 +1,7 @@
 "use client";
 
-import { Car, ChevronRight, Flag, Gamepad2, Home, Play, RotateCcw, Settings, Users, Wrench } from "lucide-react";
+import { Camera, Car, ChevronRight, Flag, Gamepad2, Home, Play, RotateCcw, Settings, Users, Wrench } from "lucide-react";
+import { useAwasStore } from "../awas/awasControl";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { joinFromMenu } from "../race/answerInMenu";
@@ -25,16 +26,16 @@ const recover = () => {
 };
 const RUN: Record<PauseButton, () => void> = {
   resume, join: joinFromMenu, recover, race: () => openRace(), fun: () => openScreen("fun"), car: openWorkshop, home: goHome,
-  restart: () => openScreen("restart"), leave: () => openScreen("leave"), friends: () => openScreen("friends"), settings: () => openScreen("settings"),
+  restart: () => openScreen("restart"), leave: () => openScreen("leave"), friends: () => openScreen("friends"), settings: () => openScreen("settings"), saman: () => openScreen("saman"),
   "restart-race": () => { restartRace(); resume(); },
   "hunt-again": () => { startHunt(); resume(); }, "hunt-leave": () => { leaveHunt(); resume(); },
   "tandem-again": () => { restartPair(); resume(); }, "tandem-leave": () => { leaveTandem(); resume(); },
 };
 const NAMES: Record<Exclude<PauseButton, "resume">, string> = {
-  join: "Join race", race: "Race", fun: "Fun Play", car: "Workshop", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Online room", settings: "Settings", home: "Main menu", "hunt-again": "Start again", "hunt-leave": "Leave the hunt", "tandem-again": "Start again", "tandem-leave": "Leave the tandem",
+  saman: "Summons", join: "Join race", race: "Race", fun: "Fun Play", car: "Workshop", restart: "Restart", "restart-race": "Restart race", recover: "Recover car", leave: "Leave race", friends: "Online room", settings: "Settings", home: "Main menu", "hunt-again": "Start again", "hunt-leave": "Leave the hunt", "tandem-again": "Start again", "tandem-leave": "Leave the tandem",
 };
 const ICONS: Record<Exclude<PauseButton, "resume">, typeof Flag> = {
-  join: Flag, race: Flag, fun: Gamepad2, car: Car, restart: RotateCcw, "restart-race": RotateCcw, recover: Wrench, leave: Home, friends: Users, settings: Settings, home: Home, "hunt-again": RotateCcw, "hunt-leave": Home, "tandem-again": RotateCcw, "tandem-leave": Home,
+  saman: Camera, join: Flag, race: Flag, fun: Gamepad2, car: Car, restart: RotateCcw, "restart-race": RotateCcw, recover: Wrench, leave: Home, friends: Users, settings: Settings, home: Home, "hunt-again": RotateCcw, "hunt-leave": Home, "tandem-again": RotateCcw, "tandem-leave": Home,
 };
 
 /** What is needed in the middle of a drive, one press away. */
@@ -42,7 +43,7 @@ export function PauseMenu() {
   const state = useRaceStore(), { race } = state, view = viewOf(state), inRace = view === "racing" || view === "waiting", hunted = useHuntStore(({ view }) => view !== "off"), night = useHuntStore(({ night }) => night);
   const car = carOf(useGarageStore(({ build }) => build)), score = useGameStore(state => Math.floor(state.score));
   const partner = useTandemStore(({ view, partner }) => (view === "off" || view === "asking" || view === "invited" ? null : partner));
-  const buttons = pauseButtons({ view, solo: !!race && isSolo(race), hunted, tandem: partner?.kind }), leads = buttons.slice(0, buttons[0] === "join" ? 2 : 1), rest = buttons.slice(leads.length);
+  const buttons = pauseButtons({ view, solo: !!race && isSolo(race), hunted, tandem: partner?.kind, saman: useAwasStore(({ saman }) => saman !== null) }), leads = buttons.slice(0, buttons[0] === "join" ? 2 : 1), rest = buttons.slice(leads.length);
   const groups = pauseGroups(rest, inRace ? "Race options" : hunted ? "Hunt options" : "Tandem options");
   const used = useMenu(({ used }) => used), first = buttons.find(button => button === used) ?? buttons[0];
   const press = (button: PauseButton) => () => {

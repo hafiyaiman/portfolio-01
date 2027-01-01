@@ -16,7 +16,8 @@ if (!owner) fail('There is no OWNER_KEY in realtime/.owner.vars.');
 if (!['list', 'block', 'unblock', 'remove'].includes(act) || (act !== 'list' && !/^\d+$/.test(number ?? '')) || (kind && kind !== 'time' && kind !== 'drift'))
   fail('Use: list, block <number>, unblock <number> or remove <number> [time|drift]');
 
-const url = process.env.SCORES_URL ?? 'https://genting-rooms.hafiyai00.workers.dev/scores';
+const url = process.env.SCORES_URL ?? 'https://genting-rooms.hafiyai00.workers.dev/scores', { protocol, hostname } = new URL(url);
+if (protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(hostname)) fail(`${url} is not encrypted, and the OWNER_KEY would be sent there. Use https://. Nothing was sent.`);
 const response = await fetch(url, { method: 'POST', body: JSON.stringify({ t: 'owner', owner, route: process.env.ROUTE ?? 'full', road: process.env.ROAD ?? 'dry', act, ...(act !== 'list' && { number: Number(number) }), ...(kind && { kind }) }) });
 if (!response.ok) fail(response.status === 403 ? 'The server does not accept this OWNER_KEY.' : `The server answered ${response.status}: ${await response.text()}`);
 const { done, time, drift, blocked } = await response.json();

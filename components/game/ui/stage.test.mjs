@@ -191,3 +191,17 @@ test('a locked night, and a night in a room, stay in the menu', () => {
   useRoomStore.setState({ status: 'joined' });
   stays(1);
 });
+
+test('a race for one class asked for on Home starts in a car that fits, whatever was fitted meanwhile', () => {
+  const sent = [], { build } = useGarageStore.getState();
+  net.open = () => ({ close() {}, readyState: 1, send: text => sent.push(JSON.parse(text)) });
+  hostOnline();
+  useRoomStore.setState({ status: 'joined', classes: true });
+  goHome();
+  driveToRace({ kind: 'time', route: 'half', road: 'dry', cls: 'C' });
+  useGarageStore.setState({ build: { ...build, car: 'myvi', setups: { ...build.setups, myvi: 'modded' } } });
+  grantWish();
+  const [{ cls, car, setup }] = sent.filter(({ t }) => t === 'race-start');
+  assert.deepEqual([cls, car, setup, useGarageStore.getState().build.setups.myvi], ['C', 'myvi', 'stock', 'stock']);
+  useGarageStore.setState({ build });
+});
