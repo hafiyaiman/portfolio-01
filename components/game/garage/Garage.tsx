@@ -8,6 +8,7 @@ import { useQuality } from "../graphics/useGraphicsStore";
 import { Board } from "../ui/Board";
 import { useMenuKeys } from "../ui/useMenuKeys";
 import menu from "../ui/menu.module.css";
+import { rideOf, rideText, type Ride } from "./carClass";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, LIVERIES, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
 import { FIXED, saveBuild } from "./changeCar";
@@ -19,11 +20,11 @@ import styles from "./Garage.module.css";
 
 const Message = ({ children }: { children: string }) => <Html center><p role="status" className={`${menu.strip} ${styles.message}`}>{children}</p></Html>;
 
-function Option({ name, detail, fitted, swatch, choose }: { name: string; detail?: ReactNode; fitted: boolean; swatch?: string; choose: () => void }) {
+function Option({ name, detail, ride, fitted, swatch, choose }: { name: string; detail?: ReactNode; /** Shows its class and points. */ ride?: Ride; fitted: boolean; swatch?: string; choose: () => void }) {
   return <button type="button" data-item data-first={fitted || undefined} aria-pressed={fitted}
     className={`${menu.row} ${styles.option} ${swatch ? styles.paint : ""} ${fitted ? menu.picked : ""}`}
     style={swatch ? { "--paint": swatch } as CSSProperties : undefined} onClick={choose}>
-    <span><strong>{name}</strong>{detail && <small>{detail}</small>}</span>
+    <span className={ride && styles.rated}><strong>{name}</strong>{ride && <span className={styles.points}><span className="sr-only">class </span>{rideText(ride)}</span>}{detail && <small>{detail}</small>}</span>
     {fitted && <Check size={20} aria-hidden="true" />}
   </button>;
 }
@@ -73,9 +74,9 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   // The car can change back under an open page that the own one does not have.
   const page = pages.some(({ id }) => id === chosen) ? chosen : "car";
   const options = page === "car"
-    ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
+    ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} ride={rideOf({ ...build, car: id })} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"
-      ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
+      ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} ride={{ car: car.id, setup: id }} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
     : page === "livery"
       ? LIVERIES.map(id => <Option key={id} {...LIVERY_TEXT[id]} fitted={build.livery === id} choose={() => setBuild(now => ({ ...now, livery: id }))} />)
     : page === "plate"
@@ -103,6 +104,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
           <div><dt>Maker</dt><dd>{car.maker}</dd></div>
           <div><dt>Engine</dt><dd>{engine.name}</dd></div>
           <div><dt>Drive</dt><dd>{car.drive}</dd></div>
+          <div><dt>Class</dt><dd>{rideText(rideOf(build))}</dd></div>
         </dl>
         <p className={styles.hint}>Drag to orbit the car.</p>
       </div>

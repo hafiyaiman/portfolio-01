@@ -69,6 +69,23 @@
 .option {
   min-height: 58px;
 }
+/* The points stand beside the name, and the detail has the whole width under them. */
+.rated {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: 1;
+  min-width: 0;
+  column-gap: 12px;
+}
+.rated small { grid-column: 1 / -1; }
+/* Without a tick its place stays empty, so that the points form a column. */
+.rated:last-child { padding-right: 32px; }
+/* Placed, so that the words for screen readers cannot widen the list. */
+.points {
+  position: relative;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Paint: swatches in a two-column grid matching the current rounded UI. */
 .paints {
@@ -228,6 +245,8 @@
   .shop { grid-template-columns: minmax(0, 1fr) 54%; }
   .sign { margin: 8px 10px 8px 8px; }
   .option { min-height: 46px; }
+  .rated { column-gap: 8px; }
+  .rated:last-child { padding-right: 0; }
   .paints { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .paint { min-height: 74px; }
   .facts, .stage::after { display: none; }
