@@ -74,3 +74,11 @@ test('a frame of no time changes nothing, and a very long one does no harm', () 
   assert.deepEqual({ ...reader.step({ nose: 2, vx: 5, vy: 9, vz: -20, grounded: 4 }, 0) }, before);
   for (const value of Object.values(reader.step({ nose: 2, vx: 5, vy: 9, vz: -20, grounded: 4 }, 30))) assert.ok(Number.isFinite(value));
 });
+
+test('it knows how steep the way is, and keeps that at a stand', () => {
+  const reader = new SlideReader();
+  for (let i = 0; i < 240; i++) reader.step({ nose: 0, vx: 0, vy: 2, vz: 20, grounded: 4 }, 1 / 60);
+  assert.ok(Math.abs(reader.now.slope - 0.1) < 0.005);
+  for (let i = 0; i < 240; i++) reader.step({ nose: 0, vx: 0, vy: 0, vz: 0, grounded: 4 }, 1 / 60);
+  assert.ok(Math.abs(reader.now.slope - 0.1) < 0.005);
+});

@@ -21,6 +21,8 @@ export type Slide = {
   knock: number;
   /** How much the road shakes the car, 0 to 1. */
   rough: number;
+  /** Metres that the way rises per metre. */
+  slope: number;
 };
 
 const DEGREE = Math.PI / 180, G = 9.81;
@@ -33,7 +35,7 @@ const part = (dt: number, time: number) => 1 - Math.exp(-dt / time);
 
 /** Reads from the movement of the car how it slides. */
 export class SlideReader {
-  readonly now: Slide = { way: 0, slide: 0, side: -1, speed: 0, sideways: 0, drift: 0, cornering: 0, lasted: 0, knock: 0, rough: 0 };
+  readonly now: Slide = { way: 0, slide: 0, side: -1, speed: 0, sideways: 0, drift: 0, cornering: 0, lasted: 0, knock: 0, rough: 0, slope: 0 };
   private heading: number | null = null;
   private climb = 0;
   private otherSide = 0;
@@ -42,7 +44,7 @@ export class SlideReader {
   private since = Infinity;
 
   clear(nose: number) {
-    Object.assign(this.now, { way: nose, slide: 0, speed: 0, sideways: 0, drift: 0, cornering: 0, lasted: 0, knock: 0, rough: 0 });
+    Object.assign(this.now, { way: nose, slide: 0, speed: 0, sideways: 0, drift: 0, cornering: 0, lasted: 0, knock: 0, rough: 0, slope: 0 });
     this.heading = null;
     this.climb = this.otherSide = this.last = 0;
     this.since = Infinity;
@@ -72,7 +74,8 @@ export class SlideReader {
 
     const towards = degrees > 5 ? now.slide : Math.abs(now.sideways) > 0.15 ? now.sideways : 0;
     this.otherSide = towards * now.side > 0 ? this.otherSide + dt : 0;
-    if (this.otherSide > 0.2) { now.side = now.side === 1 ? -1 : 1; this.otherSide = 0; }
+    // As long as it stands behind the car, there is nothing to swing round and so nothing to wait for.
+    if (this.otherSide > (now.drift > 0.15 || now.cornering > 0.15 ? 0.2 : 0)) { now.side = now.side === 1 ? -1 : 1; this.otherSide = 0; }
 
     this.since += dt;
     now.knock = 0;
@@ -82,6 +85,8 @@ export class SlideReader {
       this.since = 0;
     }
 
+    // A standing car tells nothing of the slope, and a flying one the wrong thing.
+    if (speed > SLOW && grounded) now.slope += (clamp(vy / speed, -0.35, 0.35) - now.slope) * part(dt, 0.4);
     const jolt = grounded ? clamp(Math.abs(vy - this.climb) / dt / 15, 0, 1) : 0;
     this.climb = vy;
     now.rough += (jolt - now.rough) * part(dt, jolt > now.rough ? 0.08 : 0.3);
