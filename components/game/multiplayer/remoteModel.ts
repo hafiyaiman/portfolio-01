@@ -19,7 +19,7 @@ const GHOST_OPACITY = 0.35;
 const AT_REST: Record<string, number> = { head: LAMP_LIGHT.head, signal: LAMP_LIGHT.signal, tail: LAMP_LIGHT.tail, brake: 0, reverse: 0, beaconLeft: BEACON_LIGHT.off, beaconRight: BEACON_LIGHT.off };
 
 /** What all remote cars of one kind share. At most four meshes per car instead of eighteen, because
- * draw calls are what the game has least of. */
+ * draw calls are what the game has least of. Only parts with a picture on them, as some medium models have, need one more each. */
 export type RemoteParts = {
   car: Car;
   scene: Object3D;
@@ -30,12 +30,18 @@ export type RemoteParts = {
   glass: MeshStandardMaterial; glassGhost: MeshStandardMaterial;
   lamps: MeshBasicMaterial; lampsGhost: MeshBasicMaterial;
   wheels: { geometry: BufferGeometry; material: MeshStandardMaterial; ghost: MeshStandardMaterial }[];
+  /** For the model's materials with a picture, other than its paint. */
+  pictured: Map<Material, Look>;
   /** Paint of the cars that exist, which each have their own colour. */
   painted: Set<MeshStandardMaterial>;
   /** For the cars that exist and those built from now on. */
   setEnvironment(texture: Texture): void;
   dispose(): void;
 };
+
+type Look = { solid: Material; ghost: Material };
+
+const isLamp = (material: MeshStandardMaterial, role?: string) => !!role || material.emissive.getHex() !== 0;
 
 function ghostOf<T extends Material>(material: T): T {
   const ghost = material.clone() as T;
@@ -51,7 +57,7 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
     if (node instanceof Mesh && node.material.name === car.paint) paint = (modelPaint = node.material as MeshStandardMaterial).clone();
   });
   const wheel = scene.getObjectByName("Wheel");
-  if (!paint || !modelPaint || !wheel) throw new Error("The low car model has no paint or wheel.");
+  if (!paint || !modelPaint || !wheel) throw new Error("The car model has no paint or wheel.");
   // Three.js would otherwise draw double-sided glass twice.
   paint.forceSinglePass = true;
   const trim = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.45, side: DoubleSide });
@@ -65,17 +71,34 @@ export function createRemoteParts(scene: Object3D, car: Car): RemoteParts {
     return { geometry, material, ghost: ghostOf(material) };
   });
   const parts = { trim, trimGhost: ghostOf(trim), glass, glassGhost: ghostOf(glass), lamps, lampsGhost: ghostOf(lamps) };
-  const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost])];
+  const pictured = new Map<Material, Look>(), picturedLit: MeshStandardMaterial[] = [], picturedLamps: Material[] = [];
+  scene.getObjectByName("Body")?.traverse(node => {
+    if (!(node instanceof Mesh)) return;
+    const source = node.material as MeshStandardMaterial;
+    if (!source.map || source.name === car.paint || pictured.has(source)) return;
+    if (isLamp(source, node.userData.role)) {
+      const solid = new MeshBasicMaterial({ map: source.map, vertexColors: true }), look = { solid, ghost: ghostOf(solid) };
+      pictured.set(source, look);
+      picturedLamps.push(look.solid, look.ghost);
+    } else {
+      const solid = finishCar(source.clone());
+      solid.forceSinglePass = true;
+      const look = { solid, ghost: ghostOf(solid) };
+      pictured.set(source, look);
+      picturedLit.push(look.solid, look.ghost);
+    }
+  });
+  const lit = [paint, parts.trim, parts.trimGhost, parts.glass, parts.glassGhost, ...wheels.flatMap(({ material, ghost }) => [material, ghost]), ...picturedLit];
   finishCar(paint, "paint");
   for (const material of [parts.glass, parts.glassGhost]) finishCar(material, "glass");
   const turning = new Set(wheels.flatMap(({ material, ghost }) => [material, ghost]));
   for (const material of lit) wetCar(material, turning.has(material));
   const painted = new Set<MeshStandardMaterial>();
   return {
-    car, scene, paint, modelPaint, ...parts, wheels, painted,
+    car, scene, paint, modelPaint, ...parts, wheels, pictured, painted,
     setEnvironment(texture) { for (const material of [...lit, ...painted]) material.envMap = texture; },
     dispose() {
-      for (const material of [...lit, lamps, parts.lampsGhost]) material.dispose();
+      for (const material of [...lit, lamps, parts.lampsGhost, ...picturedLamps]) material.dispose();
       for (const { geometry } of wheels) geometry.dispose();
     },
   };
@@ -103,7 +126,7 @@ export type RemoteBody = {
 /** A friend's car body. The group belongs at the sender's rigid body. */
 export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const body = parts.scene.getObjectByName("Body");
-  if (!body) throw new Error("The low car model has no body.");
+  if (!body) throw new Error("The car model has no body.");
   const { spec, bodyScale } = parts.car, fit = new Matrix4().compose(new Vector3(0, -spec.cgHeight, 0), new Quaternion(), new Vector3(...bodyScale));
   const root = new Group();
   root.add(body.clone(true));
@@ -113,18 +136,23 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   plates?.geometry.dispose();
 
   const sorted: Record<"paint" | "trim" | "glass" | "lamps", BufferGeometry[]> = { paint: [], trim: [], glass: [], lamps: [] };
-  const switched: { role: string; from: number; count: number; base: Color; light: Color }[] = [];
+  const pictures: { geometry: BufferGeometry; look: Look }[] = [];
+  const switched: { role: string; geometry?: BufferGeometry; from: number; count: number; base: Color; light: Color }[] = [];
   let lampVertices = 0;
   for (const mesh of merged.group.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
     const { geometry, material } = mesh, role = mesh.userData.role as string | undefined;
-    if (role || material.emissive.getHex() !== 0) {
+    const look = parts.pictured.get(material);
+    if (look) pictures.push({ geometry, look });
+    if (isLamp(material, role)) {
       const base = material.color.clone().multiplyScalar(0.25), { count } = geometry.attributes.position;
       const strength = AT_REST[role ?? "head"];
       paintVertices(geometry, base.clone().add(material.emissive.clone().multiplyScalar(strength)));
-      if (role) switched.push({ role, from: lampVertices, count, base, light: material.emissive });
+      if (role) switched.push({ role, geometry: look && geometry, from: look ? 0 : lampVertices, count, base, light: material.emissive });
+      if (look) continue;
       lampVertices += count;
       sorted.lamps.push(geometry);
-    } else if (material.name === parts.car.paint) sorted.paint.push(geometry);
+    } else if (look) continue;
+    else if (material.name === parts.car.paint) sorted.paint.push(geometry);
     else if (material.transparent) {
       paintVertices(geometry, material.color, material.opacity);
       sorted.glass.push(geometry);
@@ -147,18 +175,24 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
   const group = new Group();
   // The Civic has nothing see-through.
   const shown = names.filter(name => sorted[name].length);
-  const meshes = shown.map(name => {
-    const geometry = mergeGeometries(sorted[name]);
+  const looks: Look[] = [];
+  const add = (geometry: BufferGeometry, look: Look) => {
     geometry.applyMatrix4(fit);
-    const mesh = new Mesh<BufferGeometry, Material>(geometry, solid[name]);
+    const mesh = new Mesh<BufferGeometry, Material>(geometry, look.solid);
     group.add(mesh);
+    looks.push(look);
     return mesh;
-  });
-  merged.dispose();
+  };
+  const meshes = shown.map(name => add(mergeGeometries(sorted[name]), { solid: solid[name], ghost: ghost[name] }));
+  const lamps = meshes[shown.indexOf("lamps")];
+  for (const { geometry, look } of pictures) meshes.push(add(geometry, look));
+  // The pictured ones are in use.
+  for (const geometry of Object.values(sorted).flat()) geometry.dispose();
 
-  const lamps = meshes[shown.indexOf("lamps")], colors = lamps.geometry.attributes.color as BufferAttribute, color = new Color();
+  const color = new Color();
   const light = (role: string, strength: number) => {
     for (const part of switched) if (part.role === role) {
+      const colors = (part.geometry ?? lamps.geometry).attributes.color as BufferAttribute;
       color.copy(part.light).multiplyScalar(strength).add(part.base);
       for (let i = 0; i < part.count; i++) color.toArray(colors.array, (part.from + i) * 3);
       colors.needsUpdate = true;
@@ -183,7 +217,7 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
         if (now !== beacons[role]) light(role, beacons[role] = now);
       }
     },
-    setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = (on ? ghost : solid)[shown[i]]; }); },
+    setGhost(on) { meshes.forEach((mesh, i) => { mesh.material = looks[i][on ? "ghost" : "solid"]; }); },
     dispose() {
       for (const { geometry } of meshes) geometry.dispose();
       for (const material of [paint, paintGhost]) { material.dispose(); parts.painted.delete(material); }

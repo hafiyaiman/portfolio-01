@@ -21,6 +21,13 @@ export function ghosted(was: boolean, car: Vector3, own: Vector3, ownTurn: Quate
   return Math.abs(offset.x) < WIDTH + spare && Math.abs(offset.y) < HEIGHT && Math.abs(offset.z) < LENGTH + spare;
 }
 
+const CLOSE_CARS = 3, CLOSE = 45;
+
+/** The few cars that are near enough to show more detail. One that has it keeps it a little longer, or two at the same distance would take turns. */
+export function closeUp(had: ReadonlySet<number>, cars: [slot: number, distance: number][]): Set<number> {
+  return nearest(cars.map(([slot, distance]): [number, number] => [slot, had.has(slot) ? distance * 0.85 : distance]).filter(([, distance]) => distance < CLOSE), CLOSE_CARS);
+}
+
 export function nearest(cars: [slot: number, distance: number][], most: number): Set<number> {
   return new Set([...cars].sort((a, b) => a[1] - b[1]).slice(0, most).map(([slot]) => slot));
 }

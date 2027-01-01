@@ -1,7 +1,7 @@
 "use client";
 
 import { forPicture } from "../graphics/picture";
-import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html, useGLTF } from "@react-three/drei";
 import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from "three";
@@ -28,7 +28,7 @@ import { newPose, RemoteTrack } from "./remoteTrack";
 import { calmBeacons } from "../models/beacons";
 import { buildRemoteBody, createRemoteParts, wheelMatrix, type RemoteBody, type RemoteParts } from "./remoteModel";
 import { WarmCars } from "./WarmCars";
-import { ghosted, nearest, shownAt } from "./remoteView";
+import { closeUp, ghosted, nearest, shownAt } from "./remoteView";
 import { inRoom, useRoomStore } from "./useRoomStore";
 import { isComputer, isPartner, useTandemStore } from "../tandem/tandemControl";
 import { CarEmote } from "../ui/CarEmotes";
@@ -44,9 +44,21 @@ type Shown = {
   police: boolean;
   kind: CarId;
   body: RemoteBody;
+  /** With more detail, for when it is near. */
+  close: RemoteBody | null;
   rolled: [front: number, rear: number];
   ghost: boolean;
 };
+
+/** A kind of car is there in "low" for everyone, and in "medium" for the nearest few. */
+type Detail = "low" | "medium";
+type Key = `${CarId} ${Detail}`;
+const DETAILS = ["low", "medium"] as const;
+
+function takeOff(body: RemoteBody | null) {
+  body?.group.removeFromParent();
+  body?.dispose();
+}
 
 function countBots() {
   if (typeof window === "undefined") return 0;
@@ -101,10 +113,10 @@ function createKind(scene: Object3D, id: CarId): Kind {
 }
 
 /** Loads one kind of car. Friends in the other kind do not wait for it. */
-function KindOfCar({ id, blobs, kinds, shown, warming }: {
-  id: CarId; blobs: InstancedMesh; kinds: RefObject<Map<CarId, Kind>>; shown: RefObject<Map<number, Shown>>; warming: RefObject<Map<CarId, WarmCars>>;
+function KindOfCar({ id, detail, blobs, kinds, shown, warming, children }: {
+  id: CarId; detail: Detail; children?: ReactNode; blobs: InstancedMesh; kinds: RefObject<Map<Key, Kind>>; shown: RefObject<Map<number, Shown>>; warming: RefObject<Map<Key, WarmCars>>;
 }) {
-  const [{ scene }] = useGLTF(CARS[id].files.low);
+  const [{ scene }] = useGLTF(CARS[id].files[detail]), key: Key = `${id} ${detail}`;
   const three = useThree(state => state.get);
   const { shadows } = useQuality();
   const kind = useMemo(() => createKind(scene, id), [scene, id]);
@@ -120,31 +132,33 @@ function KindOfCar({ id, blobs, kinds, shown, warming }: {
 
   useEffect(() => {
     const all = kinds.current, cars = shown.current;
-    all.set(id, kind);
+    all.set(key, kind);
     return () => {
-      all.delete(id);
+      all.delete(key);
       for (const [slot, car] of cars) if (car.kind === id) {
-        car.body.group.removeFromParent();
-        car.body.dispose();
+        takeOff(car.close);
+        car.close = null;
+        if (detail === "medium") continue;
+        takeOff(car.body);
         cars.delete(slot);
       }
       for (const mesh of [...kind.wheels, ...kind.ghostWheels]) mesh.dispose();
       kind.parts.dispose();
     };
-  }, [kind, id, kinds, shown]);
+  }, [kind, id, detail, key, kinds, shown]);
 
   // Other shadows need other shaders.
   useEffect(() => {
     const { gl, camera, scene: world } = three(), all = warming.current;
     const warm = new WarmCars(kind.parts, kind.wheels, kind.ghostWheels, blobs, group => forPicture(gl, () => gl.compile(group, camera, world)));
-    all.set(id, warm);
+    all.set(key, warm);
     return () => {
-      all.delete(id);
+      all.delete(key);
       warm.dispose();
     };
-  }, [kind, id, blobs, warming, three, shadows]);
+  }, [kind, key, blobs, warming, three, shadows]);
 
-  return <>{[...kind.wheels, ...kind.ghostWheels].map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}</>;
+  return <>{[...kind.wheels, ...kind.ghostWheels].map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}{children}</>;
 }
 
 const matrix = new Matrix4(), carMatrix = new Matrix4(), ONE = new Vector3(1, 1, 1);
@@ -157,8 +171,9 @@ function Cars({ bots: botCount }: { bots: number }) {
   const root = useRef<Group>(null);
   const shown = useRef(new Map<number, Shown>());
   const tags = useRef(new Map<number, { place: Group | null; label: HTMLDivElement | null }>());
-  const kinds = useRef(new Map<CarId, Kind>());
-  const warming = useRef(new Map<CarId, WarmCars>());
+  const kinds = useRef(new Map<Key, Kind>());
+  const warming = useRef(new Map<Key, WarmCars>());
+  const close = useRef<ReadonlySet<number>>(new Set());
   const lastFrame = useRef(0);
   const blobShadows = useMemo(() => createBlobs(), []);
   useEffect(() => () => blobShadows.dispose(), [blobShadows]);
@@ -207,25 +222,27 @@ function Cars({ bots: botCount }: { bots: number }) {
       for (const [slot] of near) if (!kept.has(slot)) remotes.get(slot)!.drawn = false;
     }
 
+    close.current = closeUp(close.current, near);
+
     for (const [slot, car] of cars) {
       const remote = remotes.get(slot);
       if (remote === car.remote && remote.player.build === car.build && remote.player.plate === car.plate) continue;
-      car.body.group.removeFromParent();
-      car.body.dispose();
+      takeOff(car.close);
+      takeOff(car.body);
       cars.delete(slot);
     }
 
-    const counts = Object.fromEntries(CAR_IDS.map(id => [id, { solid: 0, ghost: 0 }])) as Record<CarId, { solid: number; ghost: number }>;
+    const counts = Object.fromEntries(CAR_IDS.flatMap(id => DETAILS.map(detail => [`${id} ${detail}`, { solid: 0, ghost: 0 }]))) as Record<Key, { solid: number; ghost: number }>;
     let built = false, blobs = 0;
     const density = fogDensity(scene);
     headlights.begin();
     for (const [slot, remote] of remotes) {
       let car = cars.get(slot);
       // Merging a car takes some milliseconds, so one per frame.
-      const build = !car && remote.drawn && !built ? buildOf(remote.player) : null, ready = build && kinds.current.get(build.car);
+      const build = !car && remote.drawn && !built ? buildOf(remote.player) : null, ready = build && kinds.current.get(`${build.car} low`);
       if (build && ready) {
         built = true;
-        car = { remote, build: remote.player.build, plate: remote.player.plate, police: isPolice(build), kind: build.car, body: buildRemoteBody(ready.parts, build), rolled: [0, 0], ghost: false };
+        car = { remote, build: remote.player.build, plate: remote.player.plate, police: isPolice(build), kind: build.car, body: buildRemoteBody(ready.parts, build), close: null, rolled: [0, 0], ghost: false };
         cars.set(slot, car);
         parent.add(car.body.group);
       }
@@ -242,20 +259,35 @@ function Cars({ bots: botCount }: { bots: number }) {
         tag.label.dataset.horn = String(state?.status === "driving" && state.horn);
       }
       if (!car) continue;
-      car.body.group.visible = remote.drawn;
+      // Built while it is still far, so that the picture does not stop when it comes alongside.
+      const finer = !car.close && remote.drawn && !built ? kinds.current.get(`${car.kind} medium`) : null, fine = finer && buildOf(remote.player);
+      if (finer && fine) {
+        built = true;
+        car.close = buildRemoteBody(finer.parts, fine);
+        car.close.setGhost(car.ghost);
+        parent.add(car.close.group);
+      }
+      const detail: Detail = car.close && close.current.has(slot) && warming.current.get(`${car.kind} medium`)?.done ? "medium" : "low";
+      const key: Key = `${car.kind} ${detail}`, body = detail === "medium" ? car.close! : car.body;
+      car.body.group.visible = remote.drawn && body === car.body;
+      if (car.close) car.close.group.visible = remote.drawn && body === car.close;
       if (!remote.drawn || !state) continue;
 
-      const { group } = car.body, kind = kinds.current.get(car.kind)!, model = CARS[car.kind], { spec } = model;
+      const { group } = body, kind = kinds.current.get(key)!, model = CARS[car.kind], { spec } = model;
       group.position.copy(pose.position);
       group.quaternion.copy(pose.rotation);
-      car.body.setLamps(state.braking, state.reversing, daylight.night > 0.3, lightsOf(state));
+      body.setLamps(state.braking, state.reversing, daylight.night > 0.3, lightsOf(state));
       if (car.police) {
-        car.body.setBeacons(state.siren, performance.now() / 1000, calmBeacons());
+        body.setBeacons(state.siren, performance.now() / 1000, calmBeacons());
         addBeacon(pose.position, pose.rotation, model, state.siren);
       }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
       const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, solidCar(slot), isPartner(slot));
-      if (ghost !== car.ghost) car.body.setGhost((car.ghost = ghost));
+      if (ghost !== car.ghost) {
+        car.ghost = ghost;
+        car.body.setGhost(ghost);
+        car.close?.setGhost(ghost);
+      }
       headlights.add(pose, model, lightsOf(state), daylight.night, state.status === "paused" || state.contacts !== 0, ghost ? 0.35 : 1, camera, density);
 
       const forward = pose.velocity.dot(back.set(0, 0, 1).applyQuaternion(pose.rotation));
@@ -266,7 +298,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       const target = ghost ? kind.ghostWheels : kind.wheels;
       for (let i = 0; i < 4; i++) {
         wheelMatrix(model, i, state.steer, car.rolled[i < 2 ? 0 : 1], matrix).premultiply(carMatrix);
-        const at = counts[car.kind][ghost ? "ghost" : "solid"]++;
+        const at = counts[key][ghost ? "ghost" : "solid"]++;
         for (const mesh of target) mesh.setMatrixAt(at, matrix);
       }
 
@@ -285,9 +317,9 @@ function Cars({ bots: botCount }: { bots: number }) {
       mesh.visible = count > 0;
       if (count) mesh.instanceMatrix.needsUpdate = true;
     };
-    for (const [id, { wheels, ghostWheels }] of kinds.current) {
-      for (const mesh of wheels) finish(mesh, counts[id].solid);
-      for (const mesh of ghostWheels) finish(mesh, counts[id].ghost);
+    for (const [key, { wheels, ghostWheels }] of kinds.current) {
+      for (const mesh of wheels) finish(mesh, counts[key].solid);
+      for (const mesh of ghostWheels) finish(mesh, counts[key].ghost);
     }
     finish(blobShadows.mesh, blobs);
     headlights.end();
@@ -300,7 +332,12 @@ function Cars({ bots: botCount }: { bots: number }) {
     <primitive object={headlights.glare} dispose={null} />
     <primitive object={headlights.pool} dispose={null} />
     {driven.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
-      <Suspense fallback={null}><KindOfCar id={id} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
+      <Suspense fallback={null}><KindOfCar id={id} detail="low" blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming}>
+        {/* Loaded after the other, which is enough to show everyone. */}
+        {quality.vegetation !== "potato" && <LoadBoundary files={CARS[id].files.medium} retry={4000}>
+          <Suspense fallback={null}><KindOfCar id={id} detail="medium" blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
+        </LoadBoundary>}
+      </KindOfCar></Suspense>
     </LoadBoundary>)}
     {players.map(({ slot, ...player }) => <group key={slot} ref={place => {
       const tag = tags.current.get(slot) ?? { place: null, label: null };

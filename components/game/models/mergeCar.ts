@@ -11,7 +11,7 @@ export const LAMP_ROLES: ReadonlySet<string> = new Set(["head", "signal", "tail"
 const ENGINE_BAY: ReadonlySet<number> = new Set([38, 205, 229, 286, 2820]);
 const BONNETS = CATALOG.bonnet.options.flatMap(option => option.parts);
 
-/** For the player's own car. Friends' cars are always "low". */
+/** For the player's own car. Friends' cars are "low", and the nearest few "medium". */
 export function carDetail(vegetation: Level): CarDetail {
   return vegetation === "high" || vegetation === "ultra" ? "full" : vegetation === "potato" ? "low" : "medium";
 }
