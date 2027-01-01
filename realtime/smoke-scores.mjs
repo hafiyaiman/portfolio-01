@@ -7,9 +7,13 @@ import { finishOf, lengthOf, ROUTE_IDS, START_METRES } from '../components/game/
 import { parseListReply } from '../components/game/multiplayer/scoreMessages.ts';
 import { soonest } from './scoreRules.ts';
 
-const base = process.argv[2] ?? 'ws://localhost:8787', url = `${base.replace(/^ws/, 'http')}/scores`, owner = process.env.OWNER_KEY;
-if (!owner && !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+const base = process.argv[2] ?? 'ws://localhost:8787', url = `${base.replace(/^ws/, 'http')}/scores`, owner = process.env.OWNER_KEY, local = ['localhost', '127.0.0.1'].includes(new URL(base).hostname);
+if (!owner && !local) {
   console.error(`Set OWNER_KEY for ${base}: without it the test players would stay on its lists. Nothing was sent.`);
+  process.exit(1);
+}
+if (owner && !local && !base.startsWith('wss://')) {
+  console.error(`${base} is not encrypted, and the OWNER_KEY would be sent there. Use wss://. Nothing was sent.`);
   process.exit(1);
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
