@@ -7,6 +7,8 @@ import { BEACON_REACH, BEACONS, nightUniforms } from "./nightLights.ts";
 
 /** A flash that lights a place this far from the eye still counts. */
 const SEEN = 160;
+/** Metres. In a police car one sits right under the lamps, and their glare would lie over the whole view. */
+const OWN_ROOF = 1.5;
 const flashes: Vector4[] = [];
 let count = 0;
 
@@ -43,10 +45,11 @@ export class BeaconCast {
       const flash = near[i], far = away(flash);
       place.set(flash.x, flash.y, flash.z);
       toEye.copy(eye).sub(place).normalize();
+      const seen = Math.min(1, Math.max(0, far / OWN_ROOF - 1));
       // Never smaller than a few pixels, so that the flash is seen from far down the road.
       matrix.compose(place.addScaledVector(toEye, 0.3), camera.quaternion, size.setScalar(2 * Math.max(1.3, far * 0.018)));
       this.glare.setMatrixAt(i, matrix);
-      this.glare.setColorAt(i, color.copy(BLUE).multiplyScalar(1.6 * flash.w * Math.exp(-((far * density) ** 2))));
+      this.glare.setColorAt(i, color.copy(BLUE).multiplyScalar(1.6 * seen * flash.w * Math.exp(-((far * density) ** 2))));
     }
     if (this.glare.count) {
       this.glare.instanceMatrix.needsUpdate = true;

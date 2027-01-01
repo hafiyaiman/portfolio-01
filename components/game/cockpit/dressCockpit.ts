@@ -2,7 +2,7 @@ import {
   BackSide, CircleGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Shape, type BufferGeometry, type Object3D, type Texture, Matrix4, Vector3, Vector4,
 } from "three";
 import { finishCar } from "../graphics/carFinish";
-import { lightByLamps } from "../graphics/nightLights";
+import { inCabin, lightByLamps } from "../graphics/nightLights";
 import { PLAIN } from "../graphics/plainShading";
 import { wetCar } from "../graphics/wetCar";
 import type { StationId } from "../radio/stations";
@@ -63,7 +63,7 @@ export function dressCockpit({ scene, surfaces }: CockpitFiles, { redline, revs,
   const ranges = { speed: { from: 0, to: speed }, revs: { from: 0, to: revs, red: redline } };
   const root = scene.clone(true), materials: MeshStandardMaterial[] = [], geometries: BufferGeometry[] = [], textures: Texture[] = [], lit: (Glow & { material: MeshStandardMaterial })[] = [];
   const named = new Map<string, MeshStandardMaterial>();
-  const keep = (material: MeshStandardMaterial) => { lightByLamps(material); materials.push(material); return material; };
+  const keep = (material: MeshStandardMaterial) => { lightByLamps(inCabin(material)); materials.push(material); return material; };
   const dressed = (name: string, shaded = true) => {
     const key = `${name} ${shaded}`, known = named.get(key);
     if (known) return known;
