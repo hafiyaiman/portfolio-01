@@ -7,6 +7,7 @@ import { routeFrame } from '../environment/route.ts';
 import { CIVIC } from '../physics/civicPhysics.ts';
 import * as malaysian from '../physics/malaysianCars.ts';
 import { S70 } from '../physics/s70Physics.ts';
+import { SATRIA } from '../physics/satriaPhysics.ts';
 import { awasPlaces } from './awasPlaces.ts';
 import { AWAS_CAMERAS, AwasWatch, believable, MOST_KMH, SPEED_LIMIT } from './awasRule.ts';
 
@@ -54,7 +55,7 @@ test('the straight is straight, and pole and sign stand behind the rail within r
 });
 
 test('the server believes every speed that a car can reach, and none far above it', () => {
-  const facts = { s70: S70, civic: CIVIC, saga: malaysian.SAGA, x50: malaysian.X50, axia: malaysian.AXIA, myvi: malaysian.MYVI };
+  const facts = { s70: S70, civic: CIVIC, saga: malaysian.SAGA, x50: malaysian.X50, axia: malaysian.AXIA, myvi: malaysian.MYVI, satria: SATRIA };
   assert.deepEqual(Object.keys(MOST_KMH).sort(), [...CAR_IDS].sort());
   for (const [car, { engine }] of Object.entries(facts)) { const top = engine.topSpeed * 3.6; assert.ok(MOST_KMH[car] >= top * 1.1 && MOST_KMH[car] <= top * 1.2, `${CARS[car].name}: ${top}`); }
   assert.ok(believable('s15', 210) && !believable('axia', 210) && !believable('civic', 900) && !believable('civic', SPEED_LIMIT));
