@@ -28,6 +28,7 @@ import { HuntDirector } from "./hunt/HuntDirector";
 import { PackField } from "./packs/PackField";
 import { FinishLine } from "./race/FinishLine";
 import { RaceDirector } from "./race/RaceDirector";
+import { RaceBarriers } from "./race/RaceBarriers";
 import { useGameStore } from "./stores/useGameStore";
 import { Curtain } from "./graphics/Curtain";
 import { FrameDriver } from "./graphics/FrameDriver";
@@ -103,6 +104,7 @@ export default function GameCanvas() {
         </StreamedWorld>
         <CarController key={resetId} route={route} />
         <RaceDirector />
+        <RaceBarriers />
         <HuntDirector />
         <TandemDirector />
         <StateSender />

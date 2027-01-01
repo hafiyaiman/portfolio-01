@@ -104,3 +104,33 @@ test('a run counts under the easiest mode used between Go and the finish', () =>
   after.noteMode('arcade');
   assert.equal(after.mode, 'pro', 'not after the finish');
 });
+
+test('wrong way depends on actual travel, clears before regaining lost progress and resets on recovery', () => {
+  for (const route of ['full', 'descent', 'loop']) {
+    const run = new RaceRun('time', route);
+    const { distance, direction } = run.place;
+    const drive = (d, elapsed = 1000) => run.follow(distance + direction * d, 10, elapsed);
+    drive(20, -100);
+    drive(0);
+    drive(20);
+    drive(15);
+    assert.equal(run.wrongWay, false);
+    drive(10);
+    assert.equal(run.wrongWay, true);
+    drive(13);
+    assert.equal(run.wrongWay, false);
+    drive(0);
+    assert.equal(run.wrongWay, true);
+    run.resetDirection();
+    assert.equal(run.wrongWay, false);
+  }
+});
+
+test('crossing the loop join in either direction keeps the warning consistent', () => {
+  const run = new RaceRun('pack', 'loop', 60 + 10106.39 - 1010);
+  run.follow(FINISH_METRES + 10106.39 - 5, 10, 1000);
+  run.follow(FINISH_METRES + 5, 10, 2000);
+  assert.equal(run.wrongWay, false);
+  run.follow(FINISH_METRES + 10106.39 - 5, 10, 3000);
+  assert.equal(run.wrongWay, true);
+});
