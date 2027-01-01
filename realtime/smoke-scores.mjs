@@ -1,6 +1,6 @@
 // Checks the leaderboards of a running room server: node smoke-scores.mjs ws://localhost:8787
 // It takes about seven minutes, because the server times every run with its own clock.
-// With OWNER_KEY set it takes its players off the list again, so set it for a server that people use. That can take some minutes more.
+// With OWNER_KEY set it takes its players off the list again, which can take some minutes more. Without the key it checks a server on this computer only.
 import assert from 'node:assert/strict';
 import { newId, newRoomCode, parseServerMessage, PROTOCOL } from '../components/game/multiplayer/protocol.ts';
 import { finishOf, lengthOf, ROUTE_IDS, START_METRES } from '../components/game/multiplayer/raceRoutes.ts';
@@ -8,6 +8,10 @@ import { parseListReply } from '../components/game/multiplayer/scoreMessages.ts'
 import { soonest } from './scoreRules.ts';
 
 const base = process.argv[2] ?? 'ws://localhost:8787', url = `${base.replace(/^ws/, 'http')}/scores`, owner = process.env.OWNER_KEY;
+if (!owner && !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+  console.error(`Set OWNER_KEY for ${base}: without it the test players would stay on its lists. Nothing was sent.`);
+  process.exit(1);
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const newKey = () => newId() + newId();
 const ask = (message, headers) => fetch(url, { method: 'POST', headers, body: JSON.stringify(message) });
@@ -27,6 +31,8 @@ assert.equal((await fetch(url)).status, 405);
 assert.equal((await ask({ t: 'owner', owner: 'wrong', act: 'list' })).status, 403);
 assert.deepEqual((await listed(solo, code)).room, { time: { rows: [], own: null, of: 0 }, drift: { rows: [], own: null, of: 0 } });
 console.log('strangers are refused, and an unknown room has an empty list');
+
+if (owner) assert.equal((await ask({ t: 'owner', owner, act: 'list' })).status, 200, 'OWNER_KEY does not open this server, so nothing was driven');
 
 const quick = await told({ t: 'start', key: cheat, kind: 'time', car: 's15' });
 assert.deepEqual(await told({ t: 'finish', key: cheat, run: quick.run, name: name('cheat'), time: 310_000, points: 0 }), { counted: false, why: 'unchecked' });
@@ -145,19 +151,38 @@ try {
   await told({ t: 'show', key: solo, show: true });
   assert.ok(isOn((await listed(solo)).global.drift));
   console.log('hiding and showing again');
+} catch (error) {
+  // Said before the players are taken off, which may fail too.
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   if (owner) {
     // Only the players of this run: a real one may be called Test too.
-    await told({ t: 'show', key: solo, show: true });
-    const own = async () => (await Promise.all([solo, a, b, cheat, down, wet].flatMap(key => ROUTE_IDS.flatMap(route => ['dry', 'wet'].map(async road => {
-      const { global } = await listed(key, undefined, route, undefined, road);
-      return Object.values(global).flatMap(list => [...list.rows, ...(list.own ? [list.own] : [])]).filter(({ you }) => you);
-    }))))).flat();
-    for (const { number } of await own()) await told({ t: 'owner', owner, act: 'remove', number });
-    assert.deepEqual(await own(), []);
+    const players = { solo, a, b, cheat, down, wet }, left = new Map(Object.keys(players).map(who => [who, { name: name(who), number: 'not found out' }]));
+    try {
+      await told({ t: 'show', key: solo, show: true });
+      // Twice: the second time nobody may be found.
+      for (const last of [false, true]) {
+        const done = await Promise.allSettled(Object.entries(players).map(async ([who, key]) => {
+          for (const route of ROUTE_IDS) for (const road of ['dry', 'wet']) {
+            const { global } = await listed(key, undefined, route, undefined, road);
+            const found = Object.values(global).flatMap(list => [...list.rows, ...(list.own ? [list.own] : [])]).find(({ you }) => you);
+            if (!found) continue;
+            left.set(who, { name: found.name, number: found.number });
+            // At once, from every list: whatever fails later, this one is gone.
+            await told({ t: 'owner', owner, act: 'remove', number: found.number });
+            assert.ok(!last, `${found.name} was still on a list after being removed`);
+          }
+          left.delete(who);
+        }));
+        for (const { reason } of done) if (reason) throw reason;
+      }
+    } finally {
+      if (left.size) console.error(`Perhaps still on the lists of ${base}:\n${[...left.values()].map(({ name, number }) => `  ${name}, number ${number}`).join('\n')}\nTake them off with: node owner.mjs remove <number>`);
+    }
     for (const [key, route, cls] of [[a, 'full', 'S'], [b, 'full', 'A'], [down, 'downhill', 'A']]) assert.equal(isOn((await listed(key, undefined, route, undefined, undefined, cls)).global.time), false);
     console.log('the test players are off the list');
   }
 }
-console.log('all leaderboard checks passed');
-process.exit(0);
+if (!process.exitCode) console.log('all leaderboard checks passed');
+process.exit();

@@ -26,6 +26,11 @@ export function giveBack() {
   return loan !== null && put(ownBuild(build, loan), null);
 }
 
+/** For a workshop that stays open meanwhile: car and setups of its draft become the own ones again, so that saving does not keep the lent car. The rest stays as chosen. */
+export const followGivenBack = (change: (update: (draft: Build) => Build) => void) => useGarageStore.subscribe(({ build: { car, setups }, loan }, was) => {
+  if (was.loan && !loan && setups !== was.build.setups) change(draft => ({ ...draft, car, setups }));
+});
+
 /** The race has begun in it, so it is the player's car from now on. */
 export function keepLent() {
   const { build, loan, save } = useGarageStore.getState();

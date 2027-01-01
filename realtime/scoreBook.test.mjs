@@ -526,6 +526,24 @@ test('a result that an older server has removed does not come back with one it s
   assert.deepEqual(inClass(new ScoreBook(sql), 'A'), []);
 });
 
+test('a class row that its car has lost is passed over, and stays stored', () => {
+  const { sql, book } = open(() => 0.25);
+  race(book, 'Ali', 500_000, 1, MODDED);
+  race(book, 'Mei', 510_000, 1, MODDED);
+  const stored = sql('SELECT * FROM setup_results');
+  // An older server has removed Ali, who then drove another car, faster.
+  for (const table of ['results', 'car_results']) sql(`DELETE FROM ${table} WHERE name = ?`, 'Ali');
+  oldPut(sql, 'Ali', 3250, 's15', 470_000, 2);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Mei s70 510000']);
+  // Or the same car, slower.
+  oldPut(sql, 'Ali', 3250, 's70', 505_000, 3);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Mei s70 510000']);
+  assert.deepEqual(sql('SELECT * FROM setup_results'), stored);
+  // The same time is the row's own.
+  oldPut(sql, 'Ali', 3250, 's70', 500_000, 4);
+  assert.deepEqual(inClass(new ScoreBook(sql), 'A'), ['1 Ali s70 500000', '2 Mei s70 510000']);
+});
+
 test('a run alone counts in its class', () => {
   const { book } = open(), first = { place: 1, best: 500_000, improved: true };
   assert.deepEqual(solo(book, 'Ali', { ...MODDED, mode: 'sport' }), { counted: true, global: first, room: null, inClass: { cls: 'A', global: first, room: null } });

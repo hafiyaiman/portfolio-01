@@ -11,6 +11,7 @@ import menu from "../ui/menu.module.css";
 import { CAR_IDS, CARS, carOf } from "./cars";
 import { CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, LIVERIES, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
 import { FIXED, saveBuild } from "./changeCar";
+import { followGivenBack } from "./lendCar";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { WorkshopScene } from "./WorkshopScene";
@@ -51,7 +52,7 @@ type Page = Category | "car" | "setup" | "paint" | "livery" | "plate";
 export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => void; onDrive: () => void; driving: boolean }) {
   const root = useRef<HTMLElement>(null);
   const [build, setBuild] = useState(() => validateBuild(useGarageStore.getState().build));
-  const [page, setPage] = useState<Page>("car"), [notice, setNotice] = useState("");
+  const [chosen, setPage] = useState<Page>("car"), [notice, setNotice] = useState("");
   // The player's own colour stays here while another paint is looked at.
   const [mixing, setMixing] = useState(() => !PAINTS.some(({ color }) => color === build.paint));
   const [mix, setMix] = useState<Mix | null>(() => mixing ? mixOf(build.paint) : null);
@@ -63,11 +64,14 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
+  useEffect(() => followGivenBack(setBuild), []);
   useMenuKeys(root, onLeave);
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
   const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(car.police ? [{ id: "livery" as const, label: "Livery" }] : []), ...(car.police && build.livery !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), { id: "plate", label: "Plate" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  // The car can change back under an open page that the own one does not have.
+  const page = pages.some(({ id }) => id === chosen) ? chosen : "car";
   const options = page === "car"
     ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"

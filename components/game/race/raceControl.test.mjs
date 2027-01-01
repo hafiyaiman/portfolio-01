@@ -19,6 +19,8 @@ globalThis.fetch = async () => { throw new TypeError('offline'); };
 const { useGameStore } = await import('../stores/useGameStore.ts');
 const { loadGarageBuild, useGarageStore } = await import('../garage/useGarageStore.ts');
 const { DEFAULT_BUILD, PAINTS } = await import('../garage/catalog.ts');
+const { saveBuild } = await import('../garage/changeCar.ts');
+const { followGivenBack } = await import('../garage/lendCar.ts');
 const { joinRoom, leaveRoom, net } = await import('../multiplayer/connection.ts');
 const { readBests } = await import('./bests.ts');
 const { RaceRun } = await import('./raceRun.ts');
@@ -615,6 +617,33 @@ test('paint and plate changed while waiting are stored with the own car, and sta
   assert.deepEqual(reloaded(), { ...own, ...more });
   control.leaveRace();
   assert.deepEqual(useGarageStore.getState().build, { ...own, ...more });
+});
+
+test('a workshop left open follows the own car back, and keeps the paint, parts and plate being chosen', t => {
+  const more = { paint: PAINTS[3].color, plate: 'GTG 7' };
+  for (const [how, end] of [['called off', () => latest().say({ t: 'race', race: null })], ['begun without the player', () => tell('countdown', [racer(0, 0), racer(1, 1)])]]) {
+    const own = lentS15(t);
+    if (how === 'called off') tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+    let draft = useGarageStore.getState().build;
+    const stop = followGivenBack(change => { draft = change(draft); });
+    draft = { ...draft, ...more, parts: { ...draft.parts, spoiler: 1 } };
+    end();
+    assert.deepEqual(draft, { ...own, ...more, parts: { ...own.parts, spoiler: 1 } }, how);
+    assert.equal(saveBuild(draft), true);
+    assert.deepEqual([reloaded().car, reloaded().setups], [own.car, own.setups], how);
+    stop();
+    leaveRoom();
+    t.mock.timers.reset();
+  }
+});
+
+test('a workshop left open keeps the car being chosen when the race begins in the lent one', t => {
+  lentS15(t);
+  tell('joining', [racer(0, 0), racer(1, 2, inIt)]);
+  let draft = { ...useGarageStore.getState().build, car: 'myvi' };
+  t.after(followGivenBack(change => { draft = change(draft); }));
+  tell('countdown', [racer(0, 0), racer(1, 2, inIt)]);
+  assert.deepEqual([draft.car, driven()], ['myvi', inIt]);
 });
 
 test('full or blocked storage changes nothing about it', t => {

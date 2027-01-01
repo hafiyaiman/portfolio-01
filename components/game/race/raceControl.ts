@@ -8,7 +8,6 @@ import type { RaceKind, RaceView, Road } from "../multiplayer/raceMessages.ts";
 import { finishOf, START_METRES, type RaceRouteId } from "../multiplayer/raceRoutes.ts";
 import { since } from "../multiplayer/serverClock.ts";
 import { knowsClasses, useRoomStore } from "../multiplayer/useRoomStore.ts";
-import { carPlace } from "../physics/carBody.ts";
 import { endSoloScore, followSolo, waitForRoomScore } from "../scores/scores.ts";
 import { useGameStore } from "../stores/useGameStore.ts";
 import { keepBest, readBests } from "./bests.ts";

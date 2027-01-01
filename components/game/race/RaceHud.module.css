@@ -129,8 +129,8 @@
   .result .choices { gap: 6px; }
   .result .choice { padding-inline: 8px; }
   .places { margin-block: 5px 7px; }
-  /* A car in the first button takes a third row. The line under the title makes way for the player's place. */
-  .result:has([data-long]) > .small { display: none; }
+  /* A car in the first button takes a third row. The line under the title makes way for the player's place. Who leads the evening stays. */
+  .result:has([data-long]) > .small:not(.leads) { display: none; }
 }
 /* A narrow window. */
 @media (max-width: 720px) and (min-height: 481px) {

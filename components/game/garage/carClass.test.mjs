@@ -58,7 +58,8 @@ function importsOf(name, seen = new Set()) {
 }
 
 test('the room server gets no physics', () => {
-  const imports = importsOf('carClass.ts');
-  assert.ok(imports.some(file => file.endsWith('/catalog.ts')));
+  // Without the folders above the game, whose names say nothing about it.
+  const game = new URL('../', import.meta.url).href, imports = importsOf('carClass.ts').map(file => file.replace(game, ''));
+  assert.ok(imports.some(file => file === 'garage/catalog.ts'));
   assert.ok(!imports.some(file => /physics|three|cars\.ts/.test(file)), `${imports}`);
 });

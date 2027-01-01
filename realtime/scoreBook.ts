@@ -82,12 +82,12 @@ export class ResultTable {
         const known = board === kind && best.get(result.key);
         if (known) this.inCars[kind].push({ ...result, name: known.name, number: known.number });
       }
-      for (const { kind: board, ...result } of setups) {
-        const known = board === kind && best.get(result.key);
-        // Better than the best over all cars: an older server has removed it there.
-        if (known && !isBetter(kind, result.result, known.result)) this.inSetups[kind].push({ ...result, name: known.name, number: known.number });
-      }
       const kept = new Map(this.inCars[kind].map(entry => [`${entry.key} ${entry.car}`, entry]));
+      for (const { kind: board, ...result } of setups) {
+        const known = board === kind && best.get(result.key), inCar = kept.get(`${result.key} ${result.car}`);
+        // Better than the best over all cars or in its own car: an older server has removed it there.
+        if (known && inCar && ![known, inCar].some(one => isBetter(kind, result.result, one.result))) this.inSetups[kind].push({ ...result, name: known.name, number: known.number });
+      }
       for (const entry of this.order[kind]) {
         const old = kept.get(`${entry.key} ${entry.car}`);
         if (old && !isBetter(kind, entry.result, old.result)) continue;
