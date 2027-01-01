@@ -6,6 +6,7 @@ import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
 import { onboardLens, onboardSpot, onboardTilt } from '../camera/onboardShots.ts';
 import { CARS } from '../garage/cars.ts';
 import { COCKPITS, hasCockpit } from './cockpits.ts';
+import { paneOf } from './mirrorView.ts';
 
 const PUBLIC = new URL('../../../public/', import.meta.url);
 
@@ -40,6 +41,24 @@ for (const [id, { file, eye }] of Object.entries(COCKPITS)) test(`${id}: the dri
     assert.ok(dial.userData.radius > 0.02 && dial.userData.radius < 0.06);
   }
   assert.ok(scene.getObjectByName('Screen') && scene.getObjectByName('SteeringWheel'));
+});
+
+test('s15: the glass of each mirror is one pane, without its housing', async () => {
+  const { scene } = await loadGeometryGLB(await fs.readFile(new URL('models/cockpit/s15.glb', PUBLIC))), boxes = {};
+  scene.traverse(node => {
+    if (!node.isMesh || !/mirror/.test(node.name)) return;
+    const { index, attributes: { position } } = node.geometry, at = new Vector3();
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [0, 1, 2].map(k => at.fromBufferAttribute(position, index.getX(i + k)).applyMatrix4(node.matrixWorld).clone());
+      const box = boxes[paneOf((corners[0].x + corners[1].x + corners[2].x) / 3)] ??= { count: 0, min: corners[0].clone(), max: corners[0].clone() };
+      box.count++;
+      for (const corner of corners) { box.min.min(corner); box.max.max(corner); }
+    }
+  });
+  const size = name => boxes[name].max.clone().sub(boxes[name].min);
+  assert.deepEqual(Object.keys(boxes).sort(), ['left', 'middle', 'right']);
+  assert.ok(size('middle').x > 0.22 && size('middle').x < 0.24 && size('middle').y < 0.065);
+  for (const side of ['left', 'right']) assert.ok(size(side).x > 0.12 && size(side).x < 0.145 && size(side).y > 0.09 && size(side).y < 0.105, `${side} ${boxes[side].count} ${size(side).toArray()}`);
 });
 
 test('a cockpit belongs to a car that has one', () => assert.deepEqual([hasCockpit('s15'), hasCockpit('myvi')], [true, false]));

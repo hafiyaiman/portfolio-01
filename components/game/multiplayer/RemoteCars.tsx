@@ -21,7 +21,7 @@ import { packNow, slotShielded, slotTopped } from "../packs/packControl";
 import { meetCars, solidCar } from "../packs/bumpControl";
 import { inPackRace } from "../race/useRaceStore";
 import { buildOf, listener, remotes, serverClock, type Remote } from "./connection";
-import { FriendLights, fogDensity } from "./friendLights";
+import { FriendLights, fogDensity, highBeams } from "./friendLights";
 import { localCar } from "./localCar";
 import { lightsOf, MAX_PLAYERS, numberedName } from "./protocol";
 import { newPose, RemoteTrack } from "./remoteTrack";
@@ -162,7 +162,7 @@ function Cars({ bots: botCount }: { bots: number }) {
   const lastFrame = useRef(0);
   const blobShadows = useMemo(() => createBlobs(), []);
   useEffect(() => () => blobShadows.dispose(), [blobShadows]);
-  const headlights = useMemo(() => new FriendLights(), []);
+  const headlights = useMemo(() => new FriendLights(highBeams), []);
   useEffect(() => () => headlights.dispose(), [headlights]);
 
   // Only the kinds that friends drive are loaded.

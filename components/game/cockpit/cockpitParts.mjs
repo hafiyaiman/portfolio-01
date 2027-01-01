@@ -13,6 +13,12 @@ export const LOOKS = {
 export const WHEEL_PLACE = new Matrix4().makeTranslation(-0.371, 0.805, 0.128).multiply(new Matrix4().makeRotationX(-1.318));
 const WHEEL = new Set([46, 61]);
 
+/** The glass of a door mirror is one piece with its housing, but lies 1.5 cm deeper than the rim. */
+const isDoorGlass = ({ x, y, z }, normal) => {
+  const aside = Math.abs(x) - 0.814;
+  return Math.abs(normal.z) > 0.8 && aside > 0.008 && aside < 0.143 && y > 0.893 && y < 1.005 && z < 0.389 && z + 0.35 * aside > (x > 0 ? 0.38 : 0.375); // The kit's sides differ by 5 mm.
+};
+
 /** The look of a triangle, or null to leave it out. */
 function lookOf(id, name, { center, normal, piece: { min, max, count } }) {
   switch (id) {
@@ -27,8 +33,8 @@ function lookOf(id, name, { center, normal, piece: { min, max, count } }) {
     case 87: case 89: case 91: return 'fabric';
     case 110: return 'leather';
     case 117: return null; // The screen is made by the game.
-    case 119: return normal.z > 0.9 ? 'mirror' : 'black'; // The kit has it inside out: its glass faces forward.
-    case 120: case 122: return Math.abs(center.x) < 0.76 ? 'black' : null; // The foot of the door mirrors
+    case 119: return normal.z > 0.9 && count === 26 ? 'mirror' : 'black'; // The kit has it inside out: its glass faces forward.
+    case 120: case 122: return Math.abs(center.x) < 0.76 ? 'black' : isDoorGlass(center, normal) ? 'mirror' : null; // The foot of the door mirrors, and their glass
     case 152: return min.y > 1.2 || (center.y > 1 && count > 1000) ? 'lining' : max.y < 0.4 || (max.y < 0.7 && count > 300) ? 'carpet' : 'panel';
     case 210: case 246: return 'lamps';
     case 233: case 244: case 245: return 'print';

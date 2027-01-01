@@ -30,3 +30,7 @@ The user wants to drive from the driver's seat. Interiors are big, so nobody sho
 1. **A file of its own, drawn in the car's own space. Chosen.** No cost for others, and the next car is one more file and one more line in a table.
 2. The cabin that is already in the car's model. No download, but without dials and textures, and merged with outside parts.
 3. A flat picture of a dashboard. Cheap, but it does not turn with the head, the light or the car.
+
+## Working mirrors (added later)
+
+The inside mirror and both door mirrors show the road and the cars behind. The driver's eye is fixed in the car, so `mirrorView.ts` works out one camera per glass once. `cockpitMirrors.ts` draws one mirror in sight at a time, at most 40 pictures a second, or 15 with low effects. It costs about 2 ms of processor time a picture on the PC it was measured on. A car behind with its high beam on dazzles in the mirrors (`highBeams` in `friendLights.ts`).

@@ -138,11 +138,16 @@ export function dressCockpit({ scene, surfaces }: CockpitFiles, redline: number)
   const screen = place("Screen"), { width } = screen.userData;
   show(screen, screenFace, new PlaneGeometry(width, width * 300 / 512), { day: 0.9, night: 0.8 });
 
+  let glass: Mesh | null = null;
+  root.traverse(node => { if (node instanceof Mesh && (node.material as MeshStandardMaterial).name === "Cockpit mirror") glass = node; });
+
   const steering = place("SteeringWheel"), straight = steering.quaternion.clone();
   let shownSpeed = -1, shownGear = NaN, shownLamps = -1, rpm = 0, boost = 0;
   root.visible = false;
   return {
     root,
+    /** The glass of all mirrors. */
+    glass: glass as Mesh | null,
     show(visible: boolean) { root.visible = visible; },
     reflect(sky: Texture | null) {
       for (const material of materials) if (material.envMap !== sky) {
