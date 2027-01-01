@@ -9,23 +9,28 @@
 .roster li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid #a4bdcb38; }
 .roster small { color: var(--soft); }
 .hud {
-  position: absolute; left: 50%; color: var(--text); background: var(--panel-surface, #121b20);
-  border: 1px solid #af9c6b9c; z-index: 12; box-shadow: 0 9px 24px #0006; pointer-events: auto;
-  top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%);
-  width: min(21rem, 85vw); padding: 8px 11px; display: grid; gap: 5px;
-  font-size: clamp(11px, 1.4vw, 14px); line-height: 1.22;
+  position: absolute; left: 24px; top: 78px; z-index: 12;
+  display: grid; justify-items: start; gap: 3px; max-width: min(205px, 42vw);
+  color: var(--text); font-size: 12px; line-height: 1.25;
+  font-variant-numeric: tabular-nums; pointer-events: auto;
 }
-.line, .heat, .progress { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.line span svg { display: inline; }
-.team { text-transform: uppercase; font-weight: 800; color: #ffd48e; }
+.strip, .warning, .progress {
+  display: flex; align-items: center; gap: 7px;
+  background: #101b22e8; border: 1px solid #af9c6b80; border-radius: 5px; padding: 3px 6px;
+}
+.strip { white-space: nowrap; }
+.team { display: flex; align-items: center; gap: 4px; font-weight: 800; color: #ffd48e; }
 .team[data-role="police"] { color: #a9d7ff; }
-.heat { justify-content: flex-start; color: var(--soft); }
-.heat svg[data-lit="true"] { color: #ffa653; }
-.progress progress { width: 55%; accent-color: #f5af64; }
-.hud summary { cursor: pointer; }
-.hud details .roster { max-height: 26vh; overflow: auto; }
+.warning { font-weight: 650; }
+.progress progress { width: 62px; height: 7px; accent-color: #f5af64; }
+.details summary { cursor: pointer; min-height: 24px; display: grid; align-items: center; padding-inline: 2px; }
+.detailPanel {
+  position: absolute; z-index: 1; left: 0; top: 100%; margin-top: 4px;
+  display: grid; gap: 6px; width: min(235px, 54vw); max-height: 35vh; overflow: auto;
+  background: var(--panel-surface, #121b20); border: 1px solid #af9c6b80; padding: 8px;
+}
 .resultsBody h2 { margin: 0; font-size: clamp(22px, 3vw, 34px); font-style: italic; }
 @media(max-width: 550px) {
   .modes { flex-direction: column; align-items: stretch; }
-  .hud { width: min(18rem, 76vw); }
+  .hud { left: 12px; top: 64px; }
 }

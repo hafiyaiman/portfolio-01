@@ -26,3 +26,31 @@ export function touch(a: Box, b: Box): (Flat & { depth: number }) | null {
   }
   return best;
 }
+
+/** Earliest planar contact between the start of this step and the boxes' current positions. */
+export function sweptContact(a: Box, b: Box, dt: number, padding = 0): Flat | null {
+  if (Math.abs(a.y - b.y) > HIGH) return null;
+  const vx = a.vx - b.vx, vz = a.vz - b.vz;
+  const dx = a.x - b.x - vx * dt, dz = a.z - b.z - vz * dt;
+  let enter = 0, exit = dt, normal: Flat | null = null;
+  for (const one of [a, b]) for (const side of [false, true]) {
+    const x = side ? one.az : one.ax, z = side ? -one.ax : one.az;
+    const projection = (box: Box) => Math.abs(x * box.ax + z * box.az) * box.long + Math.abs(x * box.az - z * box.ax) * box.wide;
+    const radius = projection(a) + projection(b) + padding;
+    const start = dx * x + dz * z, speed = vx * x + vz * z;
+    if (Math.abs(speed) < 1e-6) {
+      if (Math.abs(start) > radius) return null;
+      continue;
+    }
+    const edgeA = (-radius - start) / speed, edgeB = (radius - start) / speed;
+    const first = Math.min(edgeA, edgeB);
+    if (first > enter) {
+      enter = first;
+      const sign = speed > 0 ? -1 : 1;
+      normal = { x: x * sign, z: z * sign };
+    }
+    exit = Math.min(exit, Math.max(edgeA, edgeB));
+    if (enter > exit) return null;
+  }
+  return normal;
+}

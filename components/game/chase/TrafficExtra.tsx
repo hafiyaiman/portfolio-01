@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import { remotes } from "../multiplayer/connection";
+import { copyChaseBodyPose } from "./chaseContacts";
 import { bezza, motorcycle } from "./chaseCars";
 
 function Wheel({ z }: { z: number }) {
@@ -47,7 +48,7 @@ export function TrafficExtra({ slot }: { slot: number }) {
     const node = group.current, remote = remotes.get(slot);
     if (!node) return;
     node.visible = !!remote?.drawn;
-    if (!remote?.drawn) return;
+    if (!remote?.drawn || copyChaseBodyPose(slot, node.position, node.quaternion)) return;
     node.position.copy(remote.pose.position);
     node.quaternion.copy(remote.pose.rotation);
   }, -2.55);

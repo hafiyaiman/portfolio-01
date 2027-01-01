@@ -37,6 +37,7 @@ import { FIRST_UNIT, LAST_UNIT } from "../chase/chaseMessages";
 import { trafficExtra } from "../chase/chaseCars";
 import { TrafficExtra } from "../chase/TrafficExtra";
 import { useChaseStore } from "../chase/useChaseStore";
+import { CHASE_CONTACT_RANGE, copyChaseBodyPose } from "../chase/chaseContacts";
 
 const TAG_DISTANCE = 200;
 const POTATO_CARS = 4;
@@ -168,6 +169,7 @@ function KindOfCar({ id, detail, capacity, blobs, kinds, shown, warming, childre
 const matrix = new Matrix4(), carMatrix = new Matrix4(), ONE = new Vector3(1, 1, 1);
 const own = new Vector3(), ownTurn = new Quaternion(), up = new Vector3(), back = new Vector3(), side = new Vector3();
 const ground = { point: new Vector3(), normal: new Vector3() };
+const contactPose = newPose();
 
 function Cars({ bots: botCount }: { bots: number }) {
   const quality = useQuality();
@@ -213,13 +215,14 @@ function Cars({ bots: botCount }: { bots: number }) {
 
     const body = carBody.current;
     if (body) { own.copy(body.translation()); ownTurn.copy(body.rotation()); }
+    const pursuit = useChaseStore.getState().view?.phase === "running";
     const serverNow = serverClock.now(now), cars = shown.current, near: [number, number][] = [];
     for (const [slot, remote] of remotes) {
       const { latest } = remote.track;
       // A new car has no drawn place yet, and starting far would show it late for seconds.
       const [x, , z] = remote.pose.position.lengthSq() || !latest ? remote.pose.position : latest.position;
       const distance = Math.hypot(x - own.x, z - own.z);
-      const seen = remote.track.sample(serverNow, distance, dt, remote.pose, inPackRace());
+      const seen = remote.track.sample(serverNow, distance, dt, remote.pose, pursuit || inPackRace());
       const away = Math.hypot(remote.pose.position.x - own.x, remote.pose.position.z - own.z);
       remote.drawn = seen && shownAt(remote.drawn, away, quality.viewDistance);
       if (remote.drawn) near.push([slot, away]);
@@ -227,7 +230,7 @@ function Cars({ bots: botCount }: { bots: number }) {
     meetCars(serverNow);
     if (quality.vegetation === "potato" && near.length > POTATO_CARS) {
       const kept = nearest(near, POTATO_CARS);
-      for (const [slot] of near) if (!kept.has(slot)) remotes.get(slot)!.drawn = false;
+      for (const [slot, distance] of near) if (!kept.has(slot) && (!pursuit || distance > CHASE_CONTACT_RANGE)) remotes.get(slot)!.drawn = false;
     }
 
     close.current = closeUp(close.current, near);
@@ -255,7 +258,13 @@ function Cars({ bots: botCount }: { bots: number }) {
         cars.set(slot, car);
         parent.add(car.body.group);
       }
-      const tag = tags.current.get(slot), { pose } = remote, state = remote.track.latest;
+      const tag = tags.current.get(slot), state = remote.track.latest;
+      const solid = pursuit && copyChaseBodyPose(slot, contactPose.position, contactPose.rotation);
+      const pose = solid ? contactPose : remote.pose;
+      if (solid) {
+        contactPose.velocity.copy(remote.pose.velocity);
+        contactPose.spin.copy(remote.pose.spin);
+      }
       const tagged = remote.drawn && pose.position.distanceTo(camera.position) < TAG_DISTANCE;
       // Others have to see an open Payung before they throw something.
       const payung = tagged && slotShielded(slot, packNow());
@@ -291,7 +300,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         addBeacon(pose.position, pose.rotation, model, state.siren);
       }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
-      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, chase || solidCar(slot), isPartner(slot));
+      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, solid || solidCar(slot), isPartner(slot));
       if (ghost !== car.ghost) {
         car.ghost = ghost;
         car.body.setGhost(ghost);

@@ -17,18 +17,26 @@ export function takeChaseCorrection() {
   return word && view?.phase === "running" && view.id === word.id ? word : null;
 }
 
-let impact: (ChaseImpact & { received: number }) | null = null;
+const impacts = new Map<number | undefined, ChaseImpact & { received: number }>();
 
 export function receiveImpact(word: ChaseImpact) {
   if (useChaseStore.getState().view?.id !== word.id) return;
-  const now = performance.now(), prior = impact?.id === word.id && now - impact.received < 240 ? impact : null;
+  const now = performance.now(), prior = impacts.get(word.against);
+  const same = prior?.id === word.id && now - prior.received < 60 ? prior : null;
   const cap = (n: number, max: number) => Math.max(-max, Math.min(max, n));
-  impact = { ...word, x: cap(word.x + (prior?.x ?? 0), 12), z: cap(word.z + (prior?.z ?? 0), 12), yaw: cap(word.yaw + (prior?.yaw ?? 0), 2), received: now };
+  impacts.set(word.against, { ...word, x: cap(word.x + (same?.x ?? 0), 18), z: cap(word.z + (same?.z ?? 0), 18),
+    yaw: cap(word.yaw + (same?.yaw ?? 0), 2), received: same?.received ?? now });
 }
 
-export function takeChaseImpact() {
-  const hit = impact;
-  impact = null;
-  const view = useChaseStore.getState().view;
-  return hit && view?.phase === "running" && view.id === hit.id && performance.now() - hit.received < 280 ? hit : null;
+/** Give the local solver time to register the same hit before using the server impulse as a fallback. */
+export function takeChaseImpacts(now: number) {
+  const view = useChaseStore.getState().view, ready: ChaseImpact[] = [];
+  for (const [slot, hit] of impacts) {
+    const age = now - hit.received;
+    const current = view?.phase === "running" && view.id === hit.id && age < 310;
+    if (current && age < 60) continue;
+    impacts.delete(slot);
+    if (current) ready.push(hit);
+  }
+  return ready;
 }

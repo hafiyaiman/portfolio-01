@@ -26,7 +26,7 @@ export type ChaseView = {
   id: number; mode: ChaseMode; phase: ChasePhase; host: number | null; staging: boolean;
   go: number; ends: number; now: number; winner: ChaseWinner | null; drivers: ChaseDriver[];
 };
-export type ChaseImpact = { t: "chase-impact"; id: number; x: number; z: number; yaw: number };
+export type ChaseImpact = { t: "chase-impact"; id: number; x: number; z: number; yaw: number; against?: number };
 export type ChaseCorrection = { t: "chase-correct"; id: number; at: number; way: 1 | -1 };
 export type ChaseMessage = { t: "chase"; chase: ChaseView | null } | ChaseImpact | ChaseCorrection;
 
@@ -60,7 +60,7 @@ export function readChaseMessage(v: Record<string, unknown>): ChaseMessage | nul
   if (v.t === "chase-correct")
     return finite(v.id) && finite(v.at) && (v.way === 1 || v.way === -1) ? { t: v.t, id: v.id, at: v.at, way: v.way } : null;
   if (v.t === "chase-impact") {
-    if ([v.id, v.x, v.z, v.yaw].every(finite)) return v as ChaseImpact;
+    if ([v.id, v.x, v.z, v.yaw].every(finite) && (v.against === undefined || (typeof v.against === "number" && Number.isInteger(v.against) && v.against >= 0 && v.against < LAST_UNIT))) return v as ChaseImpact;
     return null;
   }
   if (v.t === "chase" && v.chase === null) return { t: v.t, chase: null };

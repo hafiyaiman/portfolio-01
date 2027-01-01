@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import {
   CuboidCollider,
@@ -8,6 +8,7 @@ import {
   RigidBody,
   useAfterPhysicsStep,
   useBeforePhysicsStep,
+  useFilterContactPair,
   useRapier,
   type RapierRigidBody,
 } from "@react-three/rapier";
@@ -35,12 +36,14 @@ import { CrashWatch } from "./crashWatch";
 import { StrayWatch } from "./strayWatch";
 import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput, steering } from "./useDrivingInput";
-import { driftScore, PHYSICS_DT } from "./driftMath";
+import { clamp, driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
 import { isPolice, type Build } from "../garage/catalog";
 import { push } from "../packs/bump";
 import { useRoomStore } from "../multiplayer/useRoomStore";
-import { takeChaseCorrection, takeChaseImpact, useChaseStore } from "../chase/useChaseStore";
+import { ChaseBodies } from "../chase/chaseBodies";
+import { chaseContactScene, chaseTargets } from "../chase/chaseContacts";
+import { takeChaseCorrection, takeChaseImpacts, useChaseStore } from "../chase/useChaseStore";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
@@ -136,6 +139,15 @@ export function CarController({ route, buildOverride }: Props) {
   // The drawn car slides between its last two places, which is wrong in the step of a jump.
   const jumped = useRef<"no" | "stepping" | "drawn">("no");
   const { world, rapier } = useRapier();
+  const [chaseBodies] = useState(() => new ChaseBodies(world, rapier));
+  useFilterContactPair(chaseBodies.filterContactPair);
+  useLayoutEffect(() => {
+    chaseContactScene.bodies = chaseBodies;
+    return () => {
+      if (chaseContactScene.bodies === chaseBodies) chaseContactScene.bodies = null;
+      chaseBodies.clear();
+    };
+  }, [chaseBodies]);
   // The motion that the car went into this step with. Null when it was not driven.
   const went = useRef<{ speed: { x: number; y: number; z: number }; spin: { x: number; y: number; z: number } } | null>(null);
 
@@ -253,11 +265,15 @@ export function CarController({ route, buildOverride }: Props) {
     const store = useGameStore.getState();
     if (store.softResetId !== lastSoftResetId.current) {
       lastSoftResetId.current = store.softResetId;
+      chaseBodies.clear();
       resetCarInPlace();
       return;
     }
     const correction = takeChaseCorrection();
-    if (correction) placeCar(correction.at, 0, correction.way, true);
+    if (correction) {
+      chaseBodies.clear();
+      placeCar(correction.at, 0, correction.way, true);
+    }
     const position = rb.translation(), effect = ownEffect(packNow());
     const spinning = tracker !== null && spinOut.on(rb, effect.spin);
     carBody.spins = spinning;
@@ -306,7 +322,10 @@ export function CarController({ route, buildOverride }: Props) {
       }
     }
     localCar.held = hold.current?.step(rb, worldGround.ready(position.x, position.z)) ?? false;
-    if (localCar.held) return;
+    if (localCar.held) {
+      chaseBodies.clear();
+      return;
+    }
     const falling = breakaway.current !== null;
     if (falling) stepFall(position, v.speed, v.grounded, v.upright, PHYSICS_DT);
     else if (v.grounded >= 2) lastStood.current.copy(position);
@@ -321,12 +340,23 @@ export function CarController({ route, buildOverride }: Props) {
     const participant = chase?.drivers.find(person => person.slot === useRoomStore.getState().slot);
     const waiting = startHold.on || (chase?.phase === "countdown" && participant?.outcome === "driving");
     const sidelined = !!participant && participant.outcome !== "left" && (chase?.phase === "running" && participant.outcome !== "driving" || chase?.phase === "finished" && dismissed !== chase.id);
-    const hit = takeChaseImpact();
-    if (hit && !sidelined && !waiting) {
-      push(rb, hit);
-      const { x, y, z } = rb.angvel();
-      rb.setAngvel({ x, y: y + hit.yaw, z }, true);
-    }
+    if (chase?.phase === "running" && participant?.outcome === "driving") {
+      const now = performance.now(), fallback = { x: 0, z: 0 };
+      chaseBodies.sync(rb, car, chaseTargets(rb, chase), dt, now);
+      let yaw = 0;
+      for (const hit of takeChaseImpacts(now)) {
+        if (chaseBodies.touched(hit.against, now)) continue;
+        fallback.x += hit.x;
+        fallback.z += hit.z;
+        yaw += hit.yaw;
+      }
+      const scale = 1 / Math.max(1, Math.hypot(fallback.x, fallback.z) / 18);
+      if (fallback.x || fallback.z) push(rb, { x: fallback.x * scale, z: fallback.z * scale });
+      if (yaw) {
+        const { x, y, z } = rb.angvel();
+        rb.setAngvel({ x, y: y + clamp(yaw, -2, 2), z }, true);
+      }
+    } else chaseBodies.clear();
 
     // Throttle input: analog triggers (gamepad) are directly mapped with progressive curves.
     // Digital keys (W / Up Arrow) and UI touch/click buttons ramp progressively so quick clicks ("clicking a lil bit")
@@ -452,6 +482,7 @@ export function CarController({ route, buildOverride }: Props) {
   });
 
   useAfterPhysicsStep(() => {
+    chaseBodies.record(performance.now());
     const rb = body.current, motion = went.current;
     if (rb && motion && tracker && !breakaway.current) {
       const gap = findBreak({ world, rapier }, rb, motion.speed);

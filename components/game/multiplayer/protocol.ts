@@ -1,6 +1,8 @@
 import { parsePacks, type PackView } from "../packs/packMessages.ts";
 import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./raceMessages.ts";
-import { cleanPlate } from "../garage/catalog.ts";
+import { cleanPlate, type SetupId } from "../garage/catalog.ts";
+import { carIn } from "../garage/buildCode.ts";
+import { readRide } from "../garage/carClass.ts";
 import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
 import { isEmoteId, type EmoteId } from "./emotes.ts";
 import { LAST_UNIT, readChaseMessage, readChaseRequest, type ChaseMessage, type ChaseRequest } from "../chase/chaseMessages.ts";
@@ -131,14 +133,14 @@ export function decodeState(data: ArrayBuffer, units = false): CarState | null {
 }
 
 /** `plate` is the text of the number plate. Pages and rooms from before then leave it out. */
-export type Player = { slot: number; name: string; build: string; plate?: string };
+export type Player = { slot: number; name: string; build: string; plate?: string; setup?: SetupId };
 /** A player's number on the maps, the same for everyone in the room. */
 export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
-  | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true; /** This page knows classes. */ classes?: true }
+  | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; setup?: SetupId; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true; /** This page knows classes. */ classes?: true }
   | RaceRequest | ChaseRequest
-  | { t: "profile"; name: string; build: string; plate?: string }
+  | { t: "profile"; name: string; build: string; plate?: string; setup?: SetupId }
   | { t: "emote"; id: EmoteId }
   | { t: "ping"; at: number };
 export type ServerMessage =
@@ -179,8 +181,8 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 
 function readProfile(value: Fields) {
   if (typeof value.name !== "string" || typeof value.build !== "string" || !/^\d{1,16}$/.test(value.build)) return null;
-  const plate = cleanPlate(value.plate);
-  return { name: cleanName(value.name), build: value.build, ...(plate && { plate }) };
+  const plate = cleanPlate(value.plate), ride = readRide(carIn(value.build), value.setup);
+  return { name: cleanName(value.name), build: value.build, ...(plate && { plate }), ...(ride && { setup: ride.setup }) };
 }
 
 function readPlayer(value: unknown): Player | null {

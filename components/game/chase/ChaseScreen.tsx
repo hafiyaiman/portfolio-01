@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Radio, Siren, Users } from "lucide-react";
+import { Siren, Users } from "lucide-react";
 import { leaveHunt } from "../hunt/huntControl";
 import { joinRoom, leaveRoom, sendChase } from "../multiplayer/connection";
 import { newRoomCode, showCode } from "../multiplayer/protocol";
@@ -200,30 +200,36 @@ export function ChaseHud() {
   if (view.phase === "finished") return own && dismissed !== view.id
     ? <MenuScreen title="Pursuit results" about={CHASE_NAMES[view.mode]} onBack={backToRoom} back="Online Room"><Results view={view} /></MenuScreen> : null;
   if (!own) return null;
-  const runner = own.role === "runner", goal = Math.max(0, CHASE_FINISH - own.at);
-  const countdown = view.phase === "countdown";
+  const runner = own.role === "runner", driving = own.outcome === "driving";
+  const countdown = view.phase === "countdown", goal = Math.max(0, CHASE_FINISH - own.at);
+  const escape = runner && view.mode !== "wanted"
+    ? goal > 0 ? "Escape " + Math.ceil(goal).toLocaleString() + " m uphill" : "Lose the police to escape"
+    : null;
+  const badge = !driving ? OUTCOME[own.outcome] : !runner ? "Police" : own.level ? "Wanted " + own.level : "Clear";
+  const nearest = own.nearest === null ? (runner ? "Police out of range" : "Runners out of range")
+    : (runner ? "Police " : "Nearest runner ") + own.nearest + " m";
+  const warning = status === "reconnecting" ? "Reconnecting…" : countdown ? view.staging ? "Loading grid…" : "Get ready"
+    : !driving ? null : own.roadblock !== null ? "Roadblock " + own.roadblock + " m"
+      : own.bust > 0 ? null : runner && own.nearest !== null && own.nearest < 45 ? nearest : escape;
   return <aside className={styles.hud} aria-label="Police pursuit">
-    <div className={styles.line}><strong>{CHASE_NAMES[view.mode]}</strong><b>{countdown && view.staging ? "Loading grid" : time((countdown ? view.go : view.ends) - view.now)}</b></div>
-    <div className={styles.line}><span className={styles.team} data-role={own.role}>{role(own)}</span>
-      <span>{status === "reconnecting" ? "Reconnecting" : countdown ? view.staging ? "Waiting for drivers" : "Get ready" : OUTCOME[own.outcome]}</span></div>
-    {runner && own.outcome === "driving" && <>
-      <div className={styles.heat} role="img" aria-label={"Wanted level " + own.level + " of 5"}>
-        {Array.from({ length: 5 }, (_, i) => <Siren key={i} size={16} data-lit={i < own.level} aria-hidden="true" />)}
-        <span>{own.level === 0 ? "Clear" : "Wanted " + own.level}</span>
-      </div>
-      <div className={styles.line}><span><Radio size={13} aria-hidden="true" /> {own.nearest === null ? "Police out of range" : "Police " + own.nearest + " m"}</span>
-        {own.roadblock !== null && <strong>Roadblock {own.roadblock} m</strong>}</div>
-      {own.bust > 0 && <label className={styles.progress}>Capture <progress value={own.bust} max={1} /></label>}
-      {view.mode !== "wanted" && <p>{goal ? "Escape zone " + goal.toLocaleString() + " m uphill" : own.quiet >= 1 ? "Escape zone clear" : "Lose the police to escape"}</p>}
-      {own.quiet > 0 && own.quiet < 1 && <label className={styles.progress}>Breaking contact <progress value={own.quiet} max={1} /></label>}
-    </>}
-    {own.role === "police" && <p>{own.nearest === null ? "Runners out of range" : "Nearest runner " + own.nearest + " m"} · Keep them boxed in</p>}
-    {view.mode === "escape" && <p>{view.drivers.filter(driver => driver.outcome === "escaped").length} of {Math.ceil(view.drivers.length * 0.6)} needed across the escape zone</p>}
-    {view.mode === "wanted" && <p>{view.drivers.filter(driver => driver.outcome === "driving").length} still wanted</p>}
-    <details><summary>Survival standings</summary>
-      <ol className={styles.roster}>{[...view.drivers].sort(bySurvival).map(driver => <li key={driver.slot}>
-        <span>{driver.name} <small>{role(driver)}</small></span><span>{OUTCOME[driver.outcome]} · {driver.survived}s</span>
-      </li>)}</ol>
-    </details>
+    <div className={styles.strip}>
+      <strong className={styles.team} data-role={own.role}><Siren size={14} aria-hidden="true" />{badge}</strong>
+      {!view.staging && <b>{time((countdown ? view.go : view.ends) - view.now)}</b>}
+      <details className={styles.details}>
+        <summary aria-label="Pursuit details and standings">Details</summary>
+        <div className={styles.detailPanel}>
+          <strong>{CHASE_NAMES[view.mode]}</strong>
+          <p>{nearest}</p>
+          {escape && <p>{escape}</p>}
+          {own.quiet > 0 && own.quiet < 1 && <label className={styles.progress}>Breaking contact <progress value={own.quiet} max={1} /></label>}
+          {view.mode === "escape" && <p>{view.drivers.filter(driver => driver.outcome === "escaped").length} of {Math.ceil(view.drivers.length * 0.6)} needed at the escape zone</p>}
+          <ol className={styles.roster}>{[...view.drivers].sort(bySurvival).map(driver => <li key={driver.slot}>
+            <span>{driver.name} <small>{role(driver)}</small></span><span>{OUTCOME[driver.outcome]} · {driver.survived}s</span>
+          </li>)}</ol>
+        </div>
+      </details>
+    </div>
+    {warning && <p className={styles.warning}>{warning}</p>}
+    {!warning && driving && own.bust > 0 && <label className={styles.progress}>Capture <progress value={own.bust} max={1} /></label>}
   </aside>;
 }

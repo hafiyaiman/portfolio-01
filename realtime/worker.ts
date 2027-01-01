@@ -5,7 +5,7 @@ import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
 import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
 import type { Mode, Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
-import { CLOSE, decodeState, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
+import { CLOSE, decodeState, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type ClientMessage, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
 import type { Evening } from "./evening.ts";
 import { Chase, type ChaseSave } from "./chase.ts";
@@ -146,7 +146,7 @@ function isSilent(socket: WebSocket) {
   return typeof since === "number" && Date.now() - since > HELLO_WITHIN_MS;
 }
 /** What others may know. The token and the key stay here. */
-const playerOf = ({ slot, name, build, plate }: Seat): Player => ({ slot, name, build, ...(plate && { plate }) });
+const playerOf = ({ slot, name, build, plate, setup }: Seat): Player => ({ slot, name, build, ...(plate && { plate }), ...(setup && { setup }) });
 
 function send(socket: WebSocket, message: ServerMessage | ArrayBuffer) {
   try {
@@ -238,7 +238,7 @@ export class Room extends DurableObject<Env> {
   private presented(seat: Seat): Player {
     const role = this.chase?.state.entries.find(person => person.token === seat.token)?.role;
     const usePolice = this.chase?.active && role === "police";
-    return playerOf(usePolice ? { ...seat, build: policeCode, plate: "POLIS" } : seat);
+    return playerOf(usePolice ? { ...seat, build: policeCode, plate: "POLIS", setup: "modded" } : seat);
   }
 
   private tellChase(now: number, force = false) {
@@ -267,8 +267,7 @@ export class Room extends DurableObject<Env> {
         this.tellOthers(socket, { t: "profile", player });
       }
       if (batch) send(socket, batch);
-      const hit = chase.takeImpact(seat.slot);
-      if (hit && chase.state.phase === "running") send(socket, hit);
+      for (const hit of chase.takeImpacts(seat.slot)) if (chase.state.phase === "running") send(socket, hit);
     }
     if (force) this.wakeForNext();
   }
@@ -545,14 +544,14 @@ export class Room extends DurableObject<Env> {
         if (!this.chase?.active) this.hearRace(socket, seat, message);
         return;
       }
-      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build, plate: message.plate };
+      const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build, plate: message.plate, setup: message.setup };
       socket.serializeAttachment(changed);
       this.chase?.profile(changed);
       this.tellOthers(socket, { t: "profile", player: this.presented(changed) });
     }
   }
 
-  private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs, classes }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true; classes?: true }) {
+  private async join(socket: WebSocket, { token, name, build, plate, setup, race, key, wet, packs, classes }: Extract<ClientMessage, { t: "hello" }>) {
     const find = () => takeSeat(this.everyone(), token, [...(this.chase?.held() ?? []), ...this.race.held(Date.now())]);
     let place = find();
     if (place && !place.replaces) {
@@ -568,7 +567,7 @@ export class Room extends DurableObject<Env> {
     if (!place) return this.refuse(socket, CLOSE.full, "full");
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
-    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }), ...(classes && { classes }) };
+    const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(setup && { setup }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }), ...(classes && { classes }) };
     const players = this.seated().map(other => this.presented(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);

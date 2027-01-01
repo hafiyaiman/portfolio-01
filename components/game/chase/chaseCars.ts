@@ -8,6 +8,7 @@ export const policeBuild = { ...DEFAULT_BUILD, car: "civic", livery: "polis", pl
 export const policeCode = encodeBuild(policeBuild);
 export const unitCar = (slot: number): CarId => slot < FIRST_UNIT + POLICE_UNITS ? "civic" : traffic[slot - FIRST_UNIT - POLICE_UNITS];
 export const bezza = (slot: number) => slot === FIRST_UNIT + POLICE_UNITS + 6;
+export const BEZZA_MASS = 930, MOTORCYCLE_MASS = 225;
 export const trafficExtra = (slot: number) => motorcycle(slot) || bezza(slot);
 export const motorcycle = (slot: number) => slot >= LAST_UNIT - 2 && slot < LAST_UNIT;
 export const unitPlayer = (slot: number): Player => {

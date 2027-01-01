@@ -124,7 +124,6 @@ export function setName(value: string): string {
   return name;
 }
 
-const ownBuild = () => encodeBuild(useGarageStore.getState().build);
 
 function say(message: ClientMessage) {
   if (socket?.readyState === 1) socket.send(JSON.stringify(message));
@@ -193,7 +192,10 @@ const ownPlate = () => {
   const { plate } = useGarageStore.getState().build;
   return plate ? { plate } : {};
 };
-const profile = () => ({ name: get().name, build: ownBuild(), ...ownPlate() });
+const profile = () => {
+  const { build } = useGarageStore.getState();
+  return { name: get().name, build: encodeBuild(build), setup: build.setups[build.car], ...ownPlate() };
+};
 
 function sendProfile() {
   clearTimeout(profileTimer);
@@ -485,4 +487,7 @@ export function openInvite(): boolean {
   return true;
 }
 
-export const buildOf = (player: Player) => ({ ...decodeBuild(player.build), plate: player.plate ?? "" });
+export const buildOf = (player: Player) => {
+  const build = decodeBuild(player.build);
+  return { ...build, setups: player.setup ? { ...build.setups, [build.car]: player.setup } : build.setups, plate: player.plate ?? "" };
+};

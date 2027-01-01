@@ -1,10 +1,11 @@
 import { routeFrame } from "../components/game/environment/route.ts";
 import { hasWall, medianAt } from "../components/game/environment/toll.ts";
 import { carIn } from "../components/game/garage/buildCode.ts";
-import { touch } from "../components/game/packs/contactBox.ts";
+import { sweptContact, touch, type Box } from "../components/game/packs/contactBox.ts";
 import { CHASE_FINISH, CHASE_START, FIRST_UNIT, gridAt, type ChaseCorrection, type ChaseDriver, type ChaseImpact, type ChaseMode, type ChaseOutcome, type ChasePhase, type ChaseRequest, type ChaseView, type ChaseWinner } from "../components/game/chase/chaseMessages.ts";
 import { unitCar } from "../components/game/chase/chaseCars.ts";
 import type { CarState, Player } from "../components/game/multiplayer/protocol.ts";
+import { carMass, unitMass } from "./chaseFleet.ts";
 import { cap, distanceBetween, isPatrol, knockUnit, moveUnits, stateBox, unitState, type RoadCar, type Unit } from "./chaseTraffic.ts";
 
 const LOAD_MS = 90_000, COUNTDOWN_MS = 6000, ROUND_MS = 235_000, LOST_MS = 14_000;
@@ -14,7 +15,7 @@ const CORRECTION_MS = 1400;
 
 type Seat = Player & { token: string };
 type Entry = ChaseDriver & {
-  token: string; build: string; heat: number; hidden: number; progress: number;
+  token: string; build: string; setup?: Player["setup"]; heat: number; hidden: number; progress: number;
   report: CarState | null; heard: number; connected: boolean; lost: number; gridReady: boolean;
 };
 export type ChaseSave = {
@@ -25,7 +26,7 @@ export type ChaseSave = {
 
 function entry(seat: Seat, now: number): Entry {
   return {
-    slot: seat.slot, name: seat.name, token: seat.token, build: seat.build,
+    slot: seat.slot, name: seat.name, token: seat.token, build: seat.build, setup: seat.setup,
     ready: false, grid: gridAt(seat.slot), role: "runner", outcome: "driving", level: 0,
     bust: 0, quiet: 0, nearest: null, roadblock: null, metres: 0, survived: 0, at: gridAt(seat.slot),
     heat: 0, hidden: 0, progress: 0, report: null, heard: now, connected: true, lost: 0, gridReady: false,
@@ -50,7 +51,7 @@ export class Chase {
   readonly state: ChaseSave;
   private stepped = 0;
   private hits = new Map<number, number>();
-  private impacts = new Map<number, ChaseImpact>();
+  private impacts = new Map<number, Map<number, ChaseImpact>>();
   private corrections = new Map<number, number>();
   private trafficAt = -1;
   private trafficStates: CarState[] = [];
@@ -72,7 +73,7 @@ export class Chase {
       person.lost = 0;
       person.slot = seat.slot;
       person.name = seat.name;
-      if (!this.active) person.build = seat.build;
+      if (!this.active) { person.build = seat.build; person.setup = seat.setup; }
       return;
     }
     if (this.state.phase !== "lobby") return;
@@ -128,7 +129,7 @@ export class Chase {
     const person = this.state.entries.find(person => person.token === seat.token);
     if (!person) return;
     person.name = seat.name;
-    if (!this.active) person.build = seat.build;
+    if (!this.active) { person.build = seat.build; person.setup = seat.setup; }
   }
 
   view(now: number): ChaseView {
@@ -256,14 +257,15 @@ export class Chase {
     const live = s.entries.filter(person => person.outcome === "driving");
     const cars = live.flatMap(person => {
       const road = roadCar(person, now);
-      return road ? [{ ...road, role: person.role, level: person.level }] : [];
+      return road ? [{ ...road, role: person.role, level: person.level,
+        mass: carMass(person.role === "police" ? "civic" : carIn(person.build), person.setup) }] : [];
     });
     const cops = cars.filter(car => car.role === "police");
     const suspects = cars.filter(car => car.role === "runner");
     moveUnits(s.units, cars, suspects, cops.filter(car => live.find(person => person.slot === car.slot)?.report?.siren === 2), now, dt);
     this.trafficAt = -1;
     const npcStates = this.traffic(now);
-    const npcBoxes = npcStates.map(state => ({ slot: state.slot, box: stateBox(state, unitCar(state.slot)) }));
+    const npcBoxes = npcStates.map(state => ({ slot: state.slot, box: stateBox(state, unitCar(state.slot)), mass: unitMass(state.slot) }));
     const policeBoxes = [...cops, ...npcBoxes.filter(({ slot }) => isPatrol(slot))];
     const contacts = this.collide(cars, npcBoxes, now, dt);
     for (const person of live) {
@@ -303,47 +305,50 @@ export class Chase {
     this.resolve(now);
   }
 
-  private collide(cars: RoadCar[], traffic: { slot: number; box: RoadCar["box"] }[], now: number, dt: number) {
+  private collide(cars: (RoadCar & { mass: number })[], traffic: { slot: number; box: Box; mass: number }[], now: number, dt: number) {
     const contacts = new Map<number, boolean>(), all = [...cars, ...traffic];
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j];
-      if (Math.abs(a.box.x - b.box.x) > 13 || Math.abs(a.box.z - b.box.z) > 13) continue;
-      // Sweep a recent interval as well as testing the aligned poses to catch rams between packets.
-      const rewind = (box: RoadCar["box"], seconds: number) => ({ ...box, x: box.x - box.vx * seconds, z: box.z - box.vz * seconds });
-      const current = touch(a.box, b.box);
-      const hit = touch(rewind(a.box, dt), rewind(b.box, dt)) ?? touch(rewind(a.box, dt / 2), rewind(b.box, dt / 2)) ?? current;
+      const reach = 6 + Math.hypot(a.box.vx - b.box.vx, a.box.vz - b.box.vz) * dt;
+      if (Math.abs(a.box.x - b.box.x) > reach || Math.abs(a.box.z - b.box.z) > reach) continue;
+      // The local solvers keep bodies apart, so the referee counts near-contact as well as penetration.
+      const pad = (box: Box): Box => ({ ...box, wide: box.wide + 0.1, long: box.long + 0.1 });
+      const current = touch(pad(a.box), pad(b.box));
+      const hit = sweptContact(a.box, b.box, dt, 0.2) ?? current;
       if (!hit) continue;
       const isCop = (slot: number) => slot < FIRST_UNIT ? this.state.entries.some(person => person.slot === slot && person.role === "police") : isPatrol(slot);
       for (const [one, two] of [[a, b], [b, a]]) if (one.slot < FIRST_UNIT) contacts.set(one.slot, !!contacts.get(one.slot) || isCop(two.slot));
       const key = a.slot * 32 + b.slot;
       const closing = (b.box.vx - a.box.vx) * hit.x + (b.box.vz - a.box.vz) * hit.z;
       const last = this.hits.get(key) ?? -Infinity;
-      if (now - last < 140 || (!current && closing <= 0)) continue;
-      const impulse = cap(closing * (now - last > 380 ? 0.55 : 0.18) + (current?.depth ?? 0) * 1.9, 0.4, 8);
+      if (now - last < 140 || (closing < 0.25 && (current?.depth ?? 0) < 0.32)) continue;
+      const separation = Math.max(0, (current?.depth ?? 0) - 0.2) * 1.2;
+      const speedChange = Math.max(0, closing) * (now - last > 380 ? 1.05 : 0.28) + separation;
+      // One normal impulse, opposite on each body. Cap the shared impulse to keep stale snapshots from flinging a car.
+      const impulse = Math.min(speedChange / (1 / a.mass + 1 / b.mass), 17 * Math.min(a.mass, b.mass));
       this.hits.set(key, now);
       for (const [one, other, direction] of [[a, b, 1], [b, a, -1]] as const) {
-        const x = hit.x * impulse * direction, z = hit.z * impulse * direction;
+        const speed = impulse * direction / one.mass;
+        const x = hit.x * speed, z = hit.z * speed;
         if (one.slot >= FIRST_UNIT) {
           const unit = this.state.units.find(unit => unit.slot === one.slot);
           if (unit) knockUnit(unit, x, z, now);
         } else {
           const rear = cap(((other.box.x - one.box.x) * one.box.ax + (other.box.z - one.box.z) * one.box.az) / 2, -1, 1);
           const yaw = cap((one.box.az * x - one.box.ax * z) * rear * (isCop(other.slot) ? 0.23 : 0.12), -1.5, 1.5);
-          const prior = this.impacts.get(one.slot);
-          this.impacts.set(one.slot, {
-            t: "chase-impact", id: this.state.id, x: cap((prior?.x ?? 0) + x, -10, 10),
-            z: cap((prior?.z ?? 0) + z, -10, 10), yaw: cap((prior?.yaw ?? 0) + yaw, -2, 2),
-          });
+          let impacts = this.impacts.get(one.slot);
+          if (!impacts) this.impacts.set(one.slot, impacts = new Map());
+          impacts.set(other.slot, { t: "chase-impact", id: this.state.id, against: other.slot, x, z, yaw });
         }
       }
     }
     return contacts;
   }
 
-  takeImpact(slot: number) {
-    const hit = this.impacts.get(slot);
+  takeImpacts(slot: number) {
+    const hits = this.impacts.get(slot);
     this.impacts.delete(slot);
-    return hit;
+    return hits?.values() ?? [];
   }
 
   traffic(now: number) {

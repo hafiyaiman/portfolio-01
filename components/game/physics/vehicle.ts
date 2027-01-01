@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from "three";
+import { CHASE_BODY_GROUP } from "../chase/chaseBodies.ts";
 import type { RapierRigidBody, useRapier } from "@react-three/rapier";
 
 export type PhysicsContext = ReturnType<typeof useRapier>;
@@ -205,6 +206,7 @@ export abstract class Vehicle {
         undefined,
         undefined,
         body,
+        collider => collider.collisionGroups() >>> 16 !== CHASE_BODY_GROUP,
       );
       wheel.contact = !!hit && this.up.dot(hit.normal) > 0.55;
       wheel.length = rest[axle];

@@ -6,8 +6,10 @@ import { drivingOffset } from "../components/game/environment/toll.ts";
 import { routeFrame } from "../components/game/environment/route.ts";
 import { standAt } from "../components/game/hunt/huntRoad.ts";
 import { Chase } from "./chase.ts";
-import { CHASE_FLEET } from "./chaseFleet.ts";
+import { carMass, CHASE_FLEET } from "./chaseFleet.ts";
 import { CARS } from "../components/game/garage/cars.ts";
+import { DEFAULT_BUILD, SETUPS } from "../components/game/garage/catalog.ts";
+import { encodeBuild } from "../components/game/garage/buildCode.ts";
 import { decodeState, encodeState, newRoomCode, parseServerMessage, PROTOCOL } from "../components/game/multiplayer/protocol.ts";
 
 function sample(slot, at, now, speed = 0, offset = 0, teleport = 1) {
@@ -44,6 +46,7 @@ test("the referee uses the same dimensions as the driving catalog", () => {
   for (const [car, model] of Object.entries(CARS)) {
     const { mass, radius, cgHeight } = model.spec;
     assert.deepEqual(CHASE_FLEET[car], { middle: model.middle, floor: { half: model.floor.half }, spec: { mass, radius, cgHeight } });
+    for (const setup of SETUPS[car]) assert.equal(carMass(car, setup), model.create({ ...DEFAULT_BUILD, car, setups: { ...DEFAULT_BUILD.setups, [car]: setup } }).spec.mass);
   }
 });
 
@@ -68,8 +71,10 @@ test("the server rejects jumps, gives both drivers the same contact and awards t
   assert.ok(chase.see(seats[0].token, sample(0, contactAt, go + 180, 0, -0.55), go + 180));
   assert.ok(chase.see(seats[1].token, sample(1, contactAt, go + 180, 0, 0.55), go + 180));
   chase.step(go + 200);
-  const a = chase.takeImpact(0), b = chase.takeImpact(1);
+  const [a] = chase.takeImpacts(0), [b] = chase.takeImpacts(1);
   assert.ok(a && b);
+  assert.equal(a.against, 1);
+  assert.equal(b.against, 0);
   assert.ok(Math.abs(a.x + b.x) < 1e-6);
   assert.ok(Math.abs(a.z + b.z) < 1e-6);
   assert.ok(chase.ask({ t: "chase-forfeit", id: chase.state.id }, seats[1], seats, go + 220));
@@ -174,13 +179,13 @@ test("real room sockets share countdowns, impacts, reinforcements and outcomes i
     }
     assert.fail("Timed out waiting for " + caption);
   }
-  async function join(code, index) {
+  async function join(code, index, car = "s15") {
     const socket = new WebSocket(endpoint + "/room/" + code);
     const client = { socket, slot: null, race: null, view: null, traffic: [], impacts: [], players: [], close: null };
     sockets.add(socket);
     socket.binaryType = "arraybuffer";
     client.say = word => socket.send(JSON.stringify(word));
-    socket.onopen = () => client.say({ t: "hello", v: PROTOCOL, token: "local-test-driver-" + index, name: "Driver " + index, build: "0" });
+    socket.onopen = () => client.say({ t: "hello", v: PROTOCOL, token: "local-test-driver-" + index, name: "Driver " + index, build: encodeBuild({ ...DEFAULT_BUILD, car }), setup: DEFAULT_BUILD.setups[car] });
     socket.onclose = event => { client.close = event.code; sockets.delete(socket); };
     socket.onmessage = ({ data }) => {
       if (typeof data !== "string") {
@@ -212,8 +217,8 @@ test("real room sockets share countdowns, impacts, reinforcements and outcomes i
       },
       ...CHASE_MODES.map(mode => async () => {
         const code = newRoomCode();
-        const a = await join(code, 0);
-        const b = await join(code, 1);
+        const a = await join(code, 0, "axia");
+        const b = await join(code, 1, "x50");
         assert.ok(a.chases && b.chases);
         assert.equal(a.view, null);
         a.say({ t: "chase-setup", mode });
@@ -230,10 +235,10 @@ test("real room sockets share countdowns, impacts, reinforcements and outcomes i
         const sendPlace = client => {
           if (!client.view || client.view.phase === "finished" || client.socket.readyState !== WebSocket.OPEN) return;
           const driver = client.view.drivers.find(driver => driver.slot === client.slot);
-          const both = client.view.drivers.map(driver => driver.grid);
-          const squeeze = mode === "wanted" && client.view.phase === "running";
-          const at = squeeze ? (both[0] + both[1]) / 2 : driver.grid;
-          const packet = sample(client.slot, at, Date.now(), 0, squeeze ? client.slot === a.slot ? -0.45 : 0.45 : 0);
+          const now = Date.now(), ram = mode === "wanted" && client === b && client.view.phase === "running";
+          const pace = ram ? 10 : 0;
+          const at = driver.grid + (ram ? Math.min(4.5, (now - client.view.go) / 100) : 0);
+          const packet = sample(client.slot, at, now, pace);
           if (client.socket.readyState === WebSocket.OPEN) client.socket.send(encodeState(packet));
         };
         for (const client of [a, b]) {
@@ -245,10 +250,15 @@ test("real room sockets share countdowns, impacts, reinforcements and outcomes i
         await until(() => a.traffic.length > 4 && b.traffic.length > 4 && a.players.length && b.players.length, "traffic and other player");
         let peer = b;
         if (mode === "wanted") {
-          await until(() => a.impacts.length && b.impacts.length, "authoritative collision in both clients");
+          await until(() => a.impacts.some(hit => hit.against === b.slot) && b.impacts.some(hit => hit.against === a.slot), "authoritative collision in both clients");
+          const push = a.impacts.find(hit => hit.against === b.slot), recoil = b.impacts.find(hit => hit.against === a.slot);
+          const gain = Math.hypot(push.x, push.z), loss = Math.hypot(recoil.x, recoil.z);
+          assert.ok(gain > loss && loss > 0);
+          assert.ok(Math.abs(gain * carMass("axia") - loss * carMass("x50")) < 1e-6);
+          console.log(`Two-socket rear-end at 36 km/h closing speed · Axia +${(gain * 3.6).toFixed(1)} km/h · X50 −${(loss * 3.6).toFixed(1)} km/h`);
           b.socket.close(1000);
           await until(() => b.close, "driver disconnect");
-          const again = await join(code, 1);
+          const again = await join(code, 1, "x50");
           peer = again;
           assert.equal(again.slot, b.slot);
           await until(() => again.view?.id === a.view.id, "reconnected match");

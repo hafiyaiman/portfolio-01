@@ -1,4 +1,6 @@
-import type { CarId } from "../components/game/garage/catalog.ts";
+import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
+
+import { BEZZA_MASS, MOTORCYCLE_MASS, bezza, motorcycle, unitCar } from "../components/game/chase/chaseCars.ts";
 
 function roadCar(middle: number, half: [number, number, number], mass: number, radius: number, cgHeight: number) {
   return { middle, floor: { half }, spec: { mass, radius, cgHeight } };
@@ -15,3 +17,10 @@ export const CHASE_FLEET = {
   civic: roadCar(-0.32, [0.88, 0.12, 2.2], 1455, 0.3275, 0.52),
   satria: roadCar(-0.06, [0.84, 0.12, 1.86], 1275, 0.33, 0.5),
 } satisfies Record<CarId, ReturnType<typeof roadCar>>;
+
+// The Silvia carries different equipment in each setup. The other builds keep their catalog mass.
+const SILVIA_MASSES = { drift: 1160, stock: 1315, modded: 1210 };
+export const carMass = (car: CarId, setup?: SetupId) => car === "s15"
+  ? SILVIA_MASSES[setup ?? "drift"] : CHASE_FLEET[car].spec.mass;
+export const unitMass = (slot: number) => motorcycle(slot) ? MOTORCYCLE_MASS
+  : bezza(slot) ? BEZZA_MASS : carMass(unitCar(slot));
