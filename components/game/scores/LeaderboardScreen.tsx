@@ -83,7 +83,7 @@ export function LeaderboardScreen({ onBack }: { onBack: () => void }) {
             <span className={styles.driver}>{row.you ? "You" : showName(row, named)}{words?.mode && <small>{words.mode}</small>}</span>
             {words && classes && !cls && <ClassLetter cls={words.cls} />}
             {/* Drift points are only for the S15. */}
-            <span className={styles.car}>{kind === "time" && CARS[row.car].short}{words?.setup && <small>{words.setup}</small>}</span>
+            {kind === "time" && <span className={styles.car}>{CARS[row.car].short}{words?.setup && <small>{words.setup}</small>}</span>}
             <span className={styles.result}>{kind === "time" ? formatTime(row.result) : formatPoints(row.result)}</span>
             <span className={styles.behind}>{gapText(kind, row, i ? (rows[i - 1] === "gap" ? undefined : rows[i - 1] as typeof row) : undefined)}</span>
           </li>; })}

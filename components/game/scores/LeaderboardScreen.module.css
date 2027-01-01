@@ -10,7 +10,7 @@
 .list { flex: none; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
 .list[data-scroll] { flex: 0 1 auto; min-height: 96px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c4a6709c transparent; }
 .list:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
-.list li { display: grid; grid-template-columns: 2.6ch minmax(0, 1fr) 5ch 8ch 7ch; align-items: center; column-gap: 12px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--line); border-left: 6px solid transparent; font-size: var(--size-body); line-height: 1.2; }
+.list li { display: grid; grid-template-columns: 2.6ch minmax(0, 1fr) 8ch 7ch; align-items: center; column-gap: 12px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--line); border-left: 6px solid transparent; font-size: var(--size-body); line-height: 1.2; }
 /* Two lines for each time: the mode under the driver, the setup under the car, the distance under the time. */
 .list[data-timed] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-content: start; column-gap: 12px; }
 .list[data-open] { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
@@ -41,16 +41,15 @@
   .board { grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); gap: 9px; }
   .choose { gap: 4px; }
   .route { min-height: 44px; }
-  .list li { min-height: 23px; padding-block: 0; }
-  .list.speeds li { grid-template-columns: 2.4ch minmax(0, 1fr) 3.8ch 9.2ch 4.6ch; column-gap: 8px; padding-inline: 4px 6px; }
+  .list li { min-height: 23px; column-gap: 8px; padding: 0 6px 0 4px; }
+  .list.speeds li { grid-template-columns: 2.4ch minmax(0, 1fr) 3.8ch 9.2ch 4.6ch; }
   .list[data-timed] { column-gap: 8px; }
-  .list[data-timed] li { padding-inline: 4px 6px; }
   .list .gap { padding-bottom: 0; line-height: .7; }
   .empty { font-size: 19px; }
   .under { margin-top: 0; }
 }
 @media (max-width: 560px) {
   .board { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; }
-  .list li { grid-template-columns: 2.4ch minmax(0, 1fr) 4.4ch 7ch 5.4ch; column-gap: 8px; padding-inline: 6px; }
+  .list li { grid-template-columns: 2.4ch minmax(0, 1fr) 7ch 5.4ch; column-gap: 8px; padding-inline: 6px; }
   .list.speeds li { grid-template-columns: 2.4ch minmax(0, 1fr) 4.4ch 10.5ch 5ch; }
 }
