@@ -42,6 +42,7 @@
   .choose { gap: 4px; }
   .route { min-height: 44px; }
   .list li { min-height: 23px; padding-block: 0; }
+  .list.speeds li { grid-template-columns: 2.4ch minmax(0, 1fr) 3.8ch 9.2ch 4.6ch; column-gap: 8px; padding-inline: 4px 6px; }
   .list[data-timed] { column-gap: 8px; }
   .list[data-timed] li { padding-inline: 4px 6px; }
   .list .gap { padding-bottom: 0; line-height: .7; }
