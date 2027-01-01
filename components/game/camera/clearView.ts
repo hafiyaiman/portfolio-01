@@ -14,7 +14,7 @@ export type Probes = {
 export type CarBox = { half: number; wide: number; roof: number; yaw: number };
 
 /** Metres that the camera keeps from the body of the car, from the ground and from a wall. */
-const FROM_CAR = 0.8, OVER_GROUND = 0.35, FROM_WALL = 0.25;
+const FROM_CAR = 0.8, OVER_GROUND = 0.35, FROM_WALL = 0.5;
 /** Nearer than this it rises, up to this height. */
 const NEAR = 3.5, RISES_TO = 2.5;
 /** Seconds in which it gives way, and comes back. */
@@ -46,8 +46,10 @@ export class ClearView {
     this.round = this.turned > 0.01 ? this.round + wrapped(round - this.round) : round;
     const put = (turned: number) => at.set(car.x + Math.sin(yaw + this.round * turned) * distance, camera.y, car.z + Math.cos(yaw + this.round * turned) * distance);
     const clear = () => {
-      const whole = at.distanceTo(eye);
-      return Math.min(probes.free(eye, at), whole > 0 ? probes.tunnel(probe.copy(at), eye).distanceTo(eye) / whole : 1);
+      // Looks a little past the place, for the room behind the camera. What comes back is the share of the way to the place itself.
+      const whole = Math.max(0.01, at.distanceTo(eye)), past = whole + FROM_WALL;
+      const free = probes.free(eye, probe.copy(at).sub(eye).multiplyScalar(past / whole).add(eye));
+      return Math.min(free > 0.999 ? 1 : Math.max(0, free * past - FROM_WALL) / whole, probes.tunnel(probe.copy(at), eye).distanceTo(eye) / whole);
     };
 
     const less = this.turned < 0.001 ? 0 : this.turned * Math.exp(-dt / RETURNS);
@@ -64,7 +66,7 @@ export class ClearView {
       }
     }
 
-    const may = share > 0.999 ? 1 : Math.max(0, share - FROM_WALL / at.distanceTo(eye));
+    const may = share > 0.999 ? 1 : share;
     this.near = may < this.near ? may : this.near + (may - this.near) * (1 - Math.exp(-dt / RETURNS));
     if (this.near > 0.999) this.near = 1;
     const squeezed = this.near < 1;

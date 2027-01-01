@@ -27,9 +27,16 @@ test('a wall at the side turns it back behind the car', () => {
   assert.ok(Math.abs(Math.hypot(at.x, at.z) - Math.hypot(7, 2)) < 1.5, 'it does not come nearer than it must');
 });
 
+test('it never stands right against a wall', () => {
+  // Free of the wall by a hand's breadth.
+  const { at, room } = settle(new ClearView(), new Vector3(2.9, 1.2, -5), { ...open, free: wall(3) }, 360);
+  // Half a metre along the line of sight, which meets the wall at a slant.
+  assert.ok(room && at.x <= 2.8, `${at.x}`);
+});
+
 test('under a low roof it comes nearer, but never in', () => {
-  const tunnel = camera => camera.length() > 4 ? camera.setLength(4) : camera, { at, room } = settle(new ClearView(), new Vector3(0, 2.4, -8), { ...open, tunnel });
-  assert.ok(room && at.length() <= 4 + 1e-6 && away(at) >= 0.8, `${at.toArray()}`);
+  const tunnel = (camera, from) => camera.distanceTo(from) > 4 ? camera.sub(from).setLength(4).add(from) : camera, { at, room } = settle(new ClearView(), new Vector3(0, 2.4, -8), { ...open, tunnel });
+  assert.ok(room && at.distanceTo(new Vector3(0, box.roof, 0)) <= 4 + 1e-6 && away(at) >= 0.8, `${at.toArray()}`);
 });
 
 test('a wanted place in the car is moved out of it', () => {
