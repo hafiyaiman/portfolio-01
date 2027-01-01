@@ -125,7 +125,8 @@ void main() {
       if (uLamps[k].w <= 0.0) continue;
       vec3 to = uLamps[k].xyz - p;
       float squared = dot(to, to), down = to.y / sqrt(squared + 0.01);
-      here += uLamps[k].w * uLampLight * smoothstep(0.25, 0.9, down) / (squared + 5.0) * (0.01 + 0.3 * thick);
+      // Bright close to the lamp and soon gone, or its glow lay over the whole road like a brown veil.
+      here += uLamps[k].w * uLampLight * smoothstep(0.3, 0.92, down) / (squared * (1.0 + 0.028 * squared) + 3.0) * (0.008 + 0.3 * thick);
     }
     for (int k = 0; k < 2; k++) {
       vec3 to = uTails[k].xyz - p;

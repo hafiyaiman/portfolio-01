@@ -49,5 +49,5 @@ export class AwasWatch {
 }
 
 /** Faster than this no car is on that straight. Each is above what its engine and the hill can do, so the server may refuse the rest. */
-export const MOST_KMH: Record<CarId, number> = { s15: 290, s70: 240, saga: 200, x50: 235, axia: 180, myvi: 205, civic: 305 };
+export const MOST_KMH: Record<CarId, number> = { s15: 290, s70: 240, saga: 200, x50: 235, axia: 180, myvi: 205, civic: 305, satria: 235 };
 export const believable = (car: CarId, kmh: number) => kmh > SPEED_LIMIT && kmh <= MOST_KMH[car];

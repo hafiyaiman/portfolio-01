@@ -14,6 +14,7 @@ export const POINTS: { [car in CarId]: Record<Setups[car], number> } = {
   axia: { modded: 671, stock: 591 },
   myvi: { modded: 705, stock: 632 },
   civic: { modded: 867, stock: 779 },
+  satria: { modded: 852, stock: 782 },
 };
 /** Fewest points of each class: in the widest gaps between the rides. */
 export const LEAST: Record<CarClass, number> = { S: 800, A: 710, B: 640, C: 0 };

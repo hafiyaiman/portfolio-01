@@ -1,13 +1,13 @@
 // Converts the Civic Type R of the Malaysian police into public/models/civic-{full,medium,low}.glb.
 // The car is a GTA V model and its paint a set of GTA V pictures. Only the outside is used. The originals stay out of this repository.
 // Run: node --experimental-strip-types scripts/build-civic.mjs <car.yft> <police3.ytd> [--out=folder] [level ...]
-import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { CIVIC_PARTS } from '../components/game/garage/catalog.ts';
 import { CARS } from '../components/game/garage/cars.ts';
 import { createGlb, writeGlb } from './lib/glb.mjs';
 import { readYft, readYtd } from './cars/rsc7.mjs';
 import { LETTERS, WINDOWS } from './cars/civicLetters.mjs';
+import { join, simplified } from './cars/textured.mjs';
 import { visible } from './cars/visible.mjs';
 
 const args = process.argv.slice(2), out = args.find(arg => arg.startsWith('--out='))?.slice(6) ?? 'public/models';
@@ -27,6 +27,8 @@ const KINDS = {
   lens: { name: 'lamp covers', color: [0.75, 0.8, 0.85, 0.13], metal: 0.1, rough: 0.05 },
   head: { name: 'headlights', color: [1, 1, 1], metal: 0, rough: 0.1, light: [0.9, 0.95, 1], role: 'head', picture: 'sheet' },
   tail: { name: 'tail lights', color: [0.16, 0.005, 0.006], metal: 0, rough: 0.4, light: [1, 0.003, 0.0024], role: 'tail' },
+  // The third one, high in the middle: only for braking.
+  brake: { name: 'brake light', color: [0.16, 0.005, 0.006], metal: 0, rough: 0.4, light: [1, 0.003, 0.0024], role: 'brake' },
   reverse: { name: 'reverse lights', color: [0.66, 0.75, 0.81], metal: 0, rough: 0.4, light: [0.79, 0.89, 1], role: 'reverse' },
   beaconLeft: { name: 'left roof light', color: [0.05, 0.16, 0.9], metal: 0, rough: 0.2, light: [0.01, 0.09, 1], role: 'beaconLeft', picture: 'sheet' },
   beaconRight: { name: 'right roof light', color: [0.05, 0.16, 0.9], metal: 0, rough: 0.2, light: [0.01, 0.09, 1], role: 'beaconRight', picture: 'sheet' },
@@ -50,7 +52,7 @@ const PLAIN = { carbon: 'trim', grille: 'trim' };
 
 /** Our material for a part of the original, from its number there and the bone it hangs on. Nothing for the cabin, the engine and the frames printed on the windows. */
 function kindOf({ shader }, bone) {
-  if (shader === 0) return 'tail';
+  if (shader === 0) return bone === 'brakelight_m' ? 'brake' : 'tail';
   if (shader === 1) return /headlight|extralight/.test(bone) ? 'head' : /indicator_[lr]r/.test(bone) ? 'reverse' : 'paint';
   if (shader === 2) return bone === 'steeringwheel' ? undefined : 'badge';
   if (shader === 3) return /^(door|windscreen)/.test(bone) ? undefined : 'carbon';
@@ -110,37 +112,6 @@ function sort(meshes, place, kindFor) {
       return { kind, part, positions, normals, uvs, indices };
     });
   });
-}
-
-/** One mesh from many, without corners that are the same twice. */
-function join(meshes, textured) {
-  const spots = new Map(), positions = [], normals = [], uvs = [], indices = [];
-  for (const mesh of meshes) for (const v of mesh.indices) {
-    const p = mesh.positions.subarray(v * 3, v * 3 + 3), n = mesh.normals.subarray(v * 3, v * 3 + 3), uv = mesh.uvs.subarray(v * 2, v * 2 + 2);
-    const key = `${[...p].map(x => Math.round(x * 1e4))} ${[...n].map(x => Math.round(x * 20))} ${textured ? [...uv].map(x => Math.round(x * 8192)) : ''}`;
-    if (!spots.has(key)) { spots.set(key, positions.length / 3); positions.push(...p); normals.push(...n); uvs.push(...uv); }
-    indices.push(spots.get(key));
-  }
-  const whole = [];
-  for (let i = 0; i < indices.length; i += 3) {
-    const [a, b, c] = indices.slice(i, i + 3);
-    if (a !== b && b !== c && c !== a) whole.push(a, b, c);
-  }
-  return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), ...(textured && { uvs: Float32Array.from(uvs) }), indices: Uint32Array.from(whole) };
-}
-
-function simplified({ positions, normals, uvs, indices }, error, bend, tiled) {
-  const count = positions.length / 3, width = uvs ? 5 : 3, values = new Float32Array(count * width), scale = MeshoptSimplifier.getScale(positions, 3);
-  for (let v = 0; v < count; v++) { values.set(normals.subarray(v * 3, v * 3 + 3), v * width); if (uvs) values.set(uvs.subarray(v * 2, v * 2 + 2), v * width + 3); }
-  // A place on the livery that is off by a hundredth is two centimetres of paint. Repeated patterns may slip more.
-  const weights = [bend, bend, bend, ...(uvs ? [tiled ? 0.002 : 0.5, tiled ? 0.002 : 0.5] : [])].map(weight => weight / scale);
-  const [kept] = MeshoptSimplifier.simplifyWithAttributes(indices, positions, 3, values, width, weights, null, 3, error, ['ErrorAbsolute', 'Prune']);
-  const [remap, size] = MeshoptSimplifier.compactMesh(kept), pick = (source, n) => {
-    const result = new Float32Array(size * n);
-    for (let v = 0; v < remap.length; v++) if (remap[v] < size) result.set(source.subarray(v * n, v * n + n), remap[v] * n);
-    return result;
-  };
-  return { positions: pick(positions, 3), normals: pick(normals, 3), ...(uvs && { uvs: pick(uvs, 2) }), indices: kept };
 }
 
 const sorted = sort(body, onCar, kindOf), look = meshes => new Map(visible(meshes.map(mesh => ({ ...mesh, clear: mesh.kind === 'lens' }))).map((seen, i) => [meshes[i], seen]));
@@ -235,7 +206,7 @@ for (const [level, facts] of Object.entries(LEVELS)) {
     }
     for (const [key, list] of kinds) {
       const [kind, fitted] = key.split(' '), whole = join(list, pictured(kind)), { role } = KINDS[kind], name = `${part} ${key.trim()}`;
-      const most = kind === 'paint' ? facts.paint?.error ?? error : kind === 'rubber' ? error / 2 : kind === 'glass' ? Math.min(error, 0.006) : error;
+      const most = kind === 'paint' ? facts.paint?.error ?? error : kind === 'rubber' ? error / 2 : kind === 'glass' ? Math.min(error, 0.006) : kind === 'brake' ? Math.min(error, 0.002) : error;
       const mesh = KEPT.has(kind) || fitted && kind === 'paint' ? whole : simplified(whole, most, kind === 'paint' ? facts.paint?.bend ?? facts.bend : facts.bend, kind === 'carbon' || kind === 'grille');
       if (!mesh.indices.length) continue;
       if (kind === 'wheel') {

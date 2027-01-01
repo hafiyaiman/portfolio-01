@@ -117,7 +117,7 @@ export abstract class Vehicle {
   protected impulse = new Vector3();
   /** Seconds between gear changes, and how long each one interrupts the drive. */
   shift = { wait: 0.45, gap: 0.2 };
-  /** The two wheels the engine turns. */
+  /** The wheels the engine turns. */
   abstract readonly driven: readonly number[];
   abstract readonly forwardGears: number;
   readonly mounts;

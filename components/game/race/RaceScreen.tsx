@@ -94,7 +94,7 @@ export function RaceScreen({ onBack }: { onBack: () => void }) {
             {kind === "drift" && <span>Only the S15 scores drift points.</span>}
             {cls && classOf(own) !== cls && <span>Your {CARS[own.car].short} {setupIn(own).name} is class {classOf(own)}.</span>}
           </p>
-          <p className={styles.specs}><span>{engine.name}</span><span>{drive === "Front-wheel drive" ? "FWD" : "RWD"}</span></p>
+          <p className={styles.specs}><span>{engine.name}</span><span>{{ "Front-wheel drive": "FWD", "Rear-wheel drive": "RWD", "Four-wheel drive": "4WD" }[drive]}</span></p>
         </section>
         <section className={`${styles.panel} ${styles.routePanel}`} aria-labelledby="race-map">
           <h2 id="race-map">Route map <strong>{RACE_ROUTES[route].label}</strong>{record && <small>Record {inWords(record.result)}</small>}</h2>

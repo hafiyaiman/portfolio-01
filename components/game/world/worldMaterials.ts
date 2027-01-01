@@ -521,7 +521,8 @@ function groundMaterial(name: GroundName, side: Side, ground: Texture) {
       Object.assign(shader.uniforms, thickUniforms);
       shader.fragmentShader = inject(shader.fragmentShader, "#include <common>", "uniform float uThick;").replace("#include <fog_fragment>", () => edgeFogFragment(joined ? "(vGroundKind > 2.5)" : "true"));
     }
-    addLamps(shader, WET_SHINE);
+    // A wet road mirrors the lamps in a way of its own.
+    addLamps(shader, WET_SHINE, "1.0 - uWet");
     allowPlain(shader);
   };
   return material;

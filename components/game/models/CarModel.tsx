@@ -50,6 +50,8 @@ function updateLampMaterials(
     if (role === "head") material.emissiveIntensity = HEAD_LIGHT[headlights];
     else if (role === "signal") material.emissiveIntensity = headlights === "off" ? LAMP_LIGHT.headOff : LAMP_LIGHT.signal;
     else if (role === "tail") material.emissiveIntensity = braking ? LAMP_LIGHT.braking * bright : LAMP_LIGHT.tail + (LAMP_LIGHT.tailAtNight * (bright > 1 ? 1.7 : 1) - LAMP_LIGHT.tail) * (headlights === "off" ? 0 : daylight.night);
+    // The third brake light, high in the middle, is no tail light: it is dark until the driver brakes.
+    else if (role === "brake") material.emissiveIntensity = braking ? LAMP_LIGHT.braking * bright : 0;
     else if (role === "reverse")
       material.emissiveIntensity = gear === -1 ? LAMP_LIGHT.reversing : 0;
     else if (isBeacon(role)) material.emissiveIntensity = beaconLight(role, siren, performance.now() / 1000, calmBeacons());
@@ -230,7 +232,7 @@ function drivingCar(detail: CarDetail, scenes: Object3D[], build: Build): Drivin
     const material = (mesh.material as MeshStandardMaterial).clone();
     // Three.js would otherwise draw double-sided glass twice.
     material.forceSinglePass = true;
-    wetCar(finishCar(material));
+    wetCar(finishCar(material), mesh.parent === merged[1].group);
     if (material.name === carOf(build).paint) material.color.set(build.paint);
     if (mesh.userData.role) lights.push({ material, role: mesh.userData.role });
     mesh.material = material;

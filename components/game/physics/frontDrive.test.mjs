@@ -7,6 +7,7 @@ import { engineTorque, FrontDriveVehicle } from './frontDrive.ts';
 import { AXIA, MYVI, SAGA, X50 } from './malaysianCars.ts';
 import { CIVIC } from './civicPhysics.ts';
 import { S70 } from './s70Physics.ts';
+import { SATRIA } from './satriaPhysics.ts';
 import { Transmission } from './transmission.ts';
 
 const R = createRequire(import.meta.resolve('@react-three/rapier'))('@dimforge/rapier3d-compat');
@@ -55,6 +56,7 @@ const CARS = {
   Axia: { car: AXIA, power: [68, 6000], torque: 91, sprint: 14.5, top: 155 },
   Myvi: { car: MYVI, power: [103, 6000], torque: 137, sprint: 10, top: 180 },
   Civic: { car: CIVIC, power: [320, 6500], torque: 400, sprint: 5.8, top: 272 },
+  Satria: { car: SATRIA, power: [270, 8000], torque: 250, sprint: 5.2, top: 205 },
 };
 
 const manualCars = {
@@ -125,7 +127,7 @@ for (const [name, { car: { engine }, power: [ps, at], torque }] of Object.entrie
   const powerAt = rpm => engineTorque(engine, rpm) * rpm * Math.PI / 30 / 735.5;
   assert.ok(Math.abs(powerAt(at) - ps) < 1, `${powerAt(at)} PS`);
   let most = 0, power = 0;
-  for (let rpm = 800; rpm < 6900; rpm += 20) { most = Math.max(most, engineTorque(engine, rpm)); power = Math.max(power, powerAt(rpm)); }
+  for (let rpm = 800; rpm < engine.redline; rpm += 20) { most = Math.max(most, engineTorque(engine, rpm)); power = Math.max(power, powerAt(rpm)); }
   assert.ok(Math.abs(most - torque) < 0.5, `${most} Nm`);
   assert.ok(power < ps * 1.012, `${power} PS`);
 });
@@ -148,9 +150,10 @@ both('it reaches 100 km/h and its top speed as it should', (drive, setup, { spri
   drive(r => { r.roll(top / 3.6 - 6); r.run(50, { throttle: 1 }); assert.ok(Math.abs(r.vehicle.speed * 3.6 - top) < 5, `${r.vehicle.speed * 3.6} km/h`); });
 });
 
-both('only the front wheels drive', drive => drive(r => {
+both('only the front wheels drive, or all four in the Satria', (drive, setup, { car }) => drive(r => {
   r.run(0.5, { throttle: 1, assistLevel: 'pro' });
   const [a, b, c, d] = r.vehicle.wheels.map(wheel => wheel.omega * r.vehicle.spec.radius - r.vehicle.forwardSpeed);
+  if (car.rear) { assert.deepEqual(r.vehicle.driven, [0, 1, 2, 3]); assert.ok(Math.min(a, b, c, d) > 0.05, `front ${a} ${b}, rear ${c} ${d}`); return; }
   assert.ok(Math.min(a, b) > 0.05 && Math.min(a, b) > 3 * Math.max(Math.abs(c), Math.abs(d)), `front ${a} ${b}, rear ${c} ${d}`);
   assert.ok(Math.max(Math.abs(c), Math.abs(d)) < 0.2, `rear ${c} ${d}`);
 }));
@@ -276,11 +279,12 @@ both('the hill also holds after the parking brake and after the brake key', driv
   }, 5.7);
 });
 
-both('traction control does not take steering for wheelspin', drive => {
+both('traction control does not take steering for wheelspin', (drive, setup, { car }) => {
   for (const slope of [0, 3]) {
     const after = assistLevel => drive(r => {
       r.run(8, { throttle: 1, steer: 1, assistLevel });
-      return r.vehicle.speed;
+      // With four driven wheels it can hold a small circle at full power, so its pull to the side counts.
+      return car.rear ? r.vehicle.speed * Math.abs(r.body.angvel().y) : r.vehicle.speed;
     }, slope);
     const free = after('pro');
     for (const level of ['sport', 'arcade']) assert.ok(after(level) > free * 0.55, `${level}, ${slope} degrees: ${after(level)} of ${free} m/s`);
@@ -326,10 +330,11 @@ both('lifting off keeps the gear', (work, setup, { car: { engine } }) => {
   const lift = (speed, release) => work(r => {
     r.roll(speed);
     r.run(1, { throttle: 1 });
-    const { gear } = r.state, seen = new Set(), rpm = r.vehicle.speed / r.vehicle.spec.radius * engine.ratios[gear - 1] * 30 / Math.PI;
-    for (let t = 0; t < 4; t += dt) { r.step({ throttle: Math.max(0, 1 - t / Math.max(release, dt)) }); seen.add(r.state.gear); }
-    // Already changing up as the driver lets go, or not.
-    return [Math.max(...seen), rpm > engine.shiftAt - 150 ? gear + 1 : gear, gear];
+    const { gear } = r.state, seen = new Set(), rpm = () => r.vehicle.speed / r.vehicle.spec.radius * engine.ratios[gear - 1] * 30 / Math.PI;
+    let most = rpm();
+    for (let t = 0; t < 4; t += dt) { r.step({ throttle: Math.max(0, 1 - t / Math.max(release, dt)) }); seen.add(r.state.gear); if (r.state.gear === gear) most = Math.max(most, rpm()); }
+    // Already changing up as the driver lets go, or not. The car still gains speed while the pedal is eased off.
+    return [Math.max(...seen), most > engine.shiftAt - 150 ? gear + 1 : gear, gear];
   });
   // Let go at once, as on a keyboard, and eased off, as with a trigger.
   for (const release of [0, 0.4]) for (const speed of [10, 16, 24]) {
@@ -340,7 +345,8 @@ both('lifting off keeps the gear', (work, setup, { car: { engine } }) => {
 
 both('it still changes up when driven lightly, and before the engine turns too fast downhill', (work, setup, { car: { engine } }) => {
   const light = work(r => { r.roll(15); r.state.gear = 2; r.run(6, { throttle: 0.2 }); return r.vehicle.rpm; });
-  assert.ok(light < 3300, `${light} rpm`);
+  // An engine that turns faster also changes up later.
+  assert.ok(light < Math.max(3300, engine.shiftAt * 0.45), `${light} rpm`);
   const [low, rpm] = work(r => { r.roll(16); r.state.gear = 2; let most = 0; for (let t = 0; t < 12; t += dt) { r.step(); most = Math.max(most, r.vehicle.rpm); } return [r.state.gear, most]; }, -10);
   assert.ok(rpm < engine.shiftAt + 300, `${rpm} rpm in gear ${low}`);
 });

@@ -38,12 +38,12 @@ function run(car, setup, { speed = 0, seconds, assistLevel = 'sport', drive }) {
 }
 const grip = Object.keys(CARS).flatMap(car => SETUPS[car].filter(setup => setup !== 'drift').map(setup => [car, setup]));
 
-test('every car offers Stock and Modded, and only cars with driven rear wheels offer Drift', () => {
+test('every car offers Stock and Modded, and only cars that drive the rear wheels alone offer Drift', () => {
   for (const [id, car] of Object.entries(CARS)) {
     assert.deepEqual(car.setups.map(setup => setup.id).sort(), [...SETUPS[id]].sort());
     assert.ok(SETUPS[id].includes('stock') && SETUPS[id].includes('modded'));
     const { driven, spec } = car.create({ ...DEFAULT_BUILD, car: id });
-    assert.equal(SETUPS[id].includes('drift'), driven.some(wheel => wheel >= 2), id);
+    assert.equal(SETUPS[id].includes('drift'), driven.every(wheel => wheel >= 2), id);
     // Friends' cars and the collision shape are drawn with these.
     for (const setup of SETUPS[id]) {
       const other = car.create({ ...DEFAULT_BUILD, setups: { ...DEFAULT_BUILD.setups, [id]: setup } }).spec;
@@ -54,7 +54,7 @@ test('every car offers Stock and Modded, and only cars with driven rear wheels o
 });
 
 test('each car remembers its own setup; one that it cannot have, or an older save, gets the usual one', () => {
-  const build = { ...DEFAULT_BUILD, setups: { s15: 'modded', s70: 'stock', saga: 'stock', x50: 'modded', axia: 'stock', myvi: 'modded', civic: 'modded' } };
+  const build = { ...DEFAULT_BUILD, setups: { s15: 'modded', s70: 'stock', saga: 'stock', x50: 'modded', axia: 'stock', myvi: 'modded', civic: 'modded', satria: 'stock' } };
   assert.deepEqual(validateBuild(JSON.parse(JSON.stringify(build))), build);
   assert.deepEqual(validateBuild({ car: 's70', setups: { s15: 'toString', s70: 'drift' } }).setups, DEFAULT_BUILD.setups);
   const old = { ...build, setups: undefined };
