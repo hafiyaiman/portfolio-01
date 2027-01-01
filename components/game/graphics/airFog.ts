@@ -2,6 +2,7 @@ import { Color, MathUtils, ShaderChunk, ShaderLib, type Vector3 } from "three";
 import { unfilm } from "./film.ts";
 import type { Air } from "./lightingSettings.ts";
 import type { Skies } from "../weather/skies.ts";
+import { HIGH_FALL, LOW_FALL } from "../models/headlights.ts";
 
 /** The air between the eye and everything else, for all materials at once: three's own fog, thicker in low places,
  * and brighter and warmer towards the sun. Off (all zero) it is exactly three's fog. Every material holds this same array:
@@ -51,7 +52,7 @@ const BEAM = /* glsl */ `getSpotAttenuation( spotLight.coneCos, spotLight.penumb
 			vec2 off = -vec2(dot(light.direction, beamSide), dot(light.direction, beamUp)) / ahead;
 			bool full = uAir[4].x > 1.5;
 			float across = exp(-off.x * off.x * (full ? 11.0 : 5.0)) + 0.22 * exp(-off.x * off.x * 1.3);
-			float upright = full ? exp(-abs(off.y - 0.02) * 9.0) + 0.02 : (0.03 + 0.95 * exp(min(off.y, 0.0) * 11.0)) * smoothstep(0.05, -0.025, off.y);
+			float upright = full ? exp(-(off.y > 0.02 ? (off.y - 0.02) * 9.0 : (0.02 - off.y) * ${HIGH_FALL.toFixed(1)})) + 0.02 : (0.03 + 0.95 * exp(min(off.y, 0.0) * ${LOW_FALL.toFixed(1)})) * smoothstep(0.05, -0.025, off.y);
 			spotAttenuation = across * upright * smoothstep(0.05, 0.3, ahead);
 		}
 #endif`;

@@ -19,6 +19,11 @@ export const shapedBeam = (lights: Lights, night: number): Beam => {
   return { down: rad(high ? 0.2 : 0.75), out: rad(1.5), angle: rad(62), penumbra: 1, intensity: intensity * (high ? 1.5 : 2.4), distance: distance * (high ? 1.25 : 1.35) };
 };
 
+/** How fast a shaped beam gets weaker below the horizon, per metre down and metre ahead. The faster, the less it lights the road right before the car. */
+export const LOW_FALL = 11, HIGH_FALL = 14;
+/** How bright the player's own beams hang in fog and rain. The driver looks along the whole high beam, and it must not blind them. */
+export const AIR_GLOW = { off: 0, low: 0.9, high: 0.32 };
+
 /** Strength of the glow behind a car that backs up. By day only the lamps themselves show. */
 export const reverseGlow = (night: number) => 1.3 * night;
 

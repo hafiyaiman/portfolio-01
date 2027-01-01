@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LAMP_LIGHT } from './carFit.ts';
-import { beamOf, GLARE, glareOf, reverseGlow } from './headlights.ts';
+import { AIR_GLOW, beamOf, GLARE, glareOf, HIGH_FALL, LOW_FALL, reverseGlow, shapedBeam } from './headlights.ts';
 
 /** How much of the lamp's light leaves it at this many degrees above the horizon. */
 const sent = ({ down, angle, penumbra }, degrees) => {
@@ -31,6 +31,14 @@ test('only someone in front of a car is dazzled, by the high beam far more', () 
   assert.ok(GLARE.high > GLARE.low);
   assert.equal(glareOf('off', 1, 1), 0);
   assert.equal(beamOf('off', 1).intensity, 0);
+});
+
+test('the own high beam lights the far road, without a white wall before the driver', () => {
+  const onRoad = (lights, metres) => { const { intensity } = shapedBeam(lights, 1), below = 0.65 / metres; return intensity * Math.exp(-below * (lights === 'high' ? HIGH_FALL : LOW_FALL)) / metres ** 1.5; };
+  for (const near of [4, 6, 8]) assert.ok(onRoad('high', near) <= onRoad('low', near) * 1.05, `${near} m`);
+  for (const far of [40, 60]) assert.ok(onRoad('high', far) > onRoad('low', far) * 1.15, `${far} m`);
+  // The high beam is as high as the eye, so as much of it in the air would hide far more.
+  assert.ok(AIR_GLOW.high < AIR_GLOW.low);
 });
 
 test('reverse lamps are a weak glow at night, and their glass is weaker than a brake lamp', () => {

@@ -7,6 +7,7 @@ import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { hunt } from "../hunt/huntControl";
 import { localCar } from "../multiplayer/localCar";
+import { AIR_GLOW } from "../models/headlights";
 import { lightsOf } from "../multiplayer/protocol";
 import { carBody } from "../physics/carBody";
 import { setBeamPattern } from "./airFog";
@@ -15,8 +16,8 @@ import { drawPicture, dropPicture, pictureNow, setPicture } from "./picture";
 import { useQuality } from "./useGraphicsStore";
 
 const place = new Vector3(), turn = new Quaternion(), ONE = new Vector3(1, 1, 1), at = new Vector3();
-/** Half the distance between the headlights, how strong a beam looks in fog, and the rear lights: aside, up, back, and their strength when lit and when braking. */
-const LAMPS = { aside: 0.62, low: 1.1, high: 2.6, tail: { aside: 0.62, up: 0.32, back: -2.15, lit: 0.05, braking: 0.16 } };
+/** Half the distance between the headlights, and the rear lights: aside, up, back, and their strength when lit and when braking. */
+const LAMPS = { aside: 0.62, tail: { aside: 0.62, up: 0.32, back: -2.15, lit: 0.05, braking: 0.16 } };
 
 /** Tells the picture where the player's car and its lamps are. */
 function followCar() {
@@ -27,7 +28,7 @@ function followCar() {
   turn.copy(body.rotation());
   pictureNow.carInside.compose(place, turn, ONE).invert();
   pictureNow.beamUp.set(0, 1, 0).applyQuaternion(turn);
-  const strength = lights === "off" ? 0 : (lights === "high" ? LAMPS.high : LAMPS.low) * dark * hunt.lamp;
+  const strength = AIR_GLOW[lights] * dark * hunt.lamp;
   setBeamPattern(lights === "high" ? 2 : lights === "low" ? 1 : 0);
   const { tail } = LAMPS, red = localCar.state.braking ? tail.braking : lights === "off" ? 0 : tail.lit;
   [-1, 1].forEach((side, i) => {
