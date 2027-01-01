@@ -43,7 +43,7 @@ The road is one route of about 23.3 km. An open climb of about 13.2 km follows t
 - `world/Forest.tsx` draws every tree from a fixed set of instanced meshes. Distances per level are `VEGETATION` in `world/forestCells.ts`.
 - `models/mergeCar.ts` merges the selected parts into few meshes. The workshop still shows the full, unmerged car.
 
-The scenery is generated, and no Blender or paid tool is needed. `Sky.tsx`, `Mist.tsx` and `Lighting.tsx` in `graphics/` draw the sky, the ridges, the cloud sea and the hill mist. `world/worldMaterials.ts` paints the road and the ground. `world/Forest.tsx` draws the rainforest from `forest.json`, `plants.bin` and `climb-forest.bin`. Concrete slopes, Malay signs, lamps and the resort come from `scripts/scenery/`.
+The scenery is generated, and no Blender or paid tool is needed. `Sky.tsx`, `Mist.tsx` and `Lighting.tsx` in `graphics/` draw the sky, the ridges, the cloud sea and the hill mist. `world/worldMaterials.ts` paints the road and the ground. `world/Forest.tsx` draws the rainforest from `forest.json`, `plants.bin` and `climb-forest.bin`. Slopes, walls, hedges, Malay signs, lamps and the resort come from `scripts/scenery/`.
 
 Regenerate the derived files after changing their source, in this order:
 
@@ -70,7 +70,7 @@ Regenerate the derived files after changing their source, in this order:
 
 Raise the `?v=` number where the scenery or car file is loaded after regenerating it. World cells carry their own revision.
 
-Slopes beside the climb are limited to about 60 degrees in `scripts/climb/ground.mjs`; anything steeper gets a wall or concrete grid. `WORLD_CELLS=<folder>/` points `climb-cells.test.mjs` and `climbPhysics.test.mjs` at cells built somewhere else.
+Slopes beside the climb are limited to about 60 degrees in `scripts/climb/ground.mjs`; steeper ground gets rock. Edges, kerbs, dividers and the kind of each slope come from `environment/roadsideTable.ts`. `WORLD_CELLS=<folder>/` points `climb-cells.test.mjs` and `climbPhysics.test.mjs` at cells built somewhere else.
 
 Rebuild everything from the plants down after changing the climb's route or ground; the tests compare the files with fresh ones.
 

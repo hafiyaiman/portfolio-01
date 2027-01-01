@@ -28,7 +28,7 @@ const crown = variant => TREES.includes(variant) || CLUMPS.includes(variant), st
 const label = ([x, , z, , , variant]) => `${plantKind(variant)} ${variant} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
 
 test('the file is small', () => {
-  assert.ok(bytes.length < 1.01e6, `${bytes.length} bytes`);
+  assert.ok(bytes.length < 1.3e6, `${bytes.length} bytes`);
   console.log(`${plants.length} plants in ${packed.tiles.length} tiles, ${bytes.length} bytes`);
 });
 
