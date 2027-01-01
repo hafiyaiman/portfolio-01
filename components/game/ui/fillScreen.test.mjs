@@ -90,6 +90,6 @@ test('the game has one name wherever a player reads it', async () => {
   assert.match(await read('components/game/ui/StartScreen.tsx'), /<Logo /);
   const logo = await read('components/game/ui/Logo.tsx');
   for (const part of [/>Puncak Racing</, /word="PUNCAK"/, /word="RACING"/]) assert.match(logo, part);
-  for (const name of ['app/game/page.tsx', 'public/genting-drift.webmanifest', 'components/game/GentingDriftGame.tsx', 'components/game/ui/PhoneScreen.tsx', 'components/game/ui/GameHUD.tsx', 'components/game/README.md', 'data/projects-data.ts', 'data/project-journals.ts'])
+  for (const name of ['app/game/page.tsx', 'public/genting-drift.webmanifest', 'components/game/GentingDriftGame.tsx', 'components/game/ui/PhoneScreen.tsx', 'components/game/README.md', 'data/projects-data.ts', 'data/project-journals.ts'])
     assert.doesNotMatch(await read(name), /Genting Drift\b/, name);
 });

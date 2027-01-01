@@ -20,50 +20,19 @@ import { charge, driftInCharge } from "./cameraCharge";
 import { isDriftMode, type CameraMode } from "./cameraModes";
 import { ClearView, type Probes } from "./clearView";
 import { DriftRig } from "./driftRig";
+import { GivingBack, ResetHold, turned, TURNS_OVER } from "./handover";
 import { ReplayDirector } from "./roadsideShots";
 import { SlideReader } from "./slideReader";
 import { Spring } from "./spring";
-import { keepInTunnel } from "./tunnelView";
 import { useCameraStore } from "./useCameraStore";
+import { probesOf } from "./worldProbes";
 
 /** The lens of the follow camera, as in GameCanvas, and how near its picture begins. */
 const USUAL_LENS = 58, NEAR = 0.1;
-/** Seconds in which the view turns over from one camera to the next. */
-const TURNS_OVER = 0.8;
 /** From farther away than this it does not glide, it cuts. */
 const FAR = 15;
-/** Rails are lower than this. What still stands in the way so high over the road is a wall, a roof or a building. */
-const OVER_RAILS = 3.2;
 /** Seconds between two looks at where on the route the car is. */
 const LOOKS = 0.5;
-
-type Physics = Pick<ReturnType<typeof useRapier>, "world" | "rapier">;
-/** Dividers and walls slide; the ground grips. StreamedWorld gives them their friction. */
-const grips = (collider: { friction(): number }) => collider.friction() >= 0.5;
-
-/** Asks the collision world. `road` is the height of the road under the car. */
-function probesOf({ world, rapier }: Physics, road: { y: number }): Probes {
-  const ray = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), fixed = rapier.QueryFilterFlags.EXCLUDE_DYNAMIC;
-  const cast = (x: number, y: number, z: number, dx: number, dy: number, dz: number, far: number, ground: boolean) => {
-    Object.assign(ray.origin, { x, y, z });
-    Object.assign(ray.dir, { x: dx, y: dy, z: dz });
-    return world.castRay(ray, far, true, fixed, undefined, undefined, undefined, ground ? grips : undefined);
-  };
-  return {
-    ground(x, y, z) {
-      const hit = cast(x, y + 1.5, z, 0, -1, 0, 60, true);
-      return hit && y + 1.5 - hit.timeOfImpact;
-    },
-    free(from, to) {
-      const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-      // The direction is the whole way, so the time of impact is the share of it.
-      let hit = cast(from.x, from.y, from.z, dx, dy, dz, 1, false);
-      if (hit && !grips(hit.collider) && !cast(from.x, road.y + OVER_RAILS, from.z, dx, 0, dz, 1, false)) hit = cast(from.x, from.y, from.z, dx, dy, dz, 1, true);
-      return hit ? hit.timeOfImpact : 1;
-    },
-    tunnel: keepInTunnel,
-  };
-}
 
 /** The place on the route, where somebody could stand beside the road with a camera. */
 function besideRoute(car: Vector3) {
@@ -77,11 +46,9 @@ function besideRoute(car: Vector3) {
 export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
   const { world, rapier } = useRapier();
   const still = useReducedMotion(), mode = useCameraStore(state => state.mode);
-  const [parts] = useState(() => ({ reader: new SlideReader(), rig: new DriftRig(), view: new ClearView(), director: new ReplayDirector(), lens: new Spring(USUAL_LENS) }));
+  const [parts] = useState(() => ({ reader: new SlideReader(), rig: new DriftRig(), view: new ClearView(), director: new ReplayDirector(), lens: new Spring(USUAL_LENS), back: new GivingBack(), hold: new ResetHold() }));
   const probes = useRef<Probes | null>(null);
   const now = useRef({
-    /** The car was put somewhere. */
-    reset: true,
     /** The style that held the camera in the last frame. */
     held: null as CameraMode | null,
     /** Seconds since the view began to turn over to another camera. */
@@ -98,13 +65,13 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
     probes.current = probesOf({ world, rapier }, road);
   }, [world, rapier]);
   useEffect(() => {
-    const reset = () => { now.current.reset = true; };
+    const reset = () => { parts.hold.ask(); };
     window.addEventListener("genting-reset-camera", reset);
     return () => {
       window.removeEventListener("genting-reset-camera", reset);
       charge.noRoom = false;
     };
-  }, []);
+  }, [parts]);
 
   const inCharge = () => driftInCharge({ mode, hunting: isHunting(), falling: !!breakaway.current, spins: carBody.spins, noRoom: charge.noRoom });
   const looksBack = () => drivingInput.lookBack || drivingInput.lookBackButton;
@@ -118,14 +85,16 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
     // The road under the middle of the body.
     model.getWorldPosition(n.road);
     n.road.addScaledVector(n.forward, carBody.middle).y -= carBody.cgHeight;
-    if (n.reset) { reader.clear(nose); view.clear(); charge.noRoom = false; n.looked = Infinity; }
+    // The car was put somewhere.
+    const reset = parts.hold.step(dt);
+    if (reset) { reader.clear(nose); view.clear(); charge.noRoom = false; n.looked = Infinity; }
     const slide = reader.step({ nose, vx, vy, vz, grounded: useGameStore.getState().grounded }, dt);
-    if (!isDriftMode(mode)) { charge.noRoom = false; n.reset = false; n.held = null; return; }
+    if (!isDriftMode(mode)) { charge.noRoom = false; n.held = null; return; }
 
     const holds = inCharge(), far = camera.position.distanceTo(n.road) > FAR;
     let cut = false;
-    if (holds && (n.held !== mode || n.reset)) {
-      const jumps = n.reset || far || mode === "replay" || n.held === "replay";
+    if (holds && (n.held !== mode || reset)) {
+      const jumps = reset || far || mode === "replay" || n.held === "replay";
       if (mode === "replay") director.clear();
       else if (jumps) rig.place(mode, n.road, slide);
       else if (n.held === null) rig.takeOver(camera.position, n.road, slide, camera.fov);
@@ -134,7 +103,6 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
       n.turning = jumps ? Infinity : 0;
       n.from.copy(camera.quaternion);
     }
-    n.reset = false;
     n.held = holds ? mode : null;
 
     if (mode === "replay" && (n.looked += dt) > LOOKS) { n.looked = 0; n.place = besideRoute(n.road); }
@@ -157,9 +125,8 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
     camera.rotateZ(roll);
     if (n.turning < TURNS_OVER) {
       n.turning += dt;
-      const t = Math.min(1, n.turning / TURNS_OVER), part = t * t * (3 - 2 * t);
       n.rotation.copy(camera.quaternion);
-      camera.quaternion.slerpQuaternions(n.from, n.rotation, part);
+      camera.quaternion.slerpQuaternions(n.from, n.rotation, turned(n.turning));
     }
     n.last.copy(camera.position);
     n.seen.copy(camera.quaternion);
@@ -173,23 +140,18 @@ export function DriftCamera({ car }: { car: RefObject<Group | null> }) {
   }, -1.95); // After CarOrbitCamera at -2, which has stepped aside.
 
   // After CarOrbitCamera has looked at the car: the view and the lens go over to it smoothly.
-  const gave = useRef(Infinity);
-  const heldLast = useRef(false);
   useFrame(({ camera }, dt) => {
     if (!(camera instanceof PerspectiveCamera)) return;
-    const n = now.current, paused = useGameStore.getState().paused;
-    if (paused) return;
-    if (inCharge()) { heldLast.current = true; return; }
-    if (heldLast.current) {
-      heldLast.current = false;
-      gave.current = n.last.distanceTo(camera.position) > 3 ? Infinity : 0;
-      if (gave.current) { parts.lens.set(USUAL_LENS); cutPicture(); }
-    }
-    if (gave.current < TURNS_OVER && !looksBack()) {
-      gave.current += dt;
-      const t = Math.min(1, gave.current / TURNS_OVER);
-      n.rotation.copy(camera.quaternion);
-      camera.quaternion.slerpQuaternions(n.seen, n.rotation, t * t * (3 - 2 * t));
+    const n = now.current, { back } = parts, { paused } = useGameStore.getState(), holds = inCharge();
+    // While the player looks back, the turn waits.
+    if (paused || holds || !looksBack()) {
+      const part = back.step({ holds, paused, drift: isDriftMode(mode), far: n.last.distanceTo(camera.position) > 3, dt });
+      if (back.cut) { parts.lens.set(USUAL_LENS); cutPicture(); }
+      else if (paused || holds) return;
+      if (part < 1) {
+        n.rotation.copy(camera.quaternion);
+        camera.quaternion.slerpQuaternions(n.seen, n.rotation, part);
+      }
     }
     const fov = parts.lens.to(USUAL_LENS, 5, dt);
     if (Math.abs(camera.fov - fov) > 0.01) {

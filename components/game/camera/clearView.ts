@@ -3,8 +3,8 @@ import { wrapped } from "./slideReader.ts";
 
 /** What the camera may ask about the world around it. */
 export type Probes = {
-  /** Height of the ground under a place, or null. */
-  ground(x: number, y: number, z: number): number | null;
+  /** Height of the first ground below `from`, or null. */
+  ground(x: number, from: number, z: number): number | null;
   /** The share of the way between two places that nothing solid stands in, 1 for all of it. Rails do not count. */
   free(from: Vector3, to: Vector3): number;
   /** Moves the camera out of the walls and roof of a tunnel, towards the car. */
@@ -15,6 +15,8 @@ export type CarBox = { half: number; wide: number; roof: number; yaw: number };
 
 /** Metres that the camera keeps from the body of the car, from the ground and from a wall. */
 const FROM_CAR = 0.8, OVER_GROUND = 0.35, FROM_WALL = 0.5;
+/** It looks for the ground from so far above itself. More would reach through the ceiling of a car park. */
+const LOOKS_DOWN = 0.4;
 /** Nearer than this it rises, up to this height. */
 const NEAR = 3.5, RISES_TO = 2.5;
 /** Seconds in which it gives way, and comes back. */
@@ -75,7 +77,7 @@ export class ClearView {
       const close = Math.hypot(at.x - car.x, at.z - car.z), high = car.y + RISES_TO;
       if (close < NEAR && at.y < high) at.y += (high - at.y) * Math.min(1, (NEAR - close) / 1.5);
     }
-    const ground = probes.ground(at.x, at.y, at.z);
+    const ground = probes.ground(at.x, Math.max(at.y + LOOKS_DOWN, eye.y), at.z);
     if (ground !== null) at.y = Math.max(at.y, ground + OVER_GROUND);
 
     // Out of the car, straight away from its middle.
