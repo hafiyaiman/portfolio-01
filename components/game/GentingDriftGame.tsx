@@ -27,6 +27,7 @@ import { useDrivingInput } from "./physics/useDrivingInput";
 import { useGamepad } from "./physics/useGamepad";
 import { initAssistFromStorage, initialTelemetry, useGameStore } from "./stores/useGameStore";
 import { disconnect, loadName, openInvite } from "./multiplayer/connection";
+import { ChaseFlow } from "./chase/ChaseScreen";
 import { GameAudio } from "./audio/GameAudio";
 import { loadCarVolumes } from "./audio/useAudioStore";
 import { RadioPlayer } from "./radio/RadioPlayer";
@@ -144,6 +145,7 @@ export function GentingDriftGame() {
     >
       <GameBoundary>
         <PhoneScreen>
+          <ChaseFlow />
           {/* Part of the page itself, so an app just opened shows something before the game has loaded. */}
           {stage === "opening" ? <Poster /> : (garageOpen ? <Garage onLeave={closeGarage} onDrive={driveOn} driving={waiting || stage === "drive"} /> : stage === "start" ? <StartScreen onGarage={openGarage} /> : <>
             <DrivingControls />

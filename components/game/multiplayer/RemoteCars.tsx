@@ -33,6 +33,10 @@ import { inRoom, useRoomStore } from "./useRoomStore";
 import { isComputer, isPartner, useTandemStore } from "../tandem/tandemControl";
 import { CarEmote } from "../ui/CarEmotes";
 import styles from "./RemoteCars.module.css";
+import { FIRST_UNIT, LAST_UNIT } from "../chase/chaseMessages";
+import { trafficExtra } from "../chase/chaseCars";
+import { TrafficExtra } from "../chase/TrafficExtra";
+import { useChaseStore } from "../chase/useChaseStore";
 
 const TAG_DISTANCE = 200;
 const POTATO_CARS = 4;
@@ -84,10 +88,10 @@ function instanced(geometry: InstancedMesh["geometry"], material: InstancedMesh[
   return mesh;
 }
 
-function createBlobs() {
+function createBlobs(capacity: number) {
   const texture = blobTexture();
   const shadow = new MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const mesh = instanced(new PlaneGeometry(2.5, 5.2), shadow, MAX_PLAYERS - 1);
+  const mesh = instanced(new PlaneGeometry(2.5, 5.2), shadow, capacity);
   mesh.renderOrder = 2;
   return {
     mesh,
@@ -103,8 +107,8 @@ function createBlobs() {
 /** The shared parts of one kind of car, and its wheels, which are drawn together. */
 type Kind = { parts: RemoteParts; wheels: InstancedMesh[]; ghostWheels: InstancedMesh[] };
 
-function createKind(scene: Object3D, id: CarId): Kind {
-  const parts = createRemoteParts(scene, CARS[id]), most = (MAX_PLAYERS - 1) * 4;
+function createKind(scene: Object3D, id: CarId, capacity: number): Kind {
+  const parts = createRemoteParts(scene, CARS[id]), most = capacity * 4;
   return {
     parts,
     wheels: parts.wheels.map(({ geometry, material }) => instanced(geometry, material, most)),
@@ -113,13 +117,13 @@ function createKind(scene: Object3D, id: CarId): Kind {
 }
 
 /** Loads one kind of car. Friends in the other kind do not wait for it. */
-function KindOfCar({ id, detail, blobs, kinds, shown, warming, children }: {
-  id: CarId; detail: Detail; children?: ReactNode; blobs: InstancedMesh; kinds: RefObject<Map<Key, Kind>>; shown: RefObject<Map<number, Shown>>; warming: RefObject<Map<Key, WarmCars>>;
+function KindOfCar({ id, detail, capacity, blobs, kinds, shown, warming, children }: {
+  id: CarId; detail: Detail; capacity: number; children?: ReactNode; blobs: InstancedMesh; kinds: RefObject<Map<Key, Kind>>; shown: RefObject<Map<number, Shown>>; warming: RefObject<Map<Key, WarmCars>>;
 }) {
   const [{ scene }] = useGLTF(CARS[id].files[detail]), key: Key = `${id} ${detail}`;
   const three = useThree(state => state.get);
   const { shadows } = useQuality();
-  const kind = useMemo(() => createKind(scene, id), [scene, id]);
+  const kind = useMemo(() => createKind(scene, id, capacity), [scene, id, capacity]);
 
   const step = useDaylightStep();
   useEffect(() => {
@@ -167,7 +171,11 @@ const ground = { point: new Vector3(), normal: new Vector3() };
 
 function Cars({ bots: botCount }: { bots: number }) {
   const quality = useQuality();
-  const players = useRoomStore(state => state.players);
+  const people = useRoomStore(state => state.players);
+  const units = useChaseStore(state => state.units);
+  const chase = useChaseStore(state => state.view !== null);
+  const capacity = (chase ? LAST_UNIT : MAX_PLAYERS) - 1;
+  const players = useMemo(() => [...people, ...units.filter(({ slot }) => !trafficExtra(slot))], [people, units]);
   const root = useRef<Group>(null);
   const shown = useRef(new Map<number, Shown>());
   const tags = useRef(new Map<number, { place: Group | null; label: HTMLDivElement | null }>());
@@ -175,7 +183,7 @@ function Cars({ bots: botCount }: { bots: number }) {
   const warming = useRef(new Map<Key, WarmCars>());
   const close = useRef<ReadonlySet<number>>(new Set());
   const lastFrame = useRef(0);
-  const blobShadows = useMemo(() => createBlobs(), []);
+  const blobShadows = useMemo(() => createBlobs(capacity), [capacity]);
   useEffect(() => () => blobShadows.dispose(), [blobShadows]);
   const headlights = useMemo(() => new FriendLights(highBeams), []);
   useEffect(() => () => headlights.dispose(), [headlights]);
@@ -237,6 +245,7 @@ function Cars({ bots: botCount }: { bots: number }) {
     const density = fogDensity(scene);
     headlights.begin();
     for (const [slot, remote] of remotes) {
+      if (trafficExtra(slot)) continue;
       let car = cars.get(slot);
       // Merging a car takes some milliseconds, so one per frame.
       const build = !car && remote.drawn && !built ? buildOf(remote.player) : null, ready = build && kinds.current.get(`${build.car} low`);
@@ -282,7 +291,7 @@ function Cars({ bots: botCount }: { bots: number }) {
         addBeacon(pose.position, pose.rotation, model, state.siren);
       }
       if (daylight.night > 0) addTail(pose.position, pose.rotation, model.middle - 2.1, 0.32, state.braking ? 1.8 : state.lightsOff ? 0 : 0.8);
-      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, solidCar(slot), isPartner(slot));
+      const ghost = ghosted(car.ghost, pose.position, own, ownTurn, camera.position, chase || solidCar(slot), isPartner(slot));
       if (ghost !== car.ghost) {
         car.ghost = ghost;
         car.body.setGhost(ghost);
@@ -332,14 +341,15 @@ function Cars({ bots: botCount }: { bots: number }) {
     <primitive object={headlights.glare} dispose={null} />
     <primitive object={headlights.pool} dispose={null} />
     {driven.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
-      <Suspense fallback={null}><KindOfCar id={id} detail="low" blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming}>
+      <Suspense fallback={null}><KindOfCar id={id} detail="low" capacity={capacity} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming}>
         {/* Loaded after the other, which is enough to show everyone. */}
         {quality.vegetation !== "potato" && <LoadBoundary files={CARS[id].files.medium} retry={4000}>
-          <Suspense fallback={null}><KindOfCar id={id} detail="medium" blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
+          <Suspense fallback={null}><KindOfCar id={id} detail="medium" capacity={capacity} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
         </LoadBoundary>}
       </KindOfCar></Suspense>
     </LoadBoundary>)}
-    {players.map(({ slot, ...player }) => <group key={slot} ref={place => {
+    {units.filter(({ slot }) => trafficExtra(slot)).map(({ slot }) => <TrafficExtra key={slot} slot={slot} />)}
+    {players.filter(({ slot }) => slot < FIRST_UNIT).map(({ slot, ...player }) => <group key={slot} ref={place => {
       const tag = tags.current.get(slot) ?? { place: null, label: null };
       tags.current.set(slot, { ...tag, place });
     }}>

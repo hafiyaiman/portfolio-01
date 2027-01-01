@@ -1,6 +1,7 @@
 import type { RapierRigidBody } from "@react-three/rapier";
 import { Quaternion, Vector3 } from "three";
-import type { Car } from "../garage/cars.ts";
+import { touch, type Box, type Flat } from "./contactBox.ts";
+export { boxOf, touch, type Box } from "./contactBox.ts";
 
 /** The share of the speed between two cars that a hit changes in each of them. Half would only stop them against each other. */
 const BOUNCE = 0.65;
@@ -14,38 +15,7 @@ const DEEP = 1, RUSHES = 8;
 const LATE = 0.25, HOLDS = 12;
 /** Two cars slower than this, in m/s, that lean on each other for so many seconds pass through, so that nobody is trapped. */
 const SLOW = 3, TRAPPED = 0.7;
-/** Farther apart in height they are not on the same road. */
-const HIGH = 1.2;
-/** The bodies are this much rounder and wider than the blocks that hit walls. */
-const ROUND = 0.05;
-
-/** A car seen from above. */
-export type Box = { x: number; y: number; z: number; /** The way it faces. */ ax: number; az: number; vx: number; vz: number; wide: number; long: number };
-type Flat = { x: number; z: number };
-type Shape = { floor: Pick<Car["floor"], "half">; middle: number };
-
-const ahead = new Vector3(), up = new Vector3(), turn = new Quaternion();
-
-export function boxOf(at: { x: number; y: number; z: number }, rotation: { x: number; y: number; z: number; w: number }, speed: Flat, { floor: { half }, middle }: Shape): Box {
-  ahead.set(0, 0, 1).applyQuaternion(turn.copy(rotation as Quaternion));
-  const flat = Math.hypot(ahead.x, ahead.z) || 1;
-  return { x: at.x + ahead.x * middle, y: at.y, z: at.z + ahead.z * middle, ax: ahead.x / flat, az: ahead.z / flat, vx: speed.x, vz: speed.z, wide: half[0] + ROUND, long: half[2] + ROUND };
-}
-
-/** How deep two cars are in each other, and the shortest way out for the first. Null when they do not touch. */
-export function touch(a: Box, b: Box): (Flat & { depth: number }) | null {
-  if (Math.abs(a.y - b.y) > HIGH) return null;
-  const dx = a.x - b.x, dz = a.z - b.z, along = Math.abs(a.ax * b.ax + a.az * b.az), across = Math.abs(a.ax * b.az - a.az * b.ax);
-  let best: (Flat & { depth: number }) | null = null;
-  for (const [one, two] of [[a, b], [b, a]]) for (const side of [false, true]) {
-    const x = side ? one.az : one.ax, z = side ? -one.ax : one.az, apart = dx * x + dz * z;
-    const depth = (side ? one.wide : one.long) + (side ? two.wide * along + two.long * across : two.long * along + two.wide * across) - Math.abs(apart);
-    if (depth <= 0) return null;
-    // Both games have to choose the same way when two are as short.
-    if (!best || depth < best.depth - 1e-6) best = apart < 0 ? { x: -x, z: -z, depth } : { x, z, depth };
-  }
-  return best;
-}
+const up = new Vector3(), turn = new Quaternion();
 
 /** Another car, and how often it was put somewhere. */
 export type Other = { box: Box; jumps: number };

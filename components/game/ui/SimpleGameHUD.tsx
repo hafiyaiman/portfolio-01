@@ -1,5 +1,7 @@
 "use client";
 
+import { ChaseHud } from "../chase/ChaseScreen";
+
 import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
 import { Pause, SwitchCamera, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
 import { useGameStore, type Telemetry } from "../stores/useGameStore";
@@ -353,6 +355,7 @@ export function SimpleGameHUD() {
       <PackHud />
       <HuntHud />
       <TandemHud />
+      <ChaseHud />
       <CrashSign />
       <MapCredits className={styles.mapCredits} restClass={styles.mapCreditsRest} />
     </>}

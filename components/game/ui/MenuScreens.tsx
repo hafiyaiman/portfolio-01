@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ChaseScreen } from "../chase/ChaseScreen";
 import { SamanScreen } from "../awas/SamanScreen";
 import { CarScreen } from "../garage/CarScreen";
 import { HuntScreen } from "../hunt/HuntScreen";
@@ -19,6 +20,7 @@ import { SettingsScreen } from "./SettingsScreen";
 /** The open screen, or else `root`, which is Home or pause. */
 export function MenuScreens({ root }: { root: ReactNode }) {
   switch (useMenu(({ stack }) => stack.at(-1))) {
+    case "chase": return <ChaseScreen onBack={backScreen} />;
     case "race": return <RaceScreen onBack={backScreen} />;
     case "fun": return <FunPlayScreen onBack={backScreen} />;
     case "pack": return <PackScreen onBack={backScreen} />;

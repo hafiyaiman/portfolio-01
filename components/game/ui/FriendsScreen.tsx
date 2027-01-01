@@ -10,7 +10,8 @@ import { racing, useRaceStore, viewOf } from "../race/useRaceStore";
 import { friendsRows, roomMessage, roomNews, type Places } from "./friendsRows";
 import { LeaveSign } from "./LeaveSign";
 import { MenuScreen, resume } from "./MenuScreen";
-import { useMenu } from "./menuStore";
+import { openScreen, useMenu } from "./menuStore";
+import { useChaseStore } from "../chase/useChaseStore";
 import { RowList } from "./RowList";
 import { continueDriving, hostOnline, joinOnline, playSolo, useStage } from "./stage";
 import menu from "./menu.module.css";
@@ -114,6 +115,7 @@ export function FriendsScreen({ onBack }: { onBack: () => void }) {
     },
   }, places, racing(race), onRoad);
   // Hosted from Kelam Kabut: the race waits one screen back.
+  const pursuit = useChaseStore(state => state.view);
   const racingNext = useMenu(({ stack }) => stack.includes("pack")) && room.status === "joined";
   if (leaving) return <LeaveSign then={quit} onBack={() => setLeaving(false)} />;
   return <MenuScreen split title="Online Room" about={racingNext ? "Share the code. Start the race once your friends are here." : roomMessage(room)} onBack={onBack}>
@@ -121,6 +123,7 @@ export function FriendsScreen({ onBack }: { onBack: () => void }) {
       <section ref={list} className={layout.panel} aria-labelledby="room-actions">
         <h2 id="room-actions">{room.status === "solo" ? "Host a room" : "Room details"}</h2>
         <RowList rows={rows} label="Room" notice={notice} turned={() => setNotice("")} />
+        {room.status === "joined" && room.chases && <button type="button" data-item className={menu.button} onClick={() => openScreen("chase")}>{pursuit?.phase === "lobby" ? "Join Police Chase" : "Police Chase"} <ChevronRight size={18} aria-hidden="true" /></button>}
         {racingNext && <button type="button" data-item className={`${menu.button} ${menu.primary}`} onClick={onBack}>Go to Kelam Kabut <ChevronRight size={18} aria-hidden="true" /></button>}
       </section>
       {room.status === "solo" && <section className={layout.panel} aria-labelledby="room-join">

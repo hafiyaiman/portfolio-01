@@ -21,6 +21,7 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useGarageStore } = await import('../garage/useGarageStore.ts');
 const { DEFAULT_BUILD } = await import('../garage/catalog.ts');
 const { useStage } = await import('../ui/stageStore.ts');
+const { useChaseStore } = await import('../chase/useChaseStore.ts');
 const room = await import('./connection.ts');
 
 const CODE = 'abcdefghjkmn';
@@ -94,6 +95,26 @@ test('room emotes require a compatible server and expire by car', t => {
   room.leaveRoom();
   assert.deepEqual(reactions(), {});
   assert.equal(room.sendEmote('finish'), false);
+});
+
+test('a chase starts and clears without changing the Online Room connection', t => {
+  setup(t);
+  room.joinRoom('234567');
+  const socket = latest(), address = window.location.href;
+  socket.accept();
+  const setupChase = { t: 'chase-setup', mode: 'teams' };
+  room.sendChase(setupChase);
+  assert.deepEqual(socket.of('chase-setup'), []);
+  socket.say({ t: 'welcome', slot: 2, players: [ali], chases: true });
+  room.sendChase(setupChase);
+  assert.deepEqual(socket.of('chase-setup'), [setupChase]);
+  socket.say({ t: 'chase', chase: { id: 0, mode: 'teams', phase: 'lobby', host: 2, staging: false, go: 0, ends: 0, now: 10, winner: null, drivers: [] } });
+  assert.equal(useChaseStore.getState().view?.mode, 'teams');
+  socket.say({ t: 'chase', chase: null });
+  assert.equal(useChaseStore.getState().view, null);
+  assert.equal(window.location.href, address);
+  assert.equal(latest(), socket);
+  assert.equal(status(), 'joined');
 });
 
 test('a first visit gets a name', t => {

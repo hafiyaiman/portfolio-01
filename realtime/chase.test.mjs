@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CHASE_FINISH, CHASE_MODES, CHASE_START, FIRST_UNIT } from "../components/game/chase/chaseMessages.ts";
+import { decodeUnits, encodeUnits } from "../components/game/chase/chasePackets.ts";
+import { drivingOffset } from "../components/game/environment/toll.ts";
+import { routeFrame } from "../components/game/environment/route.ts";
+import { standAt } from "../components/game/hunt/huntRoad.ts";
+import { Chase } from "./chase.ts";
+import { CHASE_FLEET } from "./chaseFleet.ts";
+import { CARS } from "../components/game/garage/cars.ts";
+import { decodeState, encodeState, newRoomCode, parseServerMessage, PROTOCOL } from "../components/game/multiplayer/protocol.ts";
+
+function sample(slot, at, now, speed = 0, offset = 0, teleport = 1) {
+  const lane = standAt(at, offset, 1, 0.57), { tangent } = routeFrame(at);
+  return {
+    slot, status: "driving", time: now % 2 ** 32, teleport, position: lane.point.toArray(), rotation: lane.rotation.toArray(),
+    velocity: tangent.multiplyScalar(speed).toArray(), spin: [0, 0, 0], steer: 0, contacts: 15, rpm: 950,
+    throttle: 0, rearOmega: 0, routeDistance: at, braking: false, reversing: false,
+    handbrake: false, horn: false, highBeam: false, lightsOff: false, siren: 0,
+  };
+}
+
+const seat = slot => ({ slot, token: "driver-" + slot, name: "Driver " + slot, build: "0" });
+const room = (mode, size, readyOnGrid = true) => {
+  const seats = Array.from({ length: size }, (_, slot) => seat(slot)), chase = new Chase(mode);
+  const at = 1_000_000;
+  for (const person of seats) chase.arrive(person, at);
+  for (const person of seats) chase.ask({ t: "chase-ready", ready: true }, person, seats, at + 1);
+  assert.ok(chase.ask({ t: "chase-start" }, seats[0], seats, at + 2));
+  assert.equal(chase.state.phase, "countdown");
+  assert.equal(chase.state.staging, true);
+  if (!readyOnGrid) return { chase, seats, go: chase.state.go };
+  const loaded = chase.state.go - 20_000;
+  for (const driver of chase.state.entries) {
+    assert.ok(chase.see(driver.token, sample(driver.slot, driver.grid, loaded), loaded));
+    assert.ok(chase.ask({ t: "chase-grid", id: chase.state.id }, seats[driver.slot], seats, loaded));
+  }
+  chase.step(loaded);
+  assert.equal(chase.state.staging, false);
+  return { chase, seats, go: chase.state.go };
+};
+
+test("the referee uses the same dimensions as the driving catalog", () => {
+  for (const [car, model] of Object.entries(CARS)) {
+    const { mass, radius, cgHeight } = model.spec;
+    assert.deepEqual(CHASE_FLEET[car], { middle: model.middle, floor: { half: model.floor.half }, spec: { mass, radius, cgHeight } });
+  }
+});
+
+test("the countdown waits for the grid and times out an incomplete lobby without a winner", () => {
+  const { chase, seats, go } = room("wanted", 2, false);
+  assert.ok(chase.ask({ t: "chase-grid", id: chase.state.id }, seats[0], seats, go - 10_000));
+  chase.step(go - 10_000);
+  assert.equal(chase.state.staging, true);
+  assert.equal(chase.traffic(go - 10_000).length, 0);
+  chase.step(go);
+  assert.equal(chase.state.phase, "finished");
+  assert.equal(chase.state.winner, "draw");
+  assert.equal(chase.state.entries[1].outcome, "left");
+});
+
+test("the server rejects jumps, gives both drivers the same contact and awards the last survivor", () => {
+  const { chase, seats, go } = room("wanted", 2);
+  assert.equal(chase.see(seats[0].token, sample(0, CHASE_FINISH, go - 200), go - 200), false);
+  for (const driver of chase.state.entries) assert.ok(chase.see(driver.token, sample(driver.slot, driver.grid, go - 100), go - 100));
+  chase.step(go);
+  const contactAt = CHASE_START - 4;
+  assert.ok(chase.see(seats[0].token, sample(0, contactAt, go + 180, 0, -0.55), go + 180));
+  assert.ok(chase.see(seats[1].token, sample(1, contactAt, go + 180, 0, 0.55), go + 180));
+  chase.step(go + 200);
+  const a = chase.takeImpact(0), b = chase.takeImpact(1);
+  assert.ok(a && b);
+  assert.ok(Math.abs(a.x + b.x) < 1e-6);
+  assert.ok(Math.abs(a.z + b.z) < 1e-6);
+  assert.ok(chase.ask({ t: "chase-forfeit", id: chase.state.id }, seats[1], seats, go + 220));
+  chase.step(go + 250);
+  assert.equal(chase.state.winner, 0);
+  assert.equal(chase.state.phase, "finished");
+});
+
+test("AI closes in on a stopped driver, with traffic and police in the same bounded snapshot", () => {
+  const { chase, seats, go } = room("wanted", 1);
+  const driver = chase.state.entries[0], at = driver.grid;
+  let caught = false, sawPolice = false;
+  for (let now = go; now <= go + 32_000; now += 50) {
+    assert.ok(chase.see(seats[0].token, sample(0, at, now), now));
+    chase.step(now);
+    if (now === go + 1000) {
+      const packet = decodeUnits(encodeUnits(chase.traffic(now)));
+      assert.ok(packet.length > 4);
+      sawPolice = packet.some(unit => unit.slot === FIRST_UNIT && unit.siren === 2);
+    }
+    if (driver.outcome === "busted") { caught = true; break; }
+  }
+  assert.equal(sawPolice, true);
+  assert.equal(caught, true);
+  assert.equal(chase.state.winner, "police");
+});
+
+test("team pursuits assign both roles and preserve a disconnected seat", () => {
+  const { chase, seats, go } = room("teams", 4);
+  assert.equal(chase.state.entries.filter(person => person.role === "police").length, 2);
+  const runner = chase.state.entries.find(person => person.role === "runner");
+  chase.depart(runner.token, go + 1000);
+  assert.ok(chase.held().some(person => person.slot === runner.slot));
+  chase.arrive(seats[runner.slot], go + 1500);
+  assert.equal(runner.connected, true);
+  assert.equal(chase.held().length, 0);
+  assert.equal(chase.ask({ t: "chase-forfeit", id: chase.state.id - 1 }, seats[runner.slot], seats, go + 2000), false);
+});
+
+test("Team Escape requires the team quota and loss of police contact", () => {
+  const { chase, seats, go } = room("escape", 2);
+  const [a, b] = chase.state.entries;
+  for (const driver of [a, b]) {
+    driver.at = CHASE_FINISH + (driver === a ? 120 : -120);
+    driver.progress = driver.at - driver.grid;
+    driver.metres = driver.progress;
+    driver.report = sample(driver.slot, driver.at, go, 4, drivingOffset(driver.at, -1) - drivingOffset(driver.at, 1));
+    driver.heard = go;
+  }
+  chase.step(go);
+  assert.equal(a.outcome, "driving");
+  a.hidden = 8;
+  a.level = a.heat = b.level = b.heat = 0;
+  chase.state.units = [];
+  chase.step(go + 100);
+  assert.equal(a.outcome, "escaped");
+  assert.equal(chase.state.phase, "running");
+  b.hidden = 8;
+  b.at = CHASE_FINISH + 8;
+  b.progress = b.at - b.grid;
+  b.metres = b.progress;
+  b.report = sample(b.slot, b.at, go + 200, 4);
+  chase.state.units = [];
+  chase.step(go + 200);
+  assert.equal(chase.state.winner, "runners");
+});
+
+test("a full lobby handles varied packet cadence with bounded traffic snapshots", () => {
+  const { chase, seats, go } = room("wanted", 8);
+  for (const driver of chase.state.entries) {
+    driver.heat = 100;
+    driver.level = 5;
+    assert.ok(chase.see(driver.token, sample(driver.slot, driver.grid, go - 60, 0), go - 60));
+  }
+  let peak = 0;
+  for (let tick = 0; tick < 190; tick++) {
+    const now = go + tick * 50;
+    for (const driver of chase.state.entries) {
+      const period = 2 + driver.slot % 6;
+      if (tick % period) continue;
+      const distance = driver.grid + Math.max(0, tick * 0.75 - driver.slot * 0.5);
+      assert.ok(chase.see(driver.token, sample(driver.slot, distance, now, 15), now));
+    }
+    chase.step(now);
+    peak = Math.max(peak, chase.traffic(now).length);
+  }
+  assert.equal(peak, 16);
+  assert.ok(encodeUnits(chase.traffic(go + 9600)).byteLength <= 769);
+  assert.ok(chase.state.entries.every(driver => driver.outcome === "driving" && driver.metres > 120));
+});
+
+const endpoint = process.env.PURSUIT_TEST_WORKER;
+
+test("real room sockets share countdowns, impacts, reinforcements and outcomes in all three modes", { skip: !endpoint, timeout: 45000 }, async () => {
+  const sockets = new Set();
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function until(check, caption, timeout = 5000) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (check()) return;
+      await wait(25);
+    }
+    assert.fail("Timed out waiting for " + caption);
+  }
+  async function join(code, index) {
+    const socket = new WebSocket(endpoint + "/room/" + code);
+    const client = { socket, slot: null, race: null, view: null, traffic: [], impacts: [], players: [], close: null };
+    sockets.add(socket);
+    socket.binaryType = "arraybuffer";
+    client.say = word => socket.send(JSON.stringify(word));
+    socket.onopen = () => client.say({ t: "hello", v: PROTOCOL, token: "local-test-driver-" + index, name: "Driver " + index, build: "0" });
+    socket.onclose = event => { client.close = event.code; sockets.delete(socket); };
+    socket.onmessage = ({ data }) => {
+      if (typeof data !== "string") {
+        const traffic = decodeUnits(data), player = decodeState(data);
+        if (traffic) client.traffic = traffic;
+        if (player) client.players.push(player);
+        return;
+      }
+      const word = parseServerMessage(data);
+      if (word?.t === "welcome") { client.slot = word.slot; client.chases = word.chases; }
+      if (word?.t === "race") client.race = word.race;
+      if (word?.t === "chase") client.view = word.chase;
+      if (word?.t === "chase-impact") client.impacts.push(word);
+    };
+    await until(() => client.slot !== null || client.close, "welcome in " + code);
+    assert.notEqual(client.slot, null, "room closed with " + client.close);
+    return client;
+  }
+  const timers = [];
+  try {
+    await Promise.all([
+      async () => {
+        const code = newRoomCode();
+        const ordinary = await join(code, 25);
+        await join(code, 26);
+        ordinary.say({ t: "race-start", kind: "time", route: "descent", road: "dry" });
+        await until(() => ordinary.race?.phase === "joining", "ordinary race invitation");
+        assert.equal(ordinary.view, null);
+      },
+      ...CHASE_MODES.map(mode => async () => {
+        const code = newRoomCode();
+        const a = await join(code, 0);
+        const b = await join(code, 1);
+        assert.ok(a.chases && b.chases);
+        assert.equal(a.view, null);
+        a.say({ t: "chase-setup", mode });
+        await until(() => a.view?.drivers.length === 2 && b.view?.drivers.length === 2, "both lobby drivers");
+        b.say({ t: "chase-setup", mode: mode === "wanted" ? "escape" : "wanted" });
+        for (const client of [a, b]) client.say({ t: "chase-ready", ready: true });
+        await until(() => a.view.drivers.every(driver => driver.ready), "ready states");
+        assert.equal(a.view.mode, mode);
+        a.say({ t: "chase-start" });
+        await until(() => a.view.phase === "countdown" && b.view.phase === "countdown", "shared countdown", 7000);
+        assert.equal(a.view.id, b.view.id);
+        assert.equal(a.view.go, b.view.go);
+        if (mode === "teams") assert.equal(a.view.drivers.filter(driver => driver.role === "police").length, 1);
+        const sendPlace = client => {
+          if (!client.view || client.view.phase === "finished" || client.socket.readyState !== WebSocket.OPEN) return;
+          const driver = client.view.drivers.find(driver => driver.slot === client.slot);
+          const both = client.view.drivers.map(driver => driver.grid);
+          const squeeze = mode === "wanted" && client.view.phase === "running";
+          const at = squeeze ? (both[0] + both[1]) / 2 : driver.grid;
+          const packet = sample(client.slot, at, Date.now(), 0, squeeze ? client.slot === a.slot ? -0.45 : 0.45 : 0);
+          if (client.socket.readyState === WebSocket.OPEN) client.socket.send(encodeState(packet));
+        };
+        for (const client of [a, b]) {
+          sendPlace(client);
+          client.say({ t: "chase-grid", id: client.view.id });
+          timers.push(setInterval(() => sendPlace(client), 125));
+        }
+        await until(() => a.view.phase === "running" && b.view.phase === "running", "go in both clients", 14500);
+        await until(() => a.traffic.length > 4 && b.traffic.length > 4 && a.players.length && b.players.length, "traffic and other player");
+        let peer = b;
+        if (mode === "wanted") {
+          await until(() => a.impacts.length && b.impacts.length, "authoritative collision in both clients");
+          b.socket.close(1000);
+          await until(() => b.close, "driver disconnect");
+          const again = await join(code, 1);
+          peer = again;
+          assert.equal(again.slot, b.slot);
+          await until(() => again.view?.id === a.view.id, "reconnected match");
+          again.say({ t: "chase-forfeit", id: again.view.id });
+          await until(() => a.view?.winner === a.slot && again.view?.winner === a.slot, "shared survival winner");
+        } else {
+          for (const client of mode === "teams" ? [a, b].filter(client => a.view.drivers.find(person => person.slot === client.slot).role === "runner") : [a, b])
+            client.say({ t: "chase-forfeit", id: a.view.id });
+          await until(() => a.view?.winner === "police" && b.view?.winner === "police", "shared team outcome");
+        }
+        a.say({ t: "race-start", kind: "time", route: "descent", road: "dry" });
+        await until(() => a.view === null && peer.view === null && a.race?.phase === "joining" && peer.race?.phase === "joining", "a race in the same Online Room");
+        assert.equal(a.socket.readyState, WebSocket.OPEN);
+        assert.equal(peer.slot, b.slot);
+        a.socket.close(1000);
+        peer.socket.close(1000);
+      }),
+    ].map(run => run()));
+  } finally {
+    for (const timer of timers) clearInterval(timer);
+    for (const socket of sockets) socket.close(1000);
+  }
+});

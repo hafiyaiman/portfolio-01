@@ -18,6 +18,10 @@ import { newPose, RemoteTrack, type Pose } from "./remoteTrack.ts";
 import { isKey } from "./scoreMessages.ts";
 import { ServerClock } from "./serverClock.ts";
 import { useRoomStore, type RoomStatus } from "./useRoomStore.ts";
+import { FIRST_UNIT, type ChaseRequest } from "../chase/chaseMessages.ts";
+import { decodeUnits } from "../chase/chasePackets.ts";
+import { unitPlayer } from "../chase/chaseCars.ts";
+import { receiveCorrection, receiveImpact, useChaseStore } from "../chase/useChaseStore.ts";
 
 export type Remote = { player: Player; track: RemoteTrack; pose: Pose; drawn: boolean };
 
@@ -160,6 +164,31 @@ export function sendRace(message: RaceRequest) {
   sendProfile();
   say(message);
 }
+export function sendChase(message: ChaseRequest) {
+  if (get().status !== "joined" || !get().chases) return;
+  say(message);
+}
+
+function readUnits(data: ArrayBuffer) {
+  const states = decodeUnits(data);
+  if (!states || useChaseStore.getState().view?.phase !== "running") return false;
+  const slots = new Set(states.map(state => state.slot));
+  for (const slot of remotes.keys()) if (slot >= FIRST_UNIT && !slots.has(slot)) remotes.delete(slot);
+  for (const state of states) {
+    if (!remotes.has(state.slot)) addPlayer(unitPlayer(state.slot));
+    remotes.get(state.slot)?.track.push(state);
+  }
+  const units = useChaseStore.getState().units;
+  if (units.length !== slots.size || units.some(({ slot }) => !slots.has(slot)))
+    useChaseStore.setState({ units: states.map(({ slot }) => remotes.get(slot)!.player) });
+  return true;
+}
+
+function clearUnits() {
+  for (const slot of remotes.keys()) if (slot >= FIRST_UNIT) remotes.delete(slot);
+  if (useChaseStore.getState().units.length) useChaseStore.setState({ units: [] });
+}
+
 const ownPlate = () => {
   const { plate } = useGarageStore.getState().build;
   return plate ? { plate } : {};
@@ -246,10 +275,17 @@ function receive(message: ServerMessage) {
     wasJoined = true;
     remotes.clear();
     message.players.forEach(addPlayer);
-    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room.", emotes: message.emotes === true, classes: message.classes === true });
+    set({ status: "joined", slot: message.slot, players: message.players, news: "You joined the room.", emotes: message.emotes === true, chases: message.chases === true, classes: message.classes === true });
     receiveRace(message.race, true);
     sendProfile();
     showIfNew();
+  } else if (message.t === "chase") {
+    useChaseStore.setState({ view: message.chase });
+    if (message.chase?.phase !== "running") clearUnits();
+  } else if (message.t === "chase-impact") {
+    receiveImpact(message);
+  } else if (message.t === "chase-correct") {
+    receiveCorrection(message);
   } else if (message.t === "race") {
     receiveRace(message.race);
   } else if (message.t === "packs") {
@@ -292,6 +328,7 @@ function dropSocket(code?: number) {
   burst.forEach(clearTimeout);
   burst = [];
   remotes.clear();
+  clearUnits();
   shown = false;
   if (!old) return;
   old.onopen = old.onmessage = old.onclose = old.onerror = null;
@@ -312,15 +349,16 @@ function end(status: RoomStatus) {
   stopWatching = null;
   failures = 0;
   wasJoined = false;
-  set({ status, slot: null, pingMs: null, players: [], emotes: false, classes: false, nextEmote: 0, carEmotes: {} });
+  set({ status, slot: null, pingMs: null, players: [], emotes: false, chases: false, classes: false, nextEmote: 0, carEmotes: {} });
   receiveRace(null);
+  useChaseStore.setState({ view: null, dismissed: null });
 }
 
 function lost() {
   dropSocket();
   failures++;
   if (!wasJoined && failures >= FIRST_TRIES) return end("unavailable");
-  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, classes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
+  set({ status: wasJoined ? "reconnecting" : "connecting", pingMs: null, players: [], emotes: false, chases: false, classes: false, nextEmote: 0, carEmotes: {}, ...(wasJoined && failures === 1 && { news: "Connection lost. Reconnecting." }) });
   clearTimeout(retryTimer);
   retryTimer = setTimeout(connect, RETRY_MS[Math.min(failures, RETRY_MS.length) - 1] * (0.8 + Math.random() * 0.4));
 }
@@ -353,6 +391,7 @@ function connect() {
       packets.heard?.(state);
       return;
     }
+    if (useChaseStore.getState().view?.phase === "running" && readUnits(data)) return;
     const word = decodeTandem(data);
     if (word) packets.tandem?.(word);
   };

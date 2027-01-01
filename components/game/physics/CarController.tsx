@@ -27,6 +27,7 @@ import { shiftsByHand } from "./gears";
 import { GroundHold } from "./groundHold";
 import { RoadGrip } from "./roadGrip";
 import { ParkingBrake } from "./parkingBrake";
+import { placeCar } from "./placeCar";
 import { RouteTracker } from "./routeTracker";
 import { StartHold, startHold } from "./startHold";
 import { showCrash } from "./crashJokes";
@@ -36,7 +37,10 @@ import { TelemetryBuffer } from "./telemetryBuffer";
 import { drivingInput, steering } from "./useDrivingInput";
 import { driftScore, PHYSICS_DT } from "./driftMath";
 import { carOf } from "../garage/cars";
-import { isPolice } from "../garage/catalog";
+import { isPolice, type Build } from "../garage/catalog";
+import { push } from "../packs/bump";
+import { useRoomStore } from "../multiplayer/useRoomStore";
+import { takeChaseCorrection, takeChaseImpact, useChaseStore } from "../chase/useChaseStore";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
 import { elapsed } from "../race/raceControl";
@@ -61,6 +65,7 @@ import { stepTandem } from "../tandem/tandemPhysics";
 type Props = {
   /** `distance` is where the car appears on the route from Sempah. Leave it out for other maps. */
   route: DrivingRoute & { distance?: number; direction?: 1 | -1 };
+  buildOverride?: Build;
 };
 
 // The route position is refreshed ten times per second.
@@ -70,7 +75,7 @@ const LAMP_TIME = 0.3;
 // Metres that a car may fall into the gaung before it is brought back.
 const DEEPEST = 200;
 
-export function CarController({ route }: Props) {
+export function CarController({ route, buildOverride }: Props) {
   const {
     spawn: SPAWN,
     spawnYaw: SPAWN_YAW,
@@ -81,7 +86,7 @@ export function CarController({ route }: Props) {
   const wheels = useRef<(Group | null)[]>([]);
   // Another car comes with a new one of this component.
   const [{ car, first }] = useState(() => {
-    const { build } = useGarageStore.getState(), car = carOf(build);
+    const build = buildOverride ?? useGarageStore.getState().build, car = carOf(build);
     return { car, first: drivesLevelled(useRaceStore.getState()) ? levelledCar(build.car) : car.create(build) };
   });
   const { spec } = first;
@@ -251,6 +256,8 @@ export function CarController({ route }: Props) {
       resetCarInPlace();
       return;
     }
+    const correction = takeChaseCorrection();
+    if (correction) placeCar(correction.at, 0, correction.way, true);
     const position = rb.translation(), effect = ownEffect(packNow());
     const spinning = tracker !== null && spinOut.on(rb, effect.spin);
     carBody.spins = spinning;
@@ -310,7 +317,16 @@ export function CarController({ route }: Props) {
     }
     const dt = PHYSICS_DT;
     const state = sim.current;
-    const waiting = startHold.on;
+    const { view: chase, dismissed } = useChaseStore.getState();
+    const participant = chase?.drivers.find(person => person.slot === useRoomStore.getState().slot);
+    const waiting = startHold.on || (chase?.phase === "countdown" && participant?.outcome === "driving");
+    const sidelined = !!participant && participant.outcome !== "left" && (chase?.phase === "running" && participant.outcome !== "driving" || chase?.phase === "finished" && dismissed !== chase.id);
+    const hit = takeChaseImpact();
+    if (hit && !sidelined && !waiting) {
+      push(rb, hit);
+      const { x, y, z } = rb.angvel();
+      rb.setAngvel({ x, y: y + hit.yaw, z }, true);
+    }
 
     // Throttle input: analog triggers (gamepad) are directly mapped with progressive curves.
     // Digital keys (W / Up Arrow) and UI touch/click buttons ramp progressively so quick clicks ("clicking a lil bit")
@@ -344,14 +360,14 @@ export function CarController({ route }: Props) {
     }
 
     if (waiting) rawBrake = 0;
-    if (spinning) rawThrottle = rawBrake = 0;
+    if (spinning || sidelined) rawThrottle = rawBrake = 0;
     const manual = shiftsByHand();
     const drive = transmission.step(v, { throttle: rawThrottle, brake: rawBrake }, manual, drivingInput.shift, waiting, dt);
     drivingInput.shift = 0;
 
-    const steer = spinning ? 0 : steering();
+    const steer = spinning || sidelined ? 0 : steering();
 
-    const isHandbrake = !spinning &&
+    const isHandbrake = sidelined || !spinning &&
       (drivingInput.handbrake || drivingInput.controllerHandbrake);
 
     controls.current.throttle = drive.throttle;
@@ -459,7 +475,8 @@ export function CarController({ route }: Props) {
     state.rpm = v.rpm;
     state.braking = controls.current.braking;
     state.handbrake = controls.current.handbrake;
-    honk(drivingInput.horn || drivingInput.controllerHorn, performance.now(), isPolice(useGarageStore.getState().build));
+    honk(drivingInput.horn || drivingInput.controllerHorn, performance.now(), isPolice(buildOverride ?? useGarageStore.getState().build));
+    if (buildOverride && useChaseStore.getState().view?.phase === "running") state.siren = 2;
     turnBeam(drivingInput.highBeam || drivingInput.controllerHighBeam, performance.now(), isHunting());
     state.reversing = transmission.gear === -1;
     state.routeDistance = tracker ? tracker.distance : null;
@@ -520,7 +537,7 @@ export function CarController({ route }: Props) {
           friction={0.25}
         />
         <group ref={visual}>
-          <CarModel wheels={wheels} />
+          <CarModel wheels={wheels} build={buildOverride} />
         </group>
         <CarOrbitCamera car={visual} />
         <OnboardCamera car={visual} />

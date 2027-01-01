@@ -2,6 +2,9 @@
 
 import { Camera, Car, ChevronRight, Flag, Gamepad2, Home, Play, RotateCcw, Settings, Users, Wrench } from "lucide-react";
 import { useAwasStore } from "../awas/awasControl";
+import { CHASE_NAMES } from "../chase/chaseMessages";
+import { useChaseStore } from "../chase/useChaseStore";
+import { useRoomStore } from "../multiplayer/useRoomStore";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { joinFromMenu } from "../race/answerInMenu";
@@ -46,6 +49,20 @@ export function PauseMenu() {
   const buttons = pauseButtons({ view, solo: !!race && isSolo(race), hunted, tandem: partner?.kind, saman: useAwasStore(({ saman }) => saman !== null) }), leads = buttons.slice(0, buttons[0] === "join" ? 2 : 1), rest = buttons.slice(leads.length);
   const groups = pauseGroups(rest, inRace ? "Race options" : hunted ? "Hunt options" : "Tandem options");
   const used = useMenu(({ used }) => used), first = buttons.find(button => button === used) ?? buttons[0];
+  const slot = useRoomStore(state => state.slot);
+  const pursuit = useChaseStore(({ view, dismissed }) => view && view.id !== dismissed && view.drivers.some(driver => driver.slot === slot && driver.outcome !== "left") ? view : null);
+  if (pursuit && pursuit.phase !== "lobby") return <MenuScreen title={CHASE_NAMES[pursuit.mode]} about={pursuit.phase === "finished" ? "Match finished" : "The pursuit continues while this menu is open."} onBack={resume} back="Resume">
+    <div className={styles.grid}>
+      <button type="button" data-item data-first className={`${menu.button} ${menu.primary}`} onClick={resume}>Resume</button>
+      <button type="button" data-item className={menu.button} onClick={() => openScreen("chase")}>{pursuit.phase === "finished" ? "Match results" : "Pursuit room"}</button>
+      {pursuit.phase === "running" && <button type="button" data-item className={menu.button} onClick={recover}>Recover car</button>}
+      <button type="button" data-item className={menu.button} onClick={() => {
+        if (pursuit.phase === "finished") useChaseStore.setState({ dismissed: pursuit.id });
+        goHome();
+        openScreen("friends");
+      }}>Back to Online Room</button>
+    </div>
+  </MenuScreen>;
   const press = (button: PauseButton) => () => {
     led(button);
     RUN[button]();

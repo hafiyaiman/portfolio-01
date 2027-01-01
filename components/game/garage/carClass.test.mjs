@@ -57,12 +57,14 @@ function importsOf(name, seen = new Set()) {
   return [...seen];
 }
 
-test('the room server gets no physics', () => {
+test('the room server uses road geometry without loading the client simulation', () => {
   // Without the folders above the repository, whose names say nothing about it.
   const root = new URL('../../../', import.meta.url).href, named = name => importsOf(name).map(file => file.replace(root, ''));
   const server = named('../../../realtime/worker.ts');
   for (const file of ['garage/carClass.ts', 'garage/catalog.ts', 'awas/awasRule.ts']) assert.ok(server.includes(`components/game/${file}`), file);
-  for (const imports of [server, named('carClass.ts'), named('../awas/awasRule.ts')]) {
+  assert.ok(server.includes('components/game/environment/route.ts'));
+  assert.ok(!server.some(file => /physics|rapier|garage\/cars\.ts|models\//.test(file)), `${server}`);
+  for (const imports of [named('carClass.ts'), named('../awas/awasRule.ts')]) {
     assert.ok(imports.includes('components/game/garage/catalog.ts'));
     assert.ok(!imports.some(file => /physics|three|cars\.ts/.test(file)), `${imports}`);
   }

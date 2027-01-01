@@ -1,5 +1,5 @@
 import { useGarageStore } from "../garage/useGarageStore.ts";
-import { createRoom, joinRoom } from "../multiplayer/connection.ts";
+import { createRoom, joinRoom, sendChase } from "../multiplayer/connection.ts";
 import { isRoomCode } from "../multiplayer/protocol.ts";
 import { useRoomStore } from "../multiplayer/useRoomStore.ts";
 import { carPlace } from "../physics/carBody.ts";
@@ -15,6 +15,7 @@ import type { StartPoint } from "../environment/route";
 import { closeScreens, openScreen } from "./menuStore.ts";
 import { useStage, type RaceWish } from "./stageStore.ts";
 import { START_NAMES } from "./startNames.ts";
+import { useChaseStore } from "../chase/useChaseStore.ts";
 
 export { useStage };
 
@@ -33,6 +34,8 @@ export const playSolo = () => drive(false);
 
 /** Takes the road down and keeps the run and the room. */
 export function goHome() {
+  const pursuit = useChaseStore.getState().view;
+  if (pursuit?.phase === "countdown" || pursuit?.phase === "running") sendChase({ t: "chase-forfeit", id: pursuit.id });
   clearDrivingInput();
   leaveHunt();
   leaveTandem();

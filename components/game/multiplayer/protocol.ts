@@ -3,6 +3,7 @@ import { parseRace, parseRaceRequest, type RaceRequest, type RaceView } from "./
 import { cleanPlate } from "../garage/catalog.ts";
 import { isKey, parseScoreNews, type ScoreNews } from "./scoreMessages.ts";
 import { isEmoteId, type EmoteId } from "./emotes.ts";
+import { LAST_UNIT, readChaseMessage, readChaseRequest, type ChaseMessage, type ChaseRequest } from "../chase/chaseMessages.ts";
 
 export const PROTOCOL = 3, MAX_PLAYERS = 8, STATE_BYTES = 48;
 export const CLOSE = { full: 4001, version: 4002, invalid: 4003, replaced: 4004, busy: 4005, daily: 4006, tooFast: 4008 } as const;
@@ -88,10 +89,10 @@ export function encodeState(state: CarState, into = new ArrayBuffer(STATE_BYTES)
 export type CarPlace = Pick<CarState, "status" | "teleport" | "position" | "routeDistance">;
 
 /** Null for a state that no page would show. */
-export function readPlace(data: ArrayBuffer): CarPlace | null {
+export function readPlace(data: ArrayBuffer, slots = MAX_PLAYERS): CarPlace | null {
   if (data.byteLength !== STATE_BYTES) return null;
   const view = new DataView(data);
-  if (view.getUint8(0) !== PROTOCOL || view.getUint8(1) >= MAX_PLAYERS) return null;
+  if (view.getUint8(0) !== PROTOCOL || view.getUint8(1) >= slots) return null;
   const position = triple(i => view.getFloat32(8 + i * 4, true));
   // Written so that NaN fails too.
   if (!position.every(value => Math.abs(value) < FARTHEST)) return null;
@@ -101,8 +102,8 @@ export function readPlace(data: ArrayBuffer): CarPlace | null {
   return { status: STATUSES[(view.getUint8(2) >> 3) & 3], teleport: view.getUint8(3), position, routeDistance };
 }
 
-export function decodeState(data: ArrayBuffer): CarState | null {
-  const place = readPlace(data);
+export function decodeState(data: ArrayBuffer, units = false): CarState | null {
+  const place = readPlace(data, units ? LAST_UNIT : MAX_PLAYERS);
   if (!place) return null;
   const view = new DataView(data), flags = view.getUint8(2), turn = turnOf(view), length = Math.hypot(...turn);
   return {
@@ -136,12 +137,13 @@ export const playerNumber = (slot: number) => slot + 1;
 export const numberedName = ({ slot, name }: Player) => `${playerNumber(slot)}. ${name}`;
 export type ClientMessage =
   | { t: "hello"; v: number; token: string; name: string; build: string; plate?: string; /** The race this page is still in. */ race?: number; /** The player's secret for the leaderboards. */ key?: string; /** This page knows wet roads. */ wet?: true; /** This page knows pack races. */ packs?: true; /** This page knows classes. */ classes?: true }
-  | RaceRequest
+  | RaceRequest | ChaseRequest
   | { t: "profile"; name: string; build: string; plate?: string }
   | { t: "emote"; id: EmoteId }
   | { t: "ping"; at: number };
 export type ServerMessage =
-  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null; emotes?: true; classes?: true }
+  | ChaseMessage
+  | { t: "welcome"; slot: number; players: Player[]; race: RaceView | null; emotes?: true; classes?: true; chases?: true }
   | { t: "emote"; slot: number; id: EmoteId }
   | { t: "race"; race: RaceView | null }
   /** After each change, and after the welcome. */
@@ -193,6 +195,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
   if (value.t === "ping") return isNumber(value.at) ? { t: "ping", at: value.at } : null;
   if (value.t === "emote") return isEmoteId(value.id) ? { t: "emote", id: value.id } : null;
   if (typeof value.t === "string" && value.t.startsWith("race-")) return parseRaceRequest(value);
+  if (typeof value.t === "string" && value.t.startsWith("chase-")) return readChaseRequest(value);
   if (value.t !== "hello" && value.t !== "profile") return null;
   // Other versions may send other fields, and still have to be told to update.
   if (value.t === "hello" && isNumber(value.v) && value.v !== PROTOCOL) return { t: "hello", v: value.v, token: "", name: "", build: "" };
@@ -206,6 +209,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
 export function parseServerMessage(text: string): ServerMessage | null {
   const value = readObject(text, 4096);
   if (!value) return null;
+  if (value.t === "chase" || value.t === "chase-impact" || value.t === "chase-correct") return readChaseMessage(value);
   if (value.t === "pong") return isNumber(value.at) && isNumber(value.server) ? { t: "pong", at: value.at, server: value.server } : null;
   if (value.t === "leave") return isSlot(value.slot) ? { t: "leave", slot: value.slot } : null;
   if (value.t === "emote") return isSlot(value.slot) && isEmoteId(value.id) ? { t: "emote", slot: value.slot, id: value.id } : null;
@@ -228,7 +232,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
   if (value.t !== "welcome" || !isSlot(value.slot) || !Array.isArray(value.players)) return null;
   const players = value.players.map(readPlayer);
   return players.every(player => player !== null)
-    ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race), ...(value.emotes === true && { emotes: true }), ...(value.classes === true && { classes: true }) }
+    ? { t: "welcome", slot: value.slot, players, race: parseRace(value.race), ...(value.emotes === true && { emotes: true }), ...(value.classes === true && { classes: true }), ...(value.chases === true && { chases: true }) }
     : null;
 }
 

@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { useGameStore } from "../stores/useGameStore";
 import { carOf } from "../garage/cars";
+import { policeBuild } from "../chase/chaseCars";
+import { useChaseStore } from "../chase/useChaseStore";
 import { useGarageStore } from "../garage/useGarageStore";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { hunt } from "../hunt/huntControl";
@@ -43,7 +45,9 @@ export function GameAudio() {
 
     const update = () => {
       const settings = useAudioStore.getState();
-      const { id, quiet, drifts, engine } = carOf(useGarageStore.getState().build);
+      const { view: chase, dismissed } = useChaseStore.getState(), slot = useRoomStore.getState().slot;
+      const police = chase?.phase !== "lobby" && chase?.id !== dismissed && chase?.drivers.some(driver => driver.slot === slot && driver.role === "police" && driver.outcome !== "left");
+      const { id, quiet, drifts, engine } = carOf(police ? policeBuild : useGarageStore.getState().build);
       sound?.update({ ...useGameStore.getState(), paused: useGameStore.getState().paused || document.hidden }, settings.volume, settings.muted, quiet, !drifts, engine.cylinders);
       // The own car drops away when the Yellow Car is near or about to come.
       sound?.setEngine(settings.engine * (1 - Math.max(0.7 * hunt.dread, hunt.hush || hunt.silent ? 0.88 : 0)));

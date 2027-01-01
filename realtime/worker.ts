@@ -5,9 +5,13 @@ import type { CarId, SetupId } from "../components/game/garage/catalog.ts";
 import { EMOTE_DISPLAY_MS } from "../components/game/multiplayer/emotes.ts";
 import type { Mode, Road, RaceRequest, ScoredKind } from "../components/game/multiplayer/raceMessages.ts";
 import { boardOf, type RouteId } from "../components/game/multiplayer/raceRoutes.ts";
-import { CLOSE, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
+import { CLOSE, decodeState, isRoomCode, parseClientMessage, PROTOCOL, STATE_BYTES, type Player, readPlace, type ServerMessage } from "../components/game/multiplayer/protocol.ts";
 import { parseScoreRequest, type ListReply, type OwnerRequest, type ScoreLists, type ScoreNews, type ScoreRequest } from "../components/game/multiplayer/scoreMessages.ts";
 import type { Evening } from "./evening.ts";
+import { Chase, type ChaseSave } from "./chase.ts";
+import type { ChaseMode } from "../components/game/chase/chaseMessages.ts";
+import { policeCode } from "../components/game/chase/chaseCars.ts";
+import { encodeUnits } from "../components/game/chase/chasePackets.ts";
 import { RoomRace, viewFor, type Race } from "./raceRules.ts";
 import { closeReply, Headcount, isDailyLimit, originAllowed, RateLimit as MessageLimit, takeSeat, type Seat } from "./roomRules.ts";
 import { ResultTable, ScoreBook, type RaceResult, type Sql } from "./scoreBook.ts";
@@ -212,13 +216,97 @@ export class Scores extends DurableObject<Env> {
   owner(request: OwnerRequest) { return this.book.owner(request); }
 }
 
-/** One room. It keeps nothing but the sockets, the race and the results of its races, so it can sleep whenever nobody sends. */
+/** One room. Idle and racing rooms can hibernate between requests. A pursuit uses a timer only while its countdown or simulation is active. */
 export class Room extends DurableObject<Env> {
   private limits = new WeakMap<WebSocket, { all: MessageLimit; profiles: MessageLimit; nextEmote: number }>();
   /** Waiting for the lobby. */
   private arriving = new Set<WebSocket>();
   private race = new RoomRace(this.ctx.storage.kv.get<Race>("race"), this.ctx.storage.kv.get<Evening>("evening"));
+  private chase = this.loadChase();
+  private chaseTimer: ReturnType<typeof setInterval> | null = null;
+  private chaseViewAt = 0;
+  private chaseTrafficAt = 0;
+  private chaseSaveAt = 0;
+  private chaseProfiles = new Map<number, string>();
   private eveningKept = this.race.evening;
+
+  private loadChase() {
+    const saved = this.ctx.storage.kv.get<ChaseSave>("chase");
+    return saved ? new Chase(saved.mode, saved) : null;
+  }
+
+  private presented(seat: Seat): Player {
+    const role = this.chase?.state.entries.find(person => person.token === seat.token)?.role;
+    const usePolice = this.chase?.active && role === "police";
+    return playerOf(usePolice ? { ...seat, build: policeCode, plate: "POLIS" } : seat);
+  }
+
+  private tellChase(now: number, force = false) {
+    const chase = this.chase;
+    if (!chase) return;
+    const seats = this.seated();
+    if (!seats.length && !chase.active) {
+      this.closeChase();
+      return;
+    }
+    if (force || now >= this.chaseViewAt) {
+      this.chaseViewAt = now + 250;
+      const word = JSON.stringify({ t: "chase", chase: chase.view(now) } satisfies ServerMessage);
+      for (const { socket } of seats) try { socket.send(word); } catch { /* Already gone. */ }
+    }
+    if (force || now >= this.chaseSaveAt) {
+      this.chaseSaveAt = now + 2000;
+      this.ctx.storage.kv.put("chase", chase.state);
+    }
+    const batch = chase.state.phase === "running" && now >= this.chaseTrafficAt ? encodeUnits(chase.traffic(now)) : null;
+    if (batch) this.chaseTrafficAt = now + 95;
+    for (const { socket, seat } of seats) {
+      const player = this.presented(seat);
+      if (this.chaseProfiles.get(seat.slot) !== player.build) {
+        this.chaseProfiles.set(seat.slot, player.build);
+        this.tellOthers(socket, { t: "profile", player });
+      }
+      if (batch) send(socket, batch);
+      const hit = chase.takeImpact(seat.slot);
+      if (hit && chase.state.phase === "running") send(socket, hit);
+    }
+    if (force) this.wakeForNext();
+  }
+
+  private setupChase(seat: Seat, mode: ChaseMode, now: number) {
+    if (this.chase?.active || this.race.next() !== null) return;
+    if (this.chase?.state.host && this.chase.state.host !== seat.token && this.everyone().some(other => other.token === this.chase?.state.host)) return;
+    if (this.chase?.state.phase === "lobby" && this.chase.state.mode === mode) return;
+    this.chase = new Chase(mode);
+    this.chase.arrive(seat, now);
+    for (const other of this.everyone()) if (other.token !== seat.token) this.chase.arrive(other, now);
+    this.tellChase(now, true);
+  }
+
+  private closeChase() {
+    if (!this.chase) return;
+    this.chase = null;
+    this.chaseProfiles.clear();
+    this.ctx.storage.kv.delete("chase");
+    this.watchChase();
+    for (const { socket } of this.seated()) send(socket, { t: "chase", chase: null });
+  }
+
+  private stepChase() {
+    if (!this.chase) return;
+    const now = Date.now(), phase = this.chase.state.phase;
+    this.chase.step(now);
+    this.tellChase(now, phase !== this.chase.state.phase);
+    this.watchChase();
+  }
+
+  private watchChase() {
+    if (this.chase?.active) this.chaseTimer ??= setInterval(() => this.stepChase(), 50);
+    else if (this.chaseTimer !== null) {
+      clearInterval(this.chaseTimer);
+      this.chaseTimer = null;
+    }
+  }
   private raceTold = -Infinity;
   /** When the room wakes for the race. Unknown after it slept, and then set again. */
   private wakes: number | null = null;
@@ -254,6 +342,7 @@ export class Room extends DurableObject<Env> {
   }
 
   async fetch(): Promise<Response> {
+    this.watchChase();
     const open = this.ctx.getWebSockets().filter(socket => attached(socket) !== REFUSED && !isSilent(socket));
     if (open.length >= MOST_SOCKETS) return new Response("Too many connections", { status: 503 });
     const { 0: client, 1: server } = new WebSocketPair();
@@ -345,14 +434,16 @@ export class Room extends DurableObject<Env> {
 
   /** An alarm that comes too early only looks and sets the next one. That costs less than moving it each time. */
   private wakeForNext() {
-    const next = this.race.next() ?? this.listUntil();
-    if (next === null || (this.wakes !== null && this.wakes <= next)) return;
+    const next = Math.min(this.race.next() ?? this.listUntil() ?? Infinity,
+      this.chase?.active ? this.chase.state.ends : Infinity);
+    if (!Number.isFinite(next) || (this.wakes !== null && this.wakes <= next)) return;
     this.wakes = next;
     this.ctx.waitUntil(this.ctx.storage.setAlarm(next));
   }
 
   async alarm() {
     this.wakes = null;
+    this.stepChase();
     const until = this.listUntil();
     if (until !== null && Date.now() >= until) {
       this.results().clear();
@@ -380,6 +471,7 @@ export class Room extends DurableObject<Env> {
       : message.t === "race-answer" ? this.race.answer(message.id, seat, message.join, this.everyone(), now, rideIn(message))
       : message.t === "race-leave" ? this.race.leave(message.id, token, now)
       : this.race.finish(message.id, token, message.time, message.points, now, message.mode);
+    if (changed && message.t === "race-start") this.closeChase();
     if (changed) this.raceChanged();
     if (changed && message.t === "race-finish") this.ctx.waitUntil(this.score(socket, seat, message.id));
   }
@@ -402,6 +494,18 @@ export class Room extends DurableObject<Env> {
     if (typeof data !== "string") {
       if (data.byteLength !== STATE_BYTES || !seat) return this.refuse(socket, CLOSE.invalid, "invalid");
       new Uint8Array(data)[1] = seat.slot;
+      if (this.chase?.active && this.chase.includes(seat.token)) {
+        const state = decodeState(data), now = Date.now();
+        if (state && this.chase.see(seat.token, state, now)) {
+          new DataView(data).setUint32(4, now % 2 ** 32, true);
+          this.tellOthers(socket, data);
+        } else if (state?.status === "driving") {
+          const correction = this.chase.correct(seat.token, now);
+          if (correction) send(socket, correction);
+        }
+        this.watchChase();
+        return;
+      }
       if (this.race.hasPacks) this.watchPacks(seat, data);
       this.tellOthers(socket, data);
       return;
@@ -424,17 +528,32 @@ export class Room extends DurableObject<Env> {
         this.tellOthers(socket, { ...message, slot: seat.slot });
         return;
       }
+      if (message.t === "chase-setup") {
+        if (limit.profiles.take(Date.now())) this.setupChase(seat, message.mode, Date.now());
+        return;
+      }
+      if (message.t === "chase-ready" || message.t === "chase-start" || message.t === "chase-forfeit" || message.t === "chase-grid") {
+        if (limit.profiles.take(Date.now()) && this.chase?.ask(message, seat, this.everyone(), Date.now())) {
+          this.tellChase(Date.now(), true);
+          this.watchChase();
+        }
+        return;
+      }
       const costly = message.t === "profile" || message.t === "race-start" || message.t === "race-answer";
       if (costly && !limit.profiles.take(Date.now())) return this.refuse(socket, CLOSE.tooFast, "too fast");
-      if (message.t !== "profile") return this.hearRace(socket, seat, message);
+      if (message.t !== "profile") {
+        if (!this.chase?.active) this.hearRace(socket, seat, message);
+        return;
+      }
       const changed: Seat = { ...seat, name: message.name || seat.name, build: message.build, plate: message.plate };
       socket.serializeAttachment(changed);
-      this.tellOthers(socket, { t: "profile", player: playerOf(changed) });
+      this.chase?.profile(changed);
+      this.tellOthers(socket, { t: "profile", player: this.presented(changed) });
     }
   }
 
   private async join(socket: WebSocket, { token, name, build, plate, race, key, wet, packs, classes }: { token: string; name: string; build: string; plate?: string; race?: number; key?: string; wet?: true; packs?: true; classes?: true }) {
-    const find = () => takeSeat(this.everyone(), token, this.race.held(Date.now()));
+    const find = () => takeSeat(this.everyone(), token, [...(this.chase?.held() ?? []), ...this.race.held(Date.now())]);
     let place = find();
     if (place && !place.replaces) {
       const admitted = await this.admit(socket);
@@ -450,12 +569,15 @@ export class Room extends DurableObject<Env> {
     const seated = this.seated();
     if (place.replaces) for (const old of seated) if (old.seat.token === token) this.refuse(old.socket, CLOSE.replaced, "replaced", false);
     const seat: Seat = { slot: place.slot, token, name: name || `Driver ${place.slot + 1}`, build, ...(plate && { plate }), ...(key && { key }), ...(wet && { wet }), ...(packs && { packs }), ...(classes && { classes }) };
-    const players = this.seated().map(other => playerOf(other.seat));
+    const players = this.seated().map(other => this.presented(other.seat));
     socket.serializeAttachment(seat);
     const returned = this.race.back(token, race ?? null, Date.now(), seat.slot);
-    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true, classes: true });
+    send(socket, { t: "welcome", slot: seat.slot, players, race: viewFor(this.race.view(), seat), emotes: true, classes: true, chases: true });
     if (seat.packs && this.race.packs) send(socket, { t: "packs", packs: this.race.packs });
-    this.tellOthers(socket, { t: "join", player: playerOf(seat) });
+    this.chase?.arrive(seat, Date.now());
+    this.tellOthers(socket, { t: "join", player: this.presented(seat) });
+    this.tellChase(Date.now(), true);
+    this.watchChase();
     if (returned) this.raceChanged();
     // Nothing else would ever close them, since a sleeping room has no timers.
     for (const other of this.ctx.getWebSockets()) if (isSilent(other)) this.refuse(other, CLOSE.invalid, "no hello");
@@ -479,6 +601,10 @@ export class Room extends DurableObject<Env> {
     this.report();
     if (!announce) return;
     this.tellOthers(socket, { t: "leave", slot: seat.slot });
+    this.chaseProfiles.delete(seat.slot);
+    this.chase?.depart(seat.token, Date.now());
+    this.tellChase(Date.now(), true);
+    this.watchChase();
     if (this.race.lost(seat.token, this.everyone(), Date.now())) this.raceChanged();
   }
 

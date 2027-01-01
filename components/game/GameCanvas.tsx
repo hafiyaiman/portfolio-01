@@ -20,6 +20,7 @@ import { RemoteCars } from "./multiplayer/RemoteCars";
 import { StateSender } from "./multiplayer/StateSender";
 import { LocalCarEmote } from "./ui/CarEmotes";
 import { inRoom, useRoomStore } from "./multiplayer/useRoomStore";
+import { sendChase } from "./multiplayer/connection";
 import { CarController } from "./physics/CarController";
 import { PHYSICS_DT } from "./physics/driftMath";
 import { spawnFrame } from "./physics/spawnFrame";
@@ -37,9 +38,14 @@ import { PerfProbe } from "./graphics/PerfProbe";
 import { Picture } from "./graphics/PictureView";
 import { Forest } from "./world/Forest";
 import { StreamedWorld } from "./world/StreamedWorld";
+import { useChaseStore } from "./chase/useChaseStore";
+import { policeBuild } from "./chase/chaseCars";
+import { EscapeGate } from "./chase/EscapeGate";
 
 /** Milliseconds that the picture waits for the farther road, once the car could go. */
 const LONGEST_WAIT = 4000;
+/** Once the grid has collision, a pursuit can finish warming distant scenery during its countdown. */
+const CHASE_CURTAIN_LIMIT = 9000;
 
 function LoadingWorld({ full }: { full: boolean }) {
   const { name } = carOf(useGarageStore(state => state.build));
@@ -50,11 +56,22 @@ function LoadingWorld({ full }: { full: boolean }) {
 
 export default function GameCanvas() {
   const paused = useGameStore((state) => state.paused);
-  const together = useRoomStore((state) => inRoom(state.status));
+  const status = useRoomStore((state) => state.status);
+  const together = inRoom(status);
   const resetId = useGameStore((state) => state.resetId);
   const start = useGameStore((state) => state.runStart);
   const resumeAt = useGameStore((state) => state.resumeAt);
-  const route = useMemo(() => ({ ...spawnFrame(start, resumeAt), nearestFrame: nearestRoute }), [start, resumeAt]);
+  const slot = useRoomStore(state => state.slot);
+  const round = useChaseStore(({ view, dismissed }) => view && view.phase !== "lobby" && view.id !== dismissed &&
+    view.drivers.some(driver => driver.slot === slot && driver.outcome !== "left") ? view.id : 0);
+  const loadingGrid = useChaseStore(state => state.view?.phase === "countdown" && state.view.staging);
+  const pursuit = useMemo(() => {
+    const match = useChaseStore.getState().view, driver = match?.drivers.find(driver => driver.slot === slot);
+    if (!round || !driver || !match) return null;
+    const distance = match.phase === "countdown" ? driver.grid : driver.at;
+    return { distance, direction: 1 as const, police: driver.role === "police" };
+  }, [round, slot]);
+  const route = useMemo(() => ({ ...spawnFrame(start, pursuit ?? resumeAt), nearestFrame: nearestRoute }), [start, resumeAt, pursuit]);
   const [hidden, setHidden] = useState(false);
   const [groundReady, setGroundReady] = useState(false);
   const [curtain, setCurtain] = useState<"loading" | "drawing" | "open">("loading"), seen = curtain === "open";
@@ -65,6 +82,14 @@ export default function GameCanvas() {
     const timer = setTimeout(lift.view, LONGEST_WAIT);
     return () => clearTimeout(timer);
   }, [groundReady, lift]);
+  useEffect(() => {
+    if (!pursuit || !groundReady || seen) return;
+    const timer = setTimeout(lift.open, CHASE_CURTAIN_LIMIT);
+    return () => clearTimeout(timer);
+  }, [pursuit, groundReady, seen, lift]);
+  useEffect(() => {
+    if (pursuit && loadingGrid && seen && groundReady && status === "joined") sendChase({ t: "chase-grid", id: round });
+  }, [pursuit, loadingGrid, seen, groundReady, status, round]);
   useLayoutEffect(() => {
     useGameStore.setState({ loading: !seen });
     // Whoever left while it loaded finds the car waiting. Measurements run without the focus.
@@ -98,11 +123,12 @@ export default function GameCanvas() {
           <RoadBillboards />
           <AwasCameras />
           <FinishLine />
+          <EscapeGate />
           <PackField />
           <Memorials />
           <Wreckage />
         </StreamedWorld>
-        <CarController key={resetId} route={route} />
+        <CarController key={pursuit ? String(round) + ":" + slot : resetId} route={route} buildOverride={pursuit?.police ? policeBuild : undefined} />
         <RaceDirector />
         <RaceBarriers />
         <HuntDirector />

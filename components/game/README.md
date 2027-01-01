@@ -210,6 +210,12 @@ On one of five routes between Genting Sempah and the resort, as a time attack or
 
 `node realtime/smoke-race.mjs ws://localhost:8787` races four drivers on a running server. **Deploy the room server before the website:** an older server closes the connection of a game that sends race messages.
 
+### Police Chase
+
+Open **Online Room → Police Chase** to set up a pursuit with the friends already in your room. The existing invite code works for every mode. Everyone Is Wanted and Team Escape can also run in a one-driver room. Cops vs Robbers requires at least two drivers.
+
+The existing room socket carries player telemetry, pursuit traffic and collision impulses. The Worker validates telemetry and decides captures, escapes and winners. Its pursuit code shares the site's road geometry, so install the repository's dependencies as well as the dependencies in `realtime/` when building the Worker. Deploy the updated Worker before the site.
+
 ## Pack races
 
 Kelam Kabut: one lap of the resort loop for up to eight friends, who take packs on the road and use them on each other. It opens from Fun Play (`packs/PackScreen.tsx`), which hosts a room for friends or starts a practice lap alone. For fun only: no leaderboard, no best time.
