@@ -9,7 +9,6 @@ test('no cockpit is downloaded before the player asks, and then only that of the
   const { download } = useCockpitFiles.getState();
   download('s15');
   download('s15');
-  download('beetle');
   assert.deepEqual(useCockpitFiles.getState().wanted, ['s15']);
 });
 

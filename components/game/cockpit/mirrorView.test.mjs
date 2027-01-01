@@ -4,7 +4,7 @@ import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { GLARE } from '../models/headlights.ts';
 import { CARS } from '../garage/cars.ts';
 import { FriendLights, highBeams } from '../multiplayer/friendLights.ts';
-import { aimMirror, dazzleOf, paneOf } from './mirrorView.ts';
+import { aimMirror, dueMirrors, dazzleOf, facingOf, paneOf } from './mirrorView.ts';
 
 const EYE = new Vector3(-0.34, 1.05, -0.25), BACK = new Vector3(0, -0.03, -1).normalize();
 /** A pane 24 by 6 cm, turned so that the eye sees `way` in its middle. */
@@ -74,4 +74,20 @@ test('a car behind shows its glare to the mirrors, and is known to them while it
   assert.ok(GLARE.high > GLARE.low);
   lights.dispose();
   other.dispose();
+});
+
+test('every mirror in sight is drawn in every picture, or they take turns where that is too much', () => {
+  const panes = ['a', 'b', 'c'].map(name => ({ name, drawn: true })), names = (turn, most) => dueMirrors(panes, turn, most).map(({ name }) => name).join('');
+  assert.deepEqual([0, 1, 2].map(turn => names(turn, 3).length), [3, 3, 3]);
+  assert.deepEqual([0, 1, 2, 3].map(turn => names(turn, 1)), ['a', 'b', 'c', 'a']);
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(turn => names(turn, 0.5)), ['a', '', 'b', '', 'c', '', 'a']);
+  assert.deepEqual(dueMirrors([], 4, 1), []);
+  panes[2].drawn = false;
+  assert.equal(names(0, 1), 'ac', 'one without a picture does not wait');
+});
+
+test('glass with two sides faces the driver all the same', () => {
+  const corners = [[0, 0, 0.5], [0.2, 0, 0.52], [0.2, 0.1, 0.52], [0, 0, 0.5], [0.2, 0.1, 0.52], [0, 0.1, 0.5]].map(at => new Vector3(...at)), eye = new Vector3(-0.4, 0.2, -0.3);
+  const facing = facingOf([...corners, ...corners.map(at => at.clone().add(new Vector3(0, 0, 0.004))).reverse()], eye).normalize(), front = new Vector3(0.1, 0, -1).normalize();
+  assert.ok(facing.dot(front) > 0.999, facing.toArray().join());
 });

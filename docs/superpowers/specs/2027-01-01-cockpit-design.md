@@ -33,12 +33,24 @@ The user wants to drive from the driver's seat. Interiors are big, so nobody sho
 
 ## Working mirrors (added later)
 
-The inside mirror and both door mirrors show the road and the cars behind. The driver's eye is fixed in the car, so `mirrorView.ts` works out one camera per glass once. `cockpitMirrors.ts` draws one mirror in sight at a time, at most 40 pictures a second, or 15 with low effects. It costs about 2 ms of processor time a picture on the PC it was measured on. A car behind with its high beam on dazzles in the mirrors (`highBeams` in `friendLights.ts`).
+The inside mirror and both door mirrors show the road and the cars behind. The driver's eye is fixed in the car, so `mirrorView.ts` works out one camera per glass once. `cockpitMirrors.ts` draws every mirror in sight in every picture of the game. With low effects they take turns, one in every second picture. At first they shared 40 pictures a second, and players saw them lag. Which way a glass faces is worked out from its triangles, because some glass has a back. It costs about 2 ms of processor time a picture on the PC it was measured on. A car behind with its high beam on dazzles in the mirrors (`highBeams` in `friendLights.ts`).
 
 ## Download on request (added later)
 
-Choosing Cockpit no longer fetches anything by itself. Bonnet shows with a button, "Download cockpit, 2.4 MB", and Settings has a Cockpit line that downloads, uses it, or says that the car has none. The answer is kept for each car (`useCockpitFiles.ts`).
+Choosing Cockpit no longer fetches anything by itself. Bonnet shows with a button, "Download cockpit, 2.4 MB", and Settings has a Cockpit line that downloads or uses it. The answer is kept for each car (`useCockpitFiles.ts`).
 
 ## Other cars (added later)
 
-Cars that were made from KN5 files share `cockpit/cabins/buildCabin.mjs`. A short file for each car says what its parts are. The Saga is the first.
+Cars that were made from KN5 files share `cockpit/cabins/buildCabin.mjs`. A short file for each car says what its parts are. The Saga was the first; every car has one now. The Civic's original, for GTA V, has its wheel on the left and is mirrored. The Satria's interior comes from another Satria Neo than its body.
+
+Dials and the screen are moved to the driver until nothing of the dashboard covers them.
+
+With the car's lamps off at night the cabin stays dark and the dials go out (`glow` in `dials.ts`).
+
+## Rain on the windscreen (added later)
+
+- No rain falls inside: from the seat, falling drops are drawn from about two metres on (`Rain.tsx`).
+- The wipers go by themselves, like a rain sensor: with pauses in light rain, all the time in more, and faster in heavy rain. They finish their stroke and park when it ends, and rest under a roof (`wipers.ts`).
+- Behind a blade the glass is clean, and drops come back the longer ago it passed. Outside the two arcs, and on the side windows, they stay.
+- Up to about 50 km/h water runs down the windscreen. Faster, the air pushes it up.
+- `windscreen.ts` finds the windscreen in each cockpit by itself, bends the blades to it, and takes out the original's own wipers, which cannot move.

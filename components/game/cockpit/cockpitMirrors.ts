@@ -3,7 +3,7 @@ import { keepsLight, overlays } from "../graphics/picture.ts";
 import { streetLamps } from "../hunt/darkLamps.ts";
 import { highBeams } from "../multiplayer/friendLights.ts";
 import { OCCLUDED_LAYER } from "../world/terrainOcclusion.ts";
-import { aimMirror, dazzleOf, paneOf, PANES, type PaneName } from "./mirrorView.ts";
+import { aimMirror, dazzleOf, dueMirrors, facingOf, paneOf, PANES, type PaneName } from "./mirrorView.ts";
 
 const FAR = 600;
 
@@ -29,29 +29,26 @@ type Pane = { name: PaneName; mesh: Mesh<BufferGeometry, ShaderMaterial>; camera
 const view = new Matrix4(), frustum = new Frustum();
 
 /**
- * Makes the cockpit's mirrors work. Each has a camera behind its glass (mirrorView.ts). One of those in sight is drawn at a time.
+ * Makes the cockpit's mirrors work. Each has a camera behind its glass (mirrorView.ts). At most so many of those in sight are drawn in a picture.
  * Like the mirror of a hunt they are drawn the way the present quality draws: as light, or on the canvas before the real picture covers it.
  */
 export class CockpitMirrors {
   readonly panes: Pane[] = [];
-  private next = 0;
-  private wait = 0;
+  private turn = 0;
 
   /** `source` is the mesh with the glass of all mirrors, `car` what it stands in, and `eye` the driver's in that. */
   constructor(source: Mesh, car: Object3D, eye: Vector3) {
     car.updateWorldMatrix(true, true);
-    const inCar = new Matrix4().copy(car.matrixWorld).invert().multiply(source.matrixWorld), { index, attributes: { position, normal } } = source.geometry;
-    const sorted = new Map<PaneName, number[]>(), at = new Vector3(), normals = new Matrix4().copy(inCar).invert().transpose();
+    const inCar = new Matrix4().copy(car.matrixWorld).invert().multiply(source.matrixWorld), { index, attributes: { position } } = source.geometry;
+    const sorted = new Map<PaneName, number[]>(), at = new Vector3();
     const corner = (i: number) => index ? index.getX(i) : i, count = index?.count ?? position.count;
     for (let i = 0; i < count; i += 3) {
       const name = paneOf([0, 1, 2].reduce((sum, k) => sum + at.fromBufferAttribute(position, corner(i + k)).applyMatrix4(inCar).x / 3, 0));
       sorted.set(name, [...(sorted.get(name) ?? []), corner(i), corner(i + 1), corner(i + 2)]);
     }
     for (const [name, corners] of sorted) {
-      const { way, curve, clear, pixels } = PANES[name], used = [...new Set(corners)], facing = new Vector3();
-      const points = used.map(v => new Vector3().fromBufferAttribute(position, v).applyMatrix4(inCar));
-      for (const v of used) facing.add(at.fromBufferAttribute(normal, v).transformDirection(normals));
-      const { position: from, turn, away, aspect, fov, uvs } = aimMirror(points, facing, eye, new Vector3(...way).normalize(), curve);
+      const { way, curve, clear, pixels } = PANES[name], used = [...new Set(corners)], placed = (v: number) => new Vector3().fromBufferAttribute(position, v).applyMatrix4(inCar);
+      const { position: from, turn, away, aspect, fov, uvs } = aimMirror(used.map(placed), facingOf(corners.map(placed), eye), eye, new Vector3(...way).normalize(), curve);
       const geometry = source.geometry.clone(), all = new Float32Array(position.count * 2);
       used.forEach((v, i) => all.set(uvs.subarray(i * 2, i * 2 + 2), v * 2));
       geometry.setAttribute("uv", new BufferAttribute(all, 2));
@@ -72,8 +69,8 @@ export class CockpitMirrors {
     source.visible = false;
   }
 
-  /** `car` stands where the eye's place is counted from. `every` is the least time between two pictures, in seconds. */
-  draw(gl: WebGLRenderer, scene: Scene, page: { width: number; height: number }, eye: Camera, car: Object3D, dt: number, every: number) {
+  /** `car` stands where the eye's place is counted from. `most` is how many mirrors are drawn in each picture: half a one is one in every second. */
+  draw(gl: WebGLRenderer, scene: Scene, page: { width: number; height: number }, eye: Camera, car: Object3D, dt: number, most: number) {
     car.updateWorldMatrix(true, true);
     eye.updateMatrixWorld();
     frustum.setFromProjectionMatrix(view.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
@@ -88,11 +85,8 @@ export class CockpitMirrors {
       uDazzle.value += (strength - uDazzle.value) * (1 - Math.exp(-(strength > uDazzle.value ? 30 : 6) * Math.min(dt, 0.1)));
       uMost.value = light ? 12 : 1;
     }
-    this.wait -= dt;
-    const empty = seen.find(({ drawn, light: kept }) => !drawn || light !== !!kept);
-    if (!seen.length || (this.wait > 0 && !empty)) return;
-    this.wait = Math.max(0, this.wait + every);
-    this.picture(gl, scene, page, empty ?? seen[this.next++ % seen.length], light);
+    for (const pane of seen) pane.drawn &&= light === !!pane.light;
+    for (const pane of dueMirrors(seen, this.turn++, most)) this.picture(gl, scene, page, pane, light);
   }
 
   private picture(gl: WebGLRenderer, scene: Scene, page: { width: number; height: number }, pane: Pane, light: boolean) {

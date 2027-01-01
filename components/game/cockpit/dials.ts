@@ -22,3 +22,8 @@ export const wheelTurn = (steer: number) => steer * RATIO;
 export const LAMPS = ["handbrake", "highBeam"] as const;
 /** One bit for each lamp that is on. */
 export const lampsOf = (car: Record<typeof LAMPS[number], boolean>) => LAMPS.reduce((bits, lamp, i) => car[lamp] ? bits | 1 << i : bits, 0);
+
+/** How brightly something shines by itself: by day, and at night with the car's lamps on. `unlit` is at night without them, for what they switch on. */
+export type Glow = { day: number; night: number; unlit?: number };
+/** `dark` is how dark it is outside, 0 to 1. */
+export const glow = ({ day, night, unlit = night }: Glow, dark: number, lightsOff: boolean) => day * (1 - dark) + (lightsOff ? unlit : night) * dark;

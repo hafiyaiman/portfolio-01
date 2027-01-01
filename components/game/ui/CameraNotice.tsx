@@ -25,7 +25,7 @@ export function CameraNotice() {
       timer = setTimeout(() => setName(null), ms);
     };
     const camera = useCameraStore.subscribe(({ mode }, before) => {
-      if (mode !== before.mode) show(cameraOf(mode, useGarageStore.getState().build.car).name, SHOWN_MS);
+      if (mode !== before.mode) show(cameraOf(mode).name, SHOWN_MS);
     });
     const loaded = useCockpitStore.subscribe(({ state }, before) => {
       if (state === before.state || useCameraStore.getState().mode !== "cockpit") return;

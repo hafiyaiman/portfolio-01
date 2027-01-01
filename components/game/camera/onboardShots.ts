@@ -16,7 +16,7 @@ const BODY: Record<CarId, { glass: { y: number; z: number }; front: number }> = 
 /** Above the bonnet, and before the glass. */
 const OVER_BONNET = 0.15, BEFORE_GLASS = 0.15;
 /** How far it looks down, in radians, or the bonnet would slope away out of the picture. */
-export const onboardTilt = (mode: OnboardMode, car: CarId) => mode === "bonnet" ? 0.12 : mode === "cockpit" ? COCKPITS[car]?.tilt ?? 0 : 0;
+export const onboardTilt = (mode: OnboardMode, car: CarId) => mode === "bonnet" ? 0.12 : mode === "cockpit" ? COCKPITS[car].tilt : 0;
 /** Before the nose, and how high over the road. */
 const BEFORE_NOSE = 0.06, BUMPER = 0.55;
 /** Metres that it rises for each metre that a wall pushes it back over the nose. */

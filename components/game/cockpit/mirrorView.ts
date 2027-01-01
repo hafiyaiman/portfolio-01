@@ -14,6 +14,16 @@ export const PANES: Record<PaneName, { way: readonly [number, number, number]; c
 
 const UP = new Vector3(0, 1, 0);
 
+/** Which way a piece of glass faces the eye. `corners` are three for each triangle. Some glass has a back as well, so each side counts as turned to the eye. */
+export function facingOf(corners: readonly Vector3[], eye: Vector3) {
+  const sum = new Vector3(), a = new Vector3(), b = new Vector3();
+  for (let i = 0; i < corners.length; i += 3) {
+    a.subVectors(corners[i + 1], corners[i]).cross(b.subVectors(corners[i + 2], corners[i]));
+    sum.addScaledVector(a, a.dot(b.subVectors(eye, corners[i])) < 0 ? -1 : 1);
+  }
+  return sum;
+}
+
 /**
  * The camera behind the glass that sees what the driver's eye sees in it, and the place on its picture for each of `points`.
  * Either side of the glass may be its front. It is taken as turned so that its middle shows `way`, as a driver would set it. The eye never moves in the car, so this is done once.
@@ -54,3 +64,7 @@ export function dazzleOf(camera: PerspectiveCamera, beams: readonly HighBeam[]) 
   }
   return worst;
 }
+
+/** Which of the mirrors in sight get a new picture: `most` of them by turns, and any that has none yet. */
+export const dueMirrors = <T extends { drawn: boolean }>(seen: readonly T[], turn: number, most: number) =>
+  seen.filter(({ drawn }, i) => !drawn || (i - turn * most % seen.length + seen.length) % seen.length < most);

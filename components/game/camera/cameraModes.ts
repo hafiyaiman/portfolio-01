@@ -1,6 +1,3 @@
-import { hasCockpit } from "../cockpit/cockpits.ts";
-import type { CarId } from "../garage/catalog.ts";
-
 export type CameraMode = "follow" | "close" | "bonnet" | "bumper" | "cockpit" | "chase" | "sideways" | "low" | "orbit" | "replay" | "free";
 
 /** In the order in which a button steps through them. */
@@ -18,13 +15,8 @@ export const CAMERA_MODES: readonly { id: CameraMode; name: string; help: string
   { id: "free", name: "Free", help: "Drag to look around the car." },
 ];
 
-/** What the chosen camera is in this car: without a cockpit, Cockpit is Bonnet. */
-export const modeIn = (car: CarId, mode: CameraMode): CameraMode => mode === "cockpit" && !hasCockpit(car) ? "bonnet" : mode;
-export const cameraOf = (mode: CameraMode, car: CarId) => CAMERA_MODES.find(({ id }) => id === modeIn(car, mode))!;
-export function stepMode(mode: CameraMode, by: 1 | -1, car: CarId) {
-  const modes = CAMERA_MODES.filter(({ id }) => modeIn(car, id) === id), at = modes.indexOf(cameraOf(mode, car));
-  return modes[(at + by + modes.length) % modes.length].id;
-}
+export const cameraOf = (mode: CameraMode) => CAMERA_MODES.find(({ id }) => id === mode)!;
+export const stepMode = (mode: CameraMode, by: 1 | -1) => CAMERA_MODES[(CAMERA_MODES.indexOf(cameraOf(mode)) + by + CAMERA_MODES.length) % CAMERA_MODES.length].id;
 
 /** Fixed to the car. */
 export type OnboardMode = "bonnet" | "bumper" | "cockpit";

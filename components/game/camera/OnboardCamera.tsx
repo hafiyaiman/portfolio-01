@@ -15,7 +15,7 @@ import { carBody } from "../physics/carBody";
 import { drivingInput } from "../physics/useDrivingInput";
 import { useGameStore } from "../stores/useGameStore";
 import { onboardInCharge } from "./cameraCharge";
-import { isOnboard, modeIn, type CameraMode } from "./cameraModes";
+import { isOnboard, type CameraMode } from "./cameraModes";
 import { onboardLens, onboardSpot, onboardTilt } from "./onboardShots";
 import { useCameraStore } from "./useCameraStore";
 
@@ -43,7 +43,7 @@ export function OnboardCamera({ car }: { car: RefObject<Group | null> }) {
       camera.updateProjectionMatrix();
     };
     const { car: id } = useGarageStore.getState().build, { state, inside } = useCockpitStore.getState();
-    const own = modeIn(id, chosen), mode = own === "cockpit" && state !== "ready" ? "bonnet" : own;
+    const mode = chosen === "cockpit" && state !== "ready" ? "bonnet" : chosen;
     const sit = (yes: boolean) => { if (inside !== yes) useCockpitStore.setState({ inside: yes }); };
     if (!isOnboard(mode) || !onboardInCharge({ mode, hunting: isHunting(), falling: !!breakaway.current, spins: carBody.spins })) {
       sit(false);

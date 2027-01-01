@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Mesh, Vector3, type Group, type Material, type Object3D } from "three";
 import { useCameraStore } from "../camera/useCameraStore";
+import { underRoof } from "../environment/roofs";
 import { carOf } from "../garage/cars";
 import { useGarageStore } from "../garage/useGarageStore";
 import { carEnvironment } from "../graphics/carEnvironment";
 import { compileAhead, shadersReady } from "../graphics/compileAhead";
 import { daylight } from "../graphics/nightLights";
+import { wetUniforms } from "../graphics/wetRoad";
 import { localCar } from "../multiplayer/localCar";
 import { useRadioStore } from "../radio/useRadioStore";
 import { useGameStore } from "../stores/useGameStore";
@@ -31,13 +33,13 @@ const PATIENCE_MS = 4000;
 /** The interior of the player's own car. It is fetched when Cockpit is chosen and the player has asked for the download, and drawn only from the driver's seat. `car` holds the car as seen from outside, in the same place. */
 export function CockpitModel({ car: outside }: { car: RefObject<Group | null> }) {
   const build = useGarageStore(state => state.build), { id, spec, bodyScale, engine } = carOf(build), cockpit = COCKPITS[id];
-  const asked = useCockpitFiles(state => state.wanted.includes(id)), wanted = useCameraStore(state => state.mode === "cockpit") && !!cockpit && asked;
+  const asked = useCockpitFiles(state => state.wanted.includes(id)), wanted = useCameraStore(state => state.mode === "cockpit") && asked;
   const [model, setModel] = useState<DressedCockpit | null>(null);
   const hidden = useRef(false), place = useRef<Group>(null), mirrors = useRef<CockpitMirrors | null>(null), { effects } = useQuality();
   const get = useThree(state => state.get);
 
   useEffect(() => {
-    if (!wanted || model || !cockpit) return;
+    if (!wanted || model) return;
     let here = true;
     useCockpitStore.setState({ state: "loading" });
     loadCockpit(cockpit.file).then(files => {
@@ -60,7 +62,7 @@ export function CockpitModel({ car: outside }: { car: RefObject<Group | null> })
     };
     const tune = () => { const { station, signal } = useRadioStore.getState(); model.radio(station, signal); };
     // The group is scaled to the car, and the eye is counted without that.
-    if (model.glass && place.current && cockpit) mirrors.current = new CockpitMirrors(model.glass, place.current, new Vector3(...cockpit.eye));
+    if (model.glass && place.current) mirrors.current = new CockpitMirrors(model.glass, place.current, new Vector3(...cockpit.eye));
     reflect();
     tune();
     carEnvironment.listeners.add(reflect);
@@ -88,7 +90,7 @@ export function CockpitModel({ car: outside }: { car: RefObject<Group | null> })
     };
   }, [model, get, outside, cockpit]);
 
-  useFrame((_, dt) => {
+  useFrame(({ camera: { position: { x, y, z } } }, dt) => {
     if (!model) return;
     const { taken } = seat;
     model.show(taken);
@@ -97,13 +99,13 @@ export function CockpitModel({ car: outside }: { car: RefObject<Group | null> })
     hidden.current = taken;
     if (!taken) return;
     const { rpm, speed, boost, gear } = useGameStore.getState(), { steer, handbrake, highBeam, lightsOff } = localCar.state;
-    model.update({ rpm, speed, boost, gear, steer, handbrake, highBeam, night: lightsOff ? 0 : Math.max(daylight.night, daylight.gloom) }, dt);
+    model.update({ rpm, speed, boost, gear, steer, handbrake, highBeam, rain: underRoof(x, y, z) ? 0 : wetUniforms.uRain.value, lightsOff, dark: Math.max(daylight.night, daylight.gloom) }, dt);
     // After every camera.
   }, -0.8);
 
   // After the other cars, the air (-0.5) and the street lamps (-0.4), as the mirror of a hunt.
   useFrame(({ gl, scene, size, camera }, dt) => {
-    if (seat.taken && place.current) mirrors.current?.draw(gl, scene, size, camera, place.current, dt, effects === "low" ? 1 / 15 : 1 / 40);
+    if (seat.taken && place.current) mirrors.current?.draw(gl, scene, size, camera, place.current, dt, effects === "low" ? 0.5 : mirrors.current.panes.length);
   }, -0.3);
 
   return <group ref={place} position={[0, -spec.cgHeight, 0]}>{model && <group scale={bodyScale}><primitive object={model.root} dispose={null} /></group>}</group>;

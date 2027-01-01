@@ -5,7 +5,7 @@ import { DoubleSide, Raycaster, Vector3 } from 'three';
 import { loadGeometryGLB } from '../../../scripts/load-gltf-geometry.mjs';
 import { onboardLens, onboardSpot, onboardTilt } from '../camera/onboardShots.ts';
 import { CARS } from '../garage/cars.ts';
-import { COCKPITS, hasCockpit } from './cockpits.ts';
+import { COCKPITS } from './cockpits.ts';
 import { paneOf } from './mirrorView.ts';
 
 const PUBLIC = new URL('../../../public/', import.meta.url);
@@ -65,5 +65,3 @@ test('s15: the glass of each mirror is one pane, without its housing', async () 
 test('the dials of a car reach past its red line', () => {
   for (const [id, { revs }] of Object.entries(COCKPITS)) assert.ok(revs > CARS[id].engine.redline && revs < CARS[id].engine.redline + 2500, id);
 });
-
-test('a cockpit belongs to a car that has one', () => assert.deepEqual([hasCockpit('s15'), hasCockpit('myvi')], [true, false]));
