@@ -12,9 +12,10 @@ import { CalmView } from "./calmView";
 import { liftOverRoad } from "./roadClearance";
 import { mayLook, swingBack } from "./lookAround";
 import { keepInTunnel } from "./tunnelView";
+import { charge, driftInCharge } from "./cameraCharge";
 import { useCameraStore } from "./useCameraStore";
 import { isHunting } from "../hunt/huntControl";
-import { useGameStore } from "../stores/useGameStore";
+import { notifyCameraReset, useGameStore } from "../stores/useGameStore";
 import { actionForCode, useKeyBindings } from "../stores/useKeyBindings";
 import { drivingInput } from "../physics/useDrivingInput";
 
@@ -39,6 +40,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   const controls = useRef<OrbitControlsRef>(null);
   const reset = useRef(true);
   const lookingBack = useRef(false);
+  /** A drift style held the camera in the last frame. */
+  const away = useRef(false);
   /** The distance chosen in the free view, while a tunnel wall holds the camera nearer. */
   const zoom = useRef(0);
   /** The camera behind the car turns with a drag while the car stands, and swings back once it drives. */
@@ -71,7 +74,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       )
         return;
       const action = actionForCode(useKeyBindings.getState().bindings, event.code);
-      if (action === "recenterCamera" && !event.repeat) recenter();
+      if (action === "recenterCamera" && !event.repeat) notifyCameraReset();
       if (action === "toggleCamera" && !event.repeat)
         useCameraStore.getState().step(1);
     };
@@ -121,6 +124,20 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       camera.position.copy(s.previousCameraPosition);
       camera.quaternion.copy(s.previousCameraRotation);
       lookingBack.current = false;
+    }
+    if (driftInCharge({ mode, hunting: isHunting(), falling: !!falling, spins: carBody.spins, noRoom: charge.noRoom })) {
+      // The drift camera moves it. What this one needs to take over again is kept up to date.
+      orbit.enabled = false;
+      orbit.target.copy(s.position);
+      view.current = "behind";
+      reset.current = false;
+      away.current = true;
+      return;
+    }
+    if (away.current) {
+      away.current = false;
+      // From a place far beside the road it would fly through the hill.
+      if (camera.position.distanceTo(s.position) > 15) reset.current = true;
     }
     const around = view.current === "around";
     const looks = mode === "follow" && !paused && mayLook(speed, around);

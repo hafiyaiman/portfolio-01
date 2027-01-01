@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Vector3 } from 'three';
 import { routeFrame } from '../environment/route.ts';
 import { SlideReader } from './slideReader.ts';
 import { ReplayDirector } from './roadsideShots.ts';
