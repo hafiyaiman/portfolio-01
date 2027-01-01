@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DIALS, gearName, lampsOf, needleTurn, wheelTurn } from './dials.ts';
+import { DIALS, gearName, glow, lampsOf, needleTurn, wheelTurn } from './dials.ts';
 
 test('a needle goes clockwise from the low end to the high end, and no farther', () => {
   for (const dial of Object.values(DIALS)) {
@@ -30,4 +30,15 @@ test('the lamps tell what the car does', () => {
   const each = Object.keys(car).map(key => lampsOf({ ...car, [key]: true }));
   assert.equal(new Set(each).size, 2);
   assert.equal(lampsOf({ handbrake: true, highBeam: true }), each.reduce((a, b) => a | b));
+});
+
+test('with the lamps off at night the cabin stays dark, and the dials go out', () => {
+  const surface = { day: 0.1, night: 0.005 }, dial = { day: 0.35, night: 0.9, unlit: 0.08 };
+  for (const lightsOff of [false, true]) {
+    assert.equal(glow(surface, 1, lightsOff), surface.night);
+    assert.equal(glow(surface, 0, lightsOff), surface.day);
+    assert.equal(glow(dial, 0, lightsOff), dial.day);
+  }
+  assert.equal(glow(dial, 1, false), dial.night);
+  assert.equal(glow(dial, 1, true), dial.unlit);
 });

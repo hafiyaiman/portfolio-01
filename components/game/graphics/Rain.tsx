@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { BackSide, CylinderGeometry, DoubleSide, type Group, Mesh, ShaderMaterial, Vector3, type InstancedBufferGeometry } from "three";
+import { seat } from "../cockpit/useCockpitStore";
 import { underRoof } from "../environment/roofs";
 import { localCar } from "../multiplayer/localCar";
 import { carBody } from "../physics/carBody";
@@ -25,7 +26,7 @@ const VERTEX = /* glsl */ `
 attribute vec4 drop;
 attribute vec3 falls;
 uniform vec3 uPass, uBeamAt, uBeamWay, uWind, uBlown;
-uniform float uLoop, uOpen, uPixel, uBeam;
+uniform float uLoop, uOpen, uPixel, uBeam, uNear;
 varying float vStrength;
 varying float vLit;
 varying float vBeacon;
@@ -43,7 +44,7 @@ void main() {
   float d = distance(place, cameraPosition);
   vec3 toll = abs(tollPlace(place));
   // Gone before the end of the box, right before the eye, and under the roof of the toll.
-  vStrength = uOpen * smoothstep(${(BOX.x / 2).toFixed(1)}, ${(BOX.x / 2 - 5).toFixed(1)}, d) * smoothstep(0.7, 2.2, d) * (0.5 + 0.5 * drop.w);
+  vStrength = uOpen * smoothstep(${(BOX.x / 2).toFixed(1)}, ${(BOX.x / 2 - 5).toFixed(1)}, d) * smoothstep(uNear, uNear + 1.5, d) * (0.5 + 0.5 * drop.w);
   if (toll.x < ${TOLL_ROOF.across.toFixed(3)} && toll.z < ${TOLL_ROOF.along.toFixed(3)}) vStrength = 0.0;
   if (vStrength < 0.01) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
@@ -90,7 +91,7 @@ function createRainMaterial({ uHaze, uCloud }: SkyUniforms) {
   return new ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, toneMapped: false, side: DoubleSide,
     uniforms: {
-      ...pictureUniforms, ...nightUniforms, uHaze, uCloud, uWind: { value: new Vector3() }, uBlown: { value: new Vector3() }, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uBeam: { value: 0 },
+      ...pictureUniforms, ...nightUniforms, uHaze, uCloud, uWind: { value: new Vector3() }, uBlown: { value: new Vector3() }, uOpen: { value: 1 }, uPixel: { value: 0.001 }, uNear: { value: 0.7 }, uBeam: { value: 0 },
       uLoop: { value: 0 }, uPass: { value: new Vector3() }, uBeamAt: { value: new Vector3() }, uBeamWay: { value: new Vector3(0, 0, 1) },
     },
   });
@@ -164,7 +165,9 @@ function setSeconds({ uSeconds }: ShaderMaterial["uniforms"], dt: number) {
   return uSeconds.value as number;
 }
 
-function setView({ uOpen, uPixel }: ShaderMaterial["uniforms"], open: number, share: number, pixel: number) {
+/** From the driver's seat no drop is drawn that would fall inside the car. */
+function setView({ uOpen, uPixel, uNear }: ShaderMaterial["uniforms"], open: number, share: number, pixel: number) {
+  uNear.value = seat.taken ? 1.9 : 0.7;
   uOpen.value += (open - uOpen.value) * share;
   uPixel.value = pixel;
 }

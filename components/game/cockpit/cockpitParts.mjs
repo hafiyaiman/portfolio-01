@@ -7,7 +7,7 @@ import { partId } from '../models/silviaParts.mjs';
 /** Names that CockpitModel.tsx gives their textures. */
 export const LOOKS = {
   dash: 'Cockpit soft plastic', panel: 'Cockpit hard plastic', black: 'Cockpit black plastic', leather: 'Cockpit leather', fabric: 'Cockpit fabric',
-  carpet: 'Cockpit carpet', lining: 'Cockpit headlining', metal: 'Cockpit metal', mirror: 'Cockpit mirror', glass: 'Cockpit glass', lamps: 'Cockpit dial base', print: 'Cockpit button print', gloss: 'Cockpit gloss black', red: 'Cockpit red trim',
+  carpet: 'Cockpit carpet', lining: 'Cockpit headlining', metal: 'Cockpit metal', mirror: 'Cockpit mirror', glass: 'Cockpit glass', lamps: 'Cockpit dial base', print: 'Cockpit button print', pale: 'Cockpit pale plastic', crimson: 'Cockpit red fabric', gloss: 'Cockpit gloss black', red: 'Cockpit red trim',
 };
 /** As in silviaParts.mjs: the wheel lies flat round its own middle in the kit. */
 export const WHEEL_PLACE = new Matrix4().makeTranslation(-0.371, 0.805, 0.128).multiply(new Matrix4().makeRotationX(-1.318));

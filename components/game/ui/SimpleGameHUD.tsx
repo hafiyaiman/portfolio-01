@@ -309,8 +309,8 @@ function LookBackButton({ style }: { style?: CSSProperties }) {
 }
 
 function CameraButton({ style }: { style?: CSSProperties }) {
-  const { mode, step } = useCameraStore(), car = useGarageStore(state => state.build.car);
-  return <button type="button" className={`${styles.pause} ${styles.camera}`} style={style} aria-label={`Camera: ${cameraOf(mode, car).name}. Switch camera`} onClick={() => step(1)}><SwitchCamera size={20} aria-hidden="true" /></button>;
+  const { mode, step } = useCameraStore();
+  return <button type="button" className={`${styles.pause} ${styles.camera}`} style={style} aria-label={`Camera: ${cameraOf(mode).name}. Switch camera`} onClick={() => step(1)}><SwitchCamera size={20} aria-hidden="true" /></button>;
 }
 
 export function SimpleGameHUD() {
