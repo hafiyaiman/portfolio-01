@@ -188,6 +188,7 @@ export function CarController({ route }: Props) {
     const rb = body.current;
     if (!rb) return;
     const from = standingAt(rb), run = activeRun.current;
+    run?.resetDirection();
     const facing = new Vector3(0, 0, 1).applyQuaternion(new Quaternion().copy(rb.rotation()));
     let frame: { point: Vector3; tangent: Vector3 } = tracker?.recover(from, run?.place.direction) ?? nearestRoadFrame(from);
     // At the Papan Suhu the car stays there. In a race it goes back to the road.
@@ -254,6 +255,7 @@ export function CarController({ route }: Props) {
     const spinning = tracker !== null && spinOut.on(rb, effect.spin);
     carBody.spins = spinning;
     if (movedCar.place) {
+      activeRun.current?.resetDirection();
       const { distance, direction, jump } = movedCar.place;
       tracker?.place(distance, direction);
       movedCar.place = null;

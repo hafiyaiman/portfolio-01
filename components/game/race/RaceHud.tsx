@@ -94,7 +94,7 @@ function aim({ kind, route, racers }: RaceView) {
 
 function Racing({ race, own }: { race: RaceView; own: number }) {
   const main = useRef<HTMLElement>(null), detail = useRef<HTMLSpanElement>(null), sign = useRef<HTMLDivElement>(null);
-  const [gone, setGone] = useState(false), [missed, setMissed] = useState(false);
+  const [gone, setGone] = useState(false), [warning, setWarning] = useState("");
   const { effects } = useQuality(), small = useSmall(), { kind, route } = race, before = aim(race), classes = kind === "time" && !race.cls;
   const order = usePackStore(({ view }) => packsOf(view, race)?.order ?? null);
   useEffect(() => {
@@ -112,7 +112,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
       writeText(main.current, place ?? big);
       writeText(detail.current, place ? `${big}, ${line}` : line);
       setGone(elapsed >= 0);
-      setMissed(!!run?.missed);
+      setWarning(run?.missed ? MISSED : run?.wrongWay ? "Wrong way bro" : "");
     };
     frame = requestAnimationFrame(write);
     return () => cancelAnimationFrame(frame);
@@ -125,7 +125,7 @@ function Racing({ race, own }: { race: RaceView; own: number }) {
         <span>{place}</span><span className={styles.name}>{you ? "You" : name}</span>{classes && <ClassLetter cls={cls} />}<span>{detail}</span>
       </li>)}
     </ol>}
-    <div className={styles.missed} role="status" data-missed={missed || undefined}>{missed && <p>{MISSED}</p>}</div>
+    <div className={styles.missed} role="status" data-missed={warning ? true : undefined}>{warning && <p>{warning}</p>}</div>
   </>;
 }
 
