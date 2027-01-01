@@ -42,21 +42,28 @@ function clear(eye, target, own, withPlants) {
   return true;
 }
 
-/** Stops every 5 m on one approach from which the camera behind the car can see at least 40% of a front, with and without plants in the way. */
-function stops({ prism, road, distance }, way) {
+/** Fifteen points on the front of a building: five across, at three heights. */
+function pointsOn({ prism, road }) {
   const { a, b, n } = frontOf(prism.loop, road), tall = prism.top - prism.base;
-  const targets = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap(s => [0.3, 0.6, 0.9].map(h => { const p = push(along(a, b, s), n, 0.4); return [p[0], prism.base + tall * h, p[1]]; }));
+  return [0.1, 0.3, 0.5, 0.7, 0.9].flatMap(s => [0.3, 0.6, 0.9].map(h => { const p = push(along(a, b, s), n, 0.4); return [p[0], prism.base + tall * h, p[1]]; }));
+}
+
+/** The camera behind a car at `d`, and whether a point is in its picture. */
+function camera(d, way) {
+  const { tangent } = climbFrame(d), point = lane(d, way), flat = Math.hypot(tangent.x, tangent.z), ahead = [tangent.x / flat * way, tangent.z / flat * way];
+  const eye = [point.x - ahead[0] * 8.5, point.y + 3.6, point.z - ahead[1] * 8.5];
+  // The horizontal half-angle of a 58 degree camera at 16:9 is 44 degrees.
+  return { eye, pictures: ([x, , z]) => { const dx = x - eye[0], dz = z - eye[2]; return (dx * ahead[0] + dz * ahead[1]) / Math.hypot(dx, dz) > 0.73; } };
+}
+
+/** Stops every 5 m on one approach from which the camera behind the car can see at least 40% of a front, with and without plants in the way. */
+function stops(building, way) {
+  const { prism, distance } = building, targets = pointsOn(building);
   let open = 0, seen = 0;
   for (let back = 5; back <= 100; back += 5) {
     const d = distance - way * back;
     if (d < 0 || d > CLIMB_LENGTH) continue;
-    const { tangent } = climbFrame(d), point = lane(d, way), flat = Math.hypot(tangent.x, tangent.z), ahead = [tangent.x / flat * way, tangent.z / flat * way];
-    const eye = [point.x - ahead[0] * 8.5, point.y + 3.6, point.z - ahead[1] * 8.5];
-    // The horizontal half-angle of a 58 degree camera at 16:9 is 44 degrees.
-    const visible = targets.filter(([x, y, z]) => {
-      const dx = x - eye[0], dz = z - eye[2];
-      return (dx * ahead[0] + dz * ahead[1]) / Math.hypot(dx, dz) > 0.73 && clear(eye, [x, y, z], prism, false);
-    });
+    const { eye, pictures } = camera(d, way), visible = targets.filter(target => pictures(target) && clear(eye, target, prism, false));
     if (visible.length < targets.length * 0.4) continue;
     open++;
     if (visible.filter(target => clear(eye, target, prism, true)).length >= targets.length * 0.4) seen++;
@@ -76,4 +83,22 @@ test('a driver sees the building fronts of Gohtong Jaya on both approaches', () 
     assert.ok(hidden.length <= fronts.length * 0.1, `${hidden.length} of ${fronts.length} hidden`);
     assert.ok(share >= least, `in sight for ${share} of the approach`);
   }
+});
+
+test('trees hide the shops of Gohtong Jaya that the real road does not show', () => {
+  const shops = buildings.filter(({ id }) => HIDDEN_SHOPS.has(id));
+  assert.equal(new Set(shops.map(({ id }) => id)).size, HIDDEN_SHOPS.size);
+  let open = 0, free = 0;
+  for (const way of [1, -1]) for (let d = 7500; d <= 8300; d += 25) {
+    const { eye, pictures } = camera(d, way);
+    for (const shop of shops) for (const target of pointsOn(shop)) {
+      // What ground or other buildings hide needs no tree.
+      if (!pictures(target) || !clear(eye, target, shop.prism, false)) continue;
+      open++;
+      if (clear(eye, target, shop.prism, true)) free++;
+    }
+  }
+  console.log(`Hidden shops: ${free} of ${open} sight lines are free (${(free / open * 100).toFixed(1)}%)`);
+  assert.ok(open > 1000, `only ${open} sight lines`);
+  assert.ok(free <= open / 4, `${free} of ${open} sight lines are free`);
 });

@@ -66,20 +66,17 @@ export async function placeClimbForest(site, loopPlants) {
   }
 
   // In front of the buildings only single small trees and palm-like tree ferns stand, far enough apart to look between.
-  const single = placeAt => {
+  // None stands right behind the rail: that close to the driver one of them hides half a row of shops.
+  const single = (x, z) => {
     const palm = random() < 0.6, variant = palm ? 5 : random() < 0.6 ? 2 : 0, scale = palm ? 1 + random() * 0.25 : 0.52 + random() * 0.14;
-    const radius = crownRadius(variant) * scale, [x, z] = placeAt(radius).map(snap), distance = climbDistance(x, z);
+    const radius = crownRadius(variant) * scale, distance = climbDistance(x, z);
     if (frontLimit(x, z, 0) === Infinity || !hasGround(x, z) || loopDistance(x, z) < LOOP_REACH || distance < BEHIND_RAIL + radius || lowCover.share(x, z, radius + 3) > 0) return;
     const land = standing(x, z), foot = site.footing(x, z), y = (palm ? foot : land) - sink(x, z, variant, scale);
     if (!(Math.abs(foot - land) < 0.6) || steepness(x, z) > 0.7 || y + treeTop(variant) * scale > limitAt(x, land, z) || hidesCorner(x, y, z, scale, variant) || !free(x, z, radius, distance)) return;
     lowCover.add(x, z, radius);
     add(x, y, z, scale, variant);
   };
-  for (let d = 8; d < CLIMB_LENGTH; d += 52) for (const side of [-1, 1]) {
-    const { point, right } = climbFrame(d + random() * 12), more = random() * 1.5;
-    single(radius => { const aside = side * (BEHIND_RAIL + 0.2 + radius + more + plazaExtra(d, side)); return [point.x + right.x * aside, point.z + right.z * aside]; });
-  }
-  for (const { x, z } of spots(30, CLUMP_LINE, 75)) single(() => [x, z]);
+  for (const { x, z } of spots(30, CLUMP_LINE, 75)) single(x, z);
 
   const tree = ({ x, z, distance, roll }, share, gap) => {
     if (roll > share || distance < TREE_LINE) return;

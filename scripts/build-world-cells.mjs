@@ -240,8 +240,8 @@ for (const [key, parts] of [...cells].sort(([a], [b]) => a < b ? -1 : 1)) {
   if (parts.has('Col_Rail')) add('Col_Rail', parts.get('Col_Rail').data(true));
   if (skirt) add('Col_Terrain', withSkirt(near, skirt).data(true)); else share('Col_Terrain', 'Terrain_0');
 
-  // The skirt is left out: its underside spans the whole map, far below the ground.
-  for (const [name, { positions }] of parts) if (name !== 'Skirt') positions.forEach((value, i) => {
+  // The skirt is left out: its underside spans the whole map, far below the ground. Far terrain counts as it is drawn, pressed below the road.
+  for (const [name, { positions }] of [...parts, ['Terrain_1', far]]) if (name !== 'Skirt') positions.forEach((value, i) => {
     min[i % 3] = Math.min(min[i % 3], value); max[i % 3] = Math.max(max[i % 3], value);
   });
   const [x, z] = key.split('_').map(Number), file = `cell_${key}.glb`;

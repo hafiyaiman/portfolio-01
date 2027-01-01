@@ -149,20 +149,22 @@ function binned(things, boxOf, reach) {
   return (x, z) => bins.get(`${Math.floor(x / BIN)}:${Math.floor(z / BIN)}`) ?? [];
 }
 
-/** slopeAt(x, z): how far a point lies behind the wall or face of a slope (negative: on it or in front) and the turf height there, or null. */
+/** slopeAt(x, z): how far a point lies behind the wall or face of a slope (negative: on it or in front) and the turf height there, or null. Where two stretches of a bend overlap, a point on the cover of either counts as on it. */
 export function slopeLookup(slopes) {
   const reachOf = ({ cover, fill }) => Math.max(cover, fill.at(-1)[0]) + 0.5;
   const near = binned(slopes.flatMap(slope => slope.nodes), node => { const { toe } = node, reach = Math.max(reachOf(node), 3) + node.half; return [toe.x - reach, toe.z - reach, toe.x + reach, toe.z + reach]; }, 0);
   return (x, z) => {
-    let best = null, nearest = Infinity;
+    let best = null, nearest = Infinity, covered = Infinity;
     for (const node of near(x, z)) {
       const { toe, out, cover, half, fill } = node, dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z, across = Math.abs(dx * out.z - dz * out.x);
-      if (back < -3 || back > reachOf(node) || across > Math.min(nearest, half)) continue;
+      if (back < -3 || back > reachOf(node) || across > half) continue;
+      if (back > 0) covered = Math.min(covered, back - cover);
+      if (across > nearest) continue;
       nearest = across;
       const past = fill.findIndex(([at]) => at >= back), k = past < 0 ? fill.length - 1 : Math.max(1, past), [x0, y0] = fill[k - 1], [x1, y1] = fill[k];
       best = { behind: back - cover, top: y0 + (y1 - y0) * Math.min(1, Math.max(0, (back - x0) / (x1 - x0 || 1))) };
     }
-    return best;
+    return best && covered < 0 ? { ...best, behind: Math.min(best.behind, covered) } : best;
   };
 }
 

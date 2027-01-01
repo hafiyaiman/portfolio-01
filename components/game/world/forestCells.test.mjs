@@ -89,7 +89,7 @@ test('loop trees stand on the ground the climb reshaped, and the shipped changes
 
 test('no original tree grows through a wall or a building', () => {
   for (const [x, , z, , , variant] of trees) {
-    const slope = course.roadDistance(x, z) < 60 ? roadside.slopeAt(x, z) : null;
+    const slope = course.roadDistance(x, z, 60) < 60 ? roadside.slopeAt(x, z) : null;
     assert.ok(!slope || slope.behind > 0 && slope.top - site.heightAt(x, z) < 1, `${variant} at ${x.toFixed(1)}, ${z.toFixed(1)} grows through a wall`);
     assert.ok(!course.nearBuilding(x, z, 0), `${variant} at ${x.toFixed(1)}, ${z.toFixed(1)} is in a building`);
   }
