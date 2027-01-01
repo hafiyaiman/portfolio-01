@@ -87,6 +87,22 @@ test('braking lights only the tail lamps, reversing only the white ones', () => 
   assert.equal([...back].filter(vertex => on.raised.has(vertex)).length, 0, 'no vertex belongs to both');
 });
 
+test('the third brake light is dark until the driver brakes, also at night', () => {
+  const car = buildRemoteBody(parts, DEFAULT_BUILD), { position, color } = car.lamps.geometry.attributes;
+  // In the middle of the car. The tail lamps are at its sides.
+  const high = Array.from({ length: position.count }, (_, v) => v).filter(v => Math.abs(position.getX(v)) < 0.15 && position.getZ(v) < 0);
+  const red = () => Math.max(...high.map(v => color.getX(v)));
+  assert.ok(high.length > 0);
+  const dark = red();
+  car.setLamps(false, false, true, 'low');
+  assert.equal(red(), dark, 'the tail lamps do not switch it on');
+  car.setLamps(true, false, true, 'low');
+  assert.ok(red() > dark + 1);
+  car.setLamps(false, false, true, 'low');
+  assert.equal(red(), dark);
+  car.dispose();
+});
+
 test('a see-through car swaps materials without changing them', () => {
   const car = buildRemoteBody(parts, DEFAULT_BUILD), solid = car.group.children.map(({ material }) => material);
   const versions = solid.map(({ version }) => version);

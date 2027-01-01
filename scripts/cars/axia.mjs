@@ -2,7 +2,7 @@
 /** Our material for each of the original's on the outside. Anything else belongs to the cabin and is left out. */
 const kinds = {
   '00 - BODY': 'paint', '00 - PLASTIC BLACK': 'trim', '00 - TYRE': 'trim', '00 - BLACK GLOSSY': 'gloss', '00 - CHROME': 'chrome', '00 - RIMS': 'chrome',
-  '00 - GOLD': 'chrome', 'Material #109.001': 'chrome', 'Material #110.001': 'chrome', '00 - WINDOW': 'glass', '00 - CLEAR GLASS': 'lens', '00 - RED GLASS': 'lens',
+  '00 - GOLD': 'chrome', 'Material #109.001': 'chrome', 'Material #110.001': 'chrome', '00 - WINDOW': 'glass', '00 - CLEAR GLASS': 'lens', '00 - RED GLASS': 'lens', 'high brake light': 'brake',
 };
 const wheelKinds = { tire: 'rubber', mat2: 'alloy', 'wheel-nut': 'alloy', 'Disk_D.png': 'disc', '00 - PLASTIC BLACK': 'gloss' };
 // Dipped beam, small lamp and the strip below them. At the back the lamps stand in a red bowl behind the cover, around two boxes:
@@ -19,11 +19,13 @@ const HANDLES = ['car.175', 'car.176', 'car.177', 'car.178'];
 // They stand among the cabin's meshes, but close the gap between the side windows.
 const PILLARS = ['car.025', 'car.026', 'car.028', 'car.029'];
 
-/** The triangles that lie wholly below a height. */
-const below = (mesh, top) => ({ ...mesh, indices: mesh.indices.filter((_, i) => {
+/** The triangles that lie wholly below a height, or the others. */
+const cutAt = (mesh, top, lower) => ({ ...mesh, indices: mesh.indices.filter((_, i) => {
   const first = i - i % 3;
-  return [0, 1, 2].every(corner => mesh.positions[mesh.indices[first + corner] * 3 + 1] < top);
+  return [0, 1, 2].every(corner => mesh.positions[mesh.indices[first + corner] * 3 + 1] < top) === lower;
 }) });
+/** The third brake light is behind the rear window, which is not see-through here: it goes just in front of the glass. */
+const highLamp = mesh => ({ ...cutAt(mesh, 1.2, false), material: 'high brake light', positions: mesh.positions.map((v, i) => i % 3 === 2 ? v - 0.022 : v) });
 /** Away from the middle of the car, in metres. */
 const moved = (mesh, by) => ({ ...mesh, positions: mesh.positions.map((v, i) => i % 3 ? v : v + Math.sign(v) * by) });
 /** Every edge of a faceted mesh is a seam to the simplifier, which then takes nothing away. One normal for each corner undoes that. */
@@ -92,8 +94,8 @@ export default {
   split(original) {
     const mesh = { ...original, name: original.name.replace(/^\w+\.Axia\./, 'car.').replace(/^Axia_\w+\./, 'kit.') };
     if (mesh.path.includes('/COCKPIT_') && !PILLARS.includes(mesh.name)) return [];
-    // The same mesh holds a third brake lamp, but the spoiler hides that one.
-    if (mesh.material === '00 - RED GLASS') return [below(mesh, 1.2)];
+    // One mesh holds the covers of the rear lamps and the third brake light.
+    if (mesh.material === '00 - RED GLASS') return [cutAt(mesh, 1.2, true), highLamp(mesh)];
     // The nuts would stand out further than the tires.
     if (mesh.material === 'wheel-nut') return [moved(mesh, -0.012)];
     // Corners shared with the red cover would keep the simplifier from touching this one.

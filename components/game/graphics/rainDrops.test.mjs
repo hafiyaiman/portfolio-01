@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MeshStandardMaterial, ShaderLib } from 'three';
 import { EFFECTS } from './lightingSettings.ts';
 import { BOX, LOOP, rainGeometry, STREAK } from './rainDrops.ts';
-import { wetCar } from './wetCar.ts';
+import { BEADS, RUNS, wetCar } from './wetCar.ts';
 import { wetUniforms } from './wetRoad.ts';
 
 test('every quality has its number of drops, spread over the whole box and the same each time', () => {
@@ -66,5 +66,18 @@ test('rain wets the paint of a car, and a dry one stays as it was', () => {
   assert.equal(shader.uniforms.uWet, wetUniforms.uWet);
   assert.ok(shader.uniforms.uLamps && /-wet$/.test(material.customProgramCacheKey()));
   const main = shader.fragmentShader.slice(shader.fragmentShader.indexOf('void main()'));
-  assert.equal(main.split('if (uWet > 0.0)').length - 1, 3);
+  assert.equal(main.split('if (uWet > 0.0)').length - 1, 2);
+  assert.ok(shader.fragmentShader.includes('if (uWet <= 0.0 || uRings <= 0.0'), 'a dry car draws no water');
+  assert.ok(main.indexOf('carWater(') < main.indexOf('if (carDrop.w > 0.0)'));
+});
+
+test('drops run down a car and only sit on its wheels, and stay in their places', () => {
+  const compiled = turns => { const { vertexShader, fragmentShader } = ShaderLib.physical, shader = { uniforms: {}, vertexShader, fragmentShader }; wetCar(new MeshStandardMaterial(), turns).onBeforeCompile(shader); return shader.uniforms; };
+  assert.equal(compiled(false).uDropsRun.value, 1);
+  assert.equal(compiled(true).uDropsRun.value, 0);
+  assert.equal(compiled(false).uDropTime, wetUniforms.uDropTime);
+  // A bead wider than its square, or a run wider than its way, would be cut off.
+  for (const { square, radius } of Object.values(BEADS)) assert.ok(2 * radius * 1.15 < square);
+  assert.ok(RUNS.radius * 1.2 * 2 + 2 * (0.17 * RUNS.apart + 0.0051) < RUNS.apart);
+  assert.ok(RUNS.trail < RUNS.after / 2);
 });

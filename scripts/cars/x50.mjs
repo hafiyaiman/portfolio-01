@@ -1,9 +1,9 @@
 // What scripts/build-cars.mjs has to know about the original model of the X50.
-/** Our material for each of the original's on the outside. Anything else belongs to the cabin and is left out. The last six are made by "split". */
+/** Our material for each of the original's on the outside. Anything else belongs to the cabin and is left out. The last seven are made by "split". */
 const kinds = {
   '00 - BODY': 'paint', '00 - PLASTIC BLACK': 'trim', '00 - BLACK GLOSSY': 'gloss', '00 - TYRE': 'trim', '00 - CHROME': 'chrome', '00 - RIMS': 'chrome',
   '00 - WINDOW': 'glass', '00 - DARK GLASS': 'glass', '00 - CLEAR GLASS': 'lens', '00 - RED GLASS': 'red', mirror: 'chrome',
-  'daytime light': 'head', 'rear light': 'tail', 'reverse light': 'reverse', 'rear lamp housing': 'red', 'rear lamp cover': 'lens',
+  'daytime light': 'head', 'rear light': 'tail', 'reverse light': 'reverse', 'rear lamp housing': 'red', 'rear lamp cover': 'lens', 'high brake light': 'brake',
   'grille wires': 'rubber',
 };
 const wheelKinds = { '00 - RIMS': 'alloy', '00 - BLACK GLOSSY': 'gloss', EXT_brake__D_brake: 'disc', EXT_tyre__Gomma_Base_dds: 'rubber' };
@@ -37,12 +37,12 @@ function split(mesh) {
   const moved = { ...mesh, material: role(mesh), positions: mesh.positions.map((v, i) => i % 3 === 0 ? v * wider : i % 3 === 1 ? v + LIFT : v) };
   if (mesh.material !== '00 - RED GLASS') return [moved];
   // One mesh holds the covers of the rear lamps, the high brake light and the reflectors in the bumper.
-  const cover = [], rest = [];
+  const cover = [], high = [], rest = [];
   for (let i = 0; i < mesh.indices.length; i += 3) {
     const corners = mesh.indices.subarray(i, i + 3), y = mesh.positions[corners[0] * 3 + 1];
-    (y > 0.4 && y < 0.9 ? cover : rest).push(...corners);
+    (y > 0.9 ? high : y > 0.4 ? cover : rest).push(...corners);
   }
-  return [{ ...moved, material: 'rear lamp cover', indices: Uint32Array.from(cover) }, { ...moved, indices: Uint32Array.from(rest) }];
+  return [{ ...moved, material: 'rear lamp cover', indices: Uint32Array.from(cover) }, { ...moved, material: 'high brake light', indices: Uint32Array.from(high) }, { ...moved, indices: Uint32Array.from(rest) }];
 }
 
 export default {

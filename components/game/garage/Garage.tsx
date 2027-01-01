@@ -9,7 +9,7 @@ import { Board } from "../ui/Board";
 import { useMenuKeys } from "../ui/useMenuKeys";
 import menu from "../ui/menu.module.css";
 import { CAR_IDS, CARS, carOf } from "./cars";
-import { CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, LIVERIES, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
+import { CAR_LIVERIES, CATALOG, CATEGORIES, DEFAULT_BUILD, isPolice, liveryOf, MAX_PLATE, PAINTS, typedPlate, validateBuild, type Category, type Livery } from "./catalog";
 import { mixOf, PaintMixer, paintOf, type Mix } from "./PaintMixer";
 import { useGarageStore } from "./useGarageStore";
 import { WorkshopScene } from "./WorkshopScene";
@@ -32,6 +32,7 @@ const LIVERY_TEXT: Record<Livery, { name: string; detail: string }> = {
   normal: { name: "Normal", detail: "Your own paint and nothing on it." },
   polis: { name: "Polis", detail: "Malaysian police car with roof lights and siren." },
   spoon: { name: "Spoon Sports", detail: "Blue and yellow race car, number 95." },
+  rally: { name: "Rally New Zealand", detail: "Proton's yellow works car, number 34." },
 };
 
 /** The text on the number plate. */
@@ -58,7 +59,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   const changeMix = (next: Mix) => { setMix(next); setMixing(true); paint(paintOf(next)); };
   // On silver the colour slider would seem to do nothing, so the first mix is a strong colour.
   const mixOwn = () => { if (!mixing) changeMix(mix ?? { hue: mixOf(build.paint).hue, strength: 80, brightness: 50 }); };
-  const car = carOf(build), { engine } = car;
+  const car = carOf(build), { engine } = car, liveries = CAR_LIVERIES[build.car] ?? [];
   const detail = carDetail(useQuality().vegetation);
   // The car for the road, so that it is there after Fit & drive.
   useEffect(() => { useGLTF.preload(car.files[detail]); }, [car, detail]);
@@ -66,13 +67,13 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
   useEffect(() => { root.current?.querySelector<HTMLElement>(`.${styles.option}[aria-pressed=true]`)?.focus({ preventScroll: true }); }, []);
   // The body parts were made for the S15.
   const parts = build.car === "s15" ? CATEGORIES : [];
-  const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(car.police ? [{ id: "livery" as const, label: "Livery" }] : []), ...(car.police && build.livery !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), { id: "plate", label: "Plate" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
+  const pages: { id: Page; label: string }[] = [{ id: "car", label: "Car" }, { id: "setup", label: "Setup" }, ...(liveries.length ? [{ id: "livery" as const, label: "Livery" }] : []), ...(liveryOf(build) !== "normal" ? [] : [{ id: "paint" as const, label: "Paint" }]), { id: "plate", label: "Plate" }, ...parts.map(id => ({ id, label: CATALOG[id].label }))];
   const options = page === "car"
     ? CAR_IDS.map(id => <Option key={id} name={`${CARS[id].name}, ${CARS[id].engine.name}`} detail={CARS[id].engine.detail} fitted={build.car === id} choose={() => setBuild(now => ({ ...now, car: id }))} />)
     : page === "setup"
       ? car.setups.map(({ id, name, detail: text }) => <Option key={id} name={name} detail={text} fitted={build.setups[car.id] === id} choose={() => setBuild(now => ({ ...now, setups: { ...now.setups, [car.id]: id } }))} />)
     : page === "livery"
-      ? LIVERIES.map(id => <Option key={id} {...LIVERY_TEXT[id]} fitted={build.livery === id} choose={() => setBuild(now => ({ ...now, livery: id }))} />)
+      ? liveries.map(id => <Option key={id} {...LIVERY_TEXT[id]} fitted={liveryOf(build) === id} choose={() => setBuild(now => ({ ...now, livery: id }))} />)
     : page === "plate"
       ? null
     : page === "paint"
@@ -111,7 +112,7 @@ export default function Garage({ onLeave, onDrive, driving }: { onLeave: () => v
       <div key={page} className={menu.scroll}>
         {page === "plate" ? <PlateField plate={build.plate} change={plate => setBuild(now => ({ ...now, plate }))} /> : <div className={`${menu.rows} ${page === "paint" ? styles.paints : ""}`} role="group" aria-label={pages.find(({ id }) => id === page)?.label}>{options}</div>}
         {page === "paint" && mixing && mix && <PaintMixer mix={mix} change={changeMix} />}
-        {page === "setup" && !car.drifts && <p className={`${menu.note} ${styles.note}`}>No drift setup: this car pulls with its front wheels, so the back stays in line.</p>}
+        {page === "setup" && !car.drifts && <p className={`${menu.note} ${styles.note}`}>No drift setup: this car pulls with {car.drive === "Four-wheel drive" ? "all four" : "its front"} wheels, so the back stays in line.</p>}
         {page !== "car" && page !== "setup" && page !== "plate" && <p className={`${menu.note} ${styles.note}`}>This changes the look only, not how the car drives.</p>}
         {page === "livery" && isPolice(build) && <p className={`${menu.note} ${styles.note}`}>Tap the horn for the roof lights and the siren, hold it for the horn.</p>}
         {page === "car" && driving && <p className={`${menu.note} ${styles.note}`}>Your run goes on where you left it.</p>}
