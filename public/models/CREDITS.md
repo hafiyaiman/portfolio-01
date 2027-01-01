@@ -19,6 +19,10 @@ Changes for this game: assembled selected components from the exploded parts kit
 
 `silvia-drive-medium.glb` and `silvia-drive-low.glb` are simplified copies of the two files above, made by `scripts/build-car-lods.mjs` from the same Silvia S15 kit by ZapupaNekra (CC BY 4.0).
 
+## Cockpit
+
+`cockpit/s15.glb` is the interior of the same Silvia S15 kit by ZapupaNekra (CC BY 4.0), made by `components/game/cockpit/prepare-cockpit.mjs`. Changes: only the parts that the driver sees were kept, assembled in Y-up coordinates and sorted by material; new texture coordinates, baked shading and places for dials and a screen were added. The pictures in `cockpit/` were drawn for this game by `components/game/cockpit/build-textures.mjs`, and the dial faces are drawn by the game.
+
 # Volkswagen Beetle
 
 Original model: **68 VW Beetle Bumblebee Skin GMOD** by **Pipogame**.
@@ -31,6 +35,41 @@ The original GLB was supplied by the user. Its embedded asset metadata identifie
 
 Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`: left out the cabin; scaled the car to the wheelbase of a real Beetle and turned it round; kept one wheel, which the game draws four times; kept the pictures of the paint and the wheel, saved again as JPEG; replaced all other materials with plain ones; made the windows dark and solid; split the lamps into headlights, tail lights, indicators and covers. The game darkens the paint. The creator does not endorse these modifications or this game.
 
+# Proton Saga
+
+- **Body and interior:** "Proton Saga MC2" v1.1, a mod for Assetto Corsa by Danzy, with v1.1 by ACTK, supplied by the user. Its parts are named after fazt3ds.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Proton.
+
+Changes for this game: the outside is made by `scripts/build-cars.mjs`. The interior, `cockpit/saga.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
+# Proton X50
+
+- **Interior:** "Proton X50 1.5 TGDI Flagship" v1.1, a mod for Assetto Corsa by Danzy, with v1.1 by ACTK, supplied by the user.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Proton.
+
+Changes for this game: the interior, `cockpit/x50.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
+# Proton S70
+
+- **Interior:** "2013 Proton S70 Flagship X Revamp" v0.1, a mod for Assetto Corsa by Danzy, supplied by the user. It names Che Xiao Feng for the base model and interior, Fazt3ds for the remake as a Proton, and Nic27 for the centre console and steering wheel.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Proton.
+
+Changes for this game: the interior, `cockpit/s70.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
+# Perodua Axia
+
+- **Interior:** "Perodua Axia G Facelift" v1.0.1, a mod for Assetto Corsa by Danzy, with v1.0.1 by ACTK, supplied by the user. Its parts are named after fazt3ds.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Perodua.
+
+Changes for this game: the interior, `cockpit/axia.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
+# Perodua Myvi
+
+- **Interior:** "2022 Perodua Myvi Gen 3 Facelift" v0.1, a mod for Assetto Corsa by Danzy, supplied by the user. It names Rimadya for the model, from NeoPhyteX, Fazt3ds for the base interior, and Danzy and Polyphony Digital for the interior.
+- **License:** the mod states none. Permission has not been cleared. The car carries the badges of Perodua. Polyphony Digital makes a commercial game.
+
+Changes for this game: the interior, `cockpit/myvi.glb`, is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
+
 # Honda Civic Type R
 
 - **Body:** "Honda Civic Type R 2018 police norwegian" for GTA V, supplied by the user. Its readme names CSR2 as the source of the model, Harut1234 for the conversion to GTA V, tiki le kiwi for the police version, skyrix for the plates and Rockstar for the lights. Source: https://www.gta5-mods.com/vehicles/honda-civic-type-r-2018-norwegian-police-noels-els
@@ -38,14 +77,15 @@ Changes for this game, made by `scripts/build-beetle.mjs` into `beetle-low.glb`:
 - **Spoon Sports livery:** "[2018 Honda Civic Type-R (FK8)] Spoon Sports livery" for GTA V, supplied by the user. Its picture names 意淫大师 as the author, and its readme thanks [YCA]Vsoreny, the author of the car it was made for.
 - **License:** neither archive states one. CSR2 is a commercial game, and the car carries Honda's badges and the crest of the Royal Malaysia Police. Permission has not been cleared.
 
-Changes for this game, made by `scripts/build-civic.mjs` into `civic-full.glb`, `civic-medium.glb` and `civic-low.glb`: left out the cabin and the engine; made the number plates blank, for the player's own text; made the windows dark and solid; put the lamps and badges on one picture and the liveries on their own, `civic-polis.webp` and `civic-spoon.webp`; laid the Spoon Sports livery, made for another model of the car, on this body and its windows, with deeper colours (`scripts/build-civic-liveries.mjs`); split the roof bar into two blue lights; used the rear indicators as reverse lamps. The siren is synthesised in `components/game/audio/siren.ts`. None of the people and companies named here endorse these modifications or this game.
+Changes for this game, made by `scripts/build-civic.mjs` into `civic-full.glb`, `civic-medium.glb` and `civic-low.glb`: left the cabin and the engine out of these; made the number plates blank, for the player's own text; made the windows dark and solid; put the lamps and badges on one picture and the liveries on their own, `civic-polis.webp` and `civic-spoon.webp`; laid the Spoon Sports livery, made for another model of the car, on this body and its windows, with deeper colours (`scripts/build-civic-liveries.mjs`); split the roof bar into two blue lights; used the rear indicators as reverse lamps. The interior, `cockpit/civic.glb`, comes from the same file, mirrored so that its wheel is on the right, and is made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. The siren is synthesised in `components/game/audio/siren.ts`. None of the people and companies named here endorse these modifications or this game.
 
 # Proton Satria Neo S2000
 
 - **Body and livery:** "2000 Proton Satria Neo S2000" by zairiq-zairiq-123-pixar-cars-bfdi (https://sketchfab.com/zairiqzairiqpixarcarsbfdi), supplied by the user. Source: https://sketchfab.com/3d-models/2000-proton-satria-neo-s2000-341394f96a824c818a830cbcb44ea6f6
-- **License:** the file states Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). Its picture is laid out like the one of a Satria Neo S2000 mod for Assetto Corsa, so the uploader may not be the author, and the license may not be theirs to give. This has not been cleared. The car also carries the names and badges of Proton, Rally New Zealand, sponsors and drivers.
+- **Interior:** "2013 Proton Satria Neo R3 Track" v0.1, a mod for Assetto Corsa by Danzy, supplied by the user: another Satria Neo than the body's. It names Fazt3ds for the base model, and Fazt3ds, Danzy and Polyphony Digital for the interior.
+- **License:** the file states Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). Its picture is laid out like the one of a Satria Neo S2000 mod for Assetto Corsa, so the uploader may not be the author, and the license may not be theirs to give. This has not been cleared. The mod with the interior states no license, and permission for it has not been cleared either. The car also carries the names and badges of Proton, Rally New Zealand, sponsors and drivers.
 
-Changes for this game, made by `scripts/build-satria.mjs` into `satria-full.glb`, `satria-medium.glb`, `satria-low.glb` and `satria-rally.webp`: turned the mirrored body the right way round, straightened it and set it to the real wheelbase; rounded the coarse shape; left out what nobody sees; gave paint, windows, lamps and tires materials of their own; split the lamps so that each lights by itself and added a third brake light; enlarged and cleaned the livery and wrote the letters on the windows anew; made a second picture without stickers, for the player's own paint; made the number plates blank. None of the people and companies named here endorse these modifications or this game.
+Changes for this game, made by `scripts/build-satria.mjs` into `satria-full.glb`, `satria-medium.glb`, `satria-low.glb` and `satria-rally.webp`: turned the mirrored body the right way round, straightened it and set it to the real wheelbase; rounded the coarse shape; left out what nobody sees; gave paint, windows, lamps and tires materials of their own; split the lamps so that each lights by itself and added a third brake light; enlarged and cleaned the livery and wrote the letters on the windows anew; made a second picture without stickers, for the player's own paint; made the number plates blank. The interior, `cockpit/satria.glb`, is set to the size of this body and made by `components/game/cockpit/cabins/prepare-cabin.mjs`: kept what the driver sees, simplified it, gave it the game's own textures and baked shading, and left out the dials' faces, the needles and the screen's picture, which the game draws. None of the people and companies named here endorse these modifications or this game.
 
 # Buildings Along the Climb
 

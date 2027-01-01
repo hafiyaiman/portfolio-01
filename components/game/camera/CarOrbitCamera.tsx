@@ -12,9 +12,10 @@ import { CalmView } from "./calmView";
 import { liftOverRoad } from "./roadClearance";
 import { mayLook, swingBack } from "./lookAround";
 import { keepInTunnel } from "./tunnelView";
+import { charge, driftInCharge, onboardInCharge } from "./cameraCharge";
 import { useCameraStore } from "./useCameraStore";
 import { isHunting } from "../hunt/huntControl";
-import { useGameStore } from "../stores/useGameStore";
+import { notifyCameraReset, useGameStore } from "../stores/useGameStore";
 import { actionForCode, useKeyBindings } from "../stores/useKeyBindings";
 import { drivingInput } from "../physics/useDrivingInput";
 
@@ -24,6 +25,8 @@ type OrbitControlsRef = ComponentRef<typeof OrbitControls>;
 const AHEAD = 1.6;
 /** Metres that it stands above the car. */
 const HEIGHT = 3.4;
+/** The same for the camera close behind it, its distance as a share of the usual one, and how much higher it looks. */
+const NEARER = { height: 2.1, share: 0.72, up: 0.45 };
 /** In a hunt it stands lower and looks up by this much more, or the mirror would cover the road ahead. */
 const HUNTED = { lower: 0.7, up: 0.7 };
 
@@ -39,6 +42,10 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   const controls = useRef<OrbitControlsRef>(null);
   const reset = useRef(true);
   const lookingBack = useRef(false);
+  /** A drift style held the camera in the last frame. */
+  const away = useRef(false);
+  /** So did one that is fixed to the car. */
+  const aboard = useRef(false);
   /** The distance chosen in the free view, while a tunnel wall holds the camera nearer. */
   const zoom = useRef(0);
   /** The camera behind the car turns with a drag while the car stands, and swings back once it drives. */
@@ -46,6 +53,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
   const ahead = useRef(AHEAD);
   /** 0 is the usual place, 1 the lower one of a hunt. */
   const low = useRef(0);
+  /** How much higher than usual it looks. */
+  const up = useRef(0);
   const mode = useCameraStore((state) => state.mode);
   const still = useReducedMotion(), [calm] = useState(() => new CalmView());
   const scratch = useRef({
@@ -71,9 +80,9 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       )
         return;
       const action = actionForCode(useKeyBindings.getState().bindings, event.code);
-      if (action === "recenterCamera" && !event.repeat) recenter();
+      if (action === "recenterCamera" && !event.repeat) notifyCameraReset();
       if (action === "toggleCamera" && !event.repeat)
-        useCameraStore.getState().toggleMode();
+        useCameraStore.getState().step(1);
     };
     window.addEventListener("keydown", key);
     window.addEventListener("genting-reset-camera", recenter);
@@ -122,8 +131,24 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       camera.quaternion.copy(s.previousCameraRotation);
       lookingBack.current = false;
     }
+    const hunting = isHunting(), onboard = onboardInCharge({ mode, hunting, falling: !!falling, spins: carBody.spins });
+    if (onboard || driftInCharge({ mode, hunting, falling: !!falling, spins: carBody.spins, noRoom: charge.noRoom })) {
+      // Another camera moves it. What this one needs to take over again is kept up to date.
+      orbit.enabled = false;
+      orbit.target.copy(s.position);
+      view.current = "behind";
+      reset.current = false;
+      away.current = true;
+      aboard.current = onboard;
+      return;
+    }
+    if (away.current) {
+      away.current = false;
+      // From a place far beside the road it would fly through the hill, and from the bonnet through the car.
+      if (aboard.current || camera.position.distanceTo(s.position) > 15) reset.current = true;
+    }
     const around = view.current === "around";
-    const looks = mode === "follow" && !paused && mayLook(speed, around);
+    const looks = mode !== "free" && !paused && mayLook(speed, around);
     orbit.enabled = mode === "free" || looks;
     if (mode === "free") view.current = "behind";
     else if (around && !looks && !paused) {
@@ -134,14 +159,15 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       view.current = "returning";
     }
     ahead.current += ((view.current === "around" ? 0 : AHEAD) - ahead.current) * (1 - Math.exp(-6 * Math.min(dt, 0.1)));
-    const hunted = isHunting() ? 1 : 0;
+    const hunted = hunting ? 1 : 0;
     low.current = reset.current ? hunted : low.current + (hunted - low.current) * (1 - Math.exp(-3 * Math.min(dt, 0.1)));
-    const height = HEIGHT - HUNTED.lower * low.current;
+    const close = mode === "close" && !hunting && !falling;
+    const height = close ? NEARER.height : HEIGHT - HUNTED.lower * low.current, distance = close ? NEARER.share : 1;
     if (reset.current) {
       // Clear any pending drag inertia before returning to the rear view.
       orbit.enableDamping = false;
       orbit.reset();
-      camera.position.copy(s.position).addScaledVector(s.forward, -8.5);
+      camera.position.copy(s.position).addScaledVector(s.forward, -8.5 * distance);
       camera.position.y += height;
       liftOverRoad(camera.position, routeDistance);
       keepInTunnel(camera.position, s.position);
@@ -152,14 +178,14 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       zoom.current = 0;
       view.current = "behind";
       ahead.current = AHEAD;
-    } else if (mode === "follow" && view.current !== "around") {
+    } else if (mode !== "free" && view.current !== "around") {
       zoom.current = 0;
       s.delta.subVectors(s.position, orbit.target);
       camera.position.add(s.delta);
       const near = falling && falling.seconds > 1.5 ? CLOSE + (1 - CLOSE) * Math.min(1, speed / 60) : 1;
       s.desired
         .copy(s.position)
-        .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)) * near);
+        .addScaledVector(s.forward, -(8.5 + Math.min(speed / 70, 2)) * near * distance);
       s.desired.y += height * near;
       liftOverRoad(s.desired, routeDistance);
       if (fall) {
@@ -177,7 +203,8 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       } else camera.position.lerp(s.desired, 1 - Math.exp(-4 * Math.min(dt, 0.1)));
       orbit.target.copy(s.position);
       s.look.copy(s.position).addScaledVector(s.forward, ahead.current);
-      s.look.y += HUNTED.up * low.current * ahead.current / AHEAD;
+      up.current = HUNTED.up * low.current + (close ? NEARER.up : 0);
+      s.look.y += up.current * ahead.current / AHEAD;
       camera.lookAt(s.look);
     } else {
       // Translate both ends equally: follow the car without overwriting the orbit.
@@ -204,7 +231,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
     if (mode === "free") return;
     // The tick looks straight at the car. The camera behind it looks a little ahead.
     const { look, forward } = scratch.current;
-    look.copy(orbit.target).addScaledVector(forward, ahead.current).y += HUNTED.up * low.current * ahead.current / AHEAD;
+    look.copy(orbit.target).addScaledVector(forward, ahead.current).y += up.current * ahead.current / AHEAD;
     camera.lookAt(look);
   }, -0.9);
 
@@ -213,7 +240,7 @@ export function CarOrbitCamera({ car }: { car: RefObject<Group | null> }) {
       ref={controls}
       makeDefault
       enabled={mode === "free"}
-      onStart={() => { if (mode === "follow") view.current = "around"; }}
+      onStart={() => { if (mode !== "free") view.current = "around"; }}
       enablePan={false}
       enableDamping
       dampingFactor={0.08}

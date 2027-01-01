@@ -1,5 +1,8 @@
 import { useAudioStore } from "../audio/useAudioStore.ts";
+import { cameraOf } from "../camera/cameraModes.ts";
 import { useCameraStore } from "../camera/useCameraStore.ts";
+import { COCKPITS } from "../cockpit/cockpits.ts";
+import { useCockpitFiles } from "../cockpit/useCockpitFiles.ts";
 import { carOf } from "../garage/cars.ts";
 import { useGarageStore } from "../garage/useGarageStore.ts";
 import { isPreparing, useGraphicsStore } from "../graphics/useGraphicsStore.ts";
@@ -55,9 +58,17 @@ type Around = {
   say: (text: string) => void;
 };
 
+/** Nothing of a cockpit is downloaded before the player asks here or on the road. */
+function cockpitRow(): MenuRow {
+  const { id, short } = carOf(useGarageStore.getState().build), cockpit = COCKPITS[id], { wanted, download } = useCockpitFiles.getState(), { mode } = useCameraStore.getState();
+  const sit = () => { download(id); useCameraStore.setState({ mode: "cockpit" }); };
+  if (!wanted.includes(id)) return { label: "Cockpit", note: `Download, ${cockpit.megabytes} MB`, help: `See the road from the driver's seat of the ${short}. The download starts on the road.`, run: sit };
+  return { label: "Cockpit", note: mode === "cockpit" ? "In use" : "Use", help: `Sit in the driver's seat of the ${short}.`, run: sit };
+}
+
 /** Every setting of the game as it is now. They count at once. */
 export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, say }: Around): SettingsRows {
-  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode: camera, toggleMode } = useCameraStore.getState();
+  const { assistLevel, setAssistLevel, adaptiveTriggerActive } = useGameStore.getState(), { mode, step } = useCameraStore.getState(), camera = cameraOf(mode);
   const weather = useWeatherStore.getState(), audio = useAudioStore.getState(), radio = useRadioStore.getState();
   const { dpadSteering, vibration } = useControllerSettings.getState(), hints = inputHints(pad.connected, touch);
   const { drifts } = carOf(useGarageStore.getState().build), station = stationOf(radio.station), graphics = useGraphicsStore.getState();
@@ -75,7 +86,8 @@ export function settingsRows({ touch, pad, road, test, arrange, keys = nothing, 
       levelled ? { label: "Transmission", note: "Automatic", help: "In Kelam Kabut every car changes gear by itself.", unavailable: true, run: nothing } : turning("Transmission", manual ? "Manual" : "Automatic", manual
         ? `${shiftHelp} Lift off in gear for engine braking. Stop and shift down through N to R, then use the gas to reverse.`
         : "The car shifts for you. Hold the brake at a stop to reverse.", () => useTransmissionSettings.setState(state => ({ manual: !state.manual }))),
-      turning("Camera", camera === "follow" ? "Behind the car" : "Free", camera === "follow" ? "The camera follows the car. Drag to look around while it stands." : "Drag to look around the car.", toggleMode),
+      turning("Camera", camera.name, camera.help, step),
+      cockpitRow(),
       conditionsRow(weather.time, weather.choice, weather.setBoth),
       timeRow(weather.time, weather.setTime),
       weatherRow(weather.choice, weather.setChoice),

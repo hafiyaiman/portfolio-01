@@ -154,7 +154,7 @@ export const CARS: Record<CarId, Car> = {
     plates: { width: 0.495, front: [{ y: 0.426, z: 1.73, lean: 0 }], rear: { y: 0.376, z: -2.106, lean: 0.125 } },
   },
   civic: {
-    ...frontDriven("civic", "Civic Type R", 9, CIVIC), maker: "Honda", short: "Civic",
+    ...frontDriven("civic", "Civic Type R", 10, CIVIC), maker: "Honda", short: "Civic",
     engine: { name: "2.0 VTEC turbo", detail: "320 PS / 400 Nm, 6-speed manual", redline: 7000, cylinders: 4 },
     setups: [
       { id: "stock", name: "Stock", detail: "Road tires and springs. More power than the front wheels can always use." },

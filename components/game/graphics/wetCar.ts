@@ -76,6 +76,7 @@ vec4 runAt(vec2 at, float steep, float pixel, out float wiped) {
   float over = aside / (wide * 0.62);
   return vec4(over * 0.55, 0.0, 0.75 * past * past * (1.0 - smoothstep(0.75, 1.0, abs(over))), 0.3);
 }
+// A windscreen with wipers brings its own waterLeft(), uPaneWay and uFlow: see cockpit/windscreen.ts.
 /** The water on the paint: how much it leans the surface, in the car's own metres, and how much of a pixel it covers. */
 vec4 carWater(out float rim, out float low, out float spark) {
   rim = low = spark = 0.0;
@@ -100,10 +101,20 @@ vec4 carWater(out float rim, out float low, out float spark) {
     down = vec3(0.0, pull.y < 0.0 ? -1.0 : 1.0, 0.0);
     clear = min(max(side.x, side.z) - side.y, abs(side.x - side.z));
   }
+#ifdef WIPED
+  // The windscreen leans about half way, where the two views would meet, so it has its own.
+  bool front = abs(dot(face, uPaneWay)) > 0.7;
+  if (front) { across = vec3(1.0, 0.0, 0.0); down = vec3(0.0, -uPaneWay.z, uPaneWay.y); clear = 1.0; }
+  float left = front ? waterLeft(vCarPlace) : 1.0;
+  open *= left;
+#endif
   float size = open * smoothstep(0.0, 0.07, clear);
   if (size <= 0.0) return vec4(0.0);
   // A bead holds on to a gentle slope.
   float steep = smoothstep(0.1, 0.55, dot(downhill, down)) * uDropsRun;
+#ifdef WIPED
+  if (front) { steep *= abs(uFlow) * left; if (uFlow < 0.0) down = -down; }
+#endif
   vec2 at = vec2(dot(place, across), dot(place, down));
   float wiped;
   vec4 drop = runAt(at, steep * smoothstep(0.0, 0.12, clear), pixel, wiped);

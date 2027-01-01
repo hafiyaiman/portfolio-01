@@ -1,4 +1,4 @@
-import { AdditiveBlending, Color, DataTexture, InstancedMesh, LinearFilter, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Scene } from "three";
+import { AdditiveBlending, Color, DataTexture, DoubleSide, InstancedMesh, LinearFilter, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Scene } from "three";
 import type { Car } from "../garage/cars.ts";
 import { pavementHeightAt, placeBlob } from "../graphics/lightingSettings.ts";
 import { GLARE, glareOf } from "../models/headlights.ts";
@@ -33,6 +33,9 @@ const WARM = new Color("#fff0d8"), color = new Color(), matrix = new Matrix4(), 
 const forward = new Vector3(), side = new Vector3(), up = new Vector3(), lamp = new Vector3(), toEye = new Vector3(), eye = new Vector3(), middle = new Vector3(), back = new Vector3();
 const ground = { point: new Vector3(), normal: new Vector3() };
 
+/** The high beams that shine at the player now, for the mirrors of the cockpit. */
+export const highBeams: { position: Vector3; shine: number }[] = [];
+
 /** Headlights of friends without real lights, which would make every shader slower: a glare in the eyes, and a pool of light on the road.
  * Two draw calls for the whole room. */
 export class FriendLights {
@@ -44,10 +47,17 @@ export class FriendLights {
     const wide = 0.3 + 0.7 * Math.min(1, y * 2.2), across = Math.max(0, 1 - (x / wide) ** 2);
     return across ** 1.5 * Math.min(1, y * 9) * (1 - y) ** 1.6;
   }), FRIENDS);
+  private readonly beams: typeof highBeams;
   private glares = 0;
   private pools = 0;
 
-  begin() { this.glares = this.pools = 0; }
+  // The cards face the eye's own way, so those of a car behind it show the mirrors their back.
+  constructor(beams: typeof highBeams = []) {
+    this.beams = beams;
+    (this.glare.material as MeshBasicMaterial).side = DoubleSide;
+  }
+
+  begin() { this.glares = this.pools = this.beams.length = 0; }
 
   add({ position, rotation }: { position: Vector3; rotation: Quaternion }, { beam, spec }: Car, lights: Lights, night: number, grounded: boolean, strength: number, camera: Camera, density: number) {
     if (lights === "off") return;
@@ -62,6 +72,7 @@ export class FriendLights {
       toEye.copy(eye).sub(lamp).normalize();
       const shine = glareOf(lights, night, forward.dot(toEye)) * clear;
       if (shine < 0.01) continue;
+      if (high) this.beams.push({ position: lamp.clone(), shine });
       // Never smaller than a few pixels, so that a flash is seen from far away.
       const wide = 2 * Math.max(high ? GLARE.high : GLARE.low, away * (high ? 0.014 : 0.006));
       matrix.compose(lamp.addScaledVector(toEye, 0.35), camera.quaternion, size.setScalar(wide));

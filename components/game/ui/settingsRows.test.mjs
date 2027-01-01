@@ -22,7 +22,7 @@ test('every setting has its place, and only one', () => {
   assert.deepEqual([...SETTINGS_PAGES], ['Driving', 'Graphics', 'Sound', 'Controls']);
   const pages = build();
   assert.deepEqual(Object.fromEntries(SETTINGS_PAGES.map(page => [page, labels(pages[page].rows)])), {
-    Driving: ['Handling', 'Transmission', 'Camera', 'Conditions', 'Time', 'Weather'],
+    Driving: ['Handling', 'Transmission', 'Camera', 'Cockpit', 'Conditions', 'Time', 'Weather'],
     Graphics: ['Quality', 'Frame limit', 'Show FPS'],
     Sound: ['Sound', 'Volume', 'Radio', 'Radio volume'],
     Controls: ['Keyboard', 'Controller', 'D-pad steering', 'Vibration', 'Adaptive triggers'],
@@ -50,7 +50,11 @@ test('the rows change the settings, both ways', () => {
   assert.equal(JSON.parse(kept.get('genting-transmission-settings')).state.manual, true);
   row('Driving', 'Transmission').prev();
   assert.equal(row('Driving', 'Transmission').value, 'Automatic');
-  row('Driving', 'Camera').run();
+  row('Driving', 'Camera').next();
+  assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['close', 'Close chase']);
+  assert.equal(JSON.parse(kept.get('genting-camera')).state.mode, 'close');
+  row('Driving', 'Camera').prev();
+  row('Driving', 'Camera').prev();
   assert.deepEqual([useCameraStore.getState().mode, row('Driving', 'Camera').value], ['free', 'Free']);
   row('Sound', 'Volume').prev();
   assert.equal(row('Sound', 'Volume').value, '60%');

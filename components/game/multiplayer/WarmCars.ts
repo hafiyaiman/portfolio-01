@@ -34,6 +34,9 @@ export class WarmCars {
     }
   }
 
+  /** Whether a car can appear without stopping the picture. */
+  get done() { return this.at > BUILD_FRAMES + DRAW_FRAMES; }
+
   frame(parent: Object3D) {
     const at = this.at++;
     if (at === 1) {

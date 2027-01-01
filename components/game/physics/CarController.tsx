@@ -50,6 +50,8 @@ import { drivesLevelled, roadInRace, useRaceStore } from "../race/useRaceStore";
 import { skiesNow } from "../weather/useWeatherStore";
 import { Transmission } from "./transmission";
 import { CarOrbitCamera } from "../camera/CarOrbitCamera";
+import { OnboardCamera } from "../camera/OnboardCamera";
+import { DriftCamera } from "../camera/DriftCamera";
 import type { Vehicle } from "./vehicle";
 import { TireSmoke } from "../effects/TireSmoke";
 import { SkidMarks } from "../effects/SkidMarks";
@@ -521,6 +523,8 @@ export function CarController({ route }: Props) {
           <CarModel wheels={wheels} />
         </group>
         <CarOrbitCamera car={visual} />
+        <OnboardCamera car={visual} />
+        <DriftCamera car={visual} />
       </RigidBody>
       <TireSmoke vehicle={vehicle} />
       <SkidMarks vehicle={vehicle} />

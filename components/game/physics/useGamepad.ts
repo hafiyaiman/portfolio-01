@@ -364,7 +364,7 @@ export function pollGamepad() {
 
     const cameraPressed = !!gp.buttons[3]?.pressed;
     if (cameraPressed && !previous.camera) {
-      useCameraStore.getState().toggleMode();
+      useCameraStore.getState().step(1);
     }
     previous.camera = cameraPressed;
 

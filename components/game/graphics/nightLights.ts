@@ -44,6 +44,8 @@ export const daylightStep = () => [daylight.night * 8, daylight.dusk * 8, daylig
   .reduce((sum, part) => sum * 9 + Math.round(part), sunlight.step);
 
 const BEACON_POWER = 36;
+/** Metres. A roof light this near to a place in a car is on its own roof. */
+export const OWN_LIGHTS = 2.5;
 const GROW = 20, best = new Float64Array(LIT + 1), index = new Int32Array(LIT + 1);
 
 /** Writes the lamps nearest to a place as x, y, z and strength. The last ones fade before others take their turn. */
@@ -228,7 +230,12 @@ float beaconsAt(vec3 place) {
 const BEACON_SHINE = /* glsl */ `
 for (int i = 0; i < ${BEACONS}; i++) {
   if (uBeacons[i].w <= 0.0) continue;
-  vec4 flash = beaconLight(i, cameraPosition - vViewPosition * mat3(viewMatrix));
+  vec3 beaconTo = cameraPosition - vViewPosition * mat3(viewMatrix);
+#ifdef IN_CABIN
+  // So near, it is on the roof over this very cabin.
+  if (distance(uBeacons[i].xyz, beaconTo) < ${OWN_LIGHTS.toFixed(1)}) continue;
+#endif
+  vec4 flash = beaconLight(i, beaconTo);
   float facing = max(0.0, 0.12 + 0.88 * dot(inverseTransformDirection(normal, viewMatrix), flash.xyz));
   reflectedLight.directDiffuse += flash.w * facing * beaconBlue * mix(material.diffuseColor, vec3(dot(material.diffuseColor, vec3(0.333))), 0.4);
 }
@@ -268,6 +275,12 @@ if (uNight > 0.0) {
 `;
 // The entrance at Genting Sempah is painted from the picture of the toll.
 const GLOWS = { "": "", windows: WINDOWS, toll: TOLL_SIGNS + ENTRANCE_LIGHTS };
+
+/** For a material inside a car: the lamps on its own roof do not reach it. */
+export function inCabin<M extends Material>(material: M): M {
+  material.defines = { ...material.defines, IN_CABIN: "" };
+  return material;
+}
 
 /** For materials without a shader of their own. `glow` also lights rooms behind glass, or the signs of the toll and the entrance. */
 export function lightByLamps(material: Material, glow: keyof typeof GLOWS = "") {

@@ -2,18 +2,21 @@ import type { CSSProperties } from "react";
 import type { Box } from "./padUnder.ts";
 
 /** The buttons and displays on a touch screen that a player may move. Pause is not one of them, so that it can always be found. */
-export const CONTROLS = ["left", "right", "highBeam", "horn", "handbrake", "brake", "throttle", "shiftDown", "shiftUp", "lookBack", "radio", "pack", "map", "dial"] as const;
+export const CONTROLS = ["left", "right", "highBeam", "horn", "handbrake", "brake", "throttle", "shiftDown", "shiftUp", "lookBack", "camera", "radio", "pack", "map", "dial"] as const;
 export type Control = (typeof CONTROLS)[number];
 
 export const CONTROL_NAMES: Record<Control, string> = {
   left: "Steer left", right: "Steer right", highBeam: "Lights", horn: "Horn", handbrake: "Handbrake", brake: "Brake", throttle: "Gas",
-  shiftDown: "Shift down", shiftUp: "Shift up", lookBack: "Look back", radio: "Radio", pack: "Pack", map: "Map", dial: "Speedometer",
+  shiftDown: "Shift down", shiftUp: "Shift up", lookBack: "Look back", camera: "Camera", radio: "Radio", pack: "Pack", map: "Map", dial: "Speedometer",
 };
 
 /** The middle of a button as a part of the screen, and how many times its usual size it is. */
 export type Place = { x: number; y: number; size: number };
-/** One saved before there were packs has no place for them. They then stand in their usual one. */
-export type Layout = Record<Exclude<Control, "pack">, Place> & { pack?: Place };
+/** Controls that came later. A layout saved before has no place for them, and they then stand in their usual one. */
+const LATER = ["pack", "camera"] as const;
+type Later = (typeof LATER)[number];
+const isLater = (id: Control) => (LATER as readonly Control[]).includes(id);
+export type Layout = Record<Exclude<Control, Later>, Place> & Partial<Record<Later, Place>>;
 /** Without a layout everything stands in its usual place, which the style sheet knows. */
 export type TouchLayout = { layout: Layout | null; opacity: number };
 export const USUAL: TouchLayout = { layout: null, opacity: 1 };
@@ -47,7 +50,7 @@ export function readTouchLayout(saved: unknown): TouchLayout {
   const { layout, opacity } = (saved && typeof saved === "object" ? saved : {}) as { layout?: Partial<Record<Control, Partial<Place>>> | null; opacity?: unknown };
   const known = CONTROLS.filter(id => [layout?.[id]?.x, layout?.[id]?.y, layout?.[id]?.size].every(Number.isFinite));
   return {
-    layout: CONTROLS.every(id => id === "pack" || known.includes(id)) ? Object.fromEntries(known.map(id => {
+    layout: CONTROLS.every(id => isLater(id) || known.includes(id)) ? Object.fromEntries(known.map(id => {
       const { x, y, size } = layout![id] as Place;
       return [id, { x: within(x, 0, 1), y: within(y, 0, 1), size: within(size, SIZE.min, SIZE.max) }];
     })) as Layout : null,

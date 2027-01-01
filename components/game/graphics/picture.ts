@@ -103,6 +103,9 @@ class Picture {
     gl.setRenderTarget(now);
   }
 
+  /** The next frame is seen from another place, so the last one tells nothing about it. */
+  cut() { this.known = false; }
+
   /** Gives back the memory of the picture while another one is shown. */
   rest() { this.fit(1, 1); }
 
@@ -249,6 +252,12 @@ export function setPicture(gl: WebGLRenderer, quality: Quality) {
   owner = picture && gl;
   pictureUniforms.uAsLight.value = picture ? 1 : 0;
   if (picture) picture.steps = STEPS[quality.reflections];
+  forget();
+}
+
+/** Call this when the camera jumps: the next frame is then not blurred and the wet road does not mirror the last one. */
+export function cutPicture() {
+  picture?.cut();
   forget();
 }
 
