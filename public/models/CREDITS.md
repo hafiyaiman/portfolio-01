@@ -99,7 +99,7 @@ The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/sce
 
 # Roadside
 
-Edges, kerbs, dividers and slopes stand where a survey of the real road on 1 January 2027 saw them, mainly in Google Street View of May 2024. The list is `components/game/environment/roadsideTable.ts`, the notes are in `docs/genting-views/`. The walls, hedges, rails and slopes are our own models with textures drawn by our own scripts; no photograph is used.
+Edges, kerbs, dividers and slopes stand where a survey of the real road on 1 January 2027 saw them, mainly in Google Street View of May 2024. The list is `components/game/environment/roadsideTable.ts`, the notes are in `docs/genting-views/`. The walls, hedges, rails and slopes are our own models with textures drawn by our own scripts; no photograph is used. Turf along the road is painted by the game like the rest of the ground.
 
 - **Seen:** the type of each edge, kerb and divider at the survey's stops, about every 200 to 500 m. Each type runs to the middle between its stop and the next, so where one ends and the next begins is a guess everywhere. So are all heights and depths, which were judged by eye.
 - **Assumed edges, left (going up, and round the loop):** grass verge KM 9.20-9.55, 15.98-16.38; steel rail KM 15.30-15.44.
