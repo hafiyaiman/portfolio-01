@@ -2,7 +2,7 @@
 // @refresh reset
 
 import { LoadingSign } from "./ui/LoadingSign";
-import { Suspense, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { nearestRoute } from "./environment/route";
@@ -41,6 +41,8 @@ import { StreamedWorld } from "./world/StreamedWorld";
 import { useChaseStore } from "./chase/useChaseStore";
 import { policeBuild } from "./chase/chaseCars";
 import { EscapeGate } from "./chase/EscapeGate";
+import { CaptureImpactReplay, ImpactReplay } from "./chase/ImpactReplay";
+import type { PursuitImpacts } from "./chase/chaseImpact";
 
 /** Milliseconds that the picture waits for the farther road, once the car could go. */
 const LONGEST_WAIT = 4000;
@@ -65,6 +67,10 @@ export default function GameCanvas() {
   const round = useChaseStore(({ view, dismissed }) => view && view.phase !== "lobby" && view.id !== dismissed &&
     view.drivers.some(driver => driver.slot === slot && driver.outcome !== "left") ? view.id : 0);
   const loadingGrid = useChaseStore(state => state.view?.phase === "countdown" && state.view.staging);
+  const pursuing = useChaseStore(({ view }) => view?.phase === "running" &&
+    view.drivers.some(driver => driver.slot === slot && driver.outcome === "driving"));
+  const pursuitImpacts = useMemo<PursuitImpacts | undefined>(() => round ? { last: null, major: null } : undefined, [round]);
+  const replay = useRef<HTMLElement>(null);
   const pursuit = useMemo(() => {
     const match = useChaseStore.getState().view, driver = match?.drivers.find(driver => driver.slot === slot);
     if (!round || !driver || !match) return null;
@@ -103,11 +109,13 @@ export default function GameCanvas() {
   }, []);
   // Friends keep driving behind the menu, only this car stands still.
   const live = !hidden && (!paused || together);
+  const replayImpacts = pursuing && seen && live && !paused ? pursuitImpacts : undefined;
   // FrameDriver draws every driving frame and sets the resolution. Zero keeps
   // React Three Fiber from resetting that resolution on each render.
   return <><Canvas dpr={0} shadows="percentage" frameloop={live || hidden ? "never" : "demand"} camera={{ fov: 58, near: 0.1, far: 750 }} gl={{ antialias: false, powerPreference: "high-performance" }} fallback={<div className="p-12 text-white">WebGL is unavailable. Enable hardware acceleration and reload.</div>}>
     <FrameDriver driving={live} />
     <Picture waiting={!seen} />
+    {replayImpacts && <CaptureImpactReplay key={round} impacts={replayImpacts} output={replay} />}
     {!seen && <Curtain loaded={groundReady && viewReady} onDraw={lift.draw} onOpen={lift.open} />}
     <Suspense fallback={null}>
       {/* Physics/interpolation must finish before the follow camera (-2) and controls (-1). */}
@@ -128,7 +136,7 @@ export default function GameCanvas() {
           <Memorials />
           <Wreckage />
         </StreamedWorld>
-        <CarController key={pursuit ? String(round) + ":" + slot : resetId} route={route} buildOverride={pursuit?.police ? policeBuild : undefined} />
+        <CarController key={pursuit ? String(round) + ":" + slot : resetId} route={route} buildOverride={pursuit?.police ? policeBuild : undefined} impacts={pursuing ? pursuitImpacts : undefined} />
         <RaceDirector />
         <RaceBarriers />
         <HuntDirector />
@@ -139,6 +147,7 @@ export default function GameCanvas() {
       </Physics>
     </Suspense>
   </Canvas>
+    {replayImpacts && <ImpactReplay key={round} output={replay} />}
     {/* Also shown when the road ahead loads too slowly and the car has to wait. */}
     {(!seen || !groundReady) && <LoadingWorld full={!seen} />}
   </>;

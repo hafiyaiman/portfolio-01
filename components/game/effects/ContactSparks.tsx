@@ -9,6 +9,7 @@ import { roofSurface } from "../environment/roofStrip";
 import { localCar } from "../multiplayer/localCar";
 import { useGameStore } from "../stores/useGameStore";
 import { tandem } from "../tandem/tandemControl";
+import type { PursuitImpact, PursuitImpacts } from "../chase/chaseImpact";
 
 const MOST = 90, GRAVITY = 9.8;
 type Spark = { life: number; long: number; at: Vector3; speed: Vector3 };
@@ -32,21 +33,33 @@ function throwSpark(spark: Spark, { x, z }: { x: number; z: number }, vx: number
   spark.at.set(x + (Math.random() - 0.5) * 0.7, roofSurface(x, z) + 0.45 + Math.random() * 0.35, z + (Math.random() - 0.5) * 0.7);
   spark.speed.set(vx * (0.35 + Math.random() * 0.4) + (Math.random() - 0.5) * 4, 0.6 + Math.random() * 2.8, vz * (0.35 + Math.random() * 0.4) + (Math.random() - 0.5) * 4);
 }
+
+function throwCrashSpark(spark: Spark, { point, normal, velocity, strength }: PursuitImpact) {
+  const scatter = Math.min(11, 2 + strength * 0.65), bounce = 1 + Math.random() * scatter;
+  const carry = (velocity.x * normal.z - velocity.z * normal.x) * (0.15 + Math.random() * 0.3);
+  spark.long = spark.life = 0.19 + Math.random() * 0.42;
+  spark.at.set(point.x + normal.x * 0.12, point.y, point.z + normal.z * 0.12);
+  spark.speed.set(normal.x * bounce + normal.z * carry + (Math.random() - 0.5) * scatter,
+    0.4 + Math.random() * scatter * 0.65, normal.z * bounce - normal.x * carry + (Math.random() - 0.5) * scatter);
+}
 /** False once it has burnt out. */
-function flies(spark: Spark, dt: number): boolean {
+function flies(spark: Spark, dt: number, roof: boolean): boolean {
   if (spark.life <= 0) return false;
   spark.life -= dt;
   spark.speed.y -= GRAVITY * dt;
   spark.at.addScaledVector(spark.speed, dt);
-  const floor = roofSurface(spark.at.x, spark.at.z) + 0.03;
-  if (spark.at.y < floor) { spark.at.y = floor; spark.speed.y *= -0.35; }
+  if (roof) {
+    const floor = roofSurface(spark.at.x, spark.at.z) + 0.03;
+    if (spark.at.y < floor) { spark.at.y = floor; spark.speed.y *= -0.35; }
+  }
   return spark.life > 0;
 }
 
-/** Sparks where the doors of a tandem pair touch. */
-export function ContactSparks() {
+/** Sparks from tandem scrapes and pursuit collisions. */
+export function ContactSparks({ impacts }: { impacts?: PursuitImpacts }) {
   const mesh = useRef<InstancedMesh>(null), texture = useMemo(() => sparkTexture(), []), few = useQuality().effects === "low";
   const sparks = useRef<Spark[]>([]), next = useRef(0), touched = useRef(0), due = useRef(0);
+  const lastHit = useRef<PursuitImpact | null>(impacts?.last ?? null);
   useEffect(() => {
     sparks.current = Array.from({ length: MOST }, () => ({ life: 0, long: 1, at: new Vector3(), speed: new Vector3() }));
     touched.current = tandem.nudge.touches;
@@ -58,13 +71,24 @@ export function ContactSparks() {
     const dt = useGameStore.getState().paused ? 0 : Math.min(delta, 0.05), { nudge } = tandem, [vx, , vz] = localCar.state.velocity;
     // A shower at the first touch, then a few as long as the doors rub.
     let more = 0;
-    if (nudge.touches !== touched.current) { touched.current = nudge.touches; more = 14 + Math.round(16 * nudge.strength); }
+    const hit = impacts?.last;
+    if (impacts) {
+      if (hit && hit !== lastHit.current) {
+        lastHit.current = hit;
+        more = hit.strength < 1.4 ? 5 : Math.min(48, 13 + Math.round(3 * hit.strength));
+      }
+    }
+    else if (nudge.touches !== touched.current) { touched.current = nudge.touches; more = 14 + Math.round(16 * nudge.strength); }
     else if (nudge.touching && Math.hypot(vx, vz) > 4) { due.current += dt * 45; more = Math.floor(due.current); due.current -= more; }
     if (few) more = Math.ceil(more / 3);
-    for (let i = 0; i < more; i++) throwSpark(all[next.current++ % MOST], nudge.point, vx, vz);
+    for (let i = 0; i < more; i++) {
+      const spark = all[next.current++ % MOST];
+      if (hit) throwCrashSpark(spark, hit);
+      else throwSpark(spark, nudge.point, vx, vz);
+    }
     let shown = 0;
     for (const spark of all) {
-      if (!flies(spark, dt)) continue;
+      if (!flies(spark, dt, !impacts)) continue;
       const left = spark.life / spark.long, speed = spark.speed.length();
       along.copy(spark.speed).divideScalar(speed || 1);
       across.crossVectors(view.copy(camera.position).sub(spark.at), along).normalize();

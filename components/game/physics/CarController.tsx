@@ -43,6 +43,7 @@ import { push } from "../packs/bump";
 import { useRoomStore } from "../multiplayer/useRoomStore";
 import { ChaseBodies } from "../chase/chaseBodies";
 import { chaseContactScene, chaseTargets } from "../chase/chaseContacts";
+import { pursuitImpact, recordPursuitImpact, type PursuitImpacts } from "../chase/chaseImpact";
 import { takeChaseCorrection, takeChaseImpacts, useChaseStore } from "../chase/useChaseStore";
 import { useGarageStore } from "../garage/useGarageStore";
 import { CarModel } from "../models/CarModel";
@@ -62,6 +63,7 @@ import { DriftCamera } from "../camera/DriftCamera";
 import type { Vehicle } from "./vehicle";
 import { TireSmoke } from "../effects/TireSmoke";
 import { SkidMarks } from "../effects/SkidMarks";
+import { ContactSparks } from "../effects/ContactSparks";
 import { inTandem } from "../tandem/tandemControl";
 import { stepTandem } from "../tandem/tandemPhysics";
 
@@ -69,6 +71,7 @@ type Props = {
   /** `distance` is where the car appears on the route from Sempah. Leave it out for other maps. */
   route: DrivingRoute & { distance?: number; direction?: 1 | -1 };
   buildOverride?: Build;
+  impacts?: PursuitImpacts;
 };
 
 // The route position is refreshed ten times per second.
@@ -78,7 +81,7 @@ const LAMP_TIME = 0.3;
 // Metres that a car may fall into the gaung before it is brought back.
 const DEEPEST = 200;
 
-export function CarController({ route, buildOverride }: Props) {
+export function CarController({ route, buildOverride, impacts }: Props) {
   const {
     spawn: SPAWN,
     spawnYaw: SPAWN_YAW,
@@ -482,8 +485,13 @@ export function CarController({ route, buildOverride }: Props) {
   });
 
   useAfterPhysicsStep(() => {
-    chaseBodies.record(performance.now());
+    const now = performance.now();
+    chaseBodies.record(now);
     const rb = body.current, motion = went.current;
+    if (impacts && rb && motion && !breakaway.current) {
+      const hit = pursuitImpact(world, rb, motion.speed, now);
+      if (hit) recordPursuitImpact(impacts, hit);
+    }
     if (rb && motion && tracker && !breakaway.current) {
       const gap = findBreak({ world, rapier }, rb, motion.speed);
       if (gap && mayBreak()) {
@@ -576,6 +584,7 @@ export function CarController({ route, buildOverride }: Props) {
       </RigidBody>
       <TireSmoke vehicle={vehicle} />
       <SkidMarks vehicle={vehicle} />
+      {impacts && <ContactSparks impacts={impacts} />}
     </>
   );
 }

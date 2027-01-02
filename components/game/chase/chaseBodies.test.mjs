@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { sweptContact, touch } from "../packs/contactBox.ts";
 import { ChaseBodies } from "./chaseBodies.ts";
+import { MAJOR_IMPACT, pursuitImpact, recordPursuitImpact } from "./chaseImpact.ts";
 
 const R = createRequire(import.meta.resolve("@react-three/rapier"))("@dimforge/rapier3d-compat");
 await R.init();
@@ -55,12 +56,14 @@ test("a fast player car pushes a standing car without crossing its bumper", () =
 test("oncoming cars meet before their bumpers can cross", () => {
   const { world, car, contacts } = worldWithCar(-12, 42);
   try {
-    let remote = 12, hit = false;
+    let remote = 12, hit = false, crash = null;
     for (let i = 0; i < 35 && !hit; i++) {
       remote -= 35 * dt;
       const now = i * dt * 1000;
       contacts.sync(car, driverShape, [target(remote, -35)], dt, now);
+      const before = car.linvel();
       step(world, contacts);
+      crash ??= pursuitImpact(world, car, before, now);
       contacts.record(now);
       hit = contacts.touched(1, now) && contacts.bodyOf(1).linvel().z > -25;
       const gap = contacts.bodyOf(1).translation().z - car.translation().z;
@@ -68,6 +71,40 @@ test("oncoming cars meet before their bumpers can cross", () => {
     }
     assert.ok(hit);
     assert.ok(car.linvel().z < 10, "both cars lose their closing speed");
+    assert.ok(crash?.strength >= MAJOR_IMPACT, "a head-on impact qualifies for replay");
+    assert.ok(crash.normal.z < -0.95, "sparks fan out from the struck bumper");
+  } finally { world.free(); }
+});
+
+test("wall scrapes emit sparks without triggering a replay and ground contacts emit neither", () => {
+  const { world, car } = worldWithCar(-1, 12);
+  try {
+    world.gravity = { x: 0, y: -9.81, z: 0 };
+    world.createCollider(R.ColliderDesc.cuboid(20, 1, 20).setTranslation(0, -1.39, 0));
+    for (let i = 0; i < 8; i++) {
+      const before = car.linvel();
+      world.step();
+      assert.equal(pursuitImpact(world, car, before, i * dt * 1000), null);
+    }
+    world.createCollider(R.ColliderDesc.cuboid(1, 1, 20).setTranslation(1.86, 0, 0));
+    car.setLinvel({ x: 2, y: 0, z: 12 }, true);
+    let scrape;
+    for (let i = 0; i < 12 && !scrape; i++) {
+      const before = car.linvel();
+      world.step();
+      scrape = pursuitImpact(world, car, before, (i + 8) * dt * 1000);
+    }
+    assert.ok(scrape && scrape.strength < MAJOR_IMPACT);
+    assert.ok(scrape.normal.x < -0.95);
+    const effects = { last: null, major: null };
+    recordPursuitImpact(effects, scrape);
+    assert.equal(effects.last, scrape);
+    assert.equal(effects.major, null);
+    const hard = { ...scrape, at: scrape.at + 250, strength: 12 };
+    recordPursuitImpact(effects, hard);
+    assert.equal(effects.major, hard);
+    recordPursuitImpact(effects, { ...hard, at: hard.at + 250 });
+    assert.equal(effects.major, hard);
   } finally { world.free(); }
 });
 
