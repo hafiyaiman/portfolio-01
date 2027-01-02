@@ -56,13 +56,13 @@ Regenerate the derived files after changing their source, in this order:
 
 | `environment/billboards.ts`, climb route and ground | `node --experimental-strip-types scripts/build-billboards.mjs` | `environment/billboardPlaces.mjs`; run the two forest scripts after it |
 | `build-rainforest.mjs` | `node --experimental-strip-types scripts/build-rainforest.mjs` | `scenery/rainforest.glb` |
-| climb route and ground, `scenery/*.mjs`, `rainforest.glb`, `course.glb`, `forest.json` | `node --experimental-strip-types scripts/build-plants.mjs` (twice when it says so; with `--hill` after a change by the Papan Suhu, which leaves all plants more than 150 m from it as they are) | `scenery/plants.bin`, `world/blockedTrees.ts` |
+| climb route and ground, `environment/roadsideTable.ts`, `scenery/*.mjs`, `rainforest.glb`, `course.glb`, `forest.json` | `node --experimental-strip-types scripts/build-plants.mjs` (twice when it says so; with `--hill` after a change by the Papan Suhu, which leaves all plants more than 150 m from it as they are) | `scenery/plants.bin`, `world/blockedTrees.ts` |
 | the same | `node --experimental-strip-types scripts/build-climb-forest.mjs` (with `--hill` after a change by the Papan Suhu; without it one tree more or less there moves the plants along the whole climb) | `scenery/climb-forest.bin` |
-| climb route and ground, `course.glb`, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-world-cells.mjs` | `public/maps/genting/world/` |
+| climb route and ground, `environment/roadsideTable.ts`, `course.glb`, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-world-cells.mjs` | `public/maps/genting/world/` |
 | `build-ground-texture.mjs` | `node scripts/build-ground-texture.mjs` | `scenery/ground.webp` |
 | `scripts/data/cable-cars.json`, `scenery/cableCarPlaces.mjs`, world cells, forest | `node --experimental-strip-types scripts/build-cable-cars.mjs` | `environment/cableCarLines.mjs`: where the towers of both cable cars stand and how high they are. The forest keeps clear of the ropes: when this file changed, run `build-climb-forest.mjs` and this one again until neither does |
 | `scripts/data/genting-heights.bin.br` | `node --experimental-strip-types scripts/build-ridgelines.mjs` | `scenery/ridges.bin`, `scenery/wisps.json` |
-| climb route and ground, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-lamps.mjs` | `scenery/lamps.json` |
+| climb route and ground, `environment/roadsideTable.ts`, `scenery/*.mjs` | `node --experimental-strip-types scripts/build-lamps.mjs` | `scenery/lamps.json` |
 | `scenery/resort.mjs`, `course.glb` | `node --experimental-strip-types scripts/build-skyline.mjs` | `scenery/skyline.bin` |
 | `tropical-trees.glb`, `course.glb` | `node scripts/optimize-game-assets.mjs` | laptop and low models, only for the older `BlenderMountain.tsx` |
 | the `-low.glb` files of the road cars, `PARKED_MODELS` in `environment/parkingFloors.ts` | `node --experimental-strip-types scripts/build-parked-cars.mjs` | `public/models/parked.glb`, the cars in the bays of the car park |
@@ -70,9 +70,9 @@ Regenerate the derived files after changing their source, in this order:
 
 Raise the `?v=` number where the scenery or car file is loaded after regenerating it. World cells carry their own revision.
 
-Slopes beside the climb are limited to about 60 degrees in `scripts/climb/ground.mjs`; steeper ground gets rock. Edges, kerbs, dividers and the kind of each slope come from `environment/roadsideTable.ts`. `WORLD_CELLS=<folder>/` points `climb-cells.test.mjs` and `climbPhysics.test.mjs` at cells built somewhere else.
+Slopes beside the climb are limited to about 60 degrees in `scripts/climb/ground.mjs`. Beside the loop, ground steeper than 52 degrees gets a rock face by itself; beside the climb rock stands only where the table has a row. Edges, kerbs, dividers and the kind of each slope come from `environment/roadsideTable.ts`. `WORLD_CELLS=<folder>/` points `climb-cells.test.mjs` and `climbPhysics.test.mjs` at cells built somewhere else.
 
-Rebuild everything from the plants down after changing the climb's route or ground; the tests compare the files with fresh ones.
+Rebuild everything from the plants down after changing the climb's route, its ground or `environment/roadsideTable.ts`; the tests compare the files with fresh ones.
 
 `/game?perf` adds `window.__GAME_PERF__` with `sample()`, `record(seconds)`, `teleport(distance)` and `glide(from, speed, seconds)`. Distances are metres from Sempah; a negative speed drives downhill. Keep the page visible while timing: browsers slow hidden pages down. Budgets and results are in the three `genting-stage-*-measurements.md` files in `docs/superpowers/plans/`.
 
