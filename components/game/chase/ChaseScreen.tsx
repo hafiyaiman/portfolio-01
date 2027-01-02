@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Siren, TriangleAlert, Users } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { Siren, Users } from "lucide-react";
 import { leaveHunt } from "../hunt/huntControl";
 import { joinRoom, leaveRoom, sendChase } from "../multiplayer/connection";
 import { newRoomCode, showCode } from "../multiplayer/protocol";
@@ -187,6 +187,37 @@ const time = (ms: number) => {
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 };
 
+function PursuitMeter({ driver }: { driver: ChaseDriver }) {
+  const busted = driver.outcome === "busted";
+  const capture = busted ? 100 : Math.max(0, Math.min(99, Math.round(driver.bust * 100)));
+  const escape = Math.max(0, Math.min(100, Math.round(driver.quiet * 100)));
+  // The Worker can report both while an earlier capture attempt drains. Show the remaining risk first.
+  const side = capture > 0 ? "capture" : escape > 0 ? "escape" : "neutral";
+  const marker = 50 + (capture > 0 ? -capture : escape) / 2;
+  const progress = capture || escape;
+  const status = busted ? "Busted" : capture > 0 ? "Capture risk"
+    : escape === 100 ? "Contact broken" : escape > 0 ? "Breaking contact" : "";
+  const inProgress = progress > 0 && progress < 100;
+  const scale = {
+    "--marker": marker + "%",
+    "--fill-start": Math.min(marker, 50) + "%",
+    "--fill-width": Math.abs(marker - 50) + "%",
+  } as CSSProperties;
+
+  return <div className={styles.pursuitMeter} data-side={side} data-urgent={capture >= 70 || undefined}>
+    <div className={styles.meterEnds} aria-hidden="true"><span>Capture</span><span>Break free</span></div>
+    <div className={styles.meterTrack} style={scale} role="meter" aria-label="Pursuit pressure"
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={marker}
+      aria-valuetext={inProgress ? status + ", " + progress + "%" : status || "Neither side gaining"}>
+      <span className={styles.meterFill} aria-hidden="true" />
+      <span className={styles.meterMarker} aria-hidden="true" />
+    </div>
+    {status && <p className={styles.meterStatus} role={busted ? "status" : undefined}>
+      {status}{inProgress && <b>{progress}%</b>}
+    </p>}
+  </div>;
+}
+
 export function ChaseHud() {
   const { view, dismissed } = useChaseStore(), { slot, status } = useRoomStore();
   if (!view) return null;
@@ -208,14 +239,13 @@ export function ChaseHud() {
   const badge = !driving ? OUTCOME[own.outcome] : !runner ? "Police unit" : own.level ? "Heat " + own.level : "Clear";
   const busting = runner && driving && !countdown && own.bust > 0;
   const busted = own.outcome === "busted";
-  const capture = Math.min(99, Math.max(1, Math.round(own.bust * 100)));
   const breaking = runner && driving && !countdown && own.quiet > 0 && own.quiet < 1;
   const nearest = own.nearest === null ? (runner ? "Police out of range" : "Runners out of range")
     : (runner ? "Police " : "Nearest runner ") + own.nearest + " m";
   const warning = status === "reconnecting" ? "Reconnecting…" : countdown ? view.staging ? "Loading grid…" : "Get ready"
     : !driving ? null : own.roadblock !== null ? "Roadblock " + own.roadblock + " m"
       : busting || breaking ? null : runner && own.nearest !== null && own.nearest < 45 ? nearest : escape;
-  return <aside className={styles.hud} data-urgent={busted || (busting && capture >= 70) || undefined} aria-label="Police pursuit">
+  return <aside className={styles.hud} aria-label="Police pursuit">
     <div className={styles.strip}>
       <div className={styles.identity}>
         <span className={styles.pursuitName}>Pursuit</span>
@@ -238,16 +268,7 @@ export function ChaseHud() {
         </div>
       </details>
     </div>
-    {(busting || busted) ? <div className={styles.capture}>
-      <div className={styles.captureLine}>
-        <strong role="status"><TriangleAlert size={17} aria-hidden="true" />{busted ? "Busted" : "Busting"}</strong>
-        {busting && <b aria-hidden="true">{capture}%</b>}
-      </div>
-      {busting && <>
-        <progress aria-label="Busting progress" value={capture} max={100} />
-        <p>Break free and get moving</p>
-      </>}
-    </div> : breaking && <label className={styles.cooldown}>Breaking contact <progress value={own.quiet} max={1} /></label>}
+    {runner && !countdown && (driving || busted) && <PursuitMeter driver={own} />}
     {warning && <p className={styles.warning}>{warning}</p>}
   </aside>;
 }

@@ -15,7 +15,7 @@
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .hud button, .details { pointer-events: auto; }
-.strip, .warning, .capture, .cooldown, .replay {
+.strip, .warning, .replay {
   display: flex; align-items: center; gap: 7px;
   background: #101b22f5; border: 1px solid #758b9c80; border-radius: 5px; padding: 4px 8px;
 }
@@ -33,26 +33,40 @@
 .heat i { height: 3px; background: #647587; transform: skewX(-16deg); }
 .heat i[data-lit] { background: #ffc677; }
 .warning { font-weight: 650; }
-.capture {
-  --capture: #ff9658;
-  display: grid; gap: 5px; width: 100%; padding: 8px 10px 7px;
-  color: #fff4ec; background: linear-gradient(108deg, #461f19, #22191f 84%);
-  border-color: var(--capture); border-inline-start-width: 4px;
-  box-shadow: 0 3px 14px #0007;
-  animation: capture-in 150ms ease-out;
+.pursuitMeter {
+  --capture: #ff957d;
+  --escape: #88e5d8;
+  --accent: #e1e7ec;
+  display: grid; gap: 7px; width: 100%; padding: 7px 10px;
+  border: 1px solid #758b9c80; border-radius: 5px;
+  background: #101b22f5; box-shadow: 0 2px 9px #0006;
 }
-[data-urgent] .capture { --capture: #ff6963; background: linear-gradient(108deg, #681f22, #30171d 84%); box-shadow: 0 0 18px #ff4c4c5c; }
-.captureLine { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; }
-.captureLine strong { display: flex; align-items: center; gap: 5px; text-transform: uppercase; letter-spacing: .06em; font-size: clamp(16px, 2.2vw, 24px); line-height: 1; }
-.captureLine strong svg { flex: none; color: var(--capture); }
-.captureLine b { font-size: clamp(13px, 1.75vw, 18px); color: var(--capture); }
-.capture progress { appearance: none; border: 0; width: 100%; height: 12px; color: var(--capture); background: #160d13; }
-.capture progress::-webkit-progress-bar { background: #160d13; }
-.capture progress::-webkit-progress-value { background: var(--capture); transition: width 120ms linear; }
-.capture progress::-moz-progress-bar { background: var(--capture); }
-.capture p { font-size: 11px; font-weight: 650; }
-.cooldown { color: #a1f1d9; font-weight: 700; }
-.cooldown progress { width: clamp(35px, 8vw, 68px); height: 7px; accent-color: #73dbbb; }
+.pursuitMeter[data-side="capture"] { --accent: var(--capture); }
+.pursuitMeter[data-side="escape"] { --accent: var(--escape); }
+.pursuitMeter[data-urgent] { --capture: #ff857f; border-color: #e57873; background: #321d23f5; }
+.meterEnds, .meterStatus { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; }
+.meterEnds { font-size: clamp(11px, 1.45vw, 14px); font-weight: 800; white-space: nowrap; }
+.meterEnds span:first-child { color: var(--capture); }
+.meterEnds span:last-child { color: var(--escape); }
+.meterTrack {
+  position: relative; height: 9px; margin-inline: 3px; border-radius: 3px;
+  background: linear-gradient(to right, #694039 50%, #26524e 50%);
+}
+.meterTrack::after {
+  content: ""; position: absolute; inset-block: -1px; left: calc(50% - 1px); width: 2px;
+  background: #a3b4b9;
+}
+.meterFill {
+  position: absolute; inset-block: 0; left: var(--fill-start); width: var(--fill-width);
+  background: var(--accent); border-radius: 2px; transition: left 150ms linear, width 150ms linear;
+}
+.meterMarker {
+  position: absolute; z-index: 1; top: 50%; left: var(--marker); width: 8px; height: 14px;
+  transform: translate(-50%, -50%); border: 1px solid #18242a; border-radius: 2px;
+  background: #f8fbfd; box-shadow: 0 1px 4px #020609ad; transition: left 150ms linear;
+}
+.meterStatus { color: var(--accent); font-size: 11px; font-weight: 700; }
+.meterStatus[role="status"] { font-size: 16px; text-transform: uppercase; }
 .details summary { cursor: pointer; min-height: 32px; display: grid; align-items: center; padding-inline: 2px; }
 .detailPanel {
   position: absolute; z-index: 1; left: 0; top: 100%; margin-top: 4px;
@@ -69,16 +83,14 @@
 .replay[hidden] { display: none; }
 .replay figcaption { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; font-weight: 800; padding-inline: 1px; }
 .replay canvas { display: block; width: 100%; height: auto; }
-@keyframes capture-in { from { opacity: 0; transform: translateX(-5px); } }
 @media(max-width: 550px) {
   .modes { flex-direction: column; align-items: stretch; }
   .hud { left: 12px; top: 64px; width: min(224px, 53vw); }
   .strip { gap: 5px; padding-inline: 5px; }
-  .capture { padding-inline: 6px; }
+  .pursuitMeter { padding-inline: 7px; }
   .replay { right: calc(env(safe-area-inset-right, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 112px); }
 }
 @media(prefers-reduced-motion: reduce) {
-  .capture { animation: none; }
-  .capture progress::-webkit-progress-value { transition: none; }
+  .meterFill, .meterMarker { transition: none; }
   .replay { display: none; }
 }
