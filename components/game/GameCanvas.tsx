@@ -43,6 +43,7 @@ import { policeBuild } from "./chase/chaseCars";
 import { EscapeGate } from "./chase/EscapeGate";
 import { CaptureImpactReplay, ImpactReplay } from "./chase/ImpactReplay";
 import type { PursuitImpacts } from "./chase/chaseImpact";
+import { BustCamera } from "./chase/BustCamera";
 
 /** Milliseconds that the picture waits for the farther road, once the car could go. */
 const LONGEST_WAIT = 4000;
@@ -64,6 +65,7 @@ export default function GameCanvas() {
   const start = useGameStore((state) => state.runStart);
   const resumeAt = useGameStore((state) => state.resumeAt);
   const slot = useRoomStore(state => state.slot);
+  const bustScene = useChaseStore(state => state.scene);
   const round = useChaseStore(({ view, dismissed }) => view && view.phase !== "lobby" && view.id !== dismissed &&
     view.drivers.some(driver => driver.slot === slot && driver.outcome !== "left") ? view.id : 0);
   const loadingGrid = useChaseStore(state => state.view?.phase === "countdown" && state.view.staging);
@@ -143,6 +145,7 @@ export default function GameCanvas() {
         <TandemDirector />
         <StateSender />
         <RemoteCars />
+        {bustScene && <BustCamera key={bustScene.round} scene={bustScene} />}
         <LocalCarEmote />
       </Physics>
     </Suspense>

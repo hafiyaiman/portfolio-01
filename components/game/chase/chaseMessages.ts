@@ -17,14 +17,19 @@ export type ChaseRole = "runner" | "police";
 export type ChaseOutcome = "driving" | "busted" | "escaped" | "left";
 export type ChasePhase = "lobby" | "countdown" | "running" | "finished";
 export type ChaseWinner = "police" | "runners" | "draw" | number;
+export const BUST_SHOT_MS = 2400;
+export type BustPatrol = { slot: number; position: [number, number, number]; rotation: [number, number, number, number] };
+export type BustCapture = { at: number; patrol: BustPatrol[] };
 export type ChaseDriver = {
   slot: number; name: string; role: ChaseRole; outcome: ChaseOutcome;
   grid: number; ready: boolean; level: number; bust: number; quiet: number;
   nearest: number | null; roadblock: number | null; metres: number; survived: number; at: number;
+  capture?: BustCapture;
 };
 export type ChaseView = {
   id: number; mode: ChaseMode; phase: ChasePhase; host: number | null; staging: boolean;
   go: number; ends: number; now: number; winner: ChaseWinner | null; drivers: ChaseDriver[];
+  captureFinished?: boolean;
 };
 export type ChaseImpact = { t: "chase-impact"; id: number; x: number; z: number; yaw: number; against?: number };
 export type ChaseCorrection = { t: "chase-correct"; id: number; at: number; way: 1 | -1 };
@@ -35,6 +40,16 @@ const nullableNumber = (v: unknown) => v === null || finite(v);
 const slot = (v: unknown) => finite(v) && Number.isInteger(v) && v >= 0 && v < FIRST_UNIT;
 const fields = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+const coordinates = (v: unknown, length: number) => Array.isArray(v) && v.length === length && v.every(finite);
+
+function capture(value: unknown): boolean {
+  const v = fields(value);
+  return !!v && finite(v.at) && Array.isArray(v.patrol) && v.patrol.length === 2 && v.patrol.every(car => {
+    const pose = fields(car);
+    return !!pose && finite(pose.slot) && Number.isInteger(pose.slot) && pose.slot >= 0 && pose.slot < FIRST_UNIT + POLICE_UNITS &&
+      coordinates(pose.position, 3) && coordinates(pose.rotation, 4) && Math.hypot(...pose.rotation as number[]) > 0.5;
+  });
+}
 
 export function readChaseRequest(v: Record<string, unknown>): ChaseRequest | null {
   if (v.t === "chase-setup") {
@@ -53,7 +68,7 @@ function driver(value: unknown): boolean {
     (v.role === "police" || v.role === "runner") &&
     (v.outcome === "driving" || v.outcome === "left" || v.outcome === "escaped" || v.outcome === "busted") &&
     typeof v.ready === "boolean" && [v.grid, v.level, v.bust, v.quiet, v.metres, v.survived].every(finite) &&
-    nullableNumber(v.nearest) && nullableNumber(v.roadblock) && finite(v.at);
+    nullableNumber(v.nearest) && nullableNumber(v.roadblock) && finite(v.at) && (v.capture === undefined || capture(v.capture));
 }
 
 export function readChaseMessage(v: Record<string, unknown>): ChaseMessage | null {
@@ -69,7 +84,7 @@ export function readChaseMessage(v: Record<string, unknown>): ChaseMessage | nul
     !(c.phase === "lobby" || c.phase === "countdown" || c.phase === "running" || c.phase === "finished") ||
     !(c.host === null || slot(c.host)) ||
     !(c.winner === null || c.winner === "police" || c.winner === "runners" || c.winner === "draw" || slot(c.winner)) ||
-    ![c.id, c.go, c.ends, c.now].every(finite) || !Array.isArray(c.drivers) ||
+    ![c.id, c.go, c.ends, c.now].every(finite) || (c.captureFinished !== undefined && typeof c.captureFinished !== "boolean") || !Array.isArray(c.drivers) ||
     c.drivers.length > FIRST_UNIT || !c.drivers.every(driver)) return null;
   return { t: "chase", chase: c as ChaseView };
 }

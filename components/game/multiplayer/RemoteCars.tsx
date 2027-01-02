@@ -220,7 +220,7 @@ function Cars({ bots: botCount }: { bots: number }) {
 
     const body = carBody.current;
     if (body) { own.copy(body.translation()); ownTurn.copy(body.rotation()); }
-    const pursuit = useChaseStore.getState().view?.phase === "running";
+    const { view, scene: bustScene } = useChaseStore.getState(), pursuit = view?.phase === "running";
     const serverNow = serverClock.now(now), cars = shown.current, near: [number, number][] = [];
     for (const [slot, remote] of remotes) {
       const { latest } = remote.track;
@@ -292,9 +292,10 @@ function Cars({ bots: botCount }: { bots: number }) {
       }
       const detail: Detail = car.close && close.current.has(slot) && warming.current.get(`${car.kind} medium`)?.done ? "medium" : "low";
       const key: Key = `${car.kind} ${detail}`, body = detail === "medium" ? car.close! : car.body;
-      car.body.group.visible = remote.drawn && body === car.body;
-      if (car.close) car.close.group.visible = remote.drawn && body === car.close;
-      if (!remote.drawn || !state) continue;
+      const visible = remote.drawn && !bustScene?.capture.patrol.some(patrol => patrol.slot === slot);
+      car.body.group.visible = visible && body === car.body;
+      if (car.close) car.close.group.visible = visible && body === car.close;
+      if (!visible || !state) continue;
 
       const { group } = body, kind = kinds.current.get(key)!, model = CARS[car.kind], { spec } = model;
       group.position.copy(pose.position);

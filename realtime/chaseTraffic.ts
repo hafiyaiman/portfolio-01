@@ -18,6 +18,7 @@ export type Unit = {
   slot: number; at: number; side: number; way: 1 | -1; pace: number; lateral: number;
   target: number | null; last: number; seen: number; tactic: Tactic; change: number; jump: number;
   lane: number; brake: boolean; disabled: number; turn?: number;
+  contain?: number;
 };
 export const isPatrol = (slot: number) => slot < FIRST_UNIT + POLICE_UNITS;
 const bike = (slot: number) => slot >= LAST_UNIT - 2;
@@ -36,6 +37,21 @@ function roadSide(at: number, way: 1 | -1, side: number) {
 }
 
 const limitAt = (at: number) => cap(at, 24, ROUTE_LENGTH - 15);
+const carriageway = (at: number, side: number): 1 | -1 => side >= medianAt(at) ? 1 : -1;
+
+/** Heading and carriageway are independent for police. Change carriageway through a gap in the divider. */
+function crossingOrder(unit: Unit, target: Suspect, roadWay: 1 | -1) {
+  if (carriageway(target.at, target.aside) === roadWay || unit.at < WALL.from || unit.at > WALL.to) return;
+  const gap = Math.min(Infinity, ...WALL.gaps.map(at => (at - unit.at) * unit.way)
+    .filter(delta => delta > -WALL.gap / 2 + 2 && delta < 42));
+  if (!Number.isFinite(gap)) return;
+  const centre = roadWay === 1 ? medianAt(unit.at) : lowerWallAt(unit.at);
+  const intoGap = gap < WALL.gap / 2 - 0.4;
+  return {
+    pace: intoGap ? 4 : Math.sqrt(16 + 10 * Math.max(0, gap - WALL.gap / 2)),
+    side: centre + roadWay * (intoGap ? -1.45 : 1.12),
+  };
+}
 
 function acquire(unit: Unit, suspects: Suspect[]) {
   // Keep the current suspect while visible, unless a much better target appears.
@@ -61,8 +77,8 @@ function spawn(slot: number, anchor: RoadCar, patrol: boolean, generation: numbe
   };
 }
 
-function policeOrder(unit: Unit, target: Suspect | undefined, backup: number, now: number, canBlock: boolean) {
-  const lane = lanes(unit.at, unit.way)[unit.lane];
+function policeOrder(unit: Unit, target: Suspect | undefined, backup: number, now: number, canBlock: boolean, roadWay: 1 | -1) {
+  const lane = lanes(unit.at, roadWay)[unit.lane];
   if (!target) {
     const searching = unit.target !== null && now - unit.seen < 10_000;
     unit.tactic = searching ? "search" : "patrol";
@@ -76,12 +92,12 @@ function policeOrder(unit: Unit, target: Suspect | undefined, backup: number, no
   unit.seen = now;
   if (canBlock && sameWay && target.level >= 4 && along < -12 && along > -250 && (unit.tactic === "block" || newTarget || unit.tactic === "intercept")) {
     unit.tactic = "block";
-    return { pace: Math.abs(target.at - unit.at) > 175 ? 5 : 0, side: (lanes(unit.at, unit.way)[0] + lanes(unit.at, unit.way)[1]) / 2 };
+    return { pace: Math.abs(target.at - unit.at) > 175 ? 5 : 0, side: (lanes(unit.at, roadWay)[0] + lanes(unit.at, roadWay)[1]) / 2 };
   }
   if (backup > 0) {
     unit.tactic = "pursue";
     const gap = 9 + backup * 8;
-    const [left, right] = lanes(unit.at, unit.way);
+    const [left, right] = lanes(unit.at, roadWay);
     const side = Math.abs(target.aside - left) <= Math.abs(target.aside - right) ? right : left;
     return { pace: target.speed + cap((along - gap) * 0.75, -20, 20), side };
   }
@@ -89,12 +105,10 @@ function policeOrder(unit: Unit, target: Suspect | undefined, backup: number, no
     unit.tactic = "pit";
     return { pace: target.speed + 4, side: target.aside };
   }
-  if (!sameWay && along < 35 && unit.at < CLIMB_LENGTH) {
-    const gap = hasWall(unit.at) ? Math.min(Infinity, ...WALL.gaps.map(at => (at - unit.at) * unit.way).filter(delta => delta >= 0 && delta < 130)) : 0;
-    if (Number.isFinite(gap)) {
-      if (gap < 4 && unit.pace < 2.8 && !hasWall(unit.at)) unit.turn = 0;
-      return { pace: Math.sqrt(10 * Math.max(0, gap - 3)), side: drivingOffset(unit.at, unit.way) };
-    }
+  if (!sameWay && (along < -4 || along < 18 && target.speed < 3) &&
+    (!hasWall(unit.at) || carriageway(target.at, target.aside) === roadWay)) {
+    if (unit.pace < 2) unit.turn = 0;
+    return { pace: 0, side: unit.side };
   }
   if (!sameWay) {
     unit.tactic = "intercept";
@@ -104,27 +118,36 @@ function policeOrder(unit: Unit, target: Suspect | undefined, backup: number, no
   return { pace: target.speed + cap((along - 6) * 0.65, -20, 21), side: target.aside };
 }
 
-/** Hold a lane when another car occupies the space the patrol is trying to enter. */
-function spaceForPatrol(unit: Unit, order: { pace: number; side: number }, cars: RoadCar[], suspect: Suspect | undefined) {
-  let side = roadSide(unit.at, unit.way, order.side), pace = order.pace;
+/** Brake for real obstacles, including a stopped or sideways car in either direction. */
+function spaceForVehicle(unit: Unit, order: { pace: number; side: number }, cars: RoadCar[], suspect: Suspect | undefined, roadWay: 1 | -1, tangent: Vector3) {
+  let side = roadSide(unit.at, roadWay, order.side), pace = order.pace;
   const own = CHASE_FLEET[unitCar(unit.slot)].floor.half;
+  const length = Math.hypot(tangent.x, tangent.z);
+  const forwardX = tangent.x / length, forwardZ = tangent.z / length;
+  const across = (box: Box) => Math.abs(box.ax * forwardX + box.az * forwardZ) * box.wide +
+    Math.abs(box.az * forwardX - box.ax * forwardZ) * box.long;
+  const ownWidth = bike(unit.slot) ? 0.35 : own[0], ownLength = bike(unit.slot) ? 1 : own[2];
   const lookout = Math.max(55, unit.pace ** 2 / 12 + 12);
   for (const car of cars) {
     if (car.slot === unit.slot || car.slot === suspect?.slot) continue;
     const gap = (car.at - unit.at) * unit.way;
     if (Math.abs(gap) >= 8) continue;
-    const clearance = own[0] + car.box.wide + 0.3;
+    const clearance = ownWidth + across(car.box) + 0.3;
     if (Math.abs(side - unit.side) > 0.45 &&
       car.aside > Math.min(unit.side, side) - clearance && car.aside < Math.max(unit.side, side) + clearance) side = unit.side;
   }
   for (const car of cars) {
     if (car.slot === unit.slot || car.slot === suspect?.slot) continue;
     const gap = (car.at - unit.at) * unit.way;
-    if (gap < 0 || gap > lookout || Math.abs(car.aside - unit.side) >= own[0] + car.box.wide + 0.3 &&
-      Math.abs(car.aside - side) >= own[0] + car.box.wide + 0.3) continue;
-    const space = gap - own[2] - car.box.long - 2;
-    const ahead = car.way === unit.way ? car.speed : 0;
-    pace = Math.min(pace, ahead + space * 0.8, Math.sqrt(ahead ** 2 + 12 * Math.max(0, space)));
+    if (gap < 0 || gap > lookout) continue;
+    const clearance = ownWidth + across(car.box) + 0.3;
+    if (Math.abs(car.aside - unit.side) >= clearance && Math.abs(car.aside - side) >= clearance) continue;
+    const extent = Math.abs(car.box.ax * forwardX + car.box.az * forwardZ) * car.box.long +
+      Math.abs(car.box.az * forwardX - car.box.ax * forwardZ) * car.box.wide;
+    const space = gap - ownLength - extent - 2;
+    const ahead = Math.max(0, (car.box.vx * forwardX + car.box.vz * forwardZ) * unit.way);
+    const limit = ahead < 0.4 && space < 0.6 ? 0 : ahead + space * 0.8;
+    pace = Math.min(pace, limit, Math.sqrt(ahead ** 2 + 12 * Math.max(0, space)));
   }
   return { pace, side };
 }
@@ -141,21 +164,37 @@ function trafficOrder(unit: Unit, cars: RoadCar[], sirens: RoadCar[], now: numbe
   }
   const filtering = bike(unit.slot) && !yieldForSiren && !!ahead;
   const cruise = bike(unit.slot) ? 20 : 12 + (unit.slot % 5);
-  const follow = ahead && !filtering ? ahead.car.speed + (ahead.gap - 8) * 0.65 : cruise;
+  const follow = ahead && !filtering
+    ? ahead.car.speed < 0.4 && ahead.gap < 8.5 ? 0 : ahead.car.speed + (ahead.gap - 8) * 0.65
+    : cruise;
   const road = drivingOffset(unit.at, unit.way);
   const side = filtering ? road : yieldForSiren ? road + unit.way * 2.2 : lanes(unit.at, unit.way)[unit.lane];
   return { pace: Math.min(follow, yieldForSiren ? 7 : cruise), side };
 }
 
-export function moveUnits(units: Unit[], drivers: RoadCar[], suspects: Suspect[], police: RoadCar[], now: number, dt: number) {
+export function moveUnits(units: Unit[], drivers: RoadCar[], suspects: Suspect[], police: RoadCar[], now: number, dt: number, sounding = police) {
   if (!drivers.length) return;
   const heat = Math.max(0, ...suspects.map(person => person.level));
   const wanted = Math.min(POLICE_UNITS, heat + (drivers.length >= 4 && heat > 1 ? 1 : 0));
   const cars = [...drivers, ...units.map(unitRoadCar)];
-  const sirens = [...police, ...cars.filter(car => units.some(unit => unit.slot === car.slot && isPatrol(unit.slot) && unit.tactic !== "patrol"))];
+  const sirens = [...sounding, ...cars.filter(car => units.some(unit => unit.slot === car.slot && isPatrol(unit.slot) && unit.tactic !== "patrol"))];
+  // Keep one patrol slot available to close the front of a stopped pursuit.
+  const interceptor = FIRST_UNIT + POLICE_UNITS - 1;
+  const stopped = suspects.find(suspect => suspect.speed < 3.1 && suspect.level > 0 &&
+    [...police, ...cars.filter(car => car.slot >= FIRST_UNIT && isPatrol(car.slot))].some(car => {
+      const along = (car.at - suspect.at) * suspect.way;
+      return along >= -36 && along < -2.5 && Math.abs(car.aside - suspect.aside) < 3.5;
+    }));
+  if (stopped && !units.some(unit => unit.slot === interceptor)) {
+    const at = limitAt(stopped.at + 55 * stopped.way), side = roadSide(at, carriageway(stopped.at, stopped.aside), stopped.aside);
+    if ((at - stopped.at) * stopped.way > 24 && !cars.some(car => Math.abs(car.at - at) < 8 && Math.abs(car.aside - side) < 2)) {
+      units.push({ ...spawn(interceptor, stopped, true, Math.floor(now / 100) % 256, now, true),
+        at, side, way: stopped.way === 1 ? -1 : 1, pace: 13, tactic: "intercept", contain: stopped.slot });
+    }
+  }
   const targets = new Map<number, Suspect>(), backup = new Map<number, number>();
   for (const unit of units) {
-    if (!isPatrol(unit.slot) || unit.turn !== undefined) continue;
+    if (!isPatrol(unit.slot) || unit.turn !== undefined || unit.contain !== undefined) continue;
     const suspect = acquire(unit, suspects);
     if (suspect) targets.set(unit.slot, suspect);
   }
@@ -169,12 +208,16 @@ export function moveUnits(units: Unit[], drivers: RoadCar[], suspects: Suspect[]
   for (let slot = FIRST_UNIT; slot < LAST_UNIT; slot++) {
     const patrol = isPatrol(slot), index = units.findIndex(unit => unit.slot === slot);
     let unit = units[index];
+    const contain = unit?.contain === undefined ? undefined : suspects.find(person => person.slot === unit.contain);
+    if (slot === interceptor && !unit) continue;
+    const retiring = unit?.contain !== undefined && (!contain || contain.way === unit.way || contain.speed > 8 || Math.abs(contain.at - unit.at) > 100);
+    if (retiring && unit.pace < 1.3 && unit.turn === undefined) unit.turn = 0;
     if (patrol && slot - FIRST_UNIT >= wanted && !unit) continue;
     const group = patrol && suspects.length ? suspects : drivers;
     const anchor = group[(slot - FIRST_UNIT) % group.length];
     const current = unit && cars.find(car => car.slot === slot);
     const remote = current && drivers.every(car => Math.abs(car.at - current.at) > 265 && distanceBetween(car.box, current.box) > 190);
-    if (remote && patrol && slot - FIRST_UNIT >= wanted) {
+    if (remote && patrol && (slot - FIRST_UNIT >= wanted || slot === interceptor)) {
       units.splice(index, 1);
       continue;
     }
@@ -196,36 +239,48 @@ export function moveUnits(units: Unit[], drivers: RoadCar[], suspects: Suspect[]
     if (unit.turn !== undefined) {
       unit.turn += dt / 2.1;
       unit.pace = Math.max(0, unit.pace - dt * 4);
-      unit.side += (drivingOffset(unit.at, -unit.way as 1 | -1) - unit.side) * dt * 1.2;
       unit.lateral = 0;
       if (unit.turn >= 1) {
         unit.way = -unit.way as 1 | -1;
         unit.turn = undefined;
+        delete unit.contain;
       }
       continue;
     }
-    const suspect = patrol ? joining ? acquire(unit, suspects) : targets.get(slot) : undefined;
-    const order = patrol
-      ? spaceForPatrol(unit, policeOrder(unit, suspect, joining ? 0 : backup.get(slot) ?? 0, now, !blocking || unit.tactic === "block"), cars, suspect)
+    const suspect = patrol ? contain ?? (joining ? acquire(unit, suspects) : targets.get(slot)) : undefined;
+    const roadWay = patrol ? carriageway(unit.at, unit.side) : unit.way;
+    const crossing = suspect && unit.contain === undefined ? crossingOrder(unit, suspect, roadWay) : undefined;
+    if (crossing && suspect) {
+      unit.target = suspect.slot;
+      unit.last = suspect.at;
+      unit.seen = now;
+      unit.tactic = "intercept";
+    }
+    const desired = patrol
+      ? retiring ? { pace: 0, side: unit.side } : contain
+        ? { pace: cap(((unit.at - contain.at) * contain.way - 5.4) * 1.3, 0, 15), side: contain.aside }
+        : crossing ?? policeOrder(unit, suspect, joining ? 0 : backup.get(slot) ?? 0, now, !blocking || unit.tactic === "block", roadWay)
       : trafficOrder(unit, cars, sirens, now);
+    const here = routeFrame(unit.at);
+    const order = spaceForVehicle(unit, desired, cars, suspect, roadWay, here.tangent);
     blocking ||= unit.tactic === "block";
     // The existing road supplies grade and curve radius. Vehicles have bounded braking,
     // acceleration and lateral speed, including while steering towards a moving target.
-    const here = routeFrame(unit.at), preview = routeFrame(limitAt(unit.at + unit.way * (9 + unit.pace * 0.35)));
+    const preview = routeFrame(limitAt(unit.at + unit.way * (9 + unit.pace * 0.35)));
     const bend = Math.acos(cap(here.tangent.dot(preview.tangent), -1, 1));
     const spec = CHASE_FLEET[unitCar(slot)].spec;
     const curveSpeed = Math.sqrt((patrol ? 8 : 5) * (9 + unit.pace * 0.35) / Math.max(0.015, bend));
     const target = now < unit.disabled ? 0 : cap(order.pace, 0, Math.min(curveSpeed, patrol ? 43 : 22));
     const accel = cap((target - unit.pace) * 2 - here.tangent.y * unit.way * 2, -9, (patrol ? 8800 : 4100) / spec.mass);
-    unit.brake = accel < -2;
-    unit.pace = Math.max(0, unit.pace + dt * accel);
+    unit.brake = target === 0 || accel < -2;
+    unit.pace = target === 0 && unit.pace < 0.25 ? 0 : Math.max(0, unit.pace + dt * accel);
     const at = limitAt(unit.at + dt * unit.pace * unit.way);
     if (at === unit.at && unit.pace >= 1) unit.pace = 0;
     unit.at = at;
-    const goal = roadSide(at, unit.way, order.side);
+    const goal = roadSide(at, roadWay, order.side);
     const lateral = cap((goal - unit.side) * 2, -Math.min(3.8, unit.pace / 2), Math.min(3.8, unit.pace / 2));
     unit.lateral += cap(lateral - unit.lateral, -6 * dt, 6 * dt);
-    unit.side = roadSide(at, unit.way, unit.side + unit.lateral * dt);
+    unit.side = roadSide(at, roadWay, unit.side + unit.lateral * dt);
   }
 }
 

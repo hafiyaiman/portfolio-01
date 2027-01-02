@@ -14,8 +14,8 @@ import { MenuScreen } from "../ui/MenuScreen";
 import { openScreen } from "../ui/menuStore";
 import { continueDriving, goHome, roomCodeIn, useStage } from "../ui/stage";
 import menu from "../ui/menu.module.css";
-import { CHASE_FINISH, CHASE_MODES, CHASE_NAMES, type ChaseDriver, type ChaseMode, type ChaseView } from "./chaseMessages";
-import { useChaseStore } from "./useChaseStore";
+import { BUST_SHOT_MS, CHASE_FINISH, CHASE_MODES, CHASE_NAMES, type ChaseDriver, type ChaseMode, type ChaseView } from "./chaseMessages";
+import { endBustScene, useChaseStore } from "./useChaseStore";
 import styles from "./Chase.module.css";
 
 const GOALS: Record<ChaseMode, string> = {
@@ -35,6 +35,7 @@ function enter(code: string) {
 
 export function ChaseFlow() {
   const view = useChaseStore(state => state.view), slot = useRoomStore(state => state.slot);
+  const scene = useChaseStore(state => state.scene);
   const started = useRef(0), id = view?.id ?? 0;
   const active = view?.phase === "countdown" || view?.phase === "running";
   const driving = view?.drivers.some(driver => driver.slot === slot && driver.outcome === "driving");
@@ -47,6 +48,11 @@ export function ChaseFlow() {
     if (race && race.id < 0) leaveRace();
     continueDriving();
   }, [active, id, driving]);
+  useEffect(() => {
+    if (!scene) return;
+    const timer = window.setTimeout(endBustScene, Math.max(0, scene.started + BUST_SHOT_MS - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [scene]);
   return null;
 }
 
@@ -219,7 +225,11 @@ function PursuitMeter({ driver }: { driver: ChaseDriver }) {
 }
 
 export function ChaseHud() {
-  const { view, dismissed } = useChaseStore(), { slot, status } = useRoomStore();
+  const { view, dismissed, scene } = useChaseStore(), { slot, status } = useRoomStore();
+  const [results, showResults] = useState<number | null>(null);
+  if (scene) return <aside className={styles.bustShot} aria-label="Police capture">
+    <div><strong role="status">Busted</strong><button type="button" className={button()} onClick={endBustScene}>Skip</button></div>
+  </aside>;
   if (!view) return null;
   const own = view.drivers.find(driver => driver.slot === slot);
   if (view.phase === "lobby") return own && !own.ready ? <aside className={styles.hud} aria-label="Pursuit invitation">
@@ -228,8 +238,13 @@ export function ChaseHud() {
       useGameStore.getState().setPaused(true);
     }}>Join {CHASE_NAMES[view.mode]}</button>
   </aside> : null;
-  if (view.phase === "finished") return own && dismissed !== view.id
-    ? <MenuScreen title="Pursuit results" about={CHASE_NAMES[view.mode]} onBack={backToRoom} back="Online Room"><Results view={view} /></MenuScreen> : null;
+  if (view.phase === "finished") {
+    if (!own || dismissed === view.id) return null;
+    if (view.captureFinished && own.outcome === "driving" && results !== view.id) return <aside className={styles.hud} aria-label="Pursuit ended">
+      <button type="button" className={button()} onClick={() => showResults(view.id)}>Pursuit results</button>
+    </aside>;
+    return <MenuScreen title="Pursuit results" about={CHASE_NAMES[view.mode]} onBack={backToRoom} back="Online Room"><Results view={view} /></MenuScreen>;
+  }
   if (!own) return null;
   const runner = own.role === "runner", driving = own.outcome === "driving";
   const countdown = view.phase === "countdown", goal = Math.max(0, CHASE_FINISH - own.at);

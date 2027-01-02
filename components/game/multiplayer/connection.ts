@@ -21,7 +21,7 @@ import { useRoomStore, type RoomStatus } from "./useRoomStore.ts";
 import { FIRST_UNIT, type ChaseRequest } from "../chase/chaseMessages.ts";
 import { decodeUnits } from "../chase/chasePackets.ts";
 import { unitPlayer } from "../chase/chaseCars.ts";
-import { receiveCorrection, receiveImpact, useChaseStore } from "../chase/useChaseStore.ts";
+import { receiveChaseView, receiveCorrection, receiveImpact, useChaseStore } from "../chase/useChaseStore.ts";
 
 export type Remote = { player: Player; track: RemoteTrack; pose: Pose; drawn: boolean };
 
@@ -282,7 +282,7 @@ function receive(message: ServerMessage) {
     sendProfile();
     showIfNew();
   } else if (message.t === "chase") {
-    useChaseStore.setState({ view: message.chase });
+    receiveChaseView(message.chase, get().slot, net.now());
     if (message.chase?.phase !== "running") clearUnits();
   } else if (message.t === "chase-impact") {
     receiveImpact(message);
@@ -353,7 +353,7 @@ function end(status: RoomStatus) {
   wasJoined = false;
   set({ status, slot: null, pingMs: null, players: [], emotes: false, chases: false, classes: false, nextEmote: 0, carEmotes: {} });
   receiveRace(null);
-  useChaseStore.setState({ view: null, dismissed: null });
+  useChaseStore.setState({ view: null, dismissed: null, scene: null });
 }
 
 function lost() {

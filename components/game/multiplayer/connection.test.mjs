@@ -21,7 +21,7 @@ const { useGameStore } = await import('../stores/useGameStore.ts');
 const { useGarageStore } = await import('../garage/useGarageStore.ts');
 const { DEFAULT_BUILD } = await import('../garage/catalog.ts');
 const { useStage } = await import('../ui/stageStore.ts');
-const { useChaseStore } = await import('../chase/useChaseStore.ts');
+const { endBustScene, useChaseStore } = await import('../chase/useChaseStore.ts');
 const room = await import('./connection.ts');
 
 const CODE = 'abcdefghjkmn';
@@ -113,6 +113,32 @@ test('a chase starts and clears without changing the Online Room connection', t 
   socket.say({ t: 'chase', chase: null });
   assert.equal(useChaseStore.getState().view, null);
   assert.equal(window.location.href, address);
+  assert.equal(latest(), socket);
+  assert.equal(status(), 'joined');
+});
+
+test('a confirmed bust plays once only on the caught client and leaves the socket joined', t => {
+  setup(t);
+  room.joinRoom('234567');
+  const socket = latest();
+  socket.welcome([ali]);
+  const driver = { name: 'Runner', role: 'runner', outcome: 'driving', ready: true,
+    grid: 8720, at: 8730, level: 2, bust: 0, quiet: 0, nearest: 5, roadblock: null, metres: 10, survived: 4 };
+  const a = { ...driver, slot: 0 }, b = { ...driver, slot: 2 };
+  const capture = { at: 12000, patrol: [8, 13].map((slot, i) => ({ slot, position: [5 * i, 0, 0], rotation: [0, 0, 0, 1] })) };
+  const chase = { id: 5, mode: 'wanted', phase: 'running', host: 2, staging: false, go: 0, ends: 20000, now: 10000,
+    winner: null, drivers: [a, b] };
+  const view = data => socket.say({ t: 'chase', chase: data });
+  view(chase);
+  const busted = person => ({ ...person, outcome: 'busted', bust: 1, capture });
+  view({ ...chase, drivers: [busted(a), b] });
+  assert.equal(useChaseStore.getState().scene, null);
+  const last = { ...chase, phase: 'finished', captureFinished: true, drivers: [busted(a), busted(b)], winner: 'police' };
+  view(last);
+  assert.deepEqual(useChaseStore.getState().scene.capture, capture);
+  endBustScene();
+  view(last);
+  assert.equal(useChaseStore.getState().scene, null);
   assert.equal(latest(), socket);
   assert.equal(status(), 'joined');
 });

@@ -6,6 +6,7 @@ import { CHASE_FINISH, CHASE_START, FIRST_UNIT, gridAt, type ChaseCorrection, ty
 import { unitCar } from "../components/game/chase/chaseCars.ts";
 import type { CarState, Player } from "../components/game/multiplayer/protocol.ts";
 import { carMass, unitMass } from "./chaseFleet.ts";
+import { boxIn } from "./chaseBoxIn.ts";
 import { cap, distanceBetween, isPatrol, knockUnit, moveUnits, stateBox, unitState, type RoadCar, type Unit } from "./chaseTraffic.ts";
 
 const LOAD_MS = 90_000, COUNTDOWN_MS = 6000, ROUND_MS = 235_000, LOST_MS = 14_000;
@@ -21,7 +22,7 @@ type Entry = ChaseDriver & {
 export type ChaseSave = {
   mode: ChaseMode; host: string | null; id: number; phase: ChasePhase;
   go: number; ends: number; winner: ChaseWinner | null; staging: boolean;
-  entries: Entry[]; units: Unit[];
+  entries: Entry[]; units: Unit[]; captureFinished?: boolean;
 };
 
 function entry(seat: Seat, now: number): Entry {
@@ -133,12 +134,12 @@ export class Chase {
   }
 
   view(now: number): ChaseView {
-    const { mode, phase, id, go, ends, winner, entries, host, staging } = this.state;
+    const { mode, phase, id, go, ends, winner, entries, host, staging, captureFinished } = this.state;
     return {
-      mode, phase, id, go, ends, now, winner, staging: !!staging, host: entries.find(person => person.token === host)?.slot ?? null,
-      drivers: entries.map(({ slot, name, role, outcome, grid, ready, level, bust, quiet, nearest, roadblock, metres, survived, at }) => ({
+      mode, phase, id, go, ends, now, winner, captureFinished, staging: !!staging, host: entries.find(person => person.token === host)?.slot ?? null,
+      drivers: entries.map(({ slot, name, role, outcome, grid, ready, level, bust, quiet, nearest, roadblock, metres, survived, at, capture }) => ({
         slot, name, role, outcome, grid, ready, level, bust: Math.round(bust * 100) / 100, quiet: Math.round(quiet * 100) / 100,
-        nearest, roadblock, metres, survived, at: Math.round(at),
+        nearest, roadblock, metres, survived, at: Math.round(at), capture,
       })),
     };
   }
@@ -153,6 +154,7 @@ export class Chase {
     }).sort((a, b) => a.slot - b.slot);
     if (entries.length < (s.mode === "teams" ? 2 : 1)) return false;
     s.entries = entries;
+    delete s.captureFinished;
     this.stepped = 0;
     s.id = Math.max(now, s.id + 1);
     s.phase = "countdown";
@@ -262,12 +264,13 @@ export class Chase {
     });
     const cops = cars.filter(car => car.role === "police");
     const suspects = cars.filter(car => car.role === "runner");
-    moveUnits(s.units, cars, suspects, cops.filter(car => live.find(person => person.slot === car.slot)?.report?.siren === 2), now, dt);
+    moveUnits(s.units, cars, suspects, cops, now, dt, cops.filter(car => live.find(person => person.slot === car.slot)?.report?.siren === 2));
     this.trafficAt = -1;
     const npcStates = this.traffic(now);
     const npcBoxes = npcStates.map(state => ({ slot: state.slot, box: stateBox(state, unitCar(state.slot)), mass: unitMass(state.slot) }));
     const policeBoxes = [...cops, ...npcBoxes.filter(({ slot }) => isPatrol(slot))];
     const contacts = this.collide(cars, npcBoxes, now, dt);
+    let captured = false;
     for (const person of live) {
       person.survived = Math.max(0, Math.floor((Math.min(now, s.ends) - s.go) / 1000));
       const car = cars.find(car => car.slot === person.slot);
@@ -286,23 +289,31 @@ export class Chase {
       const policeContact = contacts.get(person.slot) ?? false;
       const teamNear = s.mode === "escape" && suspects.some(other => other !== car && other.speed > 5 && distanceBetween(car.box, other.box) < 13);
       const frame = routeFrame(car.at), median = medianAt(car.at);
-      const pinned = car.speed < 3.1 && policeBoxes.some(({ box }) => {
-        if (distanceBetween(car.box, box) >= 13) return false;
+      const boxed = car.speed < 3.1 ? boxIn(car.box, policeBoxes.filter(({ box }) => {
+        if (distanceBetween(car.box, box) >= 10) return false;
         const aside = (box.x - frame.point.x) * frame.right.x + (box.z - frame.point.z) * frame.right.z;
         return !hasWall(car.at) || (car.aside >= median) === (aside >= median);
-      });
+      })) : null;
       const visible = closest < 75 || s.units.some(unit => unit.target === person.slot && now - unit.seen < 300);
       person.hidden = visible ? 0 : Math.min(HIDE_SECONDS, person.hidden + dt * (teamNear ? 1.3 : 1));
       person.quiet = person.hidden / HIDE_SECONDS;
       person.heat = cap(person.heat + dt * ((visible ? 0.28 : person.hidden >= HIDE_SECONDS ? -4 : -0.2) +
         (visible && car.speed > 26 ? 1.3 : 0) + (policeContact ? 16 : touching ? 3 : 0)), 0, 100);
       person.level = Math.ceil(person.heat / 20);
-      person.bust = cap(person.bust + dt * (pinned ? (policeContact ? 1.65 : 1) / BUST_SECONDS * (teamNear ? 0.55 : 1) : -0.65), 0, 1);
-      if (person.bust >= 1) this.mark(person, "busted", now);
+      person.bust = cap(person.bust + dt * (boxed ? (policeContact ? 1.65 : 1) / BUST_SECONDS * (teamNear ? 0.55 : 1) : -0.65), 0, 1);
+      if (person.bust >= 1 && boxed) {
+        const patrol = boxed.flatMap(({ slot }) => {
+          const state = slot < FIRST_UNIT ? live.find(driver => driver.slot === slot)?.report : npcStates.find(unit => unit.slot === slot);
+          return state ? [{ slot, position: state.position, rotation: state.rotation }] : [];
+        });
+        if (patrol.length === 2) person.capture = { at: now, patrol };
+        this.mark(person, "busted", now);
+        captured = true;
+      }
       else if (s.mode !== "wanted" && car.at >= CHASE_FINISH && person.metres >= CHASE_FINISH - CHASE_START - 65 && person.hidden >= HIDE_SECONDS)
         this.mark(person, "escaped", now);
     }
-    this.resolve(now);
+    this.resolve(now, captured);
   }
 
   private collide(cars: (RoadCar & { mass: number })[], traffic: { slot: number; box: Box; mass: number }[], now: number, dt: number) {
@@ -365,7 +376,7 @@ export class Chase {
     person.survived = Math.max(0, Math.floor((Math.min(now, this.state.ends) - this.state.go) / 1000));
   }
 
-  private resolve(now: number) {
+  private resolve(now: number, captured: boolean) {
     const s = this.state, runners = s.entries.filter(person => person.role === "runner");
     const alive = runners.filter(person => person.outcome === "driving");
     const escaped = runners.filter(person => person.outcome === "escaped").length;
@@ -381,6 +392,7 @@ export class Chase {
     }
     if (winner === null) return;
     s.phase = "finished";
+    if (captured) s.captureFinished = true;
     s.winner = winner;
     s.units = [];
   }

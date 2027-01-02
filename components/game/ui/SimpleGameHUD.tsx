@@ -1,6 +1,7 @@
 "use client";
 
 import { ChaseHud } from "../chase/ChaseScreen";
+import { useChaseStore } from "../chase/useChaseStore";
 
 import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
 import { Pause, SwitchCamera, Undo2, Users, Volume2, Wifi, WifiHigh, WifiLow, WifiOff } from "lucide-react";
@@ -325,11 +326,13 @@ export function SimpleGameHUD() {
   const badge = useRoomStore(room => roomBadge(room, raceOn));
   const news = useRoomStore(roomNews);
   const showFps = useGraphicsStore(state => state.settings.showFps);
+  const bustScene = useChaseStore(state => state.scene !== null);
   useEffect(() => {
     if (paused) clearDrivingInput();
     // However the game went on, pause opens at its buttons the next time.
     else closeScreens();
   }, [paused]);
+  if (bustScene) return <div className={styles.hud}><ChaseHud /></div>;
   return <div className={styles.hud} data-race={race ?? undefined} data-manual={manual || undefined} data-placed={(touch && touchLayout.layout !== null) || undefined}>
     {!paused && <>
       <RacingTelemetry dress={dress} />

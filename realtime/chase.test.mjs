@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHASE_FINISH, CHASE_MODES, CHASE_START, FIRST_UNIT } from "../components/game/chase/chaseMessages.ts";
+import { CHASE_FINISH, CHASE_MODES, CHASE_START, FIRST_UNIT, LAST_UNIT, POLICE_UNITS } from "../components/game/chase/chaseMessages.ts";
 import { decodeUnits, encodeUnits } from "../components/game/chase/chasePackets.ts";
-import { drivingOffset } from "../components/game/environment/toll.ts";
+import { drivingOffset, hasWall, medianAt } from "../components/game/environment/toll.ts";
 import { routeFrame } from "../components/game/environment/route.ts";
 import { standAt } from "../components/game/hunt/huntRoad.ts";
 import { touch } from "../components/game/packs/contactBox.ts";
 import { Chase } from "./chase.ts";
 import { carMass, CHASE_FLEET } from "./chaseFleet.ts";
 import { isPatrol, moveUnits, stateBox, unitState } from "./chaseTraffic.ts";
+import { boxIn } from "./chaseBoxIn.ts";
 import { CARS } from "../components/game/garage/cars.ts";
 import { DEFAULT_BUILD, SETUPS } from "../components/game/garage/catalog.ts";
 import { encodeBuild } from "../components/game/garage/buildCode.ts";
@@ -102,6 +103,22 @@ test("AI closes in on a stopped driver, with traffic and police in the same boun
   assert.equal(sawPolice, true);
   assert.equal(caught, true);
   assert.equal(chase.state.winner, "police");
+  const capture = chase.view(go + 32_000);
+  assert.equal(capture.captureFinished, true);
+  assert.equal(capture.drivers[0].capture.patrol.length, 2, "the real front and rear vehicles survive round cleanup for the roadside shot");
+  assert.equal(chase.state.units.length, 0);
+});
+
+test("capture requires close patrols on both ends of the same lane", () => {
+  const at = CHASE_START + 80, time = 0;
+  const own = stateBox(sample(0, at, time), "axia");
+  const guard = (id, delta, aside = 0) => ({ id, box: stateBox(sample(id, at + delta, time, 0, aside), "civic") });
+  const front = guard(FIRST_UNIT, 5.3), rear = guard(FIRST_UNIT + 1, -5.3);
+  assert.equal(boxIn(own, [rear]), null);
+  assert.equal(boxIn(own, [front, guard(FIRST_UNIT + 2, 7)]), null);
+  assert.equal(boxIn(own, [rear, guard(FIRST_UNIT + 2, 5.3, 3.4)]), null);
+  assert.equal(boxIn(own, [rear, guard(FIRST_UNIT + 2, 12)]), null);
+  assert.deepEqual(boxIn(own, [rear, front]), [front, rear]);
 });
 
 test("a patrol convoy closes on a slowing runner without piling up on the bend", () => {
@@ -135,6 +152,51 @@ test("a patrol convoy closes on a slowing runner without piling up on the bend",
   assert.ok(gap >= 4 && gap < 13, `the lead car held capture range at ${gap.toFixed(1)} m`);
   assert.ok(alternated, "backup units spread out laterally");
   assert.ok(braking, "the patrol brakes as the runner slows");
+});
+
+test("patrols use a divider opening to pursue a wrong-way runner on their carriageway", () => {
+  const now = 1_000_000, location = 8864;
+  const patrol = { slot: FIRST_UNIT, at: location, side: drivingOffset(location, 1), way: 1, pace: 10,
+    lateral: 0, target: 0, last: location, seen: now, tactic: "pursue", change: now,
+    jump: 1, lane: 0, brake: false, disabled: 0 };
+  const units = [patrol];
+  let crossed = false, pursued = false;
+  for (let tick = 0; tick < 310; tick++) {
+    const time = now + tick * 50, at = location + 25 + tick * 0.35, aside = drivingOffset(at, -1);
+    const runner = { slot: 0, at, aside, way: 1, speed: 7, level: 1,
+      box: stateBox(sample(0, at, time, 7, aside - drivingOffset(at, 1)), "axia") };
+    const before = patrol.side - medianAt(patrol.at);
+    moveUnits(units, [runner], [runner], [], time, 0.05);
+    const after = patrol.side - medianAt(patrol.at);
+    if (before >= 0 && after < 0) {
+      assert.equal(hasWall(patrol.at), false, "the police pass through an opening");
+      crossed = true;
+    }
+    pursued ||= crossed && hasWall(patrol.at) && patrol.way === 1 && after < -1.1 && patrol.pace > 5;
+  }
+  assert.ok(crossed && pursued, `patrol ended at ${patrol.at.toFixed(1)} m, ${patrol.side.toFixed(1)} m off centre`);
+});
+
+test("traffic stops for a player or a sideways patrol and moves again when the lane clears", () => {
+  const start = 10132, now = 1_000_000, stop = start + 30;
+  for (const [slot, crosswise] of [[FIRST_UNIT + POLICE_UNITS, false], [LAST_UNIT - 1, true]]) {
+    const offset = crosswise ? 0.4 : -1.4, aside = drivingOffset(stop, 1) + offset;
+    const car = { slot, at: start, side: drivingOffset(start, 1) - 1.4, way: 1, pace: 13, lateral: 0,
+      target: null, last: start, seen: now, tactic: "patrol", change: now + 60000, jump: 1, lane: 0, brake: false, disabled: 0 };
+    const units = [car];
+    const blocker = { slot: 0, at: stop, aside, way: crosswise ? -1 : 1, speed: 0,
+      box: stateBox(sample(0, stop, now, 0, offset), "civic") };
+    if (crosswise) [blocker.box.ax, blocker.box.az] = [blocker.box.az, -blocker.box.ax];
+    for (let tick = 0; tick < 160; tick++) {
+      moveUnits(units, [blocker], [], crosswise ? [blocker] : [], now + tick * 50, 0.05);
+      assert.ok(car.at < stop - 2, `the ${crosswise ? "sideways patrol" : "stopped player"} remains in front`);
+    }
+    assert.ok(car.pace < 0.35, `traffic slowed to ${car.pace.toFixed(2)} m/s`);
+    assert.ok(car.brake);
+    const cleared = { ...blocker, at: stop + 70 };
+    for (let tick = 160; tick < 210; tick++) moveUnits(units, [cleared], [], [], now + tick * 50, 0.05);
+    assert.ok(car.pace > 5, "traffic moves again when the blocker leaves");
+  }
 });
 
 test("team pursuits assign both roles and preserve a disconnected seat", () => {
@@ -196,7 +258,7 @@ test("a full lobby handles varied packet cadence with bounded traffic snapshots"
     chase.step(now);
     peak = Math.max(peak, chase.traffic(now).length);
   }
-  assert.equal(peak, 16);
+  assert.equal(peak, 15, "leave one patrol slot available to close the front of a box-in");
   assert.ok(encodeUnits(chase.traffic(go + 9600)).byteLength <= 769);
   assert.ok(chase.state.entries.every(driver => driver.outcome === "driving" && driver.metres > 120));
 });
@@ -242,6 +304,37 @@ test("real room sockets share countdowns, impacts, reinforcements and outcomes i
   const timers = [];
   try {
     await Promise.all([
+      async () => {
+        const code = newRoomCode();
+        const caught = await join(code, 17, "axia"), friend = await join(code, 18, "x50");
+        caught.say({ t: "chase-setup", mode: "wanted" });
+        await until(() => friend.view?.drivers.length === 2, "box-in lobby");
+        for (const client of [caught, friend]) client.say({ t: "chase-ready", ready: true });
+        await until(() => caught.view.drivers.every(driver => driver.ready), "box-in drivers ready");
+        caught.say({ t: "chase-start" });
+        await until(() => friend.view.phase === "countdown", "box-in countdown");
+        function sendDrive(client) {
+          const driver = client.view?.drivers.find(person => person.slot === client.slot);
+          if (!driver || driver.outcome !== "driving" || client.socket.readyState !== WebSocket.OPEN) return;
+          const now = Date.now(), going = client === friend && client.view.phase !== "countdown";
+          const at = driver.grid + (going ? Math.max(0, Math.min(400, (now - client.view.go) * 0.017)) : 0);
+          client.socket.send(encodeState(sample(client.slot, at, now, going ? 17 : 0)));
+        }
+        for (const client of [caught, friend]) {
+          sendDrive(client);
+          client.say({ t: "chase-grid", id: client.view.id });
+          timers.push(setInterval(() => sendDrive(client), 125));
+        }
+        await until(() => friend.view?.captureFinished && friend.view?.winner === friend.slot, "a boxed-in driver is caught while their friend wins", 35000);
+        const own = () => caught.view.drivers.find(driver => driver.slot === caught.slot);
+        await until(() => own().outcome === "busted" && own().capture?.patrol.length === 2, "caught client receives both blocking patrols");
+        caught.players.length = 0;
+        await until(() => caught.players.some(packet => packet.slot === friend.slot && packet.velocity.some(value => Math.abs(value) > 5)), "the friend keeps sending live motion after the bust");
+        assert.equal(caught.socket.readyState, WebSocket.OPEN);
+        assert.equal(friend.socket.readyState, WebSocket.OPEN);
+        caught.socket.close(1000);
+        friend.socket.close(1000);
+      },
       async () => {
         const code = newRoomCode();
         const ordinary = await join(code, 25);

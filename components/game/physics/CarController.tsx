@@ -342,7 +342,9 @@ export function CarController({ route, buildOverride, impacts }: Props) {
     const { view: chase, dismissed } = useChaseStore.getState();
     const participant = chase?.drivers.find(person => person.slot === useRoomStore.getState().slot);
     const waiting = startHold.on || (chase?.phase === "countdown" && participant?.outcome === "driving");
-    const sidelined = !!participant && participant.outcome !== "left" && (chase?.phase === "running" && participant.outcome !== "driving" || chase?.phase === "finished" && dismissed !== chase.id);
+    const sidelined = !!participant && participant.outcome !== "left" &&
+      (chase?.phase === "running" && participant.outcome !== "driving" ||
+        chase?.phase === "finished" && dismissed !== chase.id && (!chase.captureFinished || participant.outcome !== "driving"));
     if (chase?.phase === "running" && participant?.outcome === "driving") {
       const now = performance.now(), fallback = { x: 0, z: 0 };
       chaseBodies.sync(rb, car, chaseTargets(rb, chase), dt, now);

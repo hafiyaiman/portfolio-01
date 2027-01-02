@@ -81,6 +81,17 @@
   border-color: #e5af6e; color: #fff3e0; pointer-events: none;
 }
 .replay[hidden] { display: none; }
+.bustShot {
+  position: absolute; inset: 0; z-index: 20; pointer-events: none;
+  display: grid; align-items: end;
+  background: linear-gradient(0deg, #0c1419 0%, #0c1419b0 12%, transparent 34%, transparent 84%, #0c141950 100%);
+}
+.bustShot > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: clamp(14px, 4vw, 46px); color: #ffb0a0;
+}
+.bustShot strong { font-size: clamp(36px, 9vw, 104px); font-weight: 900; line-height: .9; text-transform: uppercase; }
+.bustShot button { pointer-events: auto; }
 .replay figcaption { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; font-weight: 800; padding-inline: 1px; }
 .replay canvas { display: block; width: 100%; height: auto; }
 @media(max-width: 550px) {

@@ -20,7 +20,8 @@ export function StateSender() {
     const pursuing = chase?.phase === "countdown" || chase?.phase === "running";
     if (status !== "joined" || (!players.length && !pursuing) || !localCar.ready || !serverClock.ready) return;
     const participant = chase?.drivers.find(driver => driver.slot === slot && driver.outcome !== "left");
-    if (participant && ((pursuing && participant.outcome !== "driving") || (chase?.phase === "finished" && dismissed !== chase.id))) return;
+    if (participant && ((pursuing && participant.outcome !== "driving") ||
+      (chase?.phase === "finished" && dismissed !== chase.id && (!chase.captureFinished || participant.outcome !== "driving")))) return;
     if (chase?.staging && participant && (localCar.held || useGameStore.getState().loading)) return;
     if (localStatus() !== "driving") return showIfNew();
     const { state } = localCar;
