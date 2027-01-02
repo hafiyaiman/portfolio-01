@@ -23,7 +23,7 @@ import { decodeSkyline, joinSkyline } from "./skyline";
 import { sunlight } from "./sunlight";
 
 export const RIDGES = "/maps/genting/scenery/ridges.bin?v=13";
-export const SKYLINE = "/maps/genting/scenery/skyline.bin?v=10";
+export const SKYLINE = "/maps/genting/scenery/skyline.bin?v=11";
 // Preloads start every scenery file at once instead of one after another.
 useLoader.preload(BytesLoader, [RIDGES, SKYLINE]);
 // After every solid object, so hidden sky costs nothing.

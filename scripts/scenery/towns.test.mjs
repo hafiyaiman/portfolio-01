@@ -2,19 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Ray, Triangle, Vector3 } from 'three';
 import { CLIMB_LENGTH, climbFrame, outsideClimb } from '../../components/game/environment/climb.ts';
-import { plazaExtra } from '../../components/game/environment/toll.ts';
-import { ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { cellKey } from '../../components/game/world/cells.ts';
 import { readGround } from '../climb/ground.mjs';
+import { townFronts } from '../climb/site.mjs';
 import { LOOP_AREA } from '../climb/land.mjs';
 import { readMap } from '../climb/sources.mjs';
 import { along, edgesOf, inside, push, TILES } from './resort.mjs';
-import { buildTowns, CLEAR, frontOf, outlinePoints, outsideRoads, overlap, planTowns, townFootprints } from './towns.mjs';
+import { buildTowns, frontOf, HIDDEN_SHOPS, outsideRoads, overlap, planTowns, townFootprints } from './towns.mjs';
 
 const ground = await readGround(), { buildings, forecourts, island } = await planTowns(ground), { meshes } = await buildTowns(ground, { name: 'Resort' });
 const byName = new Map(meshes.map(mesh => [mesh.name, mesh])), { places } = await readMap();
 const meshOf = id => byName.get(`town_${id}`), pointsOf = mesh => Array.from({ length: mesh.positions.length / 3 }, (_, i) => [...mesh.positions.subarray(i * 3, i * 3 + 3)]);
 const topOf = mesh => Math.max(...pointsOf(mesh).map(p => p[1]));
+
+test('every building of the towns is a mapped one', () => { assert.deepEqual(buildings.filter(b => !b.mapped), []); assert.equal(buildings.length, 283); });
+test('the shops that the real road does not show are left behind trees', () => assert.equal(townFronts(buildings.filter(b => HIDDEN_SHOPS.has(b.id)), ground.heightAt).length, 0));
 
 test('mapped buildings stand where the map puts them, or directly away from the road', () => {
   // A row on a slope is several bays of one mapped outline.
@@ -43,14 +45,14 @@ test('the named places of Gohtong Jaya are there', () => {
 test('nothing stands on or close to either road', () => {
   let checked = 0;
   for (const mesh of meshes) {
-    const { positions: p, indices } = mesh, own = buildings.find(b => b.prism.name === mesh.name), limit = own?.mapped === false ? CLEAR.row - 2.5 : 3;
+    const { positions: p, indices } = mesh, own = buildings.find(b => b.prism.name === mesh.name);
     if (own && own.away > 200) continue;
     for (let t = 0; t < indices.length; t += 3) for (let k = 0; k < 3; k++) {
       const i = indices[t + k] * 3, j = indices[t + (k + 1) % 3] * 3, steps = Math.ceil(Math.hypot(p[i] - p[j], p[i + 2] - p[j + 2]) / 8) || 1;
       for (let s = 0; s < steps; s++) {
         const x = p[i] + (p[j] - p[i]) * s / steps, z = p[i + 2] + (p[j + 2] - p[i + 2]) * s / steps, away = outsideAt(x, z);
         checked++;
-        assert.ok(away >= limit, `${mesh.name} is ${away.toFixed(1)} m from the pavement`);
+        assert.ok(away >= 3, `${mesh.name} is ${away.toFixed(1)} m from the pavement`);
       }
     }
   }
@@ -109,7 +111,7 @@ test('no front is buried: the ground outside is at most 0.5 m above the floor', 
 });
 
 test('forecourts lie on the ground, meet the shop floor, and end at grade towards the road', () => {
-  assert.ok(forecourts.length >= 100, `${forecourts.length} forecourts`);
+  assert.ok(forecourts.length >= 88, `${forecourts.length} forecourts`);
   for (const { outline: [a, b, c, d], depth, topAt, owner } of forecourts) {
     const { base } = buildings.find(({ prism }) => prism.name === owner).prism;
     for (let s = 0; s <= 1; s += 0.05) {
@@ -121,17 +123,6 @@ test('forecourts lie on the ground, meet the shop floor, and end at grade toward
       const edge = topAt(s, depth) - ground.heightAt(...along(d, c, s));
       assert.ok(edge < 1.3, `the forecourt of ${owner} ends ${edge.toFixed(1)} m up in the air`);
     }
-  }
-});
-
-test('invented rows stand close to the road behind pavement that fills the gap to the verge', () => {
-  const rows = buildings.filter(b => !b.mapped);
-  assert.ok(rows.length >= 25, `${rows.length} rows`);
-  for (const { prism, away, distance, road } of rows) {
-    const court = forecourts.find(({ owner }) => owner === prism.name), kerb = court && Math.min(...outlinePoints(court.outline, 1).map(p => outsideRoads(p)));
-    const { right } = climbFrame(distance), side = (prism.loop[0][0] - road[0]) * right.x + (prism.loop[0][1] - road[1]) * right.z;
-    assert.ok(away <= ROAD_WIDTH / 2 + plazaExtra(distance, side) + CLEAR.row + 4.1, `${prism.name} stands ${away.toFixed(1)} m from the centreline`);
-    assert.ok(court?.depth >= 4 && kerb >= CLEAR.forecourt && kerb < CLEAR.forecourt + 5, `${prism.name}: ${court?.depth} m of forecourt, ${kerb} m from the pavement`);
   }
 });
 
@@ -161,7 +152,7 @@ test('footprints cover everything the towns stand on', async () => {
 });
 
 test('signs face the road and read left to right', () => {
-  const boards = ['restoran', 'kedai', 'hotel', 'dewan', 'minyak', 'polis'], seen = new Map();
+  const boards = ['hotel', 'dewan', 'minyak', 'polis'], seen = new Map();
   for (const { prism, road } of buildings) {
     const { positions: p, uvs, normals: n, indices } = byName.get(prism.name);
     for (let t = 0; t < indices.length; t += 6) for (const tile of boards) {
@@ -192,7 +183,7 @@ test('geometry is sound, repeatable and cheap', async () => {
     const key = cellKey(m.positions[0], m.positions[2]);
     cells.set(key, (cells.get(key) ?? 0) + m.indices.length / 3);
   }
-  console.log(`${buildings.length} buildings, ${buildings.filter(b => !b.mapped).length} invented rows, ${triangles} triangles, at most ${Math.max(...cells.values())} in a cell`);
+  console.log(`${buildings.length} buildings, ${triangles} triangles, at most ${Math.max(...cells.values())} in a cell`);
   assert.ok(triangles < 60_000 && Math.max(...cells.values()) < 8_000);
   const again = await buildTowns(await readGround(), { name: 'Resort' });
   again.meshes.forEach((m, i) => assert.deepEqual(m.positions, meshes[i].positions));

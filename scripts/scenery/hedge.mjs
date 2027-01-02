@@ -48,9 +48,9 @@ function addSprig(mesh, p, normal, seed, color) {
 
 /**
  * A hedge along a line of { x, z, half, high }: half its width and its height at that place.
- * `level(x, z, t)` gives the height of the ground below it, t being the place in the line as a share of its points. `low` metres of it lie under that.
+ * `level(x, z, t)` gives the height of the ground below it, t being the place in the line as a share of its points. `low` metres of it lie under that. Without `sprigs` nothing stands out of it, for hedges close beside a road.
  */
-export function putHedge(mesh, line, level, { low = 0.3, seed = 1 } = {}) {
+export function putHedge(mesh, line, level, { low = 0.3, seed = 1, sprigs = true } = {}) {
   const at = [0];
   for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z));
   const long = at.at(-1), count = Math.max(4, Math.round(long / STEP));
@@ -82,7 +82,7 @@ export function putHedge(mesh, line, level, { low = 0.3, seed = 1 } = {}) {
     rows.push(row); colors.push(shades);
   }
   const normals = addGrid(mesh, rows, colors, i => middles[Math.max(1, i)]);
-  for (let i = 1; i < count; i++) for (let k = 0; k < 2; k++) {
+  if (sprigs) for (let i = 1; i < count; i++) for (let k = 0; k < 2; k++) {
     const j = 2 + Math.floor(hash(i, k, seed + 2) * (RING - 4));
     addSprig(mesh, rows[i][j].clone().lerp(rows[i + (k ? 1 : -1)][j], hash(i, k, seed + 3) * 0.6), normals[i][j], i * 2 + k + seed * 977, colors[i][j].map(v => Math.min(1, v * 1.12)));
   }

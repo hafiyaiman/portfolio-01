@@ -61,7 +61,7 @@ test('forest.json trees keep their place and size; only a few leave, for a view,
 test('plants keep off the road, out of buildings, walls and signs, and stand on the ground', () => {
   for (const [x, y, z, scale, , variant] of plants) {
     const kind = plantKind(variant), radius = crownRadius(variant) * scale, label = `${kind} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
-    const distance = course.roadDistance(x, z);
+    const distance = course.roadDistance(x, z, 60);
     assert.ok(distance >= RAIL_OFFSET + (kind === 'clump' ? 8 : kind === 'tree' ? 5 : 0.85), `${label} is ${distance} m from the road`);
     assert.ok(distance - radius > RAIL_OFFSET, `${label} reaches over the barrier`);
     assert.ok(!course.nearBuilding(x, z, kind === 'clump' ? radius * 0.8 : 0.5), `${label} is in a building`);
@@ -89,7 +89,7 @@ test('loop trees stand on the ground the climb reshaped, and the shipped changes
 
 test('no original tree grows through a wall or a building', () => {
   for (const [x, , z, , , variant] of trees) {
-    const slope = course.roadDistance(x, z) < 60 ? roadside.slopeAt(x, z) : null;
+    const slope = course.roadDistance(x, z, 60) < 60 ? roadside.slopeAt(x, z) : null;
     assert.ok(!slope || slope.behind > 0 && slope.top - site.heightAt(x, z) < 1, `${variant} at ${x.toFixed(1)}, ${z.toFixed(1)} grows through a wall`);
     assert.ok(!course.nearBuilding(x, z, 0), `${variant} at ${x.toFixed(1)}, ${z.toFixed(1)} is in a building`);
   }

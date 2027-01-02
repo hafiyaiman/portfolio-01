@@ -10,6 +10,7 @@ import { createYellowRumbleStrips, roadSurfaceHeightAt } from '../components/gam
 import { buildResort } from './scenery/resort.mjs';
 import { buildTowns } from './scenery/towns.mjs';
 import { buildRouteRoadside, buildTollPlaza } from './scenery/climbRoadside.mjs';
+import { CORES } from './scenery/edges.mjs';
 import { readGround } from './climb/ground.mjs';
 import { buildRoads, YELLOW_PAINT } from './climb/road.mjs';
 import { outsideCarpark } from './climb/tunnels.mjs';
@@ -21,8 +22,6 @@ const REPLACED = /^(Detail_|building_|Landmark_|Pavement|Shoulder|Verge|Rail|Col
 // Closed, outward-facing geometry. Flat and the guardrails contain open or
 // inward-facing sheets, so those stay double-sided.
 const SINGLE_SIDED = ['Pavement', 'Terrain'];
-/** The dividing wall, dark with rain and moss. */
-const WEATHERED = [0.2, 0.2, 0.175];
 const KERB_COLORS = { KerbLight: [0.62, 0.62, 0.57], KerbYellow: [0.7, 0.4, 0.02], KerbDark: [0.03, 0.032, 0.034] };
 // The error is relative to a cell, so at most about 2 m. Locked borders keep neighbours at different detail joined.
 const FAR_TERRAIN = { ratio: 0.25, error: 0.01, lockBorder: true };
@@ -138,10 +137,12 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
     return /^4_-(8|9)$/.test(cellKey(middle(0), middle(2)));
   };
   distribute(rails, corners => byWorkshop(corners) ? 'Flat' : 'Mat_Galvanized steel', corners => byWorkshop(corners) ? colorOf('Galvanized steel') : null);
+  distribute(roads.MedianRail, () => 'Mat_Galvanized steel');
   for (const name of ['Edge', 'Center']) distribute(roads[name], () => 'Flat', colorOf('White paint'));
   for (const [name, color] of Object.entries(KERB_COLORS)) distribute(roads[name], () => 'Flat', color);
+  distribute(roads.KerbPlain, () => 'Flat', colorOf('Concrete'));
   distribute(roads.Yellow, () => 'Flat', YELLOW_PAINT);
-  distribute(roads.Median, () => 'Flat', WEATHERED);
+  distribute(roads.Median, () => 'Flat', CORES.concrete);
   distribute(roads.MedianLight, () => 'Flat', colorOf('Hazard yellow'));
   distribute(roads.MedianDark, () => 'Flat', KERB_COLORS.KerbDark);
   distribute(roads.CollisionMedian, () => 'Col_Rail');
@@ -175,9 +176,11 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
 
 const resort = await buildResort({ gltf, views, readPrimitive, heightAt: ground.heightAt });
 const authored = [await buildRouteRoadside(ground), await buildTollPlaza(ground), resort, await buildTowns(ground, resort.material)];
-for (const { material, meshes } of authored) for (const mesh of meshes) {
-  distribute({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals),
-    colors: Float32Array.from(mesh.colors) }, () => `Mat_${material.name}`, null, true, mesh.onRoad ? 0 : CLEAR);
+const typed = mesh => ({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals), ...(mesh.colors && { colors: Float32Array.from(mesh.colors) }) });
+for (const { material, meshes, flat } of authored) {
+  for (const mesh of meshes) distribute(typed(mesh), () => `Mat_${material.name}`, null, true, mesh.onRoad ? 0 : CLEAR);
+  for (const { turf, onRoad } of meshes) if (turf) distribute(typed(turf), () => 'Mat_Verge', null, false, onRoad ? 0 : CLEAR);
+  if (flat) distribute(typed(flat), () => 'Flat');
 }
 for (const { solid } of authored) if (solid) distribute(solid, () => 'Col_Rail');
 
@@ -238,8 +241,8 @@ for (const [key, parts] of [...cells].sort(([a], [b]) => a < b ? -1 : 1)) {
   if (parts.has('Col_Rail')) add('Col_Rail', parts.get('Col_Rail').data(true));
   if (skirt) add('Col_Terrain', withSkirt(near, skirt).data(true)); else share('Col_Terrain', 'Terrain_0');
 
-  // The skirt is left out: its underside spans the whole map, far below the ground.
-  for (const [name, { positions }] of parts) if (name !== 'Skirt') positions.forEach((value, i) => {
+  // The skirt is left out: its underside spans the whole map, far below the ground. Far terrain counts as it is drawn, pressed below the road.
+  for (const [name, { positions }] of [...parts, ['Terrain_1', far]]) if (name !== 'Skirt') positions.forEach((value, i) => {
     min[i % 3] = Math.min(min[i % 3], value); max[i % 3] = Math.max(max[i % 3], value);
   });
   const [x, z] = key.split('_').map(Number), file = `cell_${key}.glb`;

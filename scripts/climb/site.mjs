@@ -8,9 +8,8 @@ import { CELL_SIZE } from '../../components/game/world/cells.ts';
 import { crownRadius, HIDDEN, loopVariant, lowestView, openingAt, plantKind, prepareTrees, resortViewAt, treeTop } from '../../components/game/world/forestCells.ts';
 import { readAccessor, readGlb } from '../lib/glb.mjs';
 import { planRoute } from '../scenery/climbRoadside.mjs';
-import { GRID } from '../scenery/roadside.mjs';
 import { HELIPAD } from '../scenery/resort.mjs';
-import { frontOf, planTowns, townFootprints } from '../scenery/towns.mjs';
+import { frontOf, HIDDEN_SHOPS, planTowns, townFootprints } from '../scenery/towns.mjs';
 import { readGround } from './ground.mjs';
 import { LOOP_AREA } from './land.mjs';
 import { buildRoads, VERGE } from './road.mjs';
@@ -150,19 +149,22 @@ function binned(things, boxOf, reach) {
   return (x, z) => bins.get(`${Math.floor(x / BIN)}:${Math.floor(z / BIN)}`) ?? [];
 }
 
-/** slopeAt(x, z): how far a point lies behind the crest of a concrete slope (negative: on it or in front) and the turf height there, or null. */
+/** slopeAt(x, z): how far a point lies behind the wall or face of a slope (negative: on it or in front) and the turf height there, or null. Where two stretches of a bend overlap, a point on the cover of either counts as on it. */
 export function slopeLookup(slopes) {
-  const near = binned(slopes.flatMap(slope => slope.nodes), ({ toe }) => [toe.x, toe.z, toe.x, toe.z], 20);
+  const reachOf = ({ cover, fill }) => Math.max(cover, fill.at(-1)[0]) + 0.5;
+  const near = binned(slopes.flatMap(slope => slope.nodes), node => { const { toe } = node, reach = Math.max(reachOf(node), 3) + node.half; return [toe.x - reach, toe.z - reach, toe.x + reach, toe.z + reach]; }, 0);
   return (x, z) => {
-    let best = null, nearest = GRID.width * 0.75;
-    for (const { toe, out, rows, fill } of near(x, z)) {
-      const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z, across = Math.abs(dx * out.z - dz * out.x);
-      if (back < -3 || back > fill.at(-1)[0] + 0.5 || across > nearest) continue;
+    let best = null, nearest = Infinity, covered = Infinity;
+    for (const node of near(x, z)) {
+      const { toe, out, cover, half, fill } = node, dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z, across = Math.abs(dx * out.z - dz * out.x);
+      if (back < -3 || back > reachOf(node) || across > half) continue;
+      if (back > 0) covered = Math.min(covered, back - cover);
+      if (across > nearest) continue;
       nearest = across;
-      const k = Math.max(1, fill.findIndex(([at]) => at >= back)), [x0, y0] = fill[k - 1], [x1, y1] = fill[k];
-      best = { behind: back - rows * GRID.run - 0.2, top: y0 + (y1 - y0) * Math.min(1, Math.max(0, (back - x0) / (x1 - x0 || 1))) };
+      const past = fill.findIndex(([at]) => at >= back), k = past < 0 ? fill.length - 1 : Math.max(1, past), [x0, y0] = fill[k - 1], [x1, y1] = fill[k];
+      best = { behind: back - cover, top: y0 + (y1 - y0) * Math.min(1, Math.max(0, (back - x0) / (x1 - x0 || 1))) };
     }
-    return best;
+    return best && covered < 0 ? { ...best, behind: Math.min(best.behind, covered) } : best;
   };
 }
 
@@ -217,9 +219,9 @@ function hull(points) {
 
 /** Buildings this close to the climb show their front to it. */
 const FACING = 70;
-/** The open ground in front of each building that faces the climb, once for each way. Buildings the hill hides from a way get none there. */
+/** The open ground in front of each building that faces the climb, once for each way. Buildings the hill hides from a way get none there, and HIDDEN_SHOPS get none at all. */
 export function townFronts(buildings, heightAt) {
-  return buildings.flatMap(({ prism, road, distance, special, bay }) => [1, -1].flatMap(way => {
+  return buildings.filter(({ id }) => !HIDDEN_SHOPS.has(id)).flatMap(({ prism, road, distance, special, bay }) => [1, -1].flatMap(way => {
     const { loop, base, top } = prism, point = lane(distance, way), away = outlineDistance(loop, point.x, point.z), eye = point.y + 3.4;
     if (away > FACING || special === 'canopy' && prism.area < 200) return [];
     const { a, b } = frontOf(loop, road), front = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], high = base + (top - base) * 0.8;
