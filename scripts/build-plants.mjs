@@ -193,7 +193,7 @@ export function createCover([minX, minZ, maxX, maxZ], step = 2) {
 async function blockedTrees(site, { nearBuilding, isOpen, roadDistance }) {
   const { slopeAt } = readRoadside(site);
   return JSON.parse(await fs.readFile(FOREST, 'utf8')).flatMap(([x, , z], index) => {
-    const slope = roadDistance(x, z) < 60 ? slopeAt(x, z) : null;
+    const slope = roadDistance(x, z, 60) < 60 ? slopeAt(x, z) : null;
     return roadDistance(x, z) < RAIL_OFFSET + 0.3 || nearBuilding(x, z, 0) || isOpen(x, z, site.heightAt(x, z)) || slope && (slope.behind <= 0.5 || slope.top - site.heightAt(x, z) >= 0.9) ? [index] : [];
   });
 }

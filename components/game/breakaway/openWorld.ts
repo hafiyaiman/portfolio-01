@@ -2,7 +2,7 @@ import type { useRapier } from "@react-three/rapier";
 import { BufferAttribute, BufferGeometry, type Mesh } from "three";
 import type { CellData } from "../world/CellStreamer.ts";
 import type { Piece } from "./breakControl.ts";
-import { cutOut, DRAWN, SOLID, type Point } from "./cut.ts";
+import { alongBarrier, cutOut, DRAWN, feetOf, SOLID, type Point } from "./cut.ts";
 
 type Physics = Pick<ReturnType<typeof useRapier>, "world" | "rapier">;
 type Collider = ReturnType<Physics["world"]["createCollider"]>;
@@ -14,12 +14,13 @@ const MOST_PIECES = 12, PIECE = 2.5;
 
 /** Opens the divider along a line in all cells that it runs through. Returns what came off, and how to put it back. */
 export function openWorld(cells: Iterable<Cell>, line: Point[], { world, rapier }: Physics): { pieces: Piece[]; mend: () => void } {
-  const undo: (() => void)[] = [], pieces: Piece[] = [];
-  for (const cell of cells) {
+  const undo: (() => void)[] = [], pieces: Piece[] = [], feet: Point[][] = [], all = [...cells];
+  for (const cell of all) {
     cell.data.colliders.forEach(({ name, vertices, indices, friction }, i) => {
-      if (name !== "Col_Rail" || !cell.colliders[i]) return;
+      if (name !== "Col_Rail") return;
       const { kept, removed } = cutOut(vertices, indices, line, SOLID);
-      if (!removed.length) return;
+      feet.push(...feetOf(vertices, removed));
+      if (!removed.length || !cell.colliders[i]) return;
       const replace = (corners: ArrayLike<number>) => {
         if (world.getCollider(cell.colliders[i].handle)) world.removeCollider(cell.colliders[i], true);
         // Nothing left is a grain far below the mountain, so that the others keep their places in the list.
@@ -30,10 +31,14 @@ export function openWorld(cells: Iterable<Cell>, line: Point[], { world, rapier 
       // A cell that was dropped meanwhile comes back whole by itself.
       undo.push(() => { if (cell.colliders[i] === opened) replace(indices); });
     });
+  }
+  // The barrier may stand in another cell than what is drawn in its place.
+  const drawn = alongBarrier(line, feet);
+  for (const cell of all) {
     for (const name of PARTS) {
       const mesh = cell.meshes.get(name);
-      if (!mesh || !touches(mesh.geometry, line)) continue;
-      const whole = mesh.geometry, { position } = whole.attributes, { kept, removed } = cutOut(position.array, whole.index!.array, line, DRAWN);
+      if (!mesh || !touches(mesh.geometry, drawn)) continue;
+      const whole = mesh.geometry, { position } = whole.attributes, { kept, removed } = cutOut(position.array, whole.index!.array, drawn, DRAWN);
       if (!removed.length) continue;
       const bins = new Map<number, number[]>();
       for (const { corners, at } of removed) { const bin = Math.floor(at / PIECE); bins.set(bin, [...bins.get(bin) ?? [], ...corners]); }

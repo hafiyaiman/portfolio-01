@@ -20,6 +20,17 @@ test('hedges of any length are round at both ends and look outward everywhere', 
   }
 });
 
+test('without sprigs nothing sticks out of a hedge', () => {
+  const reach = sprigs => {
+    const mesh = new Mesh(uv);
+    putHedge(mesh, [0, 20].map(x => ({ x, z: 0, half: 0.17, high: 0.7 })), () => 0, { low: 0.05, seed: 7, sprigs });
+    return { wide: Math.max(...mesh.positions.filter((_, i) => i % 3 === 2).map(Math.abs)), high: Math.max(...mesh.positions.filter((_, i) => i % 3 === 1)) };
+  };
+  const clipped = reach(false);
+  assert.ok(clipped.wide <= 0.18 && clipped.high <= 0.73, JSON.stringify(clipped));
+  assert.ok(reach(true).wide > clipped.wide + 0.03);
+});
+
 test('a clipped ball looks outward everywhere', () => {
   for (let seed = 1; seed < 20; seed++) {
     const mesh = new Mesh(uv);

@@ -1,7 +1,6 @@
-// Genting Sempah and Gohtong Jaya: mapped footprints along the climb with interpreted heights and fronts, then invented shophouse rows.
+// Genting Sempah and Gohtong Jaya: mapped footprints along the climb with interpreted heights and fronts.
 // public/models/CREDITS.md says which is which.
 import { climbFrame, climbLegs, nearestClimb, outsideClimb } from '../../components/game/environment/climb.ts';
-import { dropAt, plazaExtra } from '../../components/game/environment/toll.ts';
 import { nearestLoopPoint, ROAD_WIDTH } from '../../components/game/environment/track.ts';
 import { cellKey } from '../../components/game/world/cells.ts';
 import { lawnOutline } from '../climb/entrance.mjs';
@@ -14,13 +13,15 @@ import {
 } from './resort.mjs';
 
 /** Metres kept free outside the pavement: rails, drains and signs stand there. */
-export const CLEAR = { mapped: 5, row: 10, forecourt: 6 };
+const CLEAR = { mapped: 5, island: 10, forecourt: 6 };
 // Farther than this from the road, a building keeps its shape and windows but no balconies, awnings or roof plant.
 const NEAR = 150;
 // Measured: the hill hides these from every point of the climb within 1,800 m.
 const HIDDEN = new Set([386815912, 538861119, 737865786, 737865787, 737865788, 1030871159, 1030871160, 1030871210, 1030871211, 1030872458, 1030872459, 1030872461]);
 // On the map, but bare ground in pictures of May 2024: the old police building at Genting Sempah.
 const GONE = new Set([1030872463]);
+/** Mapped shops on Jalan Jati 1, 57 to 82 m from the road, that trees hide from it in reality: their fronts are left closed. */
+export const HIDDEN_SHOPS = new Set([492076986, 492076987, 492076988, 492076990, 492076991]);
 const TEMPLE = 694055760, HALL = 1213406844, POLICE = 175769626, HOTEL = 483576460, MOSQUE = 1213493510;
 const MAX_SHIFT = { [POLICE]: 32 };
 const STOREY = { shop: 3.4, staff: 3.1, balcony: 3.2, punched: 3.2, mall: 4, carpark: 3.2 };
@@ -138,31 +139,26 @@ function baysOf(outline, front, height) {
 }
 
 /** Deepest and shallowest forecourt, the level walk along the shops with its kerb, and the steepest way from there to the outer edge. */
-const COURT = { most: 10, least: 2, walk: 2, kerb: 0.14, slant: 0.16 };
+const COURT = { most: 10, least: 2, fill: 2.5, walk: 2, kerb: 0.14, slant: 0.16 };
 /** Pavement and parking from a building's front towards the road, or null when the hill or the road leaves no room. Its outer edge meets the ground where the slant allows. */
-function forecourtOf({ prism, road, id, bay }, ground, taken, { fill = 2.5, least = COURT.least } = {}) {
+function forecourtOf({ prism, road, id, bay }, ground, taken) {
   const { a, b, n, length } = frontOf(prism.loop, road), walk = prism.base + 0.12, foot = walk - COURT.kerb, columns = Math.max(1, Math.round(length / 4));
   const own = ({ loop, row }) => loop === prism.loop || bay && row === id;
-  for (let depth = COURT.most; depth >= least; depth--) {
+  for (let depth = COURT.most; depth >= COURT.least; depth--) {
     const outline = [a, b, push(b, n, depth), push(a, n, depth)], slope = depth - COURT.walk, place = (s, out) => push(along(a, b, s), n, out);
     if (outlinePoints(outline, 2).some(p => p !== a && p !== b && outsideRoads(p) < CLEAR.forecourt) || taken.some(other => !own(other) && overlap(outline, other.loop))) continue;
     // One straight outer edge, so that the parking bays lie in a plane.
     const edge = [0, 1].map(s => Math.max(foot - slope * COURT.slant, Math.min(foot + slope * COURT.slant, ground(place(s, depth)) + 0.1)));
     const topAt = (s, out) => out <= COURT.walk ? walk : foot + (edge[0] + (edge[1] - edge[0]) * s - foot) * (out - COURT.walk) / slope;
     const spots = Array.from({ length: columns * 2 + 1 }, (_, i) => i / columns / 2).flatMap(s => Array.from({ length: depth }, (_, i) => [s, i + 1]));
-    if (spots.some(([s, out]) => { const above = topAt(s, out) - ground(place(s, out)); return above < 0.02 || above > (out === depth ? 1.2 : fill); })) continue;
+    if (spots.some(([s, out]) => { const above = topAt(s, out) - ground(place(s, out)); return above < 0.02 || above > (out === depth ? 1.2 : COURT.fill); })) continue;
     return { outline, depth, columns, topAt, owner: prism.name, row: id };
   }
   return null;
 }
 
-/** Stretches lined with invented rows, in metres from Sempah: where they may stand, how many, and how far the ground may fall behind the shop floor. */
-const ROWS = [
-  { from: 500, to: 760, most: 6, drop: 9 }, { from: 920, to: 1060, most: 2 }, { from: 1395, to: 1460, most: 1 }, { from: 7060, to: 7760, most: 9 }, { from: 7780, to: 8690, most: 11 },
-];
-
-/** Inside of the long curve where the climb passes Gohtong Jaya's roundabout. No rows stand here. */
-export const ROUNDABOUT = { center: [-1580, 1302], radius: 95 };
+/** Inside of the long curve where the climb passes Gohtong Jaya's roundabout. */
+export const ROUNDABOUT = { center: [-1580, 1302] };
 
 async function plan(ground) {
   const { places } = await readMap(), height = readerOf(ground), built = onBuiltGround(ground), buildings = [], taken = [];
@@ -171,7 +167,7 @@ async function plan(ground) {
     const heights = outlinePoints(outline, 4).map(height).sort((a, b) => a - b), middle = heights[Math.floor(heights.length / 2)], front = frontOf(outline, road.point);
     // The door is level with the ground outside it, unless that would lift the building off a steep plot. No part of the front is buried.
     const outside = alongFront(height, front), highest = Math.max(...outside), door = Math.max(outside[6], outside[10], outside[14]);
-    const base = details.base ?? (details.bay ? highest + 0.15 : Math.max((road.away < NEAR ? Math.min(Math.max(door, middle), middle + 2) : middle) + 0.15, highest - 0.3));
+    const base = details.bay ? highest + 0.15 : Math.max((road.away < NEAR ? Math.min(Math.max(door, middle), middle + 2) : middle) + 0.15, highest - 0.3);
     const top = Math.max(base + details.height, heights.at(-1) + 3), near = Math.min(...outline.map(p => outsideRoads(p)));
     const prism = makePrism({ name: details.name, outline, base, top, kind: details.kind, plain: Math.min(near, road.away) > NEAR });
     buildings.push({ ...details, prism, road: road.point, distance: road.distance, away: road.away });
@@ -199,37 +195,9 @@ async function plan(ground) {
   }
 
   const forecourts = [], used = buildings.map(({ prism, id, bay }) => ({ loop: prism.loop, row: bay && id }));
-  for (const { from, to, most, drop = 6 } of ROWS) {
-    let count = 0;
-    for (const side of [1, -1]) for (let d = from; d < to && count < most; d += 6) {
-      const random = randomFrom(`row ${side} ${d}`), units = 4 + Math.floor(random() * 4), length = units * 4.8, depth = 12 + Math.floor(random() * 3), { point, right, tangent } = climbFrame(d);
-      if (side < 0) point.y -= dropAt(d);
-      const setback = ROAD_WIDTH / 2 + plazaExtra(d, side) + CLEAR.row + 1 + random() * 3, corner = (s, t) => [point.x + tangent.x * s * length / 2 + right.x * side * (setback + t), point.z + tangent.z * s * length / 2 + right.z * side * (setback + t)];
-      const outline = [corner(-1, 0), corner(1, 0), corner(1, depth), corner(-1, depth)], wide = [corner(-1.35, -3), corner(1.35, -3), corner(1.35, depth + 3), corner(-1.35, depth + 3)];
-      const front = [-1, -0.5, 0, 0.5, 1].map(s => height(corner(s, -1))), all = outlinePoints(outline).map(height), land = Math.max(...front) + 0.15;
-      if (land < point.y - 4.5 || land > point.y + 2 || Math.max(...all) > land + 4) continue;
-      if (Math.hypot(corner(0, 0)[0] - ROUNDABOUT.center[0], corner(0, 0)[1] - ROUNDABOUT.center[1]) < ROUNDABOUT.radius) continue;
-      if (outlinePoints(outline).some(p => outsideRoads(p) < CLEAR.row) || used.some(other => overlap(wide, other.loop)) || !built(outline)) continue;
-      // Below the road a row stands on a filled platform, so that its forecourt meets the verge. Without a forecourt it stands elsewhere.
-      const loop = signedArea(outline) > 0 ? outline.toReversed() : outline, name = `town_row_${count}_${from}`, spot = { point: [point.x, point.z], distance: d, away: setback };
-      let base, court;
-      for (const up of [-0.4, 0, 0.5, 1]) {
-        base = Math.max(land, point.y + up);
-        court = base - Math.min(...all) <= drop + 1.5 && forecourtOf({ prism: { name, loop, base }, road: spot.point }, height, used, { fill: 6, least: 4 });
-        if (court) break;
-      }
-      if (!court) continue;
-      const storeys = random() < 0.6 ? 3 : 2;
-      add(outline, { name, mapped: false, kind: 'shop', height: 3.8 + (storeys - 1) * STOREY.shop, base, sign: ['restoran', 'kedai', null][count % 3] }, spot);
-      forecourts.push(court);
-      used.push({ loop: buildings.at(-1).prism.loop }, { loop: court.outline });
-      count++;
-      d += length / 2 + 6;
-    }
-  }
   for (const item of buildings) {
-    const { away, special, kind, mapped } = item;
-    if (!mapped || away > 110 || !(special === 'temple' || special === 'hall' || ['shop', 'punched', 'mall'].includes(kind))) continue;
+    const { away, special, kind } = item;
+    if (away > 110 || !(special === 'temple' || special === 'hall' || ['shop', 'punched', 'mall'].includes(kind))) continue;
     const court = forecourtOf(item, height, used);
     if (court) { forecourts.push(court); used.push({ loop: court.outline, row: item.bay && item.id }); }
   }
@@ -241,7 +209,7 @@ const discAt = ([x, z], radius, sides = 20) => Array.from({ length: sides }, (_,
 function islandAt(height, taken) {
   for (let r = 0; r < 40; r += 4) for (let i = 0; i < 12; i++) {
     const center = [ROUNDABOUT.center[0] + Math.cos(i * Math.PI / 6) * r, ROUNDABOUT.center[1] + Math.sin(i * Math.PI / 6) * r], outline = discAt(center, 13);
-    if (outline.some(p => outsideRoads(p) < CLEAR.row) || taken.some(other => overlap(outline, other))) continue;
+    if (outline.some(p => outsideRoads(p) < CLEAR.island) || taken.some(other => overlap(outline, other))) continue;
     const heights = [center, ...outline, ...discAt(center, 7)].map(height);
     return { center, outline, low: Math.min(...heights), high: Math.max(...heights) };
   }
@@ -443,7 +411,7 @@ function pave({ outline: [a, b, , d], depth, columns, topAt }, ground, index) {
 }
 
 const SPECIAL = { temple, hall, mosque, canopy: (item, out, context, random) => canopy(item, out, context.ground, random) };
-const SIGN_WIDTH = { hotel: 14, polis: 8, minyak: 9, restoran: 8, kedai: 6 };
+const SIGN_WIDTH = { hotel: 14, polis: 8, minyak: 9 };
 
 /** buildTowns(ground, material) -> { material, meshes }: all town buildings as separate meshes for the material of buildResort(). */
 export async function buildTowns(ground, material) {
@@ -455,7 +423,7 @@ export async function buildTowns(ground, material) {
     if (item.special) SPECIAL[item.special](item, out, context, random);
     if (item.sign) {
       const edge = frontOf(prism.loop, item.road), width = SIGN_WIDTH[item.sign];
-      const y = item.special ? prism.top - 0.85 - (Math.min(width, edge.length * 0.9) / 7 - 0.8) / 2 : item.sign === 'hotel' ? prism.top + 1.6 : item.sign === 'polis' ? prism.top - 1.35 : prism.base + 3.95;
+      const y = item.special ? prism.top - 0.85 - (Math.min(width, edge.length * 0.9) / 7 - 0.8) / 2 : item.sign === 'hotel' ? prism.top + 1.6 : prism.top - 1.35;
       signBoard(out, edge, item.sign, width, y, { hotel: -0.4, polis: 0.75 }[item.sign] ?? 0.2);
     }
     const extra = out.data(prism.name);

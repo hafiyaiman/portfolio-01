@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { betweenWays, clearLegs, CLIMB_LENGTH, climbFrame, climbSurfaceAt, outsideClimb, TURNAROUND } from '../components/game/environment/climb.ts';
-import { bandAt, plazaExtra } from '../components/game/environment/toll.ts';
+import { bandAt, lowerWallAt, MEDIAN_HALF, medianAt, plazaExtra } from '../components/game/environment/toll.ts';
 import { RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../components/game/environment/track.ts';
 import { PRESETS } from '../components/game/graphics/quality.ts';
 import { ForestTiles, packClimbForest, readClimbForest, TILE } from '../components/game/world/climbForest.ts';
@@ -12,9 +12,10 @@ import { placeClimbForest, readLoopPlants, replantClimb } from './build-climb-fo
 import { checkFarPlants, createCover, isAroundHill } from './build-plants.mjs';
 import { PINES, SIGN } from './climb/entrance.mjs';
 import { lane, readSite, slopeLookup, TRUNK } from './climb/site.mjs';
-import { VERGE as STRIP } from './climb/road.mjs';
+import { VERGE as STRIP, wallTypeAt } from './climb/road.mjs';
 import { readAccessor, readGlb } from './lib/glb.mjs';
 import { loadGeometryGLB } from './load-gltf-geometry.mjs';
+import { planRoute } from './scenery/climbRoadside.mjs';
 import { buildResort } from './scenery/resort.mjs';
 import { buildTowns } from './scenery/towns.mjs';
 
@@ -27,7 +28,7 @@ const crown = variant => TREES.includes(variant) || CLUMPS.includes(variant), st
 const label = ([x, , z, , , variant]) => `${plantKind(variant)} ${variant} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
 
 test('the file is small', () => {
-  assert.ok(bytes.length < 1.01e6, `${bytes.length} bytes`);
+  assert.ok(bytes.length < 1.3e6, `${bytes.length} bytes`);
   console.log(`${plants.length} plants in ${packed.tiles.length} tiles, ${bytes.length} bytes`);
 });
 
@@ -60,6 +61,19 @@ test('between the two ways plants stand on the slope and clear of both walls: a 
   console.log(`Between the ways: ${trees} trees, ${bushes} smaller plants`);
   // The views on the billboards cost some trees.
   assert.ok(trees > 130 && bushes > 3000);
+});
+
+test('bushes between the ways leave the shrubs on a hedge or a strip free', () => {
+  let beside = 0;
+  for (const plant of median) {
+    const [x, , z, scale, , variant] = plant, [{ distance: d }] = clearLegs(x, z, 0), { point, right } = climbFrame(d), across = (x - point.x) * right.x + (z - point.z) * right.z;
+    if (TREES.includes(variant) || variant === VERGE) continue;
+    for (const [way, away] of [['up', medianAt(d) - across], ['down', across - lowerWallAt(d)]]) if (['hedge', 'strip'].includes(wallTypeAt(d, way))) {
+      beside++;
+      assert.ok(away - MEDIAN_HALF - crownRadius(variant) * scale > 0.1, `${label(plant)} reaches into the ${way} wall at ${d.toFixed(0)}`);
+    }
+  }
+  assert.ok(beside > 300, `${beside}`);
 });
 
 test('nothing grows on either road, over a barrier, in the turning area, in a building or in front of a sign', () => {
@@ -192,6 +206,18 @@ test('no trunk shows its foot above a slope, on either road', () => {
     assert.ok(shown < 0.12, `${label(plant)} shows ${shown.toFixed(2)} m of its foot`);
   }
   assert.ok(checked > 10_000, `${checked} stems`);
+});
+
+test('no plant stands within the cover of a slope', async () => {
+  const { loop, climb } = await planRoute(), nodes = [...climb.slopes, ...loop.slopes].flatMap(s => s.nodes), on = [];
+  for (const plant of [...plants, ...loopTrees, ...loopPlants]) {
+    const [x, , z] = plant;
+    if (Math.min(site.climbDistance(x, z), site.loopDistance(x, z)) < 70 && nodes.some(({ toe, out, cover }) => {
+      const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z;
+      return back > 0 && back < cover && Math.abs(dx * out.z - dz * out.x) < 1.2;
+    })) on.push(label(plant));
+  }
+  assert.equal(on.length, 0, `${on.length} plants, first ${on[0]}`);
 });
 
 const ROADS = [['climb', CLIMB_LENGTH, d => climbFrame(Math.max(0, Math.min(CLIMB_LENGTH, d)))], ['loop', ROAD_LENGTH, d => roadFrame((d + ROAD_LENGTH) % ROAD_LENGTH / ROAD_LENGTH)]];

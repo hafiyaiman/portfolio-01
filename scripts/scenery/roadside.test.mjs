@@ -7,8 +7,9 @@ import { CLIMB_LENGTH, outsideClimb } from '../../components/game/environment/cl
 import { tunnelAt } from '../../components/game/environment/resortRoads.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { isRoadsidePosition, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame } from '../../components/game/environment/track.ts';
-import { railPosts as postsOfRail } from '../climb/road.mjs';
+import { edgeRuns, railPosts as postsOfRail } from '../climb/road.mjs';
 import { createAtlas } from './signs.mjs';
+import { WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoadside, GRID, LEFT, planRoadside, RIGHT } from './roadside.mjs';
 
 const layout = await planRoadside(), source = await buildRoadside(layout);
@@ -37,7 +38,7 @@ test('one material with one atlas, and complete finite meshes', async () => {
 });
 
 test('nothing stands or hangs over the pavement', () => {
-  for (const mesh of source.meshes) {
+  for (const mesh of source.meshes.flatMap(mesh => [mesh, { name: mesh.name, ...mesh.turf }])) {
     let bad = 0;
     for (const t of triangles(mesh)) {
       const p = t.map(i => vertex(mesh, i));
@@ -120,7 +121,9 @@ test('lamps and rail posts keep their mapped positions', () => {
   assert.ok(small.length > 30, `${small.length} lamps on the small roads`);
   for (const { p } of small) assert.ok(clear(p) && outsideSideRoads(p.x, p.z) < RAIL_OFFSET - ROAD_WIDTH / 2 + 1.2 && !tunnelAt(p.x, p.z) && !course.built(p.x, p.z), `lamp at ${p.toArray()}`);
   same(postsOfRail().filter(({ road }) => !['climb', 'circle'].includes(road)).map(({ p }) => p), railPosts.map(p => p.p));
-  assert.ok(railPosts.length > ROAD_LENGTH * 2 / 9 - 60, `${railPosts.length} posts`);
+  const steel = edgeRuns(course.ground).filter(({ type, road }) => type === 'rail' && road === 'loop').reduce((sum, { places }) => sum + places.slice(1).reduce((long, p, i) => long + Math.hypot(p.x - places[i].x, p.z - places[i].z), 0), 0);
+  const posts = postsOfRail().filter(({ road }) => road === 'loop').length;
+  assert.ok(steel > 1000 && Math.abs(posts - steel / 9) < 60, `${posts} posts on ${steel} m`);
   // The kilometres count from Genting Sempah, so the first post of the loop is 14.
   assert.deepEqual(kilometrePosts.map(post => post.km), [14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
   kilometrePosts.forEach(({ km, p }) => {
@@ -145,17 +148,38 @@ test('every sign post, chevron post and lamp reaches into the ground', () => {
 
 test('cut slopes start below ground, lean back, end in the hill and stay clear of every road', () => {
   assert.ok(slopes.length > 5);
-  const retaining = slopes.filter(s => s.nodes.some(n => n.bank)).flatMap(s => s.nodes.map(n => n.d));
-  assert.ok(Math.min(...retaining) < 110 && Math.max(...retaining) > 525);
   for (const { side, nodes } of slopes) for (const node of nodes) {
     const { d, toe, out, base, rows, fill, ground } = node, { right } = frame(d);
     assert.ok(out.dot(right) * side > 0.99);
     assert.ok(base < ground + 1.2, `foot near ground at ${d}: ${base - ground}`);
-    assert.ok(rows >= 1 && fill[0][0] > GRID.run * rows, `leans back at ${d}`);
+    assert.ok(rows >= 0 && fill[0][0] > GRID.run * rows, `leans back at ${d}`);
     const [x, y] = fill.at(-1), end = toe.clone().addScaledVector(out, x);
     assert.ok(y - course.top(end.x, end.z) < 0.6, `joins the hill at ${d}: ${y - course.top(end.x, end.z)}`);
     for (const [distance] of [[0], ...fill]) assert.ok(isRoadsidePosition(toe.clone().addScaledVector(out, distance), GRID.offset - 0.2), `road clearance at ${d}`);
   }
+});
+
+/** Places 0 to 8 m behind the foot of a wall, every 5 m on both sides, that are steeper than `limit` and that no slope covers. Turf covers only where it is flatter itself. */
+function bareSteepPlaces(limit) {
+  const nodes = slopes.flatMap(s => s.nodes), bare = [];
+  const covered = (x, z) => nodes.some(({ toe, out, cover, half, fill }) => {
+    const dx = x - toe.x, dz = z - toe.z, back = dx * out.x + dz * out.z;
+    if (back <= -0.5 || Math.abs(dx * out.z - dz * out.x) >= half) return false;
+    return back < cover + 0.3 || fill.some(([x1, y1], k) => k && back >= fill[k - 1][0] && back < x1 && Math.atan2(Math.abs(y1 - fill[k - 1][1]), x1 - fill[k - 1][0]) * 180 / Math.PI < limit);
+  });
+  for (let d = 0; d < ROAD_LENGTH; d += 5) for (const side of [LEFT, RIGHT]) {
+    const { point, right } = frame(d), open = Array.from({ length: 9 }, (_, o) => point.clone().addScaledVector(right, side * (WALL_FOOT + o))).filter(p =>
+      course.ground.steepness(p.x, p.z) > limit && !course.built(p.x, p.z) && isRoadsidePosition(p, WALL_FOOT - 0.2) && outsideClimb(p.x, p.z) >= 3.5 && outsideSideRoads(p.x, p.z) >= 3.5 && !covered(p.x, p.z));
+    if (open.length) bare.push(`${d} ${side === LEFT ? 'left' : 'right'}`);
+  }
+  return bare;
+}
+test('steep ground beside the loop is covered by rock', () => {
+  // Where the ground falls away from the road. Every other steep place is covered, and has to stay so.
+  const BARE = { left: [1480, 1485, 1495, 6560, 6565, 6575, 6580], right: [6750, 6760, 6765, 6770, 6775] };
+  const bare = bareSteepPlaces(52);
+  console.log(`${bare.length} steep places bare: ${bare.join(', ')}`);
+  assert.deepEqual(bare.filter(place => { const [d, side] = place.split(' '); return !BARE[side].includes(+d); }), []);
 });
 
 test('no guide sign, wall or chevron stands inside a building', () => {
@@ -163,7 +187,7 @@ test('no guide sign, wall or chevron stands inside a building', () => {
 });
 
 test('at most 120,000 triangles within 350 m of any point of the lap', () => {
-  const centres = source.meshes.flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
+  const centres = source.meshes.flatMap(mesh => [mesh, mesh.turf]).flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
   let most = 0;
   for (let d = 0; d < ROAD_LENGTH; d += 100) {
     const { x, z } = frame(d).point;

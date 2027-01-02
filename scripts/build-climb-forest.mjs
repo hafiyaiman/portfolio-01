@@ -7,10 +7,11 @@ import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { betweenWays, clearLegs, CLIMB_LENGTH, CLIMB_WIDEST, climbFrame, climbLegs, climbSurfaceAt } from '../components/game/environment/climb.ts';
 import { packClimbForest, readClimbForest } from '../components/game/world/climbForest.ts';
-import { bandAt, lowerWallAt, medianAt, plazaExtra, WALL } from '../components/game/environment/toll.ts';
+import { bandAt, lowerWallAt, MEDIAN_HALF, medianAt, plazaExtra, WALL } from '../components/game/environment/toll.ts';
 import { CLUMPS, crownRadius, plantKind, readPlants, CONIFER, TREES, treeTop, VERGE, viewLimit } from '../components/game/world/forestCells.ts';
 import { BEHIND_RAIL, checkFarPlants, CLUMP_LINE, createCover, patches, plantRoadside, replantHill, seeded, snap, TREE_LINE } from './build-plants.mjs';
 import { ISLAND, PINES } from './climb/entrance.mjs';
+import { wallTypeAt } from './climb/road.mjs';
 import { CLIMB_REACH, fitLoopTrees, LOOP_REACH, readSite, TRUNK } from './climb/site.mjs';
 
 const OUTPUT = 'public/maps/genting/scenery/climb-forest.bin';
@@ -19,6 +20,8 @@ const UNDER_AWNINGS = 2.6;
 const LOOP_PLANTS = process.env.LOOP_PLANTS ?? 'public/maps/genting/scenery/plants.bin';
 /** Metres around a building where the town has gardens and yards instead of forest. */
 const TOWN = 22;
+/** Metres that bushes between the ways keep from a wall with leaves of its own. */
+const LEAFY = 0.3;
 /** Metres around the hall and pagoda of Chin Swee that stay a paved, open court. */
 const COURT = 10;
 
@@ -63,20 +66,17 @@ export async function placeClimbForest(site, loopPlants) {
   }
 
   // In front of the buildings only single small trees and palm-like tree ferns stand, far enough apart to look between.
-  const single = placeAt => {
+  // None stands right behind the rail: that close to the driver one of them hides half a row of shops.
+  const single = (x, z) => {
     const palm = random() < 0.6, variant = palm ? 5 : random() < 0.6 ? 2 : 0, scale = palm ? 1 + random() * 0.25 : 0.52 + random() * 0.14;
-    const radius = crownRadius(variant) * scale, [x, z] = placeAt(radius).map(snap), distance = climbDistance(x, z);
+    const radius = crownRadius(variant) * scale, distance = climbDistance(x, z);
     if (frontLimit(x, z, 0) === Infinity || !hasGround(x, z) || loopDistance(x, z) < LOOP_REACH || distance < BEHIND_RAIL + radius || lowCover.share(x, z, radius + 3) > 0) return;
     const land = standing(x, z), foot = site.footing(x, z), y = (palm ? foot : land) - sink(x, z, variant, scale);
     if (!(Math.abs(foot - land) < 0.6) || steepness(x, z) > 0.7 || y + treeTop(variant) * scale > limitAt(x, land, z) || hidesCorner(x, y, z, scale, variant) || !free(x, z, radius, distance)) return;
     lowCover.add(x, z, radius);
     add(x, y, z, scale, variant);
   };
-  for (let d = 8; d < CLIMB_LENGTH; d += 52) for (const side of [-1, 1]) {
-    const { point, right } = climbFrame(d + random() * 12), more = random() * 1.5;
-    single(radius => { const aside = side * (BEHIND_RAIL + 0.2 + radius + more + plazaExtra(d, side)); return [point.x + right.x * aside, point.z + right.z * aside]; });
-  }
-  for (const { x, z } of spots(30, CLUMP_LINE, 75)) single(() => [x, z]);
+  for (const { x, z } of spots(30, CLUMP_LINE, 75)) single(x, z);
 
   const tree = ({ x, z, distance, roll }, share, gap) => {
     if (roll > share || distance < TREE_LINE) return;
@@ -120,9 +120,16 @@ export async function placeClimbForest(site, loopPlants) {
     if (Number.isFinite(y)) add(x, y - 0.04, z, 0.6 + thick * 0.6 + roll * 0.3, VERGE);
   }
 
+  /** Metres round a place between the ways that a bush may fill. Beside a wall with a hedge or shrubs on it they stop 0.3 m short. */
+  const roomForBush = (x, z) => {
+    const room = betweenWays(x, z);
+    if (!room) return 0;
+    const [{ distance: d }] = clearLegs(x, z, 0), { point, right } = climbFrame(d), across = (x - point.x) * right.x + (z - point.z) * right.z, less = way => ['hedge', 'strip'].includes(wallTypeAt(d, way)) ? LEAFY : 0;
+    return Math.min(medianAt(d) - across - less('up'), across - lowerWallAt(d) - less('down')) - MEDIAN_HALF;
+  };
   // The ground between the two ways: a hedge where it is narrow, trees above bushes on a wide slope, grass under both.
-  const inBand = (x, z, scale, variant, reach) => {
-    const room = betweenWays(x, z), radius = crownRadius(variant) * scale;
+  const inBand = (x, z, scale, variant, reach, room = betweenWays(x, z)) => {
+    const radius = crownRadius(variant) * scale;
     if (room < 0.35 || radius > room + reach || furniture(x, z, 1.2) || signView(x, z, Math.min(radius, 1))) return false;
     const [leg] = clearLegs(x, z, 0);
     // The paving of a crossing between the ways reaches a little past its opening.
@@ -148,9 +155,9 @@ export async function placeClimbForest(site, loopPlants) {
     const at = d + random() * 3, wide = bandAt(at);
     for (let row = 0; row < Math.max(1, Math.round(wide / 3.2)); row++) {
       if (wide < 2) continue;
-      const [x, z] = across(at, wide < 5 ? 0.5 : (row + 0.2 + random() * 0.6) / Math.round(wide / 3.2)), roll = random(), room = betweenWays(x, z);
+      const [x, z] = across(at, wide < 5 ? 0.5 : (row + 0.2 + random() * 0.6) / Math.round(wide / 3.2)), roll = random(), room = roomForBush(x, z);
       const variant = wide < 6 || roll < 0.55 ? 6 : roll < 0.75 ? 4 : roll < 0.88 ? 5 : 7, scale = Math.min(0.55 + random() * 0.55, (room + 0.1) / crownRadius(variant));
-      if (scale > 0.4 && low.share(x, z, crownRadius(variant) * scale) < 0.45 && inBand(x, z, scale, variant, 0.15)) low.add(x, z, crownRadius(variant) * scale);
+      if (scale > 0.4 && low.share(x, z, crownRadius(variant) * scale) < 0.45 && inBand(x, z, scale, variant, 0.15, room)) low.add(x, z, crownRadius(variant) * scale);
     }
   }
   for (let d = 80; d < CLIMB_LENGTH - 80; d += 4) for (let row = 0; row < bandAt(d) / 4.5; row++) {

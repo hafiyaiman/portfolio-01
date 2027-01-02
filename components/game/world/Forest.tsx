@@ -15,8 +15,8 @@ import { streamAtlas, worldPerfFlag } from "./streamedTexture";
 
 const SCENERY = "/maps/genting/scenery/";
 const MODELS = `${SCENERY}rainforest.glb?v=3`;
-const PLANTS = `${SCENERY}plants.bin?v=23`;
-const CLIMB = `${SCENERY}climb-forest.bin?v=24`;
+const PLANTS = `${SCENERY}plants.bin?v=24`;
+const CLIMB = `${SCENERY}climb-forest.bin?v=25`;
 const TREES = "/maps/genting/blender/forest.json?v=3";
 useLoader.preload(FileLoader, TREES);
 useLoader.preload(BytesLoader, [PLANTS, CLIMB]);

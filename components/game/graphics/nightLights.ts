@@ -7,7 +7,7 @@ import { allowPlain, PLAIN } from "./plainShading.ts";
 import { sunlight } from "./sunlight.ts";
 
 /** Heads of the lamps that burn, made by scripts/build-lamps.mjs: { heads, glows, floods }, each x, y, z in turn. */
-export const LAMPS = "/maps/genting/scenery/lamps.json?v=10";
+export const LAMPS = "/maps/genting/scenery/lamps.json?v=11";
 export { REACH };
 /** How many lamps the wet road mirrors and the air shows at once. What they light takes all of them from the map of lamps. */
 export const LIT = 8;
