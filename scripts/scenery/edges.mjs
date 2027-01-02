@@ -17,7 +17,9 @@ const GAP = 0.025, THICK = 0.345, FOOT = -0.2, PIECE = 1.2, INSET = 0.04, STRAY 
 /** Metres that a picture covers along and up a wall. Concrete is cast in panels as long as its picture, which does not repeat: some show it mirrored. */
 export const LONG = 2 * PIECE;
 const HIGH = 1.2;
-export const STONE = [1, 1, 0.97], CONCRETE = [0.66, 0.66, 0.6], TURF = [0.8, 0.48, 0.66];
+export const STONE = [1, 1, 0.97], CONCRETE = [0.66, 0.66, 0.6];
+/** As light as the grass of the hill beside it, on which a verge ends. */
+export const TURF = [1, 0.66, 0.85];
 const RUST = [0.62, 0.3, 0.1], YELLOW = [1, 0.66, 0.05], BLACK = [0.07, 0.07, 0.075];
 /** Width of a band on a chevron wall, along it. */
 const BAND = PIECE / 2;
