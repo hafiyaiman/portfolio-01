@@ -52,6 +52,7 @@ type Shown = {
   /** With more detail, for when it is near. */
   close: RemoteBody | null;
   rolled: [front: number, rear: number];
+  steer: number;
   ghost: boolean;
 };
 
@@ -175,7 +176,8 @@ function Cars({ bots: botCount }: { bots: number }) {
   const quality = useQuality();
   const people = useRoomStore(state => state.players);
   const units = useChaseStore(state => state.units);
-  const chase = useChaseStore(state => state.view !== null);
+  const phase = useChaseStore(state => state.view?.phase);
+  const chase = phase !== undefined;
   const capacity = (chase ? LAST_UNIT : MAX_PLAYERS) - 1;
   const players = useMemo(() => [...people, ...units.filter(({ slot }) => !trafficExtra(slot))], [people, units]);
   const root = useRef<Group>(null);
@@ -190,8 +192,11 @@ function Cars({ bots: botCount }: { bots: number }) {
   const headlights = useMemo(() => new FriendLights(highBeams), []);
   useEffect(() => () => headlights.dispose(), [headlights]);
 
-  // Only the kinds that friends drive are loaded.
-  const driven = CAR_IDS.filter(id => players.some(player => buildOf(player)?.car === id));
+  // Load the patrol model during the grid countdown, before the first wave is drawn.
+  const driven = CAR_IDS.filter(id => id === "civic" && (phase === "countdown" || phase === "running") ||
+    players.some(player => buildOf(player)?.car === id));
+  // AI units use the low model even up close. Keep medium models for human drivers.
+  const detailed = CAR_IDS.filter(id => people.some(player => buildOf(player)?.car === id));
 
   const bots = useMemo(() => (botCount ? new Bots(botCount) : null), [botCount]);
   useEffect(() => {
@@ -233,7 +238,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       for (const [slot, distance] of near) if (!kept.has(slot) && (!pursuit || distance > CHASE_CONTACT_RANGE)) remotes.get(slot)!.drawn = false;
     }
 
-    close.current = closeUp(close.current, near);
+    close.current = closeUp(close.current, chase ? near.filter(([slot]) => slot < FIRST_UNIT) : near);
 
     for (const [slot, car] of cars) {
       const remote = remotes.get(slot);
@@ -254,7 +259,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       const build = !car && remote.drawn && !built ? buildOf(remote.player) : null, ready = build && kinds.current.get(`${build.car} low`);
       if (build && ready) {
         built = true;
-        car = { remote, build: remote.player.build, plate: remote.player.plate, police: isPolice(build), kind: build.car, body: buildRemoteBody(ready.parts, build), close: null, rolled: [0, 0], ghost: false };
+        car = { remote, build: remote.player.build, plate: remote.player.plate, police: isPolice(build), kind: build.car, body: buildRemoteBody(ready.parts, build), close: null, rolled: [0, 0], steer: remote.track.latest?.steer ?? 0, ghost: false };
         cars.set(slot, car);
         parent.add(car.body.group);
       }
@@ -278,7 +283,7 @@ function Cars({ bots: botCount }: { bots: number }) {
       }
       if (!car) continue;
       // Built while it is still far, so that the picture does not stop when it comes alongside.
-      const finer = !car.close && remote.drawn && !built ? kinds.current.get(`${car.kind} medium`) : null, fine = finer && buildOf(remote.player);
+      const finer = slot < FIRST_UNIT && !car.close && remote.drawn && !built ? kinds.current.get(`${car.kind} medium`) : null, fine = finer && buildOf(remote.player);
       if (finer && fine) {
         built = true;
         car.close = buildRemoteBody(finer.parts, fine);
@@ -310,12 +315,14 @@ function Cars({ bots: botCount }: { bots: number }) {
 
       const forward = pose.velocity.dot(back.set(0, 0, 1).applyQuaternion(pose.rotation));
       car.rolled[0] = (car.rolled[0] + (forward / spec.radius) * dt) % (Math.PI * 2);
-      const turning = pose.velocity.lengthSq() > 0 || state.throttle > 0 ? state.rearOmega : 0;
+      const ai = slot >= FIRST_UNIT;
+      car.steer += (state.steer - car.steer) * (ai ? 1 - Math.exp(-dt * 16) : 1);
+      const turning = ai ? forward / spec.radius : pose.velocity.lengthSq() > 0 || state.throttle > 0 ? state.rearOmega : 0;
       car.rolled[1] = (car.rolled[1] + turning * dt) % (Math.PI * 2);
       carMatrix.compose(pose.position, pose.rotation, ONE);
       const target = ghost ? kind.ghostWheels : kind.wheels;
       for (let i = 0; i < 4; i++) {
-        wheelMatrix(model, i, state.steer, car.rolled[i < 2 ? 0 : 1], matrix).premultiply(carMatrix);
+        wheelMatrix(model, i, car.steer, car.rolled[i < 2 ? 0 : 1], matrix).premultiply(carMatrix);
         const at = counts[key][ghost ? "ghost" : "solid"]++;
         for (const mesh of target) mesh.setMatrixAt(at, matrix);
       }
@@ -352,7 +359,7 @@ function Cars({ bots: botCount }: { bots: number }) {
     {driven.map(id => <LoadBoundary key={id} files={CARS[id].files.low} retry={4000}>
       <Suspense fallback={null}><KindOfCar id={id} detail="low" capacity={capacity} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming}>
         {/* Loaded after the other, which is enough to show everyone. */}
-        {quality.vegetation !== "potato" && <LoadBoundary files={CARS[id].files.medium} retry={4000}>
+        {quality.vegetation !== "potato" && detailed.includes(id) && <LoadBoundary files={CARS[id].files.medium} retry={4000}>
           <Suspense fallback={null}><KindOfCar id={id} detail="medium" capacity={capacity} blobs={blobShadows.mesh} kinds={kinds} shown={shown} warming={warming} /></Suspense>
         </LoadBoundary>}
       </KindOfCar></Suspense>

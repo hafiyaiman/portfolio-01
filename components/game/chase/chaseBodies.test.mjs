@@ -31,6 +31,16 @@ const events = new R.EventQueue(true);
 test.after(() => events.free());
 const step = (world, contacts) => world.step(events, { filterContactPair: contacts.filterContactPair, filterIntersectionPair: () => true });
 
+test("AI uses the tracked pose outside contact range and blends towards its collider at the bumper", () => {
+  const { world, car, contacts } = worldWithCar(0, 0);
+  try {
+    contacts.sync(car, driverShape, [target(0)], dt, 0);
+    assert.equal(contacts.trafficPoseWeight(vector(5)), 1);
+    assert.ok(contacts.trafficPoseWeight(vector(7)) > 0 && contacts.trafficPoseWeight(vector(7)) < 1);
+    assert.equal(contacts.trafficPoseWeight(vector(10)), 0);
+  } finally { world.free(); }
+});
+
 test("a fast player car pushes a standing car without crossing its bumper", () => {
   const { world, car, contacts } = worldWithCar(-14, 65);
   try {

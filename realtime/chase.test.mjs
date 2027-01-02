@@ -5,8 +5,10 @@ import { decodeUnits, encodeUnits } from "../components/game/chase/chasePackets.
 import { drivingOffset } from "../components/game/environment/toll.ts";
 import { routeFrame } from "../components/game/environment/route.ts";
 import { standAt } from "../components/game/hunt/huntRoad.ts";
+import { touch } from "../components/game/packs/contactBox.ts";
 import { Chase } from "./chase.ts";
 import { carMass, CHASE_FLEET } from "./chaseFleet.ts";
+import { isPatrol, moveUnits, stateBox, unitState } from "./chaseTraffic.ts";
 import { CARS } from "../components/game/garage/cars.ts";
 import { DEFAULT_BUILD, SETUPS } from "../components/game/garage/catalog.ts";
 import { encodeBuild } from "../components/game/garage/buildCode.ts";
@@ -100,6 +102,39 @@ test("AI closes in on a stopped driver, with traffic and police in the same boun
   assert.equal(sawPolice, true);
   assert.equal(caught, true);
   assert.equal(chase.state.winner, "police");
+});
+
+test("a patrol convoy closes on a slowing runner without piling up on the bend", () => {
+  const now = 1_000_000, start = CHASE_START + 150;
+  const units = Array.from({ length: 5 }, (_, index) => {
+    const at = start - 15 - index * 11;
+    return {
+      slot: FIRST_UNIT + index, at, side: drivingOffset(at, 1), way: 1, pace: 17 + index * 2,
+      lateral: 0, target: 0, last: start, seen: now, tactic: "pursue", change: now,
+      jump: 1, lane: index % 2, brake: false, disabled: 0,
+    };
+  });
+  let at = start, gap = Infinity, alternated = false, braking = false;
+  for (let tick = 0; tick < 240; tick++) {
+    const time = now + tick * 50, speed = Math.max(0, 13 - Math.max(0, tick - 65) * 0.2);
+    at += speed * 0.05;
+    const runner = { slot: 0, at, aside: drivingOffset(at, 1), way: 1, speed, level: 5,
+      box: stateBox(sample(0, at, time, speed), "axia") };
+    moveUnits(units, [runner], [runner], [], time, 0.05);
+    const patrol = units.filter(unit => isPatrol(unit.slot));
+    const boxes = patrol.map(unit => stateBox(unitState(unit, time), "civic"));
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++)
+        assert.ok(!touch(boxes[i], boxes[j]), `patrols ${patrol[i].slot} and ${patrol[j].slot} overlapped at tick ${tick}`);
+    }
+    const following = patrol.filter(unit => unit.at <= at);
+    if (speed === 0) gap = Math.min(gap, ...following.map(unit => at - unit.at));
+    alternated ||= following.some(unit => Math.abs(unit.side - runner.aside) > 1.1);
+    braking ||= following.some(unit => unit.brake);
+  }
+  assert.ok(gap >= 4 && gap < 13, `the lead car held capture range at ${gap.toFixed(1)} m`);
+  assert.ok(alternated, "backup units spread out laterally");
+  assert.ok(braking, "the patrol brakes as the runner slows");
 });
 
 test("team pursuits assign both roles and preserve a disconnected seat", () => {

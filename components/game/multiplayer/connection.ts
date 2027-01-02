@@ -256,7 +256,7 @@ function pingBurst() {
 function addPlayer(player: Player) {
   const known = remotes.get(player.slot);
   if (known) known.player = player;
-  else remotes.set(player.slot, { player, track: new RemoteTrack(), pose: newPose(), drawn: false });
+  else remotes.set(player.slot, { player, track: new RemoteTrack(player.slot >= FIRST_UNIT), pose: newPose(), drawn: false });
 }
 
 function receive(message: ServerMessage) {

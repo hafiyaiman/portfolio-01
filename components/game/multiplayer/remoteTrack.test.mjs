@@ -16,13 +16,13 @@ let seed = 7;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /** Drives `path(ms)` through 15 Hz packets and compares each drawn frame with the truth. */
-function drive(path, { distance, late = 0, stallAt = Infinity, base = 0 }) {
-  const track = new RemoteTrack(), out = pose(), arriving = [];
-  for (let t = 0, last = 0; t < 8000; t += 1000 / 15) {
+function drive(path, { distance, late = 0, stallAt = Infinity, base = 0, traffic = false, hz = 15, sendSpin = true }) {
+  const track = new RemoteTrack(traffic), out = pose(), arriving = [];
+  for (let t = 0, last = 0; t < 8000; t += 1000 / hz) {
     const time = Math.round(t), { position, yaw, velocity, spin } = path(time), stalled = t >= stallAt && t < stallAt + 200;
     last = Math.max(last, stalled ? stallAt + 260 : t + 60 + random() * 30);
     arriving.push([last, wire(packet({
-      time: (base + time) % 2 ** 32, position: position.toArray(), velocity: velocity.toArray(), spin: [0, spin, 0],
+      time: (base + time) % 2 ** 32, position: position.toArray(), velocity: velocity.toArray(), spin: [0, sendSpin ? spin : 0, 0],
       rotation: new Quaternion().setFromAxisAngle(UP, yaw).toArray(),
     }))]);
   }
@@ -53,6 +53,14 @@ test('a close car is drawn where it is now', () => {
   const { error, step } = drive(circle, { distance: 10 });
   assert.ok(error < 0.05, `off by ${error}`);
   assert.ok(step < 0.005, `step off by ${step}`);
+});
+
+test('AI police keep turning between room snapshots that do not report spin', () => {
+  const options = { distance: 10, hz: 10, sendSpin: false };
+  const baseline = drive(circle, options), corrected = drive(circle, { ...options, traffic: true });
+  assert.ok(baseline.turn > 2, `the original tracker lags by ${baseline.turn}°`);
+  assert.ok(corrected.turn < 0.15, `the traffic tracker lags by ${corrected.turn}°`);
+  assert.ok(corrected.step < 0.015, `per-frame position error ${corrected.step} m`);
 });
 
 test('a far car is drawn 150 ms late', () => {

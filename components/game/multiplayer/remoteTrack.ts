@@ -24,7 +24,7 @@ const turn = new Quaternion(), end = new Quaternion(), still = new Quaternion();
 const old = newPose();
 
 /** `stops`: a car that brakes comes to a stop, and is not guessed to roll back. */
-function predict(history: CarState[], time: number, out: Pose, stops: boolean) {
+function predict(history: CarState[], time: number, out: Pose, stops: boolean, traffic: boolean) {
   let i = history.length - 1;
   while (i >= 0 && since(time, history[i].time) < 0) i--;
   const a = history[Math.max(i, 0)], b = history[i + 1];
@@ -55,7 +55,13 @@ function predict(history: CarState[], time: number, out: Pose, stops: boolean) {
   twist.set(0, 0, 0);
   if (before && span > 0 && span < 0.5) {
     pull.copy(out.velocity).sub(from.fromArray(before.velocity)).divideScalar(span).clampLength(0, STRONGEST_PULL);
-    twist.copy(out.spin).sub(from.fromArray(before.spin)).divideScalar(span).clampLength(0, STRONGEST_TWIST);
+    if (traffic) {
+      // AI snapshots usually carry zero spin, even when their road heading is turning.
+      turn.copy(out.rotation).multiply(end.fromArray(before.rotation).invert()).normalize();
+      const length = Math.hypot(turn.x, turn.y, turn.z), sign = turn.w < 0 ? -1 : 1;
+      const speed = Math.min(4, 2 * Math.atan2(length, Math.abs(turn.w)) / span);
+      if (length > 1e-6) out.spin.set(turn.x, turn.y, turn.z).multiplyScalar(sign * speed / length);
+    } else twist.copy(out.spin).sub(from.fromArray(before.spin)).divideScalar(span).clampLength(0, STRONGEST_TWIST);
   }
   let moves = t;
   if (stops) {
@@ -83,6 +89,9 @@ export class RemoteTrack {
   private delay: number | null = null;
   private offset = new Vector3();
   private turned = new Quaternion();
+  private readonly traffic: boolean;
+
+  constructor(traffic = false) { this.traffic = traffic; }
 
   push(state: CarState) {
     const latest = this.latest;
@@ -119,14 +128,14 @@ export class RemoteTrack {
     const wanted = FAR_DELAY * Math.min(1, Math.max(0, (distance - NEAR) / (FAR - NEAR)));
     this.delay = this.delay === null ? wanted : this.delay + Math.min(50 * dt, Math.max(-50 * dt, wanted - this.delay));
     const time = serverNow - this.delay;
-    predict(this.history, time, out, stops);
+    predict(this.history, time, out, stops, this.traffic);
 
     const left = Math.exp(-dt / CORRECTION_TIME);
     this.offset.multiplyScalar(left);
     this.turned.slerp(still, 1 - left);
     if (this.previous) {
       // What was drawn stays, and its difference to the new prediction fades.
-      predict(this.previous, time, old, stops);
+      predict(this.previous, time, old, stops, this.traffic);
       this.offset.add(old.position).sub(out.position);
       this.turned.multiply(old.rotation).multiply(end.copy(out.rotation).invert());
       if (this.offset.length() > SNAP) {

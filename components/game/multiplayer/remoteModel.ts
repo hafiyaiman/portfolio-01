@@ -195,7 +195,11 @@ export function buildRemoteBody(parts: RemoteParts, build: Build): RemoteBody {
       const colors = (part.geometry ?? lamps.geometry).attributes.color as BufferAttribute;
       color.copy(part.light).multiplyScalar(strength).add(part.base);
       for (let i = 0; i < part.count; i++) color.toArray(colors.array, (part.from + i) * 3);
-      colors.needsUpdate = true;
+      if (part.count) {
+        const start = part.from * 3, count = part.count * 3;
+        if (!colors.updateRanges.some(range => range.start === start && range.count === count)) colors.addUpdateRange(start, count);
+        colors.needsUpdate = true;
+      }
     }
   };
   let tail: number = LAMP_LIGHT.tail, braking = false, reversing = false, head: Lights = "low";

@@ -1,4 +1,4 @@
-import { Quaternion } from "three";
+import { MathUtils, Quaternion } from "three";
 import { boxOf, touch } from "../packs/contactBox.ts";
 import type { PhysicsContext } from "../physics/vehicle.ts";
 
@@ -123,6 +123,12 @@ export class ChaseBodies {
   }
 
   bodyOf(slot: number) { return this.proxies.get(slot)?.body; }
+
+  /** Keep the physical pose at bumper range, and blend to the tracked pose before contact is possible. */
+  trafficPoseWeight(at: XYZ) {
+    const own = this.driver?.translation();
+    return own ? 1 - MathUtils.smoothstep(Math.hypot(at.x - own.x, at.y - own.y, at.z - own.z), 5.3, 9) : 0;
+  }
 
   private separate(driver: Body, shape: ContactShape, proxy: Proxy, solverContact: boolean) {
     const at = driver.translation(), there = proxy.body.translation();
