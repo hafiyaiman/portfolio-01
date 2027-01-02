@@ -97,6 +97,18 @@ The buildings of Genting Sempah, Gohtong Jaya and Awana are made by `scripts/sce
 - **After pictures, not on the map:** the guardhouse, the wall with the name, the chains, hedges and pines at the entrance at Genting Sempah. They stand about 20 m farther up than the real ones. The badge on the wall is made up.
 - **Left out:** a building at Genting Sempah that was gone by 2024, sites mapped as under construction, outlines inside or overlapping a larger one, buildings more than about 700 m from the road, small ones (under 130 square metres) more than 400 m from it, and 12 buildings that the hill hides from the whole climb, including the petrol station at the Genting Sempah rest stop.
 
+# Roadside
+
+Edges, kerbs, dividers and slopes stand where a survey of the real road on 1 January 2027 saw them, mainly in Google Street View of May 2024. The list is `components/game/environment/roadsideTable.ts`, the notes are in `docs/genting-views/`. The walls, hedges, rails and slopes are our own models with textures drawn by our own scripts; no photograph is used.
+
+- **Seen:** the type of each edge, kerb and divider at the survey's stops, about every 200 to 500 m. Each type runs to the middle between its stop and the next, so where one ends and the next begins is a guess everywhere. So are all heights and depths, which were judged by eye.
+- **Assumed edges, left (going up, and round the loop):** grass verge KM 9.20-9.55, 15.98-16.38; steel rail KM 15.30-15.44.
+- **Assumed edges, right:** steel rail KM 3.68-4.05, 14.33-14.40; stone wall KM 14.30-14.33; grass verge KM 19.97-20.17.
+- **Assumed dividers:** hedge on a stone wall KM 12.56-12.83. Where land lies between the two ways, the stone wall on the inner edge of the way up KM 0.62-1.10 and of the way down KM 2.45-2.68.
+- **Assumed slopes:** the ends of every rock face and tall wall. Left: rock KM 1.98-2.22, 20.96-21.15 and 21.76-21.95, tall wall KM 7.95-8.05. Right: rock KM 14.60-14.78 and 20.76-20.95, tall wall KM 22.16-22.54. Where the ground leaves no room for the rock, KM 20.96-21.15 and parts of KM 14.60-14.78, a low concrete wall stands instead. Everywhere else a green bank is assumed unless the survey saw something. The two anchored slopes, KM 2.90-3.04 and 20.10-20.20, are real.
+- **Assumed lamps:** twin lamps on the climb's divider, single ones where there is none and round the loop, except within 100 m of a stop that records a lamp. These are only listed in the table: the lamps themselves still stand where they stood before the survey.
+- **Not yet as in reality:** a concrete wall stands where the real road has no divider or only flexible posts (KM 0.30-0.50, 1.82-2.20, 8.80-9.20, 9.93-10.18, 11.30-11.60, 11.80-12.56, 12.83-12.90). The way down at KM 0.8-1.15, 2.75-3.0, 5.05-5.1, 6.35-6.5, 8.3-8.8 and 10.7-10.9 keeps the steel rail and concrete wall it had.
+
 # Resort Blocks and Cable Cars
 
 - **Resort:** the round landing pad comes from OpenStreetMap, (c) OpenStreetMap contributors, Open Database License (https://www.openstreetmap.org/copyright). The painted fronts of First World Hotel, the car park with its parked cars, the round hall and the hotels around it are our own models. Their colours and shapes were judged by eye from a photo; the photo itself is not used in the game.
