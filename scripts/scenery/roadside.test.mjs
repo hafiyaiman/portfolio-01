@@ -38,7 +38,7 @@ test('one material with one atlas, and complete finite meshes', async () => {
 });
 
 test('nothing stands or hangs over the pavement', () => {
-  for (const mesh of source.meshes) {
+  for (const mesh of source.meshes.flatMap(mesh => [mesh, { name: mesh.name, ...mesh.turf }])) {
     let bad = 0;
     for (const t of triangles(mesh)) {
       const p = t.map(i => vertex(mesh, i));
@@ -187,7 +187,7 @@ test('no guide sign, wall or chevron stands inside a building', () => {
 });
 
 test('at most 120,000 triangles within 350 m of any point of the lap', () => {
-  const centres = source.meshes.flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
+  const centres = source.meshes.flatMap(mesh => [mesh, mesh.turf]).flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
   let most = 0;
   for (let d = 0; d < ROAD_LENGTH; d += 100) {
     const { x, z } = frame(d).point;

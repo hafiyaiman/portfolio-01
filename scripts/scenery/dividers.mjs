@@ -2,7 +2,7 @@
 // All of it lies inside the wall that cars run into, which is 0.6 m wide and 1.4 m high. road.mjs draws concrete and the beams of the rails.
 import { Vector3 } from 'three';
 import { wallTypeAt } from '../climb/road.mjs';
-import { CONCRETE, CORES, LONG, putCore, putHedgeOn, putStrip, putWall, SEAM, sectionsOf, STONE, TURF, weathered } from './edges.mjs';
+import { CONCRETE, CORES, LONG, putCore, putHedgeOn, putTurf, putWall, SEAM, sectionsOf, STONE, weathered } from './edges.mjs';
 import { hash } from './signs.mjs';
 
 /** Half the width of every wall, its foot under the road, and the longest piece of a core. No divider ever breaks. */
@@ -36,7 +36,7 @@ export function buildDividers(mesh, flat, runs, lamps = []) {
     const { top, half, low, high, core, coreHigh } = WALLS[type], isStrip = type === 'strip', profile = [[-HALF, FOOT], [-HALF, SEAM], [-HALF, top], [HALF, top], [HALF, SEAM], [HALF, FOOT]];
     putWall(mesh, places, profile, isStrip ? { tile: 'concrete', tint: kerbTint(seed), piece: BLOCK, blocks: true } : { tile: 'rubble', tint: weathered(STONE, seed), piece: LONG });
     putCore(flat, places, profile, isStrip ? CORES.concrete : CORES.stone, { piece: CORE_PIECE });
-    if (isStrip) putStrip(mesh, places, [[-BED, top + 0.005], [BED, top + 0.005]], 'turf', () => TURF, LONG);
+    if (isStrip) putTurf(mesh, places, [[-BED, top + 0.005], [BED, top + 0.005]], LONG);
     if (!half) continue;
     const line = sectionsOf(places, { piece: SHRUB });
     putHedgeOn(mesh, flat, line, { base: top, half, high: i => low + (high - low) * hash(i, seed, 977), core, coreHigh, piece: CORE_PIECE, seed });

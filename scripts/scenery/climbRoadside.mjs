@@ -196,7 +196,7 @@ export function planRoute(ground) {
   return planned;
 }
 
-/** buildRouteRoadside(ground) -> { material, meshes, atlas, flat }: loop and climb around one texture, the input of build-world-cells.mjs. `flat` holds the plain cores of the walls: { positions, normals, indices, colors }. */
+/** buildRouteRoadside(ground) -> { material, meshes, atlas, flat }: loop and climb around one texture, the input of build-world-cells.mjs. A mesh may have `turf`, which is drawn like the ground. `flat` holds the plain cores of the walls: { positions, normals, indices, colors }. */
 export async function buildRouteRoadside(ground) {
   const { loop, climb: whole } = await planRoute(ground);
   const climb = { ...whole, signs: whole.signs.filter(s => !TOLL_BOARDS.includes(s.name)) };
@@ -207,7 +207,7 @@ export async function buildRouteRoadside(ground) {
   buildEdgeGround(edgeGround, runs);
   buildDividers(dividers, flat, wallRuns(), climb.lamps);
   const own = [...buildMeshes(climb, atlas.uv), { name: 'Walls', ...walls.data() }].map(mesh => ({ ...mesh, name: `Climb${mesh.name}`, onRoad: mesh.name === 'Lamps' }));
-  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own, { name: 'Edges', onRoad: true, ...edges.data() }, { name: 'EdgeGround', onRoad: true, ...edgeGround.data() }, { name: 'Dividers', onRoad: true, ...dividers.data() }], atlas, flat };
+  return { material: roadsideMaterial(atlas), meshes: [...buildMeshes(loop, atlas.uv), ...own, { name: 'Edges', onRoad: true, ...edges.data() }, { name: 'EdgeGround', onRoad: true, ...edgeGround.data(), turf: edgeGround.turf }, { name: 'Dividers', onRoad: true, ...dividers.data(), turf: dividers.turf }], atlas, flat };
 }
 
 /** Two meshes of what cars run into, as one. */

@@ -18,8 +18,6 @@ const GAP = 0.025, THICK = 0.345, FOOT = -0.2, PIECE = 1.2, INSET = 0.04, STRAY 
 export const LONG = 2 * PIECE;
 const HIGH = 1.2;
 export const STONE = [1, 1, 0.97], CONCRETE = [0.66, 0.66, 0.6];
-/** As light as the grass of the hill beside it, on which a verge ends. */
-export const TURF = [1, 0.66, 0.85];
 const RUST = [0.62, 0.3, 0.1], YELLOW = [1, 0.66, 0.05], BLACK = [0.07, 0.07, 0.075];
 /** Width of a band on a chevron wall, along it. */
 const BAND = PIECE / 2;
@@ -276,22 +274,29 @@ export function buildEdges(mesh, flat, runs) {
 
 /** Metres that turf and paving lie above the concrete shoulder, and from the asphalt to them. */
 const LIFT = 0.02, BESIDE = 0.02;
-/** Turf along verges and the paving of footways, from the asphalt to the end of the shoulder; a kerb stands over its edge. */
+/** Turf along verges, in `mesh.turf`, and the paving of footways, from the asphalt to the end of the shoulder; a kerb stands over its edge. */
 export function buildEdgeGround(mesh, runs) {
   for (const { type, places } of runs) {
     if (type !== 'verge' && type !== 'footway') continue;
-    const wide = LEDGE - ROAD_WIDTH / 2, fall = places[0].ledge - places[0].y, shoulder = out => mix(-0.01, fall, out / wide), tile = type === 'verge' ? 'turf' : 'concrete';
-    const tint = type === 'verge' ? () => TURF : weathered(CONCRETE, Math.round(places[0].d));
+    const wide = LEDGE - ROAD_WIDTH / 2, fall = places[0].ledge - places[0].y, shoulder = out => mix(-0.01, fall, out / wide);
     // At a corner shared with a small road the concrete lies lower.
-    putStrip(mesh, places.map(place => ({ ...place, lip: place.step ? shoulder(0) - fall : 0 })), [BESIDE, wide].map(out => [out, shoulder(out) + LIFT]), tile, s => tint(s, 1));
+    const line = places.map(place => ({ ...place, lip: place.step ? shoulder(0) - fall : 0 })), profile = [BESIDE, wide].map(out => [out, shoulder(out) + LIFT]);
+    if (type === 'verge') putTurf(mesh, line, profile); else putStrip(mesh, line, profile, 'concrete', weathered(CONCRETE, Math.round(places[0].d)));
   }
 }
-/** One upward face along a line, from one point of its profile to the other. */
-export function putStrip(mesh, line, profile, tile, tint, piece) {
-  const { u0, v0, u1, v1 } = mesh.uv[tile];
-  putFaces(mesh, sectionsOf(line, { piece }), profile, ({ s, lip = 0 }, f, end) => {
-    if (!end) mesh.positions[mesh.positions.length - 2] -= lip;
-    mesh.uvs.push(mix(u0, u1, fold(s / LONG)), mix(v0, v1, end * (profile[1][0] - profile[0][0]) / LONG));
-    mesh.colors.push(...tint(s));
+/** One upward face along a line, from one point of its profile to the other. `vertex(section, end)` adds what a point needs besides place and normal. */
+function putUp(mesh, line, profile, piece, vertex) {
+  putFaces(mesh, sectionsOf(line, { piece }), profile, (section, f, end) => {
+    if (!end) mesh.positions[mesh.positions.length - 2] -= section.lip ?? 0;
+    vertex?.(section, end);
   });
 }
+function putStrip(mesh, line, profile, tile, tint) {
+  const { u0, v0, u1, v1 } = mesh.uv[tile];
+  putUp(mesh, line, profile, PIECE, ({ s }, end) => {
+    mesh.uvs.push(mix(u0, u1, fold(s / LONG)), mix(v0, v1, end * (profile[1][0] - profile[0][0]) / LONG));
+    mesh.colors.push(...tint(s, 1));
+  });
+}
+/** A strip of turf. */
+export const putTurf = (mesh, line, profile, piece = PIECE) => putUp(mesh.turf, line, profile, piece);

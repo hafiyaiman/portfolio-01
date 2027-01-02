@@ -661,6 +661,8 @@ export class Mesh {
   /** Heads of the double-armed lamps, for build-lamps.mjs: { p, arms }. */
   lamps = [];
   positions = []; normals = []; uvs = []; colors = []; indices = [];
+  /** Turf has no picture here: it is painted like the ground it ends on. */
+  turf = { positions: [], normals: [], indices: [] };
   constructor(uv) { this.uv = uv; }
   face(points, uvs, color = WHITE, normals) {
     const start = this.positions.length / 3, flat = points[1].clone().sub(points[0]).cross(points.at(-1).clone().sub(points[0])).normalize();
@@ -801,13 +803,13 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
   /** Part of a tile, from 0 to 1 across and down it, on any number of corners. */
   const patch = (points, tile, parts, color) => { const { u0, v0, u1, v1 } = mesh.uv[tile]; mesh.face(points, parts.map(([s, t]) => [u0 + (u1 - u0) * s, v0 + (v1 - v0) * t]), color); };
   /** Turf between two profiles of any number of points. */
-  function turf(a, b) {
+  function putTurf(a, b) {
     const reach = line => line.map(p => plan(p, line[0]) / plan(line.at(-1), line[0])), [s, t] = [reach(a), reach(b)];
     for (let i = 0, k = 0; i + 1 < a.length || k + 1 < b.length;) {
       const left = k + 1 === b.length || i + 1 < a.length && s[i + 1] <= t[k + 1], points = left ? [a[i], b[k], a[i + 1]] : [a[i], b[k], b[k + 1]];
-      const [c, d, e] = points, from = Math.min(plan(c, a[0]), plan(d, b[0])), v = (p, line) => 1 - Math.max(0, Math.min(1, (plan(p, line[0]) - from) / 3.2));
+      const [c, d, e] = points, normal = d.clone().sub(c).cross(e.clone().sub(c)).normalize(), { positions, normals, indices } = mesh.turf;
       // Inside a tight bend the profiles cross; what turns over there lies under its neighbours.
-      if (d.clone().sub(c).cross(e.clone().sub(c)).normalize().y > 0.2) patch(points, 'turf', [[0, v(c, a)], [1, v(d, b)], left ? [0, v(e, a)] : [1, v(e, b)]], [0.8, 0.48, 0.66]);
+      if (normal.y > 0.2) for (const p of points) { indices.push(positions.length / 3); positions.push(...p.toArray()); normals.push(...normal.toArray()); }
       if (left) i++; else k++;
     }
   }
@@ -852,7 +854,7 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
       rubble(a, b, i, -0.12, TALL.rise, free);
       if (!free) {
         const step = node => [second - TALL.step, second + 0.02].map((x, k) => at3(node, x, settle(node, x, node.base + TALL.rise + 0.08 * k)));
-        turf(step(a), step(b));
+        putTurf(step(a), step(b));
         rubble(a, b, i + 2, second, TALL.rise * 2);
       }
     } else if (a.rows || b.rows) {
@@ -875,13 +877,13 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
       }
       mesh.quad([level(a, a.rows), level(b, b.rows), crest(b), crest(a)], 'beam');
     } else mesh.quad([at3(a, 0, foot(a)), at3(b, 0, foot(b)), crest(b), crest(a)], 'beam');
-    turf(...[a, b].map(node => node.fill.map(([x, y]) => at3(node, x, y))));
+    putTurf(...[a, b].map(node => node.fill.map(([x, y]) => at3(node, x, y))));
   }
 }
 /** Meshes of a planned road; `uv` comes from an atlas that holds its guide signs and kilometre posts. */
 export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts, kilometrePosts }, uv) {
   const meshes = [];
-  const add = (name, build) => { const mesh = new Mesh(uv); build(mesh); meshes.push({ name, ...mesh.data() }); };
+  const add = (name, build) => { const mesh = new Mesh(uv); build(mesh); meshes.push({ name, ...mesh.data(), turf: mesh.turf }); };
   add('Signs', mesh => buildSigns(mesh, signs, course));
   add('Chevrons', mesh => buildChevrons(mesh, chevrons, course));
   add('Lamps', mesh => buildLamps(mesh, lamps, course));

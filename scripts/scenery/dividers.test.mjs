@@ -58,7 +58,7 @@ const built = runs.map(run => {
     const spots = corners.map(p => placeOn(run, p));
     if (spots.every(Boolean)) near.push({ corners, spots });
   }
-  const own = trianglesOf(mesh).map((corners, i) => ({ corners, spots: corners.map(p => placeOn(run, p)), tile: tileOf(mesh, i) }));
+  const own = trianglesOf(mesh).map((corners, i) => ({ corners, spots: corners.map(p => placeOn(run, p)), tile: tileOf(mesh, i) })).concat(trianglesOf(mesh.turf).map(corners => ({ corners, spots: corners.map(p => placeOn(run, p)), tile: 'turf' })));
   const drawn = [...own, ...near], bins = new Map();
   for (const { spots } of drawn) if (spots.every(Boolean)) for (let d = Math.floor(Math.min(...spots.map(spot => spot.d))); d <= Math.max(...spots.map(spot => spot.d)); d++) { if (!bins.has(d)) bins.set(d, []); bins.get(d).push(spots); }
   return { ...run, mesh, flat, own, drawn, bins };

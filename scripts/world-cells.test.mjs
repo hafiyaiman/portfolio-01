@@ -51,7 +51,7 @@ const cells = [];
 for (const entry of manifest.cells) cells.push({ entry, meshes: (await readMeshes(root + entry.file)).list });
 const materials = (await readMeshes(root + 'materials.glb')).gltf.materials;
 
-const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { flat: edges, atlas } = await buildRouteRoadside(ground), { lamps } = (await planRoute(ground)).climb;
+const ground = await readGround(), roads = buildRoads(ground), toll = await buildTollPlaza(ground), { flat: edges, atlas, meshes: roadside } = await buildRouteRoadside(ground), { lamps } = (await planRoute(ground)).climb;
 /** Material of each road part in the cells. */
 const PARTS = { Pavement: 'Pavement', Verge: 'Verge', Rail: 'Galvanized steel', MedianRail: 'Galvanized steel', Edge: 'White paint', Center: 'White paint', Shoulder: 'Concrete', Wall: 'Concrete', KerbLight: 'light', KerbYellow: 'yellow', Yellow: 'paint', KerbDark: 'dark', KerbPlain: 'Concrete', Median: 'weathered', MedianDark: 'dark', Tunnel: 'Tunnel' };
 /** Cores of walls of concrete are `weathered` like the dividing wall. */
@@ -184,6 +184,11 @@ test('every triangle of the roads and of what is kept of the course appears once
   const underpass = buildUnderpass(ground);
   countTriangles(expected, underpass.built, () => undefined);
   countTriangles(expected, underpass.turf, () => 'Verge');
+  // Beside the climb's pavement the cells leave out what is not made for it.
+  for (const { turf, onRoad } of roadside) if (turf) {
+    const mesh = { positions: Float32Array.from(turf.positions), indices: turf.indices }, middle = i => [0, 2].map(axis => [0, 1, 2].reduce((sum, k) => sum + mesh.positions[mesh.indices[i + k] * 3 + axis], 0) / 3);
+    countTriangles(expected, mesh, () => 'Verge', (_, i) => onRoad || ground.outsideClimb(...middle(i)) >= 0.3);
+  }
   const flat = source.map(m => m.material).filter(m => m.pbrMetallicRoughness.baseColorFactor), key = color => color.map(c => Math.round(c * 65535)).join();
   const byColor = new Map([...flat.map(m => [key(m.pbrMetallicRoughness.baseColorFactor.slice(0, 3)), m.name]), ...Object.entries(KERBS).map(([name, color]) => [key(color), name])]);
   for (const { positions, colors, indices } of [roads.TunnelShell, edges]) {
@@ -217,6 +222,21 @@ test('authored roadside and resort replace the old details', () => {
   for (const name of ['Mat_Roadside', 'Mat_Resort', 'Mat_Toll']) {
     assert.ok(triangles(all(name)) > 1000, name);
     for (const m of all(name)) assert.ok(m.colors);
+  }
+});
+
+test('turf is painted like the ground it ends on, not with a picture of the roadside', () => {
+  const { u0, v0, u1, v1 } = atlas.uv.turf, verge = all('Mat_Verge');
+  let pictured = 0;
+  for (const m of all('Mat_Roadside')) for (const i of m.indices) if (m.uvs[i * 2] > u0 && m.uvs[i * 2] < u1 && m.uvs[i * 2 + 1] > v0 && m.uvs[i * 2 + 1] < v1) pictured++;
+  assert.equal(pictured, 0);
+  // Close to the asphalt of two verges on the climb and one on the loop, all on the driver's left, where `right` points.
+  for (const d of [357, 8500, 16100]) {
+    const climbs = d < CLIMB_LENGTH, { point, right } = climbs ? climbFrame(d) : roadFrame((d - CLIMB_LENGTH) / ROAD_LENGTH);
+    let out = ROAD_WIDTH / 2 + 0.6;
+    while (climbs && outsideClimb(point.x + right.x * out, point.z + right.z * out) < 0.6) out += 0.05;
+    const x = point.x + right.x * out, z = point.z + right.z * out;
+    assert.ok(verge.some(m => covered(m, x, z)), `no turf ${out.toFixed(2)} m from the middle at ${d}`);
   }
 });
 

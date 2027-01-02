@@ -66,6 +66,8 @@ const built = runs.filter(({ type }) => type !== 'rail' && type !== 'verge').map
 const whole = new Mesh(uv), paving = new Mesh(uv);
 buildEdges(whole, createFlat(), runs);
 buildEdgeGround(paving, runs);
+/** Paving of footways, and turf. */
+const laid = [...trianglesOf(paving), ...trianglesOf(paving.turf)];
 
 /** Every drawn corner of a wall or hedge: metres from the pavement, above the road, and what it belongs to. */
 function* wallPoints() {
@@ -95,7 +97,7 @@ test('a run has one type, that of the table, and its neighbour begins where it e
 
 test('every metre of both roads has an edge that a driver can see', () => {
   const named = new Set(runs.flatMap(({ places }) => places.slice(1).map(({ x, z }) => `${x},${z}`))), STEP = 0.1;
-  const walls = binsOf(trianglesOf(whole), t => t), turf = binsOf(trianglesOf(paving), t => t), rails = binsOf(trianglesOf(roads.Rail), t => t);
+  const walls = binsOf(trianglesOf(whole), t => t), turf = binsOf(laid, t => t), rails = binsOf(trianglesOf(roads.Rail), t => t);
   const over = (near, x, y, z) => [...near({ x, z }, 0)].some(t => Math.abs((heightOn(t, x, z) ?? Infinity) - y) < 1.3);
   const beside = new Triangle(), spot = new Vector3(), nearest = new Vector3();
   const steel = (x, y, z) => [...rails({ x, z })].some(t => beside.set(...t).closestPointToPoint(spot.set(x, y + 0.6, z), nearest).distanceTo(spot) < 0.08);
@@ -248,12 +250,13 @@ test('turf and paving lie on the shoulder, outside the pavement', () => {
   const near = binsOf(trianglesOf(roads.Shoulder), t => t), asphalt = binsOf(trianglesOf(roads.Pavement), t => t, 4);
   const bad = [];
   let count = 0;
-  for (const t of trianglesOf(paving)) for (const p of t.map(corner => corner.clone().lerp(t[0].clone().add(t[1]).add(t[2]).divideScalar(3), 0.05))) {
+  for (const t of laid) for (const p of t.map(corner => corner.clone().lerp(t[0].clone().add(t[1]).add(t[2]).divideScalar(3), 0.05))) {
     const heights = [...near(p, 0)].map(s => heightOn(s, p.x, p.z)).filter(y => y !== undefined && Math.abs(y - p.y) < 0.5), above = p.y - Math.max(...heights);
     if (heights.length) { count++; if (!(above > 0 && above <= 0.03)) bad.push(`${above.toFixed(3)} m above the shoulder at ${p.toArray()}`); }
     assert.ok([...asphalt(p, 0)].every(s => !(Math.abs((heightOn(s, p.x, p.z) ?? Infinity) - p.y) < 0.5)), `on the pavement at ${p.toArray()}`);
   }
   assert.deepEqual(bad, []);
-  assert.ok(count > paving.indices.length * 0.99, `${count} of ${paving.indices.length}`);
+  assert.ok(count > laid.length * 3 * 0.99, `${count} of ${laid.length * 3}`);
+  assert.ok(paving.indices.length && paving.turf.indices.length);
   assert.ok(Math.abs(LEDGE - HALF - 1.2) < 1e-9);
 });

@@ -21,6 +21,8 @@ const { loop, climb } = await planRoute(), source = await buildRouteRoadside(), 
 const { course, signs, slopes, chevrons, lamps, railPosts, kilometrePosts, walls } = climb;
 const allSlopes = [...loop.slopes, ...climb.slopes];
 const own = source.meshes.filter(m => m.name.startsWith('Climb')), meshOf = name => own.find(m => m.name === `Climb${name}`);
+/** With the turf, which is drawn like the ground. */
+const everything = source.meshes.flatMap(mesh => mesh.turf ? [mesh, { name: mesh.name, ...mesh.turf }] : [mesh]);
 const UP = new Vector3(0, 1, 0), flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const vertex = (mesh, i) => new Vector3().fromArray(mesh.positions, i * 3);
 function* triangles(mesh) {
@@ -32,6 +34,7 @@ test('loop and climb share one material and one picture', async () => {
   assert.equal(source.material.name, 'Roadside');
   assert.deepEqual([picture.width, picture.height], [2048, height]);
   assert.ok(height <= 3072);
+  for (const { name, positions, normals, indices } of everything) assert.ok(normals.length === positions.length && positions.every(Number.isFinite) && normals.every(Number.isFinite) && indices.every(i => i < positions.length / 3), name);
   for (const { name, positions, normals, uvs, colors, indices } of source.meshes) {
     const count = positions.length / 3;
     assert.deepEqual([normals.length, uvs.length, colors.length], [count * 3, count * 2, count * 3], name);
@@ -42,7 +45,7 @@ test('loop and climb share one material and one picture', async () => {
 });
 
 test('nothing stands or hangs within 0.4 m of either pavement', () => {
-  for (const mesh of source.meshes) {
+  for (const mesh of everything) {
     let bad = 0, first;
     // The lamps on the dividing wall have a test of their own, turf and paving one in edges.test.mjs, and the dividers one in dividers.test.mjs.
     if (!['ClimbLamps', 'EdgeGround', 'Dividers'].includes(mesh.name)) for (const t of triangles(mesh)) {
@@ -242,14 +245,11 @@ test('no lamp post crosses a sign as its drivers come closer', () => {
 });
 
 test('cut slopes run into the ground at both ends and have no upright earth faces', () => {
-  const { turf } = uv;
   for (const [name, part] of [['Slopes', loop], ['ClimbSlopes', climb]]) {
-    const mesh = source.meshes.find(m => m.name === name);
+    const { turf, ...mesh } = source.meshes.find(m => m.name === name);
     let upright = 0;
-    for (const t of triangles(mesh)) {
-      const u = mesh.uvs[t[0] * 2], v = mesh.uvs[t[0] * 2 + 1];
-      if (u >= turf.u0 - 1e-6 && u <= turf.u1 + 1e-6 && v >= turf.v0 - 1e-6 && v <= turf.v1 + 1e-6 && mesh.normals[t[0] * 3 + 1] < 0.2) upright++;
-    }
+    assert.ok(turf.indices.length > 300, name);
+    for (const [a] of triangles(turf)) if (turf.normals[a * 3 + 1] < 0.2) upright++;
     assert.equal(upright, 0, `${name}: ${upright} upright faces of turf`);
     for (const { nodes } of part.slopes) for (const { d, toe, out } of [nodes[0], nodes.at(-1)]) {
       let over = -Infinity;
@@ -453,7 +453,7 @@ test('a sign before the fork shows each approach where the roads go', () => {
 });
 
 test('at most 120,000 triangles within 350 m of any point of the climb', () => {
-  const centres = source.meshes.flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
+  const centres = everything.flatMap(mesh => [...triangles(mesh)].map(([a]) => [mesh.positions[a * 3], mesh.positions[a * 3 + 2]]));
   let most = 0, at;
   for (let d = 0; d < CLIMB_LENGTH; d += 100) {
     const { x, z } = climbFrame(d).point, count = centres.filter(c => Math.hypot(c[0] - x, c[1] - z) < 350).length;

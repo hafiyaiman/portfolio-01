@@ -176,9 +176,10 @@ for (const node of gltf.nodes) for (const p of gltf.meshes[node.mesh].primitives
 
 const resort = await buildResort({ gltf, views, readPrimitive, heightAt: ground.heightAt });
 const authored = [await buildRouteRoadside(ground), await buildTollPlaza(ground), resort, await buildTowns(ground, resort.material)];
-const typed = mesh => ({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals), colors: Float32Array.from(mesh.colors) });
+const typed = mesh => ({ ...mesh, indices: Uint32Array.from(mesh.indices), positions: Float32Array.from(mesh.positions), normals: Float32Array.from(mesh.normals), ...(mesh.colors && { colors: Float32Array.from(mesh.colors) }) });
 for (const { material, meshes, flat } of authored) {
   for (const mesh of meshes) distribute(typed(mesh), () => `Mat_${material.name}`, null, true, mesh.onRoad ? 0 : CLEAR);
+  for (const { turf, onRoad } of meshes) if (turf) distribute(typed(turf), () => 'Mat_Verge', null, false, onRoad ? 0 : CLEAR);
   if (flat) distribute(typed(flat), () => 'Flat');
 }
 for (const { solid } of authored) if (solid) distribute(solid, () => 'Col_Rail');
