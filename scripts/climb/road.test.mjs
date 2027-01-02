@@ -208,6 +208,16 @@ test('the wall is closed, stands between the two ways and leaves its gaps and th
   assert.ok([...edges.values()].every(count => count % 2 === 0), `${[...edges.values()].filter(count => count % 2).length} open edges`);
 });
 
+test('the wall is yellow and black where the survey saw it so, and plain between those places', () => {
+  const look = d => {
+    const { point: { x, z }, right } = climbFrame(d), px = x + right.x * medianAt(d), pz = z + right.z * medianAt(d);
+    // The top edge of the wall, within the length of one piece.
+    return ['Median', 'MedianLight', 'MedianDark'].filter(name => Array.from({ length: roads[name].positions.length / 3 }, (_, i) => point(roads[name], i)).some(p => Math.hypot(p[0] - px, p[2] - pz) < 2.2));
+  };
+  for (const d of [630, 660, 690, 3570, 3600, 3650, 4775, 4800, 4825]) assert.deepEqual(look(d), ['MedianLight', 'MedianDark'], `at ${d}`);
+  for (const d of [590, 740, 3500, 4600, 4843]) assert.deepEqual(look(d), ['Median'], `at ${d}`);
+});
+
 test('both ways are level across, and the ground between them has no holes', () => {
   const { Verge, CollisionGround } = roads, { indices, positions } = CollisionGround, length = Math.round(WALL.to - WALL.from);
   let area = 0, wanted = 0;

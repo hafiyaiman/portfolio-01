@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import sharp from 'sharp';
-import { Vector3 } from 'three';
+import { Ray, Vector3 } from 'three';
 import { clearLegs, CLIMB_LENGTH, climbFrame, climbLegs, climbSurfaceAt, legClearance, outsideClimb } from '../../components/game/environment/climb.ts';
 import { drawnEdge, SLOPES } from '../../components/game/environment/roadsideTable.ts';
 import { ROUTE_LENGTH, routeFrame } from '../../components/game/environment/route.ts';
@@ -380,6 +380,40 @@ test('no ground shows through any rock face, its foot lies in the ground, and no
     if (shown > 0.02 || foot > 0 || high > 12) bad.push(`${nodes[0].route.toFixed(0)}: ground ${shown.toFixed(2)} m above the rock, foot ${foot.toFixed(2)} m above the ground, ${high.toFixed(1)} m high`);
   }
   assert.deepEqual(bad, []);
+});
+
+test('turf behind the walls and faces of a slope never hangs in the air where the picture of the roadside is not drawn', () => {
+  // Far away only turf and the plain cores are left. From the road, a level line that ends below the turf has to meet a core.
+  const { positions, indices } = source.flat, SIZE = 4, bins = new Map(), nodes = allSlopes.filter(s => !s.facets).flatMap(s => s.nodes), key = (x, z) => `${Math.floor(x / SIZE)}:${Math.floor(z / SIZE)}`;
+  const near = ({ x, z }, size = 1) => Array.from({ length: (2 * size + 1) ** 2 }, (_, i) => bins.get(key(x + (i % (2 * size + 1) - size) * SIZE, z + (Math.floor(i / (2 * size + 1)) - size) * SIZE)) ?? []).flat();
+  for (let i = 0; i < indices.length; i += 3) {
+    const t = [0, 1, 2].map(k => new Vector3().fromArray(positions, indices[i + k] * 3)), middle = t[0].clone().add(t[1]).add(t[2]).divideScalar(3), name = key(middle.x, middle.z);
+    if (!bins.has(name)) bins.set(name, []);
+    bins.get(name).push(t);
+  }
+  const ray = new Ray(), hit = new Vector3(), bad = [], seen = {};
+  for (const name of ['Slopes', 'ClimbSlopes']) {
+    const { turf } = source.meshes.find(m => m.name === name), corners = new Map(Array.from({ length: turf.positions.length / 3 }, (_, i) => { const p = vertex(turf, i); return [p.toArray().map(v => v.toFixed(3)).join(), p]; }));
+    for (const p of corners.values()) {
+      if (p.y - course.top(p.x, p.z) <= 0.5) continue;
+      const node = nodes.reduce((best, n) => flat(n.toe, p) < flat(best.toe, p) ? n : best), back = (p.x - node.toe.x) * node.out.x + (p.z - node.toe.z) * node.out.z;
+      // The front edges: behind the lower wall, and where a fill begins.
+      const front = [node.fill[0], ...node.face === 'tall' ? [[0.23, p.y]] : []].some(([x, y]) => Math.abs(back - x) < 0.12 && Math.abs(p.y - y) < 0.5);
+      if (!front) continue;
+      seen[node.face] = (seen[node.face] ?? 0) + 1;
+      const foot = Math.max(course.top(p.x - node.out.x * (back + 0.2), p.z - node.out.z * (back + 0.2)), p.y - 30);
+      for (let y = p.y - 0.15; y > foot + 0.1; y -= 0.4) {
+        // A centimetre to either side too, because the line of a node runs right along the seam between two pieces.
+        const met = [0, 0.01, -0.01].some(aside => {
+          ray.set(new Vector3(p.x - node.out.x * (back + 1.5) + node.out.z * aside, y, p.z - node.out.z * (back + 1.5) - node.out.x * aside), node.out.clone().setY(0).normalize());
+          return near(p, 2).some(t => ray.intersectTriangle(...t, false, hit) && hit.distanceTo(ray.origin) < back + 1.55);
+        });
+        if (!met) { bad.push(`${node.face} at ${node.route.toFixed(0)}: nothing ${(p.y - y).toFixed(2)} m below the turf`); break; }
+      }
+    }
+  }
+  assert.ok(seen.tall > 100 && seen.anchored > 50, JSON.stringify(seen));
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} of ${JSON.stringify(seen)}`);
 });
 
 test('a tall slope is one closed wall where the ground at its foot lies far below the road', () => {

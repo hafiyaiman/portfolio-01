@@ -175,11 +175,11 @@ function bareSteepPlaces(limit) {
   return bare;
 }
 test('steep ground beside the loop is covered by rock', () => {
-  // With the grids these 37 places were bare, counted the same way; 12 of them still are, where the ground falls away from the road. None may join them.
-  const BEFORE = { left: [1285, 1290, 1295, 1300, 1305, 1310, 1315, 1440, 1445, 1450, 1455, 1460, 1465, 1480, 1485, 1495, 4095, 4100, 4105, 4205, 4210, 6560, 6565, 6575, 6580, 6590, 6605], right: [4185, 4615, 4620, 4625, 4630, 6750, 6760, 6765, 6770, 6775] };
+  // Where the ground falls away from the road. Every other steep place is covered, and has to stay so.
+  const BARE = { left: [1480, 1485, 1495, 6560, 6565, 6575, 6580], right: [6750, 6760, 6765, 6770, 6775] };
   const bare = bareSteepPlaces(52);
   console.log(`${bare.length} steep places bare: ${bare.join(', ')}`);
-  assert.deepEqual(bare.filter(place => { const [d, side] = place.split(' '); return !BEFORE[side].includes(+d); }), []);
+  assert.deepEqual(bare.filter(place => { const [d, side] = place.split(' '); return !BARE[side].includes(+d); }), []);
 });
 
 test('no guide sign, wall or chevron stands inside a building', () => {

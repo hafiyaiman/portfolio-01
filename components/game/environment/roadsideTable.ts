@@ -18,13 +18,13 @@ export type Side = 1 | -1;
 export type Row<T> = { from: number; to: number; side: Side; type: T; assumed?: true; source?: string }; // source: survey stop, e.g. "U7.50"
 type Span<T> = Omit<Row<T>, "side">;
 
-/** The survey's stops and the route metre of each. U: going up and round the loop; D: going down. */
+/** The survey's stops, two of the points checked between them, and the route metre of each. U: going up and round the loop; D: going down. */
 const STOPS = `
   U0.10 96, U0.60 603, U1.10 1102, U1.60 1601, U2.10 2098, U2.60 2598, U3.10 3106, U3.60 3602, U4.10 4101, U4.60 4598,
-  U5.10 5105, U5.60 5595, U6.10 6101, U6.60 6601, U7.10 7098, U7.30 7303, U7.50 7505, U7.70 7696, U7.90 7900, U8.10 8101,
+  U5.10 5105, U5.60 5595, U6.10 6101, U6.60 6601, U7.10 7098, U7.30 7303, U7.50 7505, U7.70 7696, U7.90 7900, U8.00 8000, U8.10 8101,
   U8.30 8298, U8.50 8495, U8.70 8698, U8.90 8905, U9.10 9095, U9.30 9304, U9.80 9800, U10.30 10303, U10.80 10796,
   U11.30 11302, U11.80 11806, U12.30 12297, U12.80 12800,
-  D0.30 297, D0.80 798, D1.30 1297, D1.80 1797, D2.30 2303, D2.80 2769, D3.30 3303, D3.80 3797, D4.30 4295, D4.80 4801,
+  D0.30 297, D0.80 798, D1.30 1297, D1.80 1797, D2.30 2303, D2.80 2769, D3.30 3303, D3.55 3558, D3.80 3797, D4.30 4295, D4.80 4801,
   D5.30 5294, D5.80 5798, D6.30 6302, D6.80 6798, D7.30 7304, D7.50 7498, D7.70 7701, D7.90 7895, D8.10 8100, D8.30 8304,
   D8.70 8700, D8.90 8896, D9.10 9101, D9.30 9301, D9.80 9798, D10.30 10297, D10.80 10740, D11.30 11299, D11.80 11801,
   D12.30 12295, D12.80 12805,
@@ -37,7 +37,7 @@ const STOPS = `
   U22.90 22903, U23.10 23104
 `.split(",").map(stop => { const [name, metre] = stop.trim().split(" "); return { name, at: Number(metre) }; });
 /** Stops whose record names no lamp. */
-const UNLIT = "U2.10 U5.60 U8.70 U9.10 U11.80 D1.30 D8.70 D9.10 D11.80 D12.30 D12.80 U13.30 U13.50 U13.90 U14.30 U15.10 U16.90 U17.10 U19.10 U20.10 U20.70 U22.90".split(" ");
+const UNLIT = "U2.10 U5.60 U8.00 U8.70 U9.10 U11.80 D1.30 D8.70 D9.10 D11.80 D12.30 D12.80 U13.30 U13.50 U13.90 U14.30 U15.10 U16.90 U17.10 U19.10 U20.10 U20.70 U22.90".split(" ");
 /** A stop speaks for a metre this near to it. */
 const NAMED = 30, LIT = 100;
 
@@ -89,10 +89,10 @@ function cut<T>(rows: Span<T>[], from: number, to: number, change: Partial<Span<
   });
 }
 
-/** Rows whose ends are known and not taken from the stops around them: `from, to, type`. */
-function exact<T extends string>(rows: Span<T>[], ...over: [from: number, to: number, type: string][]) {
-  for (const [from, to, type] of over)
-    rows = cut(rows, from, to, { type: type.replace("*", "") as T, assumed: type.endsWith("*") || undefined, source: undefined });
+/** Rows whose ends are known and not taken from the stops around them: `from, to, type`, and the stop it was seen from. */
+function exact<T extends string>(rows: Span<T>[], ...over: [from: number, to: number, type: string, source?: string][]) {
+  for (const [from, to, type, source] of over)
+    rows = cut(rows, from, to, { type: type.replace("*", "") as T, assumed: type.endsWith("*") || undefined, source });
   return join(rows);
 }
 
@@ -102,7 +102,7 @@ const loop = <T extends string>(list: string) => stretch<T>(list, CLIMB_LENGTH, 
 
 export const EDGES: readonly Row<EdgeType>[] = sided<EdgeType>(
   [...climb<EdgeType>(`96 stone, 357 verge, 606 stone, 1104 verge, 1602 stone, 2100 stone, 2598 stone, 3108 stone, 3600 stone, 4098 stone,
-    4596 stone, 5106 stone, 5592 stone, 6102 stone, 6600 verge, 7099 verge, 7303 rail, 7507 stone, 7699 stone, 7903 stone,
+    4596 stone, 5106 stone, 5592 stone, 6102 stone, 6600 verge, 7099 verge, 7303 rail, 7507 stone, 7699 stone, 7903 stone, 8000 verge,
     8101 hedge, 8299 hedge, 8497 verge, 8701 stone, 8905 verge, 9097 stone, 9307 verge*, 9799 verge, 10303 verge, 10557 stone,
     10795 chevron, 11305 stone, 11809 stone, 12030 chevron, 12060 parapet, 12295 verge, 12552 rail, 12799 stone`, "U"),
   ...exact(loop<EdgeType>(`13297 rail, 13496 rail, 13705 stained, 13894 verge, 14094 hedge, 14293 stone, 14503 hedge, 14691 parapet, 14889 stained,
@@ -111,11 +111,11 @@ export const EDGES: readonly Row<EdgeType>[] = sided<EdgeType>(
     18465 footway, 18675 rail, 18790 parapet, 18875 rail, 19074 rail, 19267 footway, 19467 verge, 19675 stone, 19873 stone,
     20072 rail, 20271 stone, 20460 stone, 20657 rail, 20857 stained, 21056 stone, 21255 rail, 21455 stained, 21653 parapet,
     21853 stone, 22052 stained, 22251 rail, 22441 rail, 22650 stained, 22850 rail, 23049 rail`), [15300, 15440, "rail*"])],
-  [...climb<EdgeType>(`96 rail, 294 chevron, 798 rail, 1296 parapet, 1530 rail, 1800 chevron, 2304 parapet, 2766 rail, 3300 rail, 3558 verge,
+  [...exact(climb<EdgeType>(`96 rail, 294 chevron, 798 rail, 1296 parapet, 1530 rail, 1800 chevron, 2304 parapet, 2766 rail, 3300 rail, 3558 verge,
     3798 rail*, 4296 parapet, 4800 stone, 5292 stone, 5553 verge, 5796 stone, 6060 rail, 6300 stone, 6798 rail, 7303 stone,
     7501 stone, 7699 rail, 7897 verge, 8101 stone, 8305 verge, 8623 verge, 8701 stone, 8899 stone, 9103 stone, 9204 parapet,
     9301 hedge, 9528 verge, 9799 hedge, 10041 rail, 10297 verge, 10530 stone, 10741 parapet, 11299 stone, 11803 stone,
-    12295 stone, 12805 rail`, "DU"),
+    12295 stone, 12805 rail`, "DU"), [9600, 9700, "rail*", "D9.80"]),
   ...exact(loop<EdgeType>(`13297 verge, 13496 stone, 13705 stone, 13894 stone, 14094 verge, 14293 stained, 14503 stained, 14691 hedge, 14889 hedge,
     15089 stone, 15288 stone, 15488 stone, 15686 parapet, 15885 verge, 16085 verge, 16283 stone, 16482 rail, 16680 stone,
     16870 stone, 17079 hedge, 17279 hedge, 17477 stone, 17676 verge, 17866 hedge, 18066 stone, 18275 stone, 18465 parapet,
@@ -126,13 +126,13 @@ export const EDGES: readonly Row<EdgeType>[] = sided<EdgeType>(
 
 export const KERBS: readonly Row<KerbType>[] = sided<KerbType>(
   [...climb<KerbType>(`96 white, 357 plain, 606 white, 1104 white, 1602 yellow, 2100 yellow, 2598 none, 3108 plain, 3600 none, 4098 none,
-    4596 yellow, 5106 none, 5592 none, 6102 none, 6600 plain, 7099 plain, 7303 none, 7507 none, 7699 none, 7903 yellow,
+    4596 yellow, 5106 none, 5592 none, 6102 none, 6600 plain, 7099 plain, 7303 none, 7507 none, 7699 none, 7903 yellow, 8000 yellow,
     8101 white, 8299 none, 8497 yellow, 8701 none, 8905 none, 9097 none, 9307 plain, 9799 plain, 10303 plain, 10795 none,
     11305 none, 11809 none, 12295 plain, 12799 none`, "U"),
   ...loop<KerbType>(`13705 none, 13894 plain, 14094 none, 16283 none, 16482 plain, 16680 none, 16870 yellow, 17079 none, 17279 none,
     17477 yellow, 17676 yellow, 17866 plain, 18066 yellow, 18275 none, 18465 yellow, 18675 none, 19074 none, 19267 yellow,
     19467 yellow, 19675 yellow, 19873 none`)],
-  [...climb<KerbType>(`294 none, 7501 none, 7699 plain, 7897 none, 9799 none, 10297 plain, 10741 none`, "DU"),
+  [...climb<KerbType>(`294 none, 3300 none, 3558 plain, 3798 none, 7501 none, 7699 plain, 7897 none, 9799 none, 10297 plain, 10741 none`, "DU"),
   ...loop<KerbType>(`17866 none, 18066 plain, 18275 none, 19267 none, 19467 yellow, 19675 none, 20271 none, 20460 yellow, 20657 none,
     22052 none, 22251 yellow, 22441 yellow, 22650 none, 22850 none, 23049 yellow`)],
 );
@@ -149,7 +149,8 @@ export const DIVIDERS: readonly Span<DividerType>[] = exact(
 
 /** The edges of the two ways where land lies between them and they differ from the divider's type. */
 export const INNER: readonly { from: number; to: number; way: "up" | "down"; type: DividerType; assumed?: true }[] = [
-  { from: 620, to: 1100, way: "up", type: "stone", assumed: true },
+  // U0.60 saw concrete here, painted through the bend, so the stone begins after it.
+  { from: 750, to: 1100, way: "up", type: "stone", assumed: true },
   { from: 1100, to: 1230, way: "up", type: "stone" },
   { from: 1230, to: 1416, way: "up", type: "concrete" },
   { from: 620, to: 1416, way: "down", type: "stone" },
@@ -158,6 +159,14 @@ export const INNER: readonly { from: number; to: number; way: "up" | "down"; typ
   { from: 3698, to: 3912, way: "up", type: "rail" },
   { from: 3698, to: 3912, way: "down", type: "stone" },
 ];
+
+/** Concrete between the ways that the survey saw yellow and black where the road turns too gently for the rule of tight bends in climb/road.mjs. Their ends are guessed. */
+export const PAINTED: readonly { from: number; to: number; source: string; assumed?: true }[] = [
+  { from: 650, to: 670, source: "U0.60", assumed: true },
+  { from: 3560, to: 3660, source: "U3.60", assumed: true },
+  { from: 4770, to: 4830, source: "D4.80", assumed: true },
+];
+export const paintedAt = (at: number) => PAINTED.some(({ from, to }) => at >= from && at < to);
 
 /** A bank wherever nothing else was seen. The anchored slopes are measured; the ends of the others are guessed. */
 const slopes = (...over: [from: number, to: number, type: SlopeType][]) => {

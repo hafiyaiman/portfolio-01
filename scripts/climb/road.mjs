@@ -7,7 +7,7 @@ import { RING } from '../../components/game/environment/resortLines.ts';
 import { halfAt, halfOf, HILL_ROADS, inTunnel, outsideOf, resortFrame, resortPlaces, ROAD_NAMES, roadLength, SQUARE_ENDS, tunnelClear, TUNNELS } from '../../components/game/environment/resortRoads.ts';
 import { alongRoof, PARKING_RAMP, ROOF_ENTRANCES, ROOF_FOLDS, ROOF_OPENING, ROOF_OUTLINE, roofLevel } from '../../components/game/environment/roofDeck.ts';
 import { STRIP } from '../../components/game/environment/roofStrip.ts';
-import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, HELD, INNER } from '../../components/game/environment/roadsideTable.ts';
+import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, HELD, INNER, paintedAt } from '../../components/game/environment/roadsideTable.ts';
 import { outsideSideRoads } from '../../components/game/environment/sideRoads.ts';
 import { PARTING_LINE } from '../../components/game/environment/papanSuhu.ts';
 import { EDGE_LINE, edgeShift, isBesideLoop, LANE_MARK, loopClearance, loopFrames, NARROW_LANE, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadSurfaceHeightAt, thirdLaneAt } from '../../components/game/environment/track.ts';
@@ -506,7 +506,7 @@ export const wallRuns = () => dividers ??= wallPieces().filter(({ hidden }) => !
 /** What divides the ways at a distance, as drawn: the wall beside the way up, or the one beside the way down. Undefined where that has none of its own. */
 export const wallTypeAt = (d, way) => wallRuns().find(run => run.way === way && d >= run.from && d <= run.to)?.type;
 
-/** The solid wall between the two ways, and what of it is drawn here: concrete, black and yellow in tight bends, and the beams of a steel rail. scenery/dividers.mjs draws the rest. */
+/** The solid wall between the two ways, and what of it is drawn here: concrete, black and yellow in tight bends and where the survey saw it, and the beams of a steel rail. scenery/dividers.mjs draws the rest. */
 function buildWall(meshes) {
   const H = MEDIAN_HALF, SHAPE = [[H, -0.1], [H, 0.14], [0.14, 0.42], [0.1, 0.85], [-0.1, 0.85], [-0.14, 0.42], [-H, 0.14], [-H, -0.1]], SOLID = [[H, -0.3], [H, 1.4], [-H, 1.4], [-H, -0.3]];
   const flat = (mesh, ...corners) => { const ids = corners.map(c => mesh.point(...c)); mesh.triangle(ids[0], ids[1], ids[2]); if (ids[3] !== undefined) mesh.triangle(ids[0], ids[2], ids[3]); };
@@ -528,8 +528,8 @@ function buildWall(meshes) {
     if (type !== 'concrete' && type !== 'today') continue;
     const drawn = rows(SHAPE);
     for (let i = 1; i < drawn.length; i++) {
-      const { k, d } = places[i - 1], bend = climbFrame(d - 8).tangent.dot(climbFrame(places[i].d + 8).tangent) < 0.93;
-      put(bend ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, drawn[i - 1], drawn[i], { first: i === 1, last: i === drawn.length - 1 });
+      const { k, d } = places[i - 1], painted = climbFrame(d - 8).tangent.dot(climbFrame(places[i].d + 8).tangent) < 0.93 || paintedAt((d + places[i].d) / 2);
+      put(painted ? k % 2 ? meshes.MedianLight : meshes.MedianDark : meshes.Median, drawn[i - 1], drawn[i], { first: i === 1, last: i === drawn.length - 1 });
     }
   }
 }

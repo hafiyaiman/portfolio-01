@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CLIMB_LENGTH } from './climb.ts';
 import { ROUTE_LENGTH } from './route.ts';
 import { bandAt, TWO_WALLS } from './toll.ts';
-import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, dividerAt, EDGES, edgeAt, HELD, INNER, innerAt, KERBS, kerbTypeAt, LAMPS, lampAt, OPENINGS, SLOPES, slopeAt } from './roadsideTable.ts';
+import { DIVIDERS, drawnDivider, drawnEdge, drawnKerb, dividerAt, EDGES, edgeAt, HELD, INNER, innerAt, KERBS, kerbTypeAt, LAMPS, lampAt, OPENINGS, PAINTED, paintedAt, SLOPES, slopeAt } from './roadsideTable.ts';
 
 const SIDED = [EDGES, KERBS, SLOPES, LAMPS];
 
@@ -93,4 +93,27 @@ test('a row names the stop it was seen at', () => {
   assert.equal(source(EDGES, 7303, 1), 'U7.30'); assert.equal(source(EDGES, 300, -1), 'D0.30'); assert.equal(source(EDGES, 96, -1), 'U0.10');
   // 357 is a point between two stops.
   assert.equal(source(EDGES, 357, 1), undefined);
+});
+test('what the survey saw at KM 0.6, 3.55, 8.0 and 9.8 is in the table', () => {
+  const row = (rows, at, side) => { const { type, assumed, source } = rows.find(r => r.side === side && r.from <= at && at < r.to); return [type, assumed, source]; };
+  // U0.60: concrete, yellow and black through the bend, which ends at about KM 0.7.
+  for (const at of [610, 660, 740]) assert.equal(drawnDivider(at, 'up'), 'concrete');
+  assert.equal(drawnDivider(760, 'up'), 'stone'); assert.equal(drawnDivider(700, 'down'), 'stone');
+  // D3.55: a low kerb on the way down.
+  assert.deepEqual(row(KERBS, 3558, -1), ['plain', undefined, 'D3.55']); assert.equal(kerbTypeAt(3300, -1), 'none'); assert.equal(kerbTypeAt(3798, -1), 'none');
+  // U8.00: a planted strip and a yellow and black kerb as far as the two-tier wall goes; the hedge and the white kerb of U8.10 follow.
+  const wall = SLOPES.find(r => r.side === 1 && r.type === 'tall');
+  for (let at = wall.from + 2; at < wall.to; at += 4) assert.deepEqual([edgeAt(at, 1), kerbTypeAt(at, 1)], ['verge', 'yellow'], `${at}`);
+  assert.deepEqual(row(EDGES, 8000, 1), ['verge', undefined, 'U8.00']);
+  assert.deepEqual([edgeAt(7940, 1), edgeAt(8052, 1), kerbTypeAt(8052, 1)], ['stone', 'hedge', 'white']);
+  // D9.80: a hedge at the stop, a rail at the bend ahead of who drives down.
+  assert.deepEqual(row(EDGES, 9650, -1), ['rail', true, 'D9.80']); assert.equal(edgeAt(9590, -1), 'verge'); assert.equal(edgeAt(9800, -1), 'hedge');
+});
+test('only concrete is painted, and every end is a guess', () => {
+  for (const { from, to, source, assumed } of PAINTED) {
+    assert.ok(to > from && assumed && /^[UD]\d+\.\d\d$/.test(source), `${from}`);
+    for (let at = from; at < to; at++) assert.equal(drawnDivider(at, 'up'), 'concrete', `${at}`);
+  }
+  for (const at of [660, 3600, 4800]) assert.ok(paintedAt(at));
+  for (const at of [3559, 3660, 4600, 4851]) assert.ok(!paintedAt(at));
 });

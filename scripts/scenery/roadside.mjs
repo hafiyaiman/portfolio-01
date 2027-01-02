@@ -12,6 +12,7 @@ import { SPLIT } from '../../components/game/environment/toll.ts';
 import { isRoadsidePosition, LANE_WIDTH, nearestLoopPoint, RAIL_OFFSET, ROAD_LENGTH, ROAD_WIDTH, roadFrame, roadSurfaceHeightAt, SPAWN_DISTANCE } from '../../components/game/environment/track.ts';
 import { readGround, WALL_FOOT } from '../climb/ground.mjs';
 import { buildRoads, LEDGE, railPosts } from '../climb/road.mjs';
+import { CORES, createFlat } from './edges.mjs';
 import { createAtlas, guideSize, hash } from './signs.mjs';
 
 const COURSE = 'public/maps/genting/blender/course.glb';
@@ -795,8 +796,10 @@ function buildKilometrePosts(mesh, posts) {
   }
 }
 
-/** Everything of a slope that is built: drain and wall with what the face asks for above them, or rock. */
-function buildSlope(mesh, { side, nodes, facets }, seed) {
+/** Metres from a wall or face to its plain core. */
+const INSET = 0.04;
+/** Everything of a slope that is built: drain and wall with what the face asks for above them, or rock. Behind the front of every wall and face stands a plain core in `flat`, which carries the turf far away. */
+function buildSlope(mesh, flat, { side, nodes, facets }, seed) {
   // Read from the road, the wall runs left to right: forwards on the left side, backwards on the right.
   const line = side === LEFT ? nodes : nodes.toReversed(), { face } = nodes[0];
   const at3 = (node, x, y) => new Vector3(node.toe.x + node.out.x * x, y, node.toe.z + node.out.z * x);
@@ -822,6 +825,13 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
     for (const { corners, parts } of facets) patch(corners.map(({ p }) => p), 'rock', parts, corners.map(shade));
     return;
   }
+  /** A piece of a core: its corners as seen from the front. */
+  const core = (points, color) => {
+    const start = flat.positions.length / 3, normal = points[1].clone().sub(points[0]).cross(points.at(-1).clone().sub(points[0])).normalize();
+    points.forEach((p, i) => { flat.positions.push(...p.toArray()); flat.normals.push(...normal.toArray()); flat.colors.push(...color); if (i > 1) flat.indices.push(start, start + i - 1, start + i); });
+  };
+  /** The same place, as far behind a face as its core stands. */
+  const behind = (node, p) => p.addScaledVector(node.out, INSET).setY(p.y - INSET);
   const walled = face === 'tall', crest = node => at3(node, ...node.fill[0]), foot = node => settle(node, 0, node.base + GRID.toeWall);
   const level = (node, row) => at3(node, row * GRID.run, settle(node, row * GRID.run, node.base + GRID.toeWall + row * GRID.rise));
   /** A wall of rubble from `x` behind the toe: front, top and, where it stands free, back. The stones keep their size and follow the top. */
@@ -832,6 +842,9 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
       if (free) mesh.quad([top(b, x + TALL.thick, down + HIGH), top(a, x + TALL.thick, down + HIGH), top(a, x + TALL.thick, down), top(b, x + TALL.thick, down)], 'rubble', color);
     }
     mesh.quad([top(a, x), top(b, x), top(b, x + TALL.thick), top(a, x + TALL.thick)], 'rubble', color, [0, 0, 1, TALL.thick / HIGH]);
+    const inner = (node, back, down) => behind(node, top(node, back, down));
+    core([inner(a, x, 2 * HIGH), inner(b, x, 2 * HIGH), inner(b, x, 0), inner(a, x, 0)], CORES.stone);
+    core([inner(a, x, 0), inner(b, x, 0), inner(b, x + TALL.thick - INSET, 0), inner(a, x + TALL.thick - INSET, 0)], CORES.stone);
   }
   for (let i = 0; i + 1 < line.length; i++) {
     const a = line[i], b = line[i + 1];
@@ -840,6 +853,15 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
       const wall = [at3(a, -0.12, low), at3(b, -0.12, low), at3(b, -0.12, foot(b)), at3(a, -0.12, foot(a))];
       mesh.quad(wall, `wall${(seed + (i >> 1)) % 2}`, WHITE, [half, 0, half + 0.5, 1]);
       mesh.quad([wall[3], wall[2], at3(b, 0.05, foot(b)), at3(a, 0.05, foot(a))], 'beam', [0.95, 0.96, 0.92]);
+      const inner = (node, x, y) => behind(node, at3(node, x, y));
+      core([inner(a, -0.12, low), inner(b, -0.12, low), inner(b, -0.12, foot(b)), inner(a, -0.12, foot(a))], CORES.concrete);
+      // Up the face row by row, as it is built, and back to where the turf begins.
+      const steps = node => [inner(node, -0.12, foot(node)), ...Array.from({ length: node.rows + 1 }, (_, row) => behind(node, level(node, row))), behind(node, crest(node))], [left, right] = [steps(a), steps(b)];
+      for (let k = 0; k + 1 < Math.max(left.length, right.length); k++) {
+        const [p, q, r, s] = [left[k], right[k], right[k + 1], left[k + 1]].map((p, i) => p ?? (i % 3 ? right : left).at(-1));
+        if (p.distanceTo(s) > 1e-6) core([p, q, s], CORES.concrete);
+        if (q.distanceTo(r) > 1e-6) core([q, r, s], CORES.concrete);
+      }
     }
 
     const drain = x => [at3(a, x, settle(a, x, a.hill(x) + 0.03)), at3(b, x, settle(b, x, b.hill(x) + 0.03))], lift = (points, y) => points.map((p, k) => p.clone().setY(p.y + y * (y > 0 ? (k ? b : a).stand : 1)));
@@ -880,8 +902,8 @@ function buildSlope(mesh, { side, nodes, facets }, seed) {
     putTurf(...[a, b].map(node => node.fill.map(([x, y]) => at3(node, x, y))));
   }
 }
-/** Meshes of a planned road; `uv` comes from an atlas that holds its guide signs and kilometre posts. */
-export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts, kilometrePosts }, uv) {
+/** Meshes of a planned road; `uv` comes from an atlas that holds its guide signs and kilometre posts, and `flat` collects the plain cores of its slopes. */
+export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts, kilometrePosts }, uv, flat = createFlat()) {
   const meshes = [];
   const add = (name, build) => { const mesh = new Mesh(uv); build(mesh); meshes.push({ name, ...mesh.data(), turf: mesh.turf }); };
   add('Signs', mesh => buildSigns(mesh, signs, course));
@@ -889,7 +911,7 @@ export function buildMeshes({ course, slopes, signs, lamps, chevrons, railPosts,
   add('Lamps', mesh => buildLamps(mesh, lamps, course));
   add('RailPosts', mesh => buildRailPosts(mesh, railPosts));
   add('KilometrePosts', mesh => buildKilometrePosts(mesh, kilometrePosts));
-  add('Slopes', mesh => slopes.forEach((slope, i) => buildSlope(mesh, slope, i)));
+  add('Slopes', mesh => slopes.forEach((slope, i) => buildSlope(mesh, flat, slope, i)));
   return meshes;
 }
 export const roadsideMaterial = ({ texture, mimeType }, name = 'Roadside') => ({ name, texture, mimeType, roughness: 0.85, doubleSided: false });
